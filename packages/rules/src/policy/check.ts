@@ -5,6 +5,8 @@ import { isNegatedLiteral } from '../grammar/compile-limits.js';
 import { isPureValueMethod } from '../simulator/evaluation-builtins.js';
 import { invalidNumberLiteralMessage, outOfRangeLiteral } from '../simulator/rules-int.js';
 import { checkLoop, type CheckedLoop } from './for-of.js';
+import { STANDALONE_MATH_METHODS } from './standalone-math.js';
+export { STANDALONE_MATH_METHODS };
 import {
   asPureRulesExpr,
   irChildren,
@@ -59,6 +61,11 @@ export const RULES_NAMESPACE_METHODS: Readonly<Record<string, ReadonlyMap<string
     ['abs', 1],
   ]),
 };
+
+function namespaceMethodArity(space: string, method: string): number | undefined {
+  const std = Object.hasOwn(RULES_NAMESPACE_METHODS, space) ? RULES_NAMESPACE_METHODS[space]!.get(method) : undefined;
+  return std ?? (space === 'math' ? STANDALONE_MATH_METHODS.get(method) : undefined);
+}
 
 export const RULES_VALUE_METHOD_ARITIES: ReadonlyMap<string, ReadonlySet<number>> = new Map([
   ['size', new Set([0])],
@@ -321,6 +328,11 @@ function checkExpr(expr: IRExpr, names: Set<string>, ctx: ExprCheckContext): voi
       }
       if (ctx.kind === 'transition') {
         if (!ctx.extensions.has('methods')) break;
+        if (expr.object.type === 'identifier' && !names.has(expr.object.name) && expr.object.name === 'math') {
+          if (namespaceMethodArity('math', expr.method) !== expr.args.length) break;
+          for (const arg of expr.args) visit(arg);
+          return;
+        }
         const allowedArities = RULES_VALUE_METHOD_ARITIES.get(expr.method);
         if (!allowedArities || !allowedArities.has(expr.args.length)) break;
         visit(expr.object);
@@ -328,14 +340,13 @@ function checkExpr(expr: IRExpr, names: Set<string>, ctx: ExprCheckContext): voi
         return;
       }
       // Module profile: support Rules namespaces (`math.*`, `timestamp.*`, `duration.*`)
-      // when not shadowed by a lexical binding, plus standard Rules value methods.
+      // plus standalone-only math extensions when not shadowed by a lexical binding.
       if (
         expr.object.type === 'identifier' &&
         !names.has(expr.object.name) &&
         Object.hasOwn(RULES_NAMESPACE_METHODS, expr.object.name)
       ) {
-        const nsMethods = RULES_NAMESPACE_METHODS[expr.object.name]!;
-        if (nsMethods.get(expr.method) !== expr.args.length) {
+        if (namespaceMethodArity(expr.object.name, expr.method) !== expr.args.length) {
           throw new Error(`Unknown namespace method or invalid arity for ${expr.object.name}.${expr.method}`);
         }
         for (const arg of expr.args) visit(arg);
