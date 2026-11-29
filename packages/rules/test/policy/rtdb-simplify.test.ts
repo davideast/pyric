@@ -313,4 +313,129 @@ describe('simplifyRtdbPredicate', () => {
       }
     }
   });
+
+  test('folds vacuous known-string length comparisons without dropping unguarded length errors', () => {
+    expect(
+      simplifyRtdbPredicate(
+        "newData.child('u').isString() && newData.child('u').val().length >= 0 && newData.child('u').val().length <= 128",
+      ),
+    ).toBe("newData.child('u').isString() && newData.child('u').val().length <= 128");
+    expect(simplifyRtdbPredicate("newData.child('u').isString() && 0 <= newData.child('u').val().length")).toBe(
+      "newData.child('u').isString()",
+    );
+    expect(simplifyRtdbPredicate("newData.child('u').isString() && newData.child('u').val().length > -1")).toBe(
+      "newData.child('u').isString()",
+    );
+    expect(simplifyRtdbPredicate("newData.child('u').isString() && newData.child('u').val().length < 0")).toBe('false');
+    expect(simplifyRtdbPredicate("newData.child('u').isString() && newData.child('u').val().length <= -1")).toBe('false');
+
+    // Non-vacuous bounds and unguarded `.length` stay intact (preserve runtime error on non-strings).
+    expect(simplifyRtdbPredicate("newData.child('u').isString() && newData.child('u').val().length >= 1")).toContain(
+      '.length >= 1',
+    );
+    expect(simplifyRtdbPredicate("newData.child('u').isString() && newData.child('u').val().length > 0")).toContain(
+      '.length > 0',
+    );
+    expect(simplifyRtdbPredicate("newData.child('u').isString() && newData.child('u').val().length <= 0")).toContain(
+      '.length <= 0',
+    );
+    const unguarded = "newData.child('u').val().length >= 0";
+    expect(simplifyRtdbPredicate(unguarded)).toBe(unguarded);
+    expect(runExpr(simplifyRtdbPredicate(unguarded), null, { u: 123 })).toEqual(runExpr(unguarded, null, { u: 123 }));
+  });
+
+  test('drops LHS type guard before strict == against known total typed expr, keeping unsafe spans intact', () => {
+    const safe =
+      "newData.child('r').isNumber() && data.child('r').isNumber() && data.child('r').val() + 1 >= 0 && newData.child('r').val() == data.child('r').val() + 1";
+    const safeSimp = simplifyRtdbPredicate(safe);
+    expect(safeSimp).not.toContain("newData.child('r').isNumber()");
+    expect(safeSimp).toContain("data.child('r').isNumber()");
+    expect(validateExpression(safeSimp, 'validate')).toEqual([]);
+
+    // Unsafe cases where removing LHS isNumber() would turn `false && err` into `err`:
+    const mustKeep = [
+      "newData.child('r').isNumber() && newData.child('r').val() < 5 && newData.child('r').val() == 1",
+      "newData.child('r').isNumber() && newData.child('r').val() == newData.child('r').val() + 1",
+      "newData.child('r').isNumber() && newData.child('r').val() == data.child('r').val() + 1",
+      "newData.child('r').isNumber() && data.child('x').val().toUpperCase() == 'A' && newData.child('r').val() == 1",
+      "!(newData.child('r').isNumber() && newData.child('r').val() == 1)",
+    ];
+    for (const expr of mustKeep) {
+      expect(simplifyRtdbPredicate(expr), expr).toContain("newData.child('r').isNumber()");
+    }
+
+    for (const expr of [safe, ...mustKeep]) {
+      const simp = simplifyRtdbPredicate(expr);
+      for (const dv of PROBE_VALUES) {
+        const dObj = dv === null ? null : { r: dv, x: dv };
+        for (const nv of PROBE_VALUES) {
+          const nObj = nv === null ? null : { r: nv };
+          expect(runExpr(simp, dObj, nObj), `${expr} dv=${JSON.stringify(dv)} nv=${JSON.stringify(nv)}`).toEqual(
+            runExpr(expr, dObj, nObj),
+          );
+        }
+      }
+    }
+  });
+
+  test('prunes static ancestor exists() only across total non-dot spans and preserves dot/null/partial guards', () => {
+    expect(simplifyRtdbPredicate("data.exists() && data.child('p').val() == 'go'")).toBe("data.child('p').val() == 'go'");
+    expect(
+      simplifyRtdbPredicate("data.exists() && (data.child('p').val() == 'a' || data.child('p').val() == 'b')"),
+    ).toBe("data.child('p').val() == 'a' || data.child('p').val() == 'b'");
+
+    // Must preserve data.exists() on == null, dot segments (.priority/.value), partial disjuncts, and non-total spans.
+    const preserve = [
+      "data.exists() && data.child('p').val() == null",
+      "data.exists() && data.child('.priority').val() == 1",
+      "data.exists() && data.child('a/.value').val() == 1",
+      "data.exists() && (data.child('p').val() == 'a' || newData.child('q').val() == 'b')",
+      "data.exists() && data.child('p').val().toUpperCase() == 'A' && data.child('p').val() == 'a'",
+    ];
+    for (const expr of preserve) {
+      const simp = simplifyRtdbPredicate(expr);
+      expect(simp, expr).toContain('data.exists()');
+    }
+  });
+
+  test('factors non-adjacent total-boolean DNF runs, applies absorption, and never crosses error terms', () => {
+    const shared = "newData.child('a').val() == 0 && newData.child('b').val() == ''";
+    const nonAdj = `(${shared} && data.child('p').val() == 'x') || (data.child('p').val() == 'y' && newData.child('c').val() == 1) || (${shared} && data.child('p').val() == 'z')`;
+    const simpNonAdj = simplifyRtdbPredicate(nonAdj);
+    expect(simpNonAdj.length).toBeLessThan(nonAdj.length);
+    expect(simpNonAdj.split("newData.child('a').val() == 0").length - 1).toBe(1);
+
+    // Absorption: X || (X && Y) -> X for total error-free booleans.
+    const absorb = "newData.child('a').val() == 0 || (newData.child('a').val() == 0 && data.child('p').val() == 'x')";
+    expect(simplifyRtdbPredicate(absorb)).toBe("newData.child('a').val() == 0");
+
+    // Must NOT reorder across non-total throwing middle disjunct.
+    const withErr = `(${shared} && data.child('p').val() == 'x') || (data.child('err').val().toUpperCase() == 'Z') || (${shared} && data.child('p').val() == 'z')`;
+    const simpErr = simplifyRtdbPredicate(withErr);
+    expect(simpErr.split("newData.child('a').val() == 0").length - 1).toBe(2);
+
+    // Must NOT hoist a guard-dependent conjunct before its guard.
+    const guarded =
+      "(data.child('n').isNumber() && data.child('n').val() < 10 && newData.child('a').val() == 1) || (data.child('n').isNumber() && data.child('n').val() < 10 && newData.child('a').val() == 2)";
+    const simpGuarded = simplifyRtdbPredicate(guarded);
+    expect(simpGuarded.indexOf("data.child('n').isNumber()")).toBeLessThan(simpGuarded.indexOf("data.child('n').val() < 10"));
+
+    const states: unknown[] = [
+      null,
+      {},
+      { p: 'x', a: 0, b: '', c: 1, err: 42, n: 'bad' },
+      { p: 'y', a: 1, b: 'k', c: 1, err: 'z', n: 5 },
+      { p: 'z', a: 0, b: '', c: 0, err: 42, n: 20 },
+      { p: 'z', a: 0, b: '', c: 0, err: 'ok', n: 5 },
+    ];
+    for (const expr of [nonAdj, absorb, withErr, guarded]) {
+      const simp = simplifyRtdbPredicate(expr);
+      expect(validateExpression(simp, 'validate')).toEqual([]);
+      for (const d of states) {
+        for (const nd of states) {
+          expect(runExpr(simp, d, nd), expr).toEqual(runExpr(expr, d, nd));
+        }
+      }
+    }
+  });
 });

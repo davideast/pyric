@@ -9,6 +9,12 @@ import {
   type RtdbExpressionTree,
 } from '../rtdb/grammar/expression-tree.js';
 import {
+  evalKnownStringLengthComparison,
+  factorTotalDnf,
+  pruneRedundantTypeBeforeKnownEq,
+  pruneStaticAncestorExists,
+} from './rtdb-simplify-dnf.js';
+import {
   classifyGuard,
   cloneEnv,
   emptyEnv,
@@ -215,17 +221,10 @@ function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): 
     }
   }
 
-  if (!negated) {
-    // Drop S.isNumber()/isString()/isBoolean() immediately preceding strict ==
-    // against a finite non-null primitive literal of that exact type.
-    for (let i = 0; i < out.length - 1; i++) {
-      const g0 = classifyGuard(out[i]!);
-      const eq = strictLiteralEqTarget(out[i + 1]!);
-      if (g0 !== null && g0.kind === 'type' && eq !== null && g0.snap === eq.snap && g0.scalar === eq.scalar) {
-        out.splice(i, 1);
-        i--;
-      }
-    }
+  if (!negated && out.length >= 2) {
+    const pruned = pruneRedundantTypeBeforeKnownEq(out, env);
+    out.length = 0;
+    out.push(...pruned);
     // In `scalarGuard(A) && scalarGuard(B) && A.val() == B.val()`, drop the
     // second scalarGuard: A is proven primitive scalar and RTDB `==` is strict.
     for (let i = 0; i < out.length - 2; i++) {
@@ -273,6 +272,9 @@ function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): 
   }
   if (compact.length >= 2) {
     compact = pruneStaticAncestorHasChildren(compact, env);
+  }
+  if (compact.length >= 2) {
+    compact = pruneStaticAncestorExists(compact, env);
   }
   if (!negated) {
     for (let i = 0; i < compact.length - 4; i++) {
@@ -448,6 +450,7 @@ function simplifyOr(node: RtdbExpressionTree, env: FactEnv, negated: boolean): R
   }
   if (out.length >= 2) out = pruneNegatedAncestorHasChildren(out, env);
   if (out.length >= 2) out = factorLeadingGuards(out, env, negated);
+  if (out.length >= 2) out = factorTotalDnf(out, env);
   if (out.length >= 2) out = factorTrailingTotalConjuncts(out, env);
   if (out.length === 0) return { type: 'boolean', value: false };
   if (out.length === 1 && raw.length >= 2 && !isBooleanTypedExpr(out[0]!)) {
@@ -485,6 +488,8 @@ function simplifyNode(
   }
   if (node.type === 'binary' && node.operator === '&&') return simplifyAnd(node, env, negated);
   if (node.type === 'binary' && node.operator === '||') return simplifyOr(node, env, negated);
+  const lenKnown = evalKnownStringLengthComparison(node, env);
+  if (lenKnown !== undefined) return { type: 'boolean', value: lenKnown };
   if (node.type === 'unary' && node.operator === '!') {
     const inner = simplifyNode(node.argument, env, true, true);
     if (inner.type === 'boolean') return { type: 'boolean', value: !inner.value };

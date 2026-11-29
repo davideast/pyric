@@ -353,7 +353,7 @@ export function makeCompactScalar(receiver: RtdbExpressionTree): RtdbExpressionT
   };
 }
 
-function knownValueType(node: RtdbExpressionTree, env: FactEnv): ScalarType | null {
+export function knownValueType(node: RtdbExpressionTree, env: FactEnv): ScalarType | null {
   const lit = finitePrimitiveLiteralType(node);
   if (lit !== null) return lit;
   const snap = totalValSnapshotKey(node);
