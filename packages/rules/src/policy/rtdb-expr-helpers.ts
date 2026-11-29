@@ -260,7 +260,11 @@ export function isStandaloneMathCall(object: Expression, method: string): boolea
   return object.type === 'identifier' && object.name === 'math' && STANDALONE_MATH_METHODS.has(method);
 }
 
-export function isDefinitelyBoolean(expr: Expression, letEnv: ReadonlyMap<string, LetEntry>): boolean {
+export function isDefinitelyBoolean(
+  expr: Expression,
+  letEnv: ReadonlyMap<string, LetEntry>,
+  memo: Map<LetEntry, boolean> = new Map(),
+): boolean {
   if (expr.type === 'literal') return typeof expr.value === 'boolean';
   if (expr.type === 'unaryOp') return expr.op === '!';
   if (expr.type === 'isExpr' || expr.type === 'inExpr') return true;
@@ -271,11 +275,16 @@ export function isDefinitelyBoolean(expr: Expression, letEnv: ReadonlyMap<string
     return expr.object.type === 'methodCall' && expr.object.method === 'keys' && expr.object.args.length === 0;
   }
   if (expr.type === 'ternary') {
-    return isDefinitelyBoolean(expr.consequent, letEnv) && isDefinitelyBoolean(expr.alternate, letEnv);
+    return isDefinitelyBoolean(expr.consequent, letEnv, memo) && isDefinitelyBoolean(expr.alternate, letEnv, memo);
   }
   if (expr.type === 'identifier') {
     const entry = letEnv.get(expr.name);
-    return entry ? isDefinitelyBoolean(entry.expr, entry.env) : false;
+    if (!entry) return false;
+    const hit = memo.get(entry);
+    if (hit !== undefined) return hit;
+    const res = isDefinitelyBoolean(entry.expr, entry.env, memo);
+    memo.set(entry, res);
+    return res;
   }
   return false;
 }

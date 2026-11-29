@@ -40,6 +40,8 @@ export interface RtdbLowerCtx {
   readonly usedLets: Set<LetEntry>;
   readonly failedLets: Set<LetEntry>;
   readonly boolCache: Map<LetEntry, Map<string, RtdbTerm>>;
+  readonly valueCache: Map<LetEntry, Map<string, RtdbTerm>>;
+  readonly defBoolCache: Map<LetEntry, boolean>;
   readonly allowClosedSchema: boolean;
   readonly isNewDataRoot: (path: string) => boolean;
   readonly recordProblem: (msg: string) => void;
@@ -76,8 +78,15 @@ function resolveLetValue(
 ): RtdbTerm {
   ctx.usedLets.add(entry);
   if (ctx.failedLets.has(entry)) throw new RecordedProblemError('');
+  const cacheKey = expectedKind ?? 'any';
+  let cached = ctx.valueCache.get(entry);
+  if (!cached) { cached = new Map(); ctx.valueCache.set(entry, cached); }
+  const hit = cached.get(cacheKey);
+  if (hit) return hit;
   try {
-    return ctx.emitValue(entry.expr, expectedKind, entry.env);
+    const computed = ctx.emitValue(entry.expr, expectedKind, entry.env);
+    cached.set(cacheKey, computed);
+    return computed;
   } catch (error) {
     if (error instanceof EmissionLimitError) throw error;
     ctx.failedLets.add(entry);

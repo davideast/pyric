@@ -442,4 +442,33 @@ describe('RTDB lowering soundness hardening (D1-1..D1-3)', () => {
     expect(getOver.predicate).toBeUndefined();
     expect(getOver.problems.some((p) => p.includes('exceeds max depth (32)'))).toBe(true);
   });
+
+  test('inExpr and keys().hasAll()/hasOnly() enforce the 32-segment RTDB path depth cap', () => {
+    const path31 = Array.from({ length: 31 }, () => 'k').join('/');
+    const path32 = Array.from({ length: 32 }, () => 'k').join('/');
+    const b31: RtdbBindings = { after: { snapshot: 'newData', path: path31 }, key: { snapshot: 'newData', path: 'k' } };
+    const b32: RtdbBindings = { after: { snapshot: 'newData', path: path32 }, key: { snapshot: 'newData', path: 'k' } };
+
+    for (const expr of ["'x' in after", 'key in after', "after.keys().hasAll(['x'])"]) {
+      const ok = lowerDirect(expr, b31);
+      expect(ok.predicate, `expected depth-32 allowed for ${expr}`).toBeDefined();
+      const over = lowerDirect(expr, b32);
+      expect(over.predicate, `expected depth-33 rejected for ${expr}`).toBeUndefined();
+      expect(over.problems.some((p) => p.includes('exceeds max depth (32)'))).toBe(true);
+    }
+
+    // Empty hasAll([]) checks only .hasChildren() on the depth-32 node itself (no depth-33 child).
+    const emptyOk = lowerDirect('after.keys().hasAll([])', b32);
+    expect(emptyOk.predicate).toBeDefined();
+
+    // hasOnly() requires a companion $other: false child at pathDepth + 1.
+    const only31 = lowerDirect("after.keys().hasOnly(['x'])", b31, true);
+    expect(only31.predicate).toBeDefined();
+    expect(only31.closedSchemas?.length).toBe(1);
+
+    const only32 = lowerDirect("after.keys().hasOnly(['x'])", b32, true);
+    expect(only32.predicate).toBeUndefined();
+    expect(only32.closedSchemas).toBeUndefined();
+    expect(only32.problems.some((p) => p.includes('exceeds max depth (32)'))).toBe(true);
+  });
 });

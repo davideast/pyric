@@ -285,4 +285,87 @@ describe('expandRequirementForTarget RTDB-only un-inlined let fallback', () => {
     expect(helperRow!.predicate).toBeUndefined();
     expect(helperRow!.diagnostics.some((d) => d.code === 'EXPRESSION_BUDGET_EXCEEDED')).toBe(true);
   });
+
+  test('memoizes isDefinitelyBoolean and value let resolution on deep diamond let DAGs', () => {
+    const bindings: RtdbBindings = { before: 'data', after: 'newData' };
+    const n = 40;
+
+    // Without memoization in isDefinitelyBoolean, n=40 performs 2^40 recursive calls.
+    const boolTern = ['let b0 = after.x == 1;'];
+    for (let i = 1; i <= n; i++) boolTern.push(`let b${i} = after.c ? b${i - 1} : b${i - 1};`);
+    const boolTernPol = compilePolicy(
+      `transition t { require r { ${boolTern.join('\n')} return b${n} == true; } }`,
+      { expressionLimit: 32768 },
+    );
+    const t0 = performance.now();
+    const [boolTernRow] = boolTernPol.rtdb(bindings, 'mixed');
+    expect(performance.now() - t0).toBeLessThan(200);
+    expect(boolTernRow!.predicate).toBeUndefined();
+    expect(boolTernRow!.reason).toContain('emission limit');
+
+    // Non-boolean leaf (memoizes `false` cleanly across diamond).
+    const unknownTern = ['let u0 = after.flag;'];
+    for (let i = 1; i <= n; i++) unknownTern.push(`let u${i} = after.c ? u${i - 1} : u${i - 1};`);
+    const unknownPol = compilePolicy(
+      `transition t { require r { ${unknownTern.join('\n')} return u${n} == false; } }`,
+      { expressionLimit: 32768 },
+    );
+    const t1 = performance.now();
+    const [unknownRow] = unknownPol.rtdb(bindings, 'mixed');
+    expect(performance.now() - t1).toBeLessThan(200);
+    expect(unknownRow!.predicate).toBeUndefined();
+
+    // Without valueCache, snapshot-ternary alwaysMap/hasAll DAGs stay 27 chars (never hit
+    // emission limit) while spending O(2^n) time (>9s at n=22).
+    const alwaysMap = ['let m0 = after is map ? after : {};'];
+    for (let i = 1; i <= n; i++) alwaysMap.push(`let m${i} = m${i - 1} is map ? m${i - 1} : {};`);
+    const alwaysMapPol = compilePolicy(
+      `use extension methods;\ntransition t { require r { ${alwaysMap.join('\n')} return 'a' in m${n}; } }`,
+      { expressionLimit: 32768 },
+    );
+    const t2 = performance.now();
+    const [alwaysMapRow] = alwaysMapPol.rtdb(bindings, 'mixed');
+    expect(performance.now() - t2).toBeLessThan(200);
+    expect(alwaysMapRow!.predicate).toBe("newData.child('a').exists()");
+    const rules = rtdbRules({ rules: { target: { '.write': alwaysMapRow!.predicate! } } });
+    for (const [val, want] of [[{ a: 1 }, 'ALLOW'], [{ b: 1 }, 'DENY'], ['scalar', 'DENY'], [null, 'DENY']] as const) {
+      const [sim] = rules.simulate([
+        { operation: 'write', path: '/target', auth: null, data: {}, newData: val, now: 1_700_000_000_000 },
+      ]).cases;
+      expect(sim!.unsupported).toBe(false);
+      expect(sim!.decision).toBe(want);
+      expect(alwaysMapPol.judge({ before: null, after: val, input: {} }).ok).toBe(want === 'ALLOW');
+    }
+
+    const hasAllDag = ['let m0 = after is map ? after : {};'];
+    for (let i = 1; i <= n; i++) hasAllDag.push(`let m${i} = m${i - 1}.keys().hasAll([]) ? m${i - 1} : {};`);
+    const hasAllPol = compilePolicy(
+      `use extension methods;\ntransition t { require r { ${hasAllDag.join('\n')} return 'a' in m${n}; } }`,
+      { expressionLimit: 32768 },
+    );
+    const t3 = performance.now();
+    const [hasAllRow] = hasAllPol.rtdb(bindings, 'mixed');
+    expect(performance.now() - t3).toBeLessThan(200);
+    expect(hasAllRow!.predicate).toBe("newData.child('a').exists()");
+
+    // Cache key preserves distinct expectedKind narrowing ('string' vs 'number').
+    const dualPol = compilePolicy(
+      "transition t { require r { let s = after.a + after.b; return (s + 'c') == 'abc' || (s + 1) == 4; } }",
+    );
+    const [dualRow] = dualPol.rtdb(bindings, 'mixed');
+    expect(dualRow!.predicate).toBeDefined();
+    const dualRules = rtdbRules({ rules: { target: { '.write': dualRow!.predicate! } } });
+    for (const [val, want] of [
+      [{ a: 'a', b: 'b' }, 'ALLOW'],
+      [{ a: 1, b: 2 }, 'ALLOW'],
+      [{ a: 'a', b: 2 }, 'DENY'],
+    ] as const) {
+      const [sim] = dualRules.simulate([
+        { operation: 'write', path: '/target', auth: null, data: {}, newData: val, now: 1_700_000_000_000 },
+      ]).cases;
+      expect(sim!.unsupported).toBe(false);
+      expect(sim!.decision).toBe(want);
+      expect(dualPol.judge({ before: null, after: val, input: {} }).ok).toBe(want === 'ALLOW');
+    }
+  });
 });

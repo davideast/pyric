@@ -374,6 +374,8 @@ export function lowerRtdbExpression(
     usedLets: new Set<LetEntry>(),
     failedLets: new Set<LetEntry>(),
     boolCache: new Map<LetEntry, Map<string, RtdbTerm>>(),
+    valueCache: new Map<LetEntry, Map<string, RtdbTerm>>(),
+    defBoolCache: new Map<LetEntry, boolean>(),
     allowClosedSchema,
     isNewDataRoot,
     recordProblem,
