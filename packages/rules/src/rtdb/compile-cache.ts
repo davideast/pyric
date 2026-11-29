@@ -35,7 +35,7 @@ function matchesDataRead(target: object, key: string | number, expected: unknown
 }
 
 function setPlainProperty(target: Record<string, unknown>, key: string, value: unknown): void {
-  if (key === '__proto__') {
+  if (key in target) {
     Object.defineProperty(target, key, {
       value,
       enumerable: true,
@@ -92,7 +92,11 @@ export function snapshotAndKeyRtdbDoc(document: Record<string, unknown>): RtdbDo
 
     if (Array.isArray(obj)) {
       if (Object.getPrototypeOf(obj) !== Array.prototype) return FAILED;
-      const len = obj.length;
+      const lenDesc = Object.getOwnPropertyDescriptor(obj, 'length');
+      if (lenDesc === undefined || lenDesc.get !== undefined || lenDesc.set !== undefined) return FAILED;
+      const len = lenDesc.value;
+      if (typeof len !== 'number' || !Number.isInteger(len) || len < 0) return FAILED;
+      if (!matchesDataRead(obj, 'length', len)) return FAILED;
       // Each array slot emits at least 2 bytes (e.g. 'H;', 'N;', 'T;', 'F;', 'U;'),
       // so reject before allocating `new Array(len)` whenever holes alone exceed budget.
       if (len * 2 > MAX_KEY_BYTES - size) return FAILED;

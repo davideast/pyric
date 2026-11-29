@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { rtdbRules } from '../../src/api/rtdb.js';
-import { canonicalRtdbDocCacheKey } from '../../src/rtdb/compile-cache.js';
+import { canonicalRtdbDocCacheKey, snapshotAndKeyRtdbDoc } from '../../src/rtdb/compile-cache.js';
 import { compileRtdbRules, simulateRtdbRules } from '../../src/rtdb/compiled-rules.js';
 import {
   createRtdbExpressionSemantics,
@@ -521,5 +521,42 @@ describe('lazy coverage summary, source-location cache, and chunked JSONC', () =
       raw: 'a\tb',
     });
     expect(toStrictRulesJson('{"a": 1, "b": "x"}')).toBe('{"a": 1, "b": "x"}');
+  });
+
+  test('snapshotAndKeyRtdbDoc bypasses Object.prototype setters and invalid Proxy array lengths', () => {
+    let setterCalls = 0;
+    Object.defineProperty(Object.prototype, '__pyricRtdbCacheSetter__', {
+      configurable: true,
+      set() {
+        setterCalls++;
+      },
+    });
+    try {
+      const snapped = snapshotAndKeyRtdbDoc({
+        rules: { __pyricRtdbCacheSetter__: { '.read': 'true' } },
+      });
+      expect(snapped).not.toBeNull();
+      expect(setterCalls).toBe(0);
+      const rules = snapped!.snapshot.rules as Record<string, unknown>;
+      expect(Object.hasOwn(rules, '__pyricRtdbCacheSetter__')).toBe(true);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).__pyricRtdbCacheSetter__;
+    }
+
+    const nanLen = new Proxy(['a'], {
+      get(target, prop, receiver) {
+        if (prop === 'length') return Number.NaN;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(snapshotAndKeyRtdbDoc({ rules: { '.indexOn': nanLen } })).toBeNull();
+
+    const badDesc = new Proxy(['a'], {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === 'length') return { value: -1, writable: true, enumerable: false, configurable: false };
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    expect(snapshotAndKeyRtdbDoc({ rules: { '.indexOn': badDesc } })).toBeNull();
   });
 });
