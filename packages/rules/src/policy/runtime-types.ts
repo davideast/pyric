@@ -136,6 +136,7 @@ function isNum(x) { return typeof x === 'number' || typeof x === 'bigint'; }
 function asDouble(x) { return typeof x === 'number' ? x : typeof x === 'bigint' ? Number(x) : undefined; }
 function isMap(x) {
   if (x === null || typeof x !== 'object' || Array.isArray(x)) return false;
+  if (x[_EXP] !== undefined) return true;
   const proto = Object.getPrototypeOf(x);
   return proto === null || proto === Object.prototype;
 }

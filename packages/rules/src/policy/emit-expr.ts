@@ -21,6 +21,7 @@ import {
   type ExprInfo,
 } from './emit-analyze.js';
 import { isPureRulesExpr, type IRExpr } from './ir.js';
+import type { ShapeRegistry } from './emit-shapes.js';
 
 export interface EmitState {
   fnMap: ReadonlyMap<string, CheckedFunction>;
@@ -29,6 +30,7 @@ export interface EmitState {
   cost: number;
   maxTemp: number;
   shared?: Set<string>;
+  shapes?: ShapeRegistry;
 }
 
 const SHARED_ALIASES: Readonly<Record<string, string>> = {
@@ -52,6 +54,7 @@ const SHARED_ALIASES: Readonly<Record<string, string>> = {
   fGe: '_fge', fEq: '_feq', fNe: '_fne', fMem: '_fme', fIx: '_fix',
   fIn: '_fin', fRec: '_frc', fMl: '_fml', fCf: '_fcf', fCi: '_fci',
   fM1: '_fm1', fMnan: '_fmn', fMrnd: '_fmr', fMabs: '_fma', fMpow: '_fmp',
+  fExp: '_fe', fMkSp: '_fms', fRegSp: '_frs',
 };
 
 const STATEFUL_HELPERS = new Set(['replaceAt', 'range', 'locate', 'sorted', 'chain', 'omit']);
@@ -279,12 +282,20 @@ export function emitExpr(
     }
     case 'mapLiteral': {
       if (canEmitStaticRecord(e.entries)) {
+        const keys: string[] = [];
+        const vals: string[] = [];
         let allSafe = true;
-        const fields = e.entries.map(({ key, value }) => {
-          const k = staticMapKey(key)!;
+        for (const { key, value } of e.entries) {
+          keys.push(staticMapKey(key)!);
           if (analyzeExpr(value, types, state.fnSummaries).mayFail) allSafe = false;
-          return `${formatPropKey(k)}:${child(value)}`;
-        });
+          vals.push(child(value));
+        }
+        const shapeId = state.shapes?.register(keys);
+        if (shapeId !== undefined) {
+          const inst = `new _S${shapeId}(${vals.join(',')})`;
+          return allSafe ? inst : `${f('fRec')}(${inst})`;
+        }
+        const fields = keys.map((k, i) => `${formatPropKey(k)}:${vals[i]!}`);
         const body = fields.length ? `__proto__:null,${fields.join(',')}` : '__proto__:null';
         return allSafe ? `({${body}})` : `${f('fRec')}({${body}})`;
       }

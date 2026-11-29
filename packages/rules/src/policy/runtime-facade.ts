@@ -78,7 +78,7 @@ function opMethod(s,o,n,a0,a1){
 
 /** Lightweight hoisted Runtime class calling shared `op*` wrappers (for `emitSharedRuntime()`). */
 export const boundedRuntimeClass = `class Runtime{
-  constructor(b=1000000){this.b=b;this.r=b;this.i=0;}
+  constructor(b=1000000){this.b=b;this.r=b;this.i=0;this.s=undefined;}
   tick(n=1){if((this.r-=n)<0)limit('Evaluation budget exceeded');}
   used(){return this.b-this.r;}
   data(v,d=0){return data(this,v,d);}
@@ -127,7 +127,7 @@ function runtime(budget = 1000000) {
 
 /** Direct self-contained Runtime class omitting unused shared-only `op*` wrappers. */
 export const boundedRuntimeSelf = `class Runtime{
-  constructor(b=1000000){this.b=b;this.r=b;this.i=0;}
+  constructor(b=1000000){this.b=b;this.r=b;this.i=0;this.s=undefined;}
   tick(n=1){if((this.r-=n)<0)limit('Evaluation budget exceeded');}
   used(){return this.b-this.r;}
   data(v,d=0){return data(this,v,d);}

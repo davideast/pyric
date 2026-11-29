@@ -383,7 +383,9 @@ function range(st, n) {
   const k = intIndex(n);
   if (k < 0 || k > 256) limit('Range bound exceeded');
   rtTick(st, k);
-  return Array.from({ length: k }, (_, i) => BigInt(i));
+  const out = new Array(k);
+  for (let i = 0; i < k; i++) out[i] = _BI[i + 16];
+  return out;
 }
 function locate(st, xs, v) {
   if (typeof xs === 'string') {
