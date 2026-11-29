@@ -11,6 +11,7 @@ import type { Expression, MatchBlock, Operation } from '../grammar/FirestoreAST.
 import { sourceSizeViolation } from '../grammar/source-compile-limits.js';
 import { expandVerb, parseStorageRules, type StorageGrantVerb } from '../storage/rules.js';
 import { field } from './firestore.js';
+import { isStandaloneMathCall } from './standalone-math.js';
 
 export type StorageBindings = Readonly<Record<string, string>>;
 
@@ -318,6 +319,10 @@ export function lowerStorage(
           index: lower(node.index, false),
         };
       case 'methodCall': {
+        if (isStandaloneMathCall(node.object, node.method)) {
+          problems.add('Unsupported Storage expression: standalone-only math.' + node.method);
+          return node;
+        }
         const allowed = ALLOWED_STORAGE_METHODS[node.method];
         if (!allowed || !allowed.includes(node.args.length)) {
           problems.add('Unsupported Storage method ' + node.method + '/' + node.args.length);

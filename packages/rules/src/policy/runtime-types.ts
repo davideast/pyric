@@ -295,6 +295,9 @@ function nsMath(fn, a0, a1, arity) {
   if (fn === 'sqrt') return new FloatVal(Math.sqrt(asDouble(a0)));
   if (fn === 'pow') return new FloatVal(Math.pow(asDouble(a0), asDouble(a1)));
   if (fn === 'isNaN') return Number.isNaN(asDouble(a0));
+  if (fn === 'sin') return new FloatVal(Math.sin(asDouble(a0)));
+  if (fn === 'cos') return new FloatVal(Math.cos(asDouble(a0)));
+  if (fn === 'log1p') return new FloatVal(Math.log1p(asDouble(a0)));
   fail('Unknown math method ' + fn);
 }
 function nsTimestamp(fn, a0, a1, a2) {

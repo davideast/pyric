@@ -8,7 +8,7 @@ import { callValueMethod } from '../simulator/evaluation-builtins.js';
 import { evaluate, evaluateBinding, isErrorValue, requireBoolean } from '../simulator/evaluator.js';
 import { ExpressionBudget } from '../simulator/expression-budget.js';
 import { applyMath, MathFailure } from '../simulator/math-builtins.js';
-import { hostNumber, inInt64, INT64_MIN, isRulesInt, rulesFloatValue, rulesInt } from '../simulator/rules-int.js';
+import { hostNumber, inInt64, INT64_MIN, isRulesInt, rulesFloatValue, rulesInt, rulesNumberAsDouble } from '../simulator/rules-int.js';
 import { isRulesMap } from '../simulator/rules-type.js';
 import { listElementsEqual } from '../simulator/value-equality.js';
 import { Bytes } from '../simulator/wrappers/bytes.js';
@@ -28,6 +28,7 @@ import {
   type CheckedPolicyIR,
 } from './check.js';
 import { isPureRulesExpr, parsePolicyIR, type IRBoundedOp, type IRExpr, type IRLetBinding } from './ir.js';
+import { applyStandaloneMath, STANDALONE_MATH_METHODS } from './standalone-math.js';
 
 export type Scope = Record<string, unknown>;
 
@@ -151,6 +152,11 @@ function invokeStandaloneHelper(name: string, args: unknown[]): unknown {
 
 function invokeNamespace(space: string, method: string, args: unknown[]): unknown {
   if (space === 'math') {
+    if (STANDALONE_MATH_METHODS.has(method)) {
+      const x = args.length === 1 ? rulesNumberAsDouble(args[0]) : undefined;
+      if (x === undefined) throw new EvalError('Expected numeric argument for math.' + method);
+      return new RulesFloat(applyStandaloneMath(method, x)!);
+    }
     const res = applyMath(method, args);
     if (res instanceof MathFailure) throw new EvalError(res.message);
     return res;
@@ -317,10 +323,9 @@ export function evalIRExpr(expr: IRExpr, ctx: EvalIRContext, scope: Scope): unkn
   }
   if (expr.type === 'methodCall') {
     if (
-      ctx.moduleMode &&
       expr.object.type === 'identifier' &&
       !Object.hasOwn(scope, expr.object.name) &&
-      Object.hasOwn(RULES_NAMESPACE_METHODS, expr.object.name)
+      (ctx.moduleMode ? Object.hasOwn(RULES_NAMESPACE_METHODS, expr.object.name) : expr.object.name === 'math')
     ) {
       const vals = evalOperandsIR(expr.args, ctx, scope);
       return invokeNamespace(expr.object.name, expr.method, vals);

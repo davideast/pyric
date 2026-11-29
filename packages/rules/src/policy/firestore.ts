@@ -8,6 +8,7 @@ import { RULES_BUILTIN_FUNCTIONS } from '../grammar/builtin-functions.js';
 import { walkExpr } from '../grammar/function-scopes.js';
 import { firestoreGrammar, firestoreSemantics, parseExpression, parseToASTOrError } from '../grammar/FirestoreParser.js';
 import type { Expression, FunctionDef } from '../grammar/FirestoreAST.js';
+import { isStandaloneMathCall } from './standalone-math.js';
 
 export type FirestoreBindings = Readonly<Record<string, string>>;
 
@@ -112,6 +113,14 @@ export function lowerFirestore(
       case 'isExpr': features.add('is ' + node.typeName); return { ...node, value: lower(node.value) };
       case 'inExpr': features.add('in'); return { ...node, element: lower(node.element), collection: lower(node.collection) };
       case 'methodCall':
+        if (isStandaloneMathCall(node.object, node.method)) {
+          problems.add('Unsupported Firestore expression: standalone-only math.' + node.method);
+          return node;
+        }
+        if (node.object.type === 'identifier' && node.object.name === 'math') {
+          problems.add('Unsupported Firestore expression: math.' + node.method);
+          return node;
+        }
         features.add('method:' + node.method);
         return { ...node, object: lower(node.object), args: node.args.map(lower) };
       case 'ternary': {
