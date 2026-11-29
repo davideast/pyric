@@ -439,13 +439,8 @@ interface EvaluationTree {
   eval(ctx: EvalContext): unknown;
 }
 
-/** The parsed tree of `raw`, wrapped for evaluation. */
-function parseForEvaluation(raw: string): EvaluationTree {
-  const fast = tryFastParseRtdbExpression(raw);
-  if (fast !== null) {
-    const { ast } = fast;
-    return { eval: (ctx) => evalFastRtdbExpr(ast, ctx) };
-  }
+/** Parse `raw` with the Ohm grammar once the fast parser has declined it. */
+function parseOhmForEvaluation(raw: string): EvaluationTree {
   const matched = matchRtdbExpression(raw);
   if (!matched.ok) throw new Error(matched.message);
   return getEvalSemantics()(matched.match) as unknown as EvaluationTree;
@@ -455,7 +450,7 @@ function parseForEvaluation(raw: string): EvaluationTree {
 export function evaluateRtdbExpression(raw: string, ctx: EvalContext): unknown {
   const fast = tryFastParseRtdbExpression(raw);
   if (fast !== null) return evalFastRtdbExpr(fast.ast, ctx);
-  return parseForEvaluation(raw).eval(ctx);
+  return parseOhmForEvaluation(raw).eval(ctx);
 }
 
 /**
@@ -494,7 +489,7 @@ export function evaluateRtdbRule(rule: RtdbRuleExpression, ctx: EvalContext): un
     parsedRuleAsts.set(rule, { raw, ast: fast.ast });
     return evalFastRtdbExpr(fast.ast, ctx);
   }
-  const tree = parseForEvaluation(raw);
+  const tree = parseOhmForEvaluation(raw);
   parsedRules.set(rule, { raw, tree });
   return tree.eval(ctx);
 }

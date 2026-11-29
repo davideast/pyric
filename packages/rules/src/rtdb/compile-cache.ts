@@ -93,7 +93,9 @@ export function snapshotAndKeyRtdbDoc(document: Record<string, unknown>): RtdbDo
     if (Array.isArray(obj)) {
       if (Object.getPrototypeOf(obj) !== Array.prototype) return FAILED;
       const len = obj.length;
-      if (len > MAX_KEY_BYTES) return FAILED;
+      // Each array slot emits at least 2 bytes (e.g. 'H;', 'N;', 'T;', 'F;', 'U;'),
+      // so reject before allocating `new Array(len)` whenever holes alone exceed budget.
+      if (len * 2 > MAX_KEY_BYTES - size) return FAILED;
       if (!push(`A${len}[`)) return FAILED;
       const copy = new Array<unknown>(len);
       visiting.add(obj);

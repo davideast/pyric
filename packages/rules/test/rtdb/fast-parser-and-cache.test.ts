@@ -395,6 +395,17 @@ describe('compileRtdbRules cross-instance cache soundness', () => {
     const hugeSparse: unknown[] = [];
     hugeSparse.length = 1_000_000_000;
     expect(canonicalRtdbDocCacheKey({ rules: { sparse: { '.indexOn': hugeSparse } } })).toBeNull();
+    let midIndexReads = 0;
+    const midSparseTarget: unknown[] = [];
+    midSparseTarget.length = 300_000;
+    const midSparse = new Proxy(midSparseTarget, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === '0') midIndexReads++;
+        return Object.getOwnPropertyDescriptor(t, prop);
+      },
+    });
+    expect(canonicalRtdbDocCacheKey({ rules: { midSparse: { '.indexOn': midSparse } } })).toBeNull();
+    expect(midIndexReads).toBe(0);
 
     // 5. Throwing [[Get]] trap on an unrelated top-level sibling bypasses cache cleanly.
     const throwSibling = new Proxy(
