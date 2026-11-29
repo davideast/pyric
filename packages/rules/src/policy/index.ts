@@ -4,7 +4,11 @@
 import { EXPRESSION_LIMIT } from '../linter/expression-cost.js';
 import { EvalError, ResourceLimitError } from '../simulator/eval-error.js';
 import { TraceRecorder } from '../simulator/trace-recorder.js';
-import { emitStandaloneModule, type StandaloneModuleResult } from './bounded-module.js';
+import {
+  emitStandaloneModule,
+  type StandaloneModuleOptions,
+  type StandaloneModuleResult,
+} from './bounded-module.js';
 import { checkPolicyIR, type CheckedPolicyIR } from './check.js';
 import {
   buildFailureTrace,
@@ -294,7 +298,8 @@ export function compilePolicy(source: string, { expressionLimit = 8192 } = {}) {
 
   const api = {
     ir: checked,
-    standaloneModule: (): StandaloneModuleResult => emitStandaloneModule(checked),
+    standaloneModule: (options?: StandaloneModuleOptions): StandaloneModuleResult =>
+      emitStandaloneModule(checked, options),
     derive(start: Pick<Transition, 'before' | 'input'>): Record<string, unknown> {
       if (!derivation) throw new Error('This policy has no derive block');
       const ctx = createPolicyContext(expressionLimit, checked.functions);
@@ -531,7 +536,18 @@ export {
   compileStorageProjections, lowerStorage, emitStorageModule, composeStorage,
   type StorageBindings, type StoragePlacement, type StorageTemplate, type StorageLoweringResult,
 } from './storage.js';
-export { compileBoundedModule, emitStandaloneModule, type StandaloneModuleResult } from './bounded-module.js';
+export {
+  compileBoundedModule,
+  emitSharedRuntime,
+  emitSharedRuntimeDeclarations,
+  emitStandaloneDeclarations,
+  emitStandaloneModule,
+  type CompileBoundedModuleOptions,
+  type SharedRuntimeResult,
+  type StandaloneModuleOptions,
+  type StandaloneModuleResult,
+  type TraceMode,
+} from './bounded-module.js';
 export { checkPolicyIR, checkExpressionLimit, type CheckedPolicyIR, type CheckedFunction, type CheckOptions } from './check.js';
 export {
   toDiagnosticJsonValue,

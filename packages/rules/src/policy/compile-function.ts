@@ -2,7 +2,11 @@
 import type { Expression, FunctionDef } from '../grammar/FirestoreAST.js';
 import { EXPRESSION_LIMIT } from '../linter/expression-cost.js';
 import { evaluate, evaluateBinding } from '../simulator/evaluator.js';
-import { emitStandaloneModule, type StandaloneModuleResult } from './bounded-module.js';
+import {
+  emitStandaloneModule,
+  type StandaloneModuleOptions,
+  type StandaloneModuleResult,
+} from './bounded-module.js';
 import { checkPolicyIR, type CheckedPolicyIR } from './check.js';
 import {
   classifyPlacementProblems,
@@ -104,7 +108,8 @@ export function compileFunction(source: string, { expressionLimit = 8192 } = {})
 
   return Object.assign(invoke, {
     ir: checked,
-    standaloneModule: (): StandaloneModuleResult => emitStandaloneModule(checked),
+    standaloneModule: (options?: StandaloneModuleOptions): StandaloneModuleResult =>
+      emitStandaloneModule(checked, options),
     placement,
     firestoreModule,
     rtdbNumericPredicate(bindings: Record<string, NumericSnapshot>) {
