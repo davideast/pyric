@@ -25,9 +25,11 @@ import type {
   RtdbRulesJson,
   RtdbRulesSimulationInput,
 } from '../rtdb/constraints/document.js';
+import { snapshotAndKeyRtdbDoc } from '../rtdb/compile-cache.js';
 import {
   compileRtdbRules,
   compileRtdbRulesShared,
+  compileRtdbRulesSharedSnapshot,
   simulateRtdbRules,
   type CompiledRtdbRules,
 } from '../rtdb/compiled-rules.js';
@@ -374,12 +376,23 @@ function getOrParseCachedRulesText(text: string): TextCacheEntry {
 /** Internal document adapter for already-compiled Firebase rules JSON. */
 class CompiledRtdbRulesDocument implements RtdbRulesDocumentInternal {
   private readonly json: RtdbRulesJson;
+  private readonly cacheKey: string | undefined;
   private readonly textEntry: TextCacheEntry | undefined;
   private compiled: CompiledRtdbRules | undefined;
   private compileError: unknown;
 
   constructor(json: RtdbRulesJson, owned = false, textEntry?: TextCacheEntry) {
-    this.json = owned ? json : cloneRulesJson(json);
+    if (owned) {
+      this.json = json;
+    } else {
+      const snapped = snapshotAndKeyRtdbDoc(json as unknown as Record<string, unknown>);
+      if (snapped !== null) {
+        this.json = snapped.snapshot as unknown as RtdbRulesJson;
+        this.cacheKey = snapped.key;
+      } else {
+        this.json = cloneRulesJson(json);
+      }
+    }
     this.textEntry = textEntry;
   }
 
@@ -395,7 +408,9 @@ class CompiledRtdbRulesDocument implements RtdbRulesDocumentInternal {
       return this.compiled;
     }
     try {
-      this.compiled = compileRtdbRulesShared(this.json);
+      this.compiled = this.cacheKey !== undefined
+        ? compileRtdbRulesSharedSnapshot(this.json as unknown as Record<string, unknown>, this.cacheKey)
+        : compileRtdbRulesShared(this.json);
       if (this.textEntry !== undefined) this.textEntry.compiled = this.compiled;
     } catch (error) {
       // Kept, so a ruleset that does not compile is compiled once, not once per case.

@@ -1,8 +1,8 @@
 import {
-  canonicalRtdbDocCacheKey,
   cloneCompiledRtdbNode,
   getCachedCompiledRtdb,
   setCachedCompiledRtdb,
+  snapshotAndKeyRtdbDoc,
 } from './compile-cache.js';
 import { CHAINED_TERMS_MESSAGE } from './expression-engine.js';
 import { parseExpression } from './grammar/RtdbExprParser.js';
@@ -175,36 +175,58 @@ function validateRulesDocument(rulesJson: unknown): { document: Record<string, u
   return { document, rules: rules as Record<string, unknown> };
 }
 
-/**
- * Compile `rulesJson`, reusing a private bounded LRU entry for identical
- * plain JSON documents. Internal callers that never mutate or expose the
- * returned `RtdbNode` may call this directly to skip defensive tree cloning.
- */
-export function compileRtdbRulesShared(rulesJson: unknown): CompiledRtdbRules {
-  const { document, rules } = validateRulesDocument(rulesJson);
-  const cacheKey = canonicalRtdbDocCacheKey(document);
-  if (cacheKey !== null) {
-    const cached = getCachedCompiledRtdb(cacheKey);
-    if (cached !== undefined) return cached;
-  }
+function compileCachedSnapshot(snapshot: Record<string, unknown>, cacheKey: string): CompiledRtdbRules {
+  const { rules } = validateRulesDocument(snapshot);
+  const cached = getCachedCompiledRtdb(cacheKey);
+  if (cached !== undefined) return cached;
   // Memoize parses strictly within this single compile call (never across calls).
   const parseMemo = new Map<string, FastParseSuccess | null>();
   const compiled = compileNode(rules, '/', [], parseMemo);
-  if (cacheKey !== null) setCachedCompiledRtdb(cacheKey, compiled);
+  setCachedCompiledRtdb(cacheKey, compiled);
   return compiled;
 }
 
-export function compileRtdbRules(rulesJson: unknown): CompiledRtdbRules {
-  const { document, rules } = validateRulesDocument(rulesJson);
-  const cacheKey = canonicalRtdbDocCacheKey(document);
-  if (cacheKey !== null) {
-    const cached = getCachedCompiledRtdb(cacheKey);
-    if (cached !== undefined) return cloneCompiledRtdbNode(cached);
-    const parseMemo = new Map<string, FastParseSuccess | null>();
-    const compiled = compileNode(rules, '/', [], parseMemo);
-    setCachedCompiledRtdb(cacheKey, compiled);
-    return cloneCompiledRtdbNode(compiled);
+/**
+ * Compile an internal, already-detached plain snapshot paired with its
+ * single-pass `snapshotAndKeyRtdbDoc` key. Callers must guarantee `snapshot`
+ * is never mutated or exposed directly.
+ */
+export function compileRtdbRulesSharedSnapshot(
+  snapshot: Record<string, unknown>,
+  cacheKey: string,
+): CompiledRtdbRules {
+  return compileCachedSnapshot(snapshot, cacheKey);
+}
+
+/**
+ * Compile `rulesJson`, reusing a private bounded LRU entry for identical
+ * plain JSON documents. Captures a detached plain snapshot alongside the key
+ * so Proxy TOCTOU mismatches cannot poison the cache. Internal callers that
+ * never mutate or expose the returned `RtdbNode` may call this directly to
+ * skip defensive tree cloning.
+ */
+export function compileRtdbRulesShared(rulesJson: unknown): CompiledRtdbRules {
+  if (!rulesJson || typeof rulesJson !== 'object') {
+    throw new Error('Invalid rules JSON: expected an object');
   }
+  const snapped = snapshotAndKeyRtdbDoc(rulesJson as Record<string, unknown>);
+  if (snapped !== null) {
+    return compileCachedSnapshot(snapped.snapshot, snapped.key);
+  }
+  const { rules } = validateRulesDocument(rulesJson);
+  const parseMemo = new Map<string, FastParseSuccess | null>();
+  return compileNode(rules, '/', [], parseMemo);
+}
+
+export function compileRtdbRules(rulesJson: unknown): CompiledRtdbRules {
+  if (!rulesJson || typeof rulesJson !== 'object') {
+    throw new Error('Invalid rules JSON: expected an object');
+  }
+  const snapped = snapshotAndKeyRtdbDoc(rulesJson as Record<string, unknown>);
+  if (snapped !== null) {
+    return cloneCompiledRtdbNode(compileCachedSnapshot(snapped.snapshot, snapped.key));
+  }
+  const { rules } = validateRulesDocument(rulesJson);
   const parseMemo = new Map<string, FastParseSuccess | null>();
   return compileNode(rules, '/', [], parseMemo);
 }

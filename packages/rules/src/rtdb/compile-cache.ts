@@ -18,13 +18,45 @@ function isPlainObjectProto(proto: unknown): boolean {
   return proto === Object.prototype || proto === null;
 }
 
+const FAILED = Symbol('failed');
+
+/** Paired canonical cache key and detached plain snapshot captured in one pass. */
+export interface RtdbDocCacheSnapshot {
+  readonly key: string;
+  readonly snapshot: Record<string, unknown>;
+}
+
+function matchesDataRead(target: object, key: string | number, expected: unknown): boolean {
+  try {
+    return Object.is((target as Record<string | number, unknown>)[key], expected);
+  } catch {
+    return false;
+  }
+}
+
+function setPlainProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (key in target) {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    target[key] = value;
+  }
+}
+
 /**
- * Lossless, type-tagged, key-order-preserving canonical key for a rules JSON
- * document. Returns null when the document contains cycles, accessor
- * properties (getters/setters), non-plain prototypes, unsupported JS types,
- * or exceeds the key depth/size cap so callers bypass the cache cleanly.
+ * Single-pass lossless, type-tagged, key-order-preserving canonical key AND
+ * detached plain snapshot for a rules JSON document. Compiling `snapshot`
+ * eliminates Proxy TOCTOU mismatches between `getOwnPropertyDescriptor` and
+ * `[[Get]]`. Returns null when the document contains cycles, accessors
+ * (checked without invoking getters), inconsistent Proxy reads, non-plain
+ * prototypes, non-enumerable own properties, extra array properties,
+ * unsupported JS types, or exceeds depth/size caps.
  */
-export function canonicalRtdbDocCacheKey(document: Record<string, unknown>): string | null {
+export function snapshotAndKeyRtdbDoc(document: Record<string, unknown>): RtdbDocCacheSnapshot | null {
   if (!isPlainObjectProto(Object.getPrototypeOf(document))) return null;
   if (!Object.prototype.hasOwnProperty.call(document, 'rules')) return null;
 
@@ -39,29 +71,37 @@ export function canonicalRtdbDocCacheKey(document: Record<string, unknown>): str
     return true;
   };
 
-  const encode = (value: unknown, depth: number): boolean => {
-    if (depth > MAX_KEY_DEPTH) return false;
-    if (value === null) return push('N;');
+  const encode = (value: unknown, depth: number): unknown => {
+    if (depth > MAX_KEY_DEPTH) return FAILED;
+    if (value === null) return push('N;') ? null : FAILED;
     const t = typeof value;
-    if (t === 'boolean') return push(value ? 'T;' : 'F;');
+    if (t === 'boolean') return push(value ? 'T;' : 'F;') ? value : FAILED;
     if (t === 'string') {
       const s = value as string;
-      return push(`S${s.length}:${s};`);
+      return push(`S${s.length}:${s};`) ? s : FAILED;
     }
     if (t === 'number') {
       const n = value as number;
-      return push(Object.is(n, -0) ? 'D-0;' : `D${String(n)};`);
+      return push(Object.is(n, -0) ? 'D-0;' : `D${String(n)};`) ? n : FAILED;
     }
-    if (t === 'undefined') return push('U;');
-    if (t !== 'object') return false;
+    if (t === 'undefined') return push('U;') ? undefined : FAILED;
+    if (t !== 'object') return FAILED;
 
     const obj = value as object;
-    if (visiting.has(obj)) return false;
+    if (visiting.has(obj)) return FAILED;
 
     if (Array.isArray(obj)) {
-      if (Object.getPrototypeOf(obj) !== Array.prototype) return false;
-      const len = obj.length;
-      if (!push(`A${len}[`)) return false;
+      if (Object.getPrototypeOf(obj) !== Array.prototype) return FAILED;
+      const lenDesc = Object.getOwnPropertyDescriptor(obj, 'length');
+      if (lenDesc === undefined || lenDesc.get !== undefined || lenDesc.set !== undefined) return FAILED;
+      const len = lenDesc.value;
+      if (typeof len !== 'number' || !Number.isInteger(len) || len < 0) return FAILED;
+      if (!matchesDataRead(obj, 'length', len)) return FAILED;
+      // Each array slot emits at least 2 bytes (e.g. 'H;', 'N;', 'T;', 'F;', 'U;'),
+      // so reject before allocating `new Array(len)` whenever holes alone exceed budget.
+      if (len * 2 > MAX_KEY_BYTES - size) return FAILED;
+      if (!push(`A${len}[`)) return FAILED;
+      const copy = new Array<unknown>(len);
       visiting.add(obj);
       let enumCount = 0;
       for (let i = 0; i < len; i++) {
@@ -69,51 +109,82 @@ export function canonicalRtdbDocCacheKey(document: Record<string, unknown>): str
         if (desc === undefined) {
           if (!push('H;')) {
             visiting.delete(obj);
-            return false;
+            return FAILED;
           }
           continue;
         }
         if (desc.get !== undefined || desc.set !== undefined || !desc.enumerable) {
           visiting.delete(obj);
-          return false;
+          return FAILED;
+        }
+        if (!matchesDataRead(obj, i, desc.value)) {
+          visiting.delete(obj);
+          return FAILED;
         }
         enumCount++;
-        if (!encode(desc.value, depth + 1)) {
+        const child = encode(desc.value, depth + 1);
+        if (child === FAILED) {
           visiting.delete(obj);
-          return false;
+          return FAILED;
         }
+        copy[i] = child;
       }
       visiting.delete(obj);
       // Reject arrays carrying extra own properties (enumerable or non-enumerable).
-      if (Object.getOwnPropertyNames(obj).length !== enumCount + 1) return false;
-      return push('];');
+      if (Object.getOwnPropertyNames(obj).length !== enumCount + 1) return FAILED;
+      return push('];') ? copy : FAILED;
     }
 
     const proto = Object.getPrototypeOf(obj);
-    if (!isPlainObjectProto(proto)) return false;
+    if (!isPlainObjectProto(proto)) return FAILED;
     const keys = Object.keys(obj);
     // Reject objects with non-enumerable own properties (rules lookups read them directly).
-    if (Object.getOwnPropertyNames(obj).length !== keys.length) return false;
-    if (!push(`${proto === null ? 'P' : 'O'}${keys.length}{`)) return false;
+    if (Object.getOwnPropertyNames(obj).length !== keys.length) return FAILED;
+    if (!push(`${proto === null ? 'P' : 'O'}${keys.length}{`)) return FAILED;
+    const copy: Record<string, unknown> = proto === null ? Object.create(null) : {};
     visiting.add(obj);
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i]!;
       const desc = Object.getOwnPropertyDescriptor(obj, key);
-      if (desc === undefined || desc.get !== undefined || desc.set !== undefined) {
+      if (desc === undefined || desc.get !== undefined || desc.set !== undefined || !desc.enumerable) {
         visiting.delete(obj);
-        return false;
+        return FAILED;
       }
-      if (!push(`K${key.length}:${key}=`) || !encode(desc.value, depth + 1)) {
+      if (!matchesDataRead(obj, key, desc.value)) {
         visiting.delete(obj);
-        return false;
+        return FAILED;
       }
+      if (!push(`K${key.length}:${key}=`)) {
+        visiting.delete(obj);
+        return FAILED;
+      }
+      const child = encode(desc.value, depth + 1);
+      if (child === FAILED) {
+        visiting.delete(obj);
+        return FAILED;
+      }
+      setPlainProperty(copy, key, child);
     }
     visiting.delete(obj);
-    return push('};');
+    return push('};') ? copy : FAILED;
   };
 
-  if (!encode(document, 0)) return null;
-  return parts.join('');
+  const snapshot = encode(document, 0);
+  if (snapshot === FAILED || snapshot === null || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    return null;
+  }
+  return { key: parts.join(''), snapshot: snapshot as Record<string, unknown> };
+}
+
+/**
+ * Lossless, type-tagged, key-order-preserving canonical key for a rules JSON
+ * document. Returns null when the document contains cycles, accessor
+ * properties (getters/setters), inconsistent Proxy reads, non-plain prototypes,
+ * unsupported JS types, or exceeds the key depth/size cap so callers bypass the
+ * cache cleanly.
+ */
+export function canonicalRtdbDocCacheKey(document: Record<string, unknown>): string | null {
+  return snapshotAndKeyRtdbDoc(document)?.key ?? null;
 }
 
 function cloneRuleExpression(rule: RtdbRuleExpression): RtdbRuleExpression {
