@@ -212,24 +212,21 @@ export function emitAuthClaimEq(
           `((${cAbsent} && ${snapAbsent(other)}) || (${cPresent} && ${sc} && ${eq}))`,
           'boolean',
           mergeGuards(claim.guards, other.guards),
-          { pureWhenGuarded: true },
         );
       }
-      return makeTerm(eq, 'boolean', mergeGuards(claim.guards, other.guards, [cPresent, sc]), { pureWhenGuarded: true });
+      return makeTerm(eq, 'boolean', mergeGuards(claim.guards, other.guards, [cPresent, sc]));
     }
     if (isNullableSnap(other)) {
       return makeTerm(
         `((${cAbsent} && ${snapExists(other)}) || (${cPresent} && ${snapAbsent(other)}) || (${cPresent} && ${sc} && ${neq}))`,
         'boolean',
         mergeGuards(claim.guards, other.guards),
-        { pureWhenGuarded: true },
       );
     }
     return makeTerm(
       `((${cAbsent} && ${snapExists(other)}) || (${cPresent} && ${sc} && ${neq}))`,
       'boolean',
       mergeGuards(claim.guards, other.guards),
-      { pureWhenGuarded: true },
     );
   }
   fail('Unsupported RTDB equality between auth.token claim and ' + other.kind);

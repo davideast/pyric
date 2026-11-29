@@ -35,6 +35,12 @@ export interface RtdbAuthUidBinding {
   readonly kind: 'auth.uid';
 }
 
+/**
+ * Flat `auth.token.<claim>` binding (single or dotted path up to 8 segments).
+ * Note: for nested flat claims (`auth.token.a.b`), RTDB reads with missing or non-map
+ * intermediate segments evaluate as `null` (unlike stepping `.token.a.b` off an `auth`
+ * object binding, which enforces `(auth != null)` and `(auth.token.a.b != null)`).
+ */
 export interface RtdbAuthTokenBinding {
   readonly kind: 'auth.token';
   readonly claim: string;

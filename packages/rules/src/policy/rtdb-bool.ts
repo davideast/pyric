@@ -65,6 +65,7 @@ function emitInExpr(
     return ctx.makeTerm(String(pol === 'neg'), 'boolean', mergeGuards(coll.guards, strKey.guards), { pureWhenGuarded: true });
   }
   if (!coll.snapshotNode) return ctx.fail('Unsupported RTDB expression: inExpr requires a map snapshot');
+  if ((coll.pathDepth ?? 0) + 1 > 32) return ctx.fail('RTDB snapshot path exceeds max depth (32)');
   const mapCheck = coll.fallback === 'alwaysMap' ? undefined : snapIsMap(coll);
   const pureIn = coll.fallback === 'alwaysMap';
   if (litKey !== undefined) {
@@ -112,6 +113,7 @@ function emitKeysCheck(
       if (pol === 'pos') return ctx.makeTerm(mapGuard ?? 'true', 'boolean', recv.guards, { pureWhenGuarded: pureAll });
       return ctx.makeTerm('false', 'boolean', recv.guards, { pureWhenGuarded: pureAll });
     }
+    if ((recv.pathDepth ?? 0) + 1 > 32) return ctx.fail('RTDB snapshot path exceeds max depth (32)');
     const check = snapActive(recv, `${recv.snapshotNode}.hasChildren(${JSON.stringify(keys)})`);
     if (pol === 'pos') return ctx.makeTerm(check, 'boolean', recv.guards, { pureWhenGuarded: pureAll });
     const negText = mapGuard ? `(${mapGuard} && !${check})` : `(!${check})`;
@@ -124,6 +126,9 @@ function emitKeysCheck(
     recv.fallback === 'alwaysMap' || recv.fallback === 'absentEmptyMap'
   ) {
     return ctx.fail('Unsupported RTDB keys().hasOnly(): must be an unconditional positive constraint on newData');
+  }
+  if ((recv.pathDepth ?? staticPath.length) + 1 > 32) {
+    return ctx.fail('RTDB snapshot path exceeds max depth (32)');
   }
   ctx.recordClosedSchema(staticPath, keys);
   if (!ctx.allowClosedSchema) {
@@ -224,8 +229,8 @@ function emitEquality(
   knownKinds: KnownKinds,
 ): RtdbTerm {
   const effectivePol = node.op === '==' ? pol : flip(pol);
-  const leftBool = isDefinitelyBoolean(node.left, env);
-  const rightBool = isDefinitelyBoolean(node.right, env);
+  const leftBool = isDefinitelyBoolean(node.left, env, ctx.defBoolCache);
+  const rightBool = isDefinitelyBoolean(node.right, env, ctx.defBoolCache);
   const boolPair = (a: Expression, b: Expression) => {
     const lp = ctx.tryCapture(() => ctx.emitBool(a, 'pos', env, EMPTY_KINDS, false));
     const rp = ctx.tryCapture(() => ctx.emitBool(b, 'pos', env, EMPTY_KINDS, false));
@@ -265,7 +270,17 @@ function emitEquality(
       return `(${snapExists(other)} && (${n}.val() != ${lit}))`;
     };
     if (bNode.type === 'literal' && typeof bNode.value === 'boolean') {
-      return ctx.makeTerm(buildForLit(bNode.value), 'boolean', other.guards, { pureWhenGuarded: true });
+      const totalLit =
+        other.kind === 'authClaim' ||
+        isNullableSnap(other) ||
+        other.fallback === 'absentEmptyMap' ||
+        (other.kind === 'boolean' && Boolean(other.pureWhenGuarded) && Boolean(other.typedLeaf));
+      return ctx.makeTerm(
+        buildForLit(bNode.value),
+        'boolean',
+        other.guards,
+        totalLit ? { pureWhenGuarded: true } : undefined,
+      );
     }
     const bp = withGuards(ctx.emitBool(bNode, 'pos', env, EMPTY_KINDS, false));
     const bn = withGuards(ctx.emitBool(bNode, 'neg', env, EMPTY_KINDS, false));
@@ -318,6 +333,17 @@ function emitEquality(
   if ((lUnsafe && rhs.kind === 'boolean') || (rUnsafe && lhs.kind === 'boolean')) return boolPair(node.left, node.right);
   if (lUnsafe && rhs.kind === 'unknown' && rhs.snapshotNode) return boolOther(node.left, rhs);
   if (rUnsafe && lhs.kind === 'unknown' && lhs.snapshotNode) return boolOther(node.right, lhs);
+  if (lUnsafe || rUnsafe) {
+    const bNode = lUnsafe ? node.left : node.right;
+    const other = lUnsafe ? rhs : lhs;
+    if (
+      other.kind === 'authClaim' || other.kind === 'authUid' ||
+      other.kind === 'authObj' || other.kind === 'emptyMap'
+    ) {
+      return boolOther(bNode, other);
+    }
+    return ctx.fail('Unsupported RTDB equality between boolean and ' + other.kind);
+  }
   if (lhs.kind === 'authUid') return emitAuthUidEq(lhs, rhs, effectivePol, true, ctx.makeTerm, ctx.fail);
   if (rhs.kind === 'authUid') return emitAuthUidEq(rhs, lhs, effectivePol, false, ctx.makeTerm, ctx.fail);
   if (lhs.kind === 'authClaim') return emitAuthClaimEq(lhs, rhs, effectivePol, true, ctx.makeTerm, ctx.fail);
