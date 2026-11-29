@@ -2,6 +2,7 @@
 // Runs identically in browsers, edge workers, Node, and Bun with Rules-v2-faithful values,
 // own-data/prototype hardening, non-absorbable tick limits, and static tree-shakeable exports.
 import { emitSharedRuntimeDeclarations } from './emit-declarations.js';
+import { boundedBoundaryRuntime } from './runtime-boundary.js';
 import { boundedCoreRuntime } from './runtime-core.js';
 import {
   boundedRuntimeClass,
@@ -10,6 +11,7 @@ import {
   boundedSharedExports,
   SHARED_RUNTIME_EXPORTS,
 } from './runtime-facade.js';
+import { boundedFastRuntime } from './runtime-fast.js';
 import { boundedRe2Bridge } from './runtime-re2-bridge.js';
 import { boundedTypesRuntime } from './runtime-types.js';
 
@@ -83,76 +85,7 @@ function isOp(v, t) {
     default: return false;
   }
 }
-// Copy plain input data into the evaluation. Bound work before traversing it.
-function data(st, value, depth = 0) {
-  if (++st.i > 16384 || depth > 32) limit('Input depth or node bound exceeded');
-  if (value === null || typeof value === 'boolean') return value;
-  if (typeof value === 'number') {
-    return Number.isSafeInteger(value) && !Object.is(value, -0) ? BigInt(value) : new FloatVal(value);
-  }
-  if (typeof value === 'bigint') return checkInt64(value);
-  if (typeof value === 'string') return text(value);
-  if (value instanceof Uint8Array) {
-    if (Object.getPrototypeOf(value) !== Uint8Array.prototype) fail('Expected plain bytes data');
-    if (value.length > 65536) limit('Bytes bound exceeded');
-    if (Object.getOwnPropertySymbols(value).length) fail('Expected plain data without symbols');
-    for (const k of Object.getOwnPropertyNames(value)) {
-      const d = Object.getOwnPropertyDescriptor(value, k);
-      if (d && !('value' in d)) fail('Missing own data value');
-    }
-    return new BytesVal(Uint8Array.prototype.slice.call(value));
-  }
-  if (Array.isArray(value)) {
-    if (Object.getPrototypeOf(value) !== Array.prototype) fail('Expected plain list data');
-    list(value);
-    if (Object.getOwnPropertySymbols(value).length) fail('Expected plain data without symbols');
-    for (const k of Object.getOwnPropertyNames(value)) {
-      const d = Object.getOwnPropertyDescriptor(value, k);
-      if (d && !('value' in d)) fail('Missing own data value');
-    }
-    const result = [];
-    for (let i = 0; i < value.length; i++) result.push(data(st, ownData(value, i), depth + 1));
-    return result;
-  }
-  if (!value || typeof value !== 'object') fail('Expected plain data');
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== null && proto !== Object.prototype) fail('Expected plain record data');
-  if (Object.getOwnPropertySymbols(value).length) fail('Expected plain data without symbols');
-  const result = Object.create(null);
-  let count = 0;
-  for (const key of Object.getOwnPropertyNames(value)) {
-    const desc = Object.getOwnPropertyDescriptor(value, key);
-    if (!desc || !('value' in desc)) fail('Missing own data value');
-    if (!desc.enumerable) continue;
-    if (++count > 4096) limit('Record size bound exceeded');
-    checkKey(text(key));
-    Object.defineProperty(result, key, { value: data(st, desc.value, depth + 1), enumerable: true, writable: true, configurable: true });
-  }
-  return result;
-}
-function exportVal(st, value, depth = 0, out = { n: 0 }) {
-  if (++out.n > 16384 || depth > 64) limit('Output depth or node bound exceeded');
-  rtTick(st);
-  if (typeof value === 'bigint') return value >= MIN_SAFE && value <= MAX_SAFE ? Number(value) : value;
-  if (value instanceof FloatVal) return value.v;
-  if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map((v) => exportVal(st, v, depth + 1, out));
-  const proto = Object.getPrototypeOf(value);
-  if (proto === null || proto === Object.prototype) {
-    const copy = {};
-    for (const key of Object.keys(value)) {
-      Object.defineProperty(copy, key, { value: exportVal(st, value[key], depth + 1, out), enumerable: true, writable: true, configurable: true });
-    }
-    return copy;
-  }
-  const tag = value[VAL_TAG];
-  if (tag === 1) return new Uint8Array(value.d);
-  if (tag === 2) return { __type: 'timestamp', seconds: value.s, nanos: value.n };
-  if (tag === 3) return { __type: 'duration', seconds: value.s, nanos: value.n };
-  if (tag === 4) return value.items.map((v) => exportVal(st, v, depth + 1, out));
-  return value;
-}
-function makeList(xs) {
+${boundedBoundaryRuntime}function makeList(xs) {
   for (const x of xs) read(x);
   if (xs.length > 4096) limit('List bound exceeded');
   return xs;
@@ -418,15 +351,15 @@ function binary(st, op, left, right) {
 }
 function neg(x) {
   if (isInt(x)) return checkInt64(-x);
-  if (isFloat(x)) return new FloatVal(-x.v);
+  if (isFloat(x)) return -x;
   if (valTag(x) === 3) return x.negated();
   fail('Unsupported unary minus');
 }
 function absImpl(n) {
-  return isInt(n) ? (n < 0n && n !== INT64_MIN ? -n : n) : isFloat(n) ? new FloatVal(Math.abs(n.v)) : fail('Expected a number');
+  return isInt(n) ? (n < 0n && n !== INT64_MIN ? -n : n) : isFloat(n) ? Math.abs(n) : fail('Expected a number');
 }
 function signImpl(n) {
-  return isInt(n) ? (n < 0n ? -1n : n > 0n ? 1n : 0n) : isFloat(n) ? new FloatVal(Math.sign(n.v)) : fail('Expected a number');
+  return isInt(n) ? (n < 0n ? -1n : n > 0n ? 1n : 0n) : isFloat(n) ? Math.sign(n) : fail('Expected a number');
 }
 function size(x) {
   if (typeof x === 'string') return BigInt(text(x).length);
@@ -493,7 +426,7 @@ function traverse(st, op, xs, pred, bound) {
   let count = 0;
   for (let i = 0; i < xs.length; i++) {
     rtTick(st);
-    const value = ownData(xs, i);
+    const value = xs[i];
     let answer;
     try {
       answer = pred(value);
@@ -501,8 +434,13 @@ function traverse(st, op, xs, pred, bound) {
       if (err instanceof RuleError) answer = err;
       else throw err;
     }
-    if (op === 'any' || op === 'all' || op === 'select' || op === 'count') answer = cap1(bool, answer);
-    if (op === 'flatMap') answer = cap1(list, answer);
+    if (op === 'any' || op === 'all' || op === 'select' || op === 'count') {
+      if (answer !== true && answer !== false && !(answer instanceof RuleError)) answer = new RuleError('Expected a boolean');
+    }
+    if (op === 'flatMap') {
+      if (!Array.isArray(answer)) { if (!(answer instanceof RuleError)) answer = new RuleError('Expected a list'); }
+      else if (answer.length > 4096) limit('List bound exceeded');
+    }
     if (answer instanceof RuleError) {
       firstError ??= answer;
       continue;
@@ -536,8 +474,7 @@ function fold(st, xs, init, step, bound) {
   let acc = read(init);
   for (let i = 0; i < xs.length; i++) {
     rtTick(st);
-    const value = ownData(xs, i);
-    acc = read(step(acc, value));
+    acc = read(step(acc, xs[i]));
   }
   return acc;
 }
@@ -572,7 +509,7 @@ function compactRuntimeSource(src: string): string {
 }
 
 const boundedRuntimeBase =
-  boundedCoreRuntime + boundedTypesRuntime + boundedRe2Bridge + boundedOpsRuntime;
+  boundedCoreRuntime + boundedTypesRuntime + boundedRe2Bridge + boundedOpsRuntime + boundedFastRuntime;
 
 /** Default self-contained hoisted runtime embedded at module scope in emitted ES modules. */
 export const boundedRuntime = compactRuntimeSource(boundedRuntimeBase + boundedRuntimeSelf);

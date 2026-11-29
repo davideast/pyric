@@ -5,13 +5,20 @@ import type { CheckedPolicyIR } from './check.js';
 import type { TraceMode } from './emit-declarations.js';
 import type { IRExpr, IRLetBinding } from './ir.js';
 
+export interface TransitionCostRef {
+  cost: number;
+  nextId: number;
+  maxTemp: number;
+}
+
 export interface TransitionEmitHooks {
-  emitExpr(expr: IRExpr, scope: ReadonlyMap<string, string>, costRef: { cost: number; nextId: number }): string;
+  emitExpr(expr: IRExpr, scope: ReadonlyMap<string, string>, costRef: TransitionCostRef): string;
   emitLets(
     lets: readonly IRLetBinding[],
     scope: Map<string, string>,
-    costRef: { cost: number; nextId: number },
+    costRef: TransitionCostRef,
   ): string[];
+  emitTempDecl?(costRef: TransitionCostRef, indent: string): string | undefined;
   createRuntime(budget: number): string;
   tick(amount: number): string;
   used(): string;
@@ -20,11 +27,10 @@ export interface TransitionEmitHooks {
   exportVal(expr: string): string;
   ruleError(): string;
   limitError(): string;
-  floatVal(): string;
   valTag(): string;
 }
 
-function buildSafeTraceHelper(floatValRef: string, valTagRef: string): string {
+function buildSafeTraceHelper(valTagRef: string): string {
   return (
     `function _trSafe(x, d = 0, st = { n: 0 }) {` +
     ` if (++st.n > 512) return { $truncated: 'max-nodes' };` +
@@ -32,7 +38,6 @@ function buildSafeTraceHelper(floatValRef: string, valTagRef: string): string {
     ` if (typeof x === 'bigint') return x >= -9007199254740991n && x <= 9007199254740991n ? Number(x) : { $int64: String(x) };` +
     ` if (typeof x === 'string') return x.length > 512 ? x.slice(0, 512) + '...(truncated)' : x;` +
     ` if (typeof x === 'number') return Object.is(x, -0) ? { $float: '-0' } : Number.isFinite(x) ? x : { $float: String(x) };` +
-    ` if (x instanceof ${floatValRef}) return _trSafe(x.v, d + 1, st);` +
     ` if (x === null || x === undefined) return null;` +
     ` if (typeof x === 'object') {` +
     ` const t = ${valTagRef}(x);` +
@@ -120,14 +125,14 @@ export function emitTransitionExports(
     ((transition.derivation?.lets.length ?? 0) > 0 ||
       transition.requirements.some((r) => r.lets.length > 0));
   if (hasBindings) {
-    code.push(buildSafeTraceHelper(hooks.floatVal(), hooks.valTag()), BIND_HELPER);
+    code.push(buildSafeTraceHelper(hooks.valTag()), BIND_HELPER);
   }
   if (transition.requirements.length > 0) {
     code.push(...buildFailureHelpers(traceMode, budget, hooks.ruleError(), hooks.limitError()));
   }
 
   if (transition.derivation) {
-    const costRef = { nextId: 0, cost: 1 };
+    const costRef: TransitionCostRef = { nextId: 0, cost: 1, maxTemp: 0 };
     const scope = new Map<string, string>([
       ['before', 'before'],
       ['input', 'input'],
@@ -140,6 +145,8 @@ export function emitTransitionExports(
       }
     }
     lines.push(`  return ${hooks.emitExpr(transition.derivation.expr, scope, costRef)};`);
+    const deriveTemps = hooks.emitTempDecl?.(costRef, '  ');
+    if (deriveTemps) lines.unshift(deriveTemps);
     lines.unshift(`  ${hooks.tick(costRef.cost)};`);
     const paramList = keepTrace ? '$, before, input, traceBindings' : '$, before, input';
     code.push(`function deriveImpl(${paramList}) {\n${lines.join('\n')}\n}`);
@@ -185,7 +192,7 @@ export function emitTransitionExports(
       );
     }
 
-    const costRef = { nextId: 0, cost: 1 };
+    const costRef: TransitionCostRef = { nextId: 0, cost: 1, maxTemp: 0 };
     const scope = new Map<string, string>([
       ['before', 'before'],
       ['after', 'after'],
@@ -205,6 +212,8 @@ export function emitTransitionExports(
       }
     }
     const condCode = hooks.emitExpr(rule.condition, scope, costRef);
+    const ruleTemps = hooks.emitTempDecl?.(costRef, '      ');
+    if (ruleTemps) stmts.unshift(ruleTemps);
     stmts.unshift(`      ${hooks.tick(costRef.cost)};`);
     stmts.push(`      const ok = ${hooks.read(condCode)};`);
 

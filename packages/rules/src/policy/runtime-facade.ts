@@ -2,6 +2,8 @@
 // static tree-shakeable export list for shared policy-runtime.mjs modules.
 // Zero dynamic `Object.keys(operations)` loops, zero rest-array allocs, and
 // direct monomorphic dispatch on hot ops (no indirect polymorphic callback wrappers).
+import { FAST_RUNTIME_EXPORT_ENTRIES } from './runtime-fast.js';
+
 const CATCH_RULE = 'catch(e){if(e instanceof RuleError)return e;throw e;}';
 
 export const boundedRuntimeOps = `function opLogical(d,l,r){if(d instanceof RuleError)return d;try{return logicalImpl(d,l,r);}${CATCH_RULE}}
@@ -19,7 +21,7 @@ function opSlice(s,x,a,b){return capSt3(slice,s,x,a,b);}
 function opInOp(s,c,e){if(c instanceof RuleError)return c;if(e instanceof RuleError)return e;try{return inOp(s,c,e);}${CATCH_RULE}}
 function opIsOp(v,t){if(v instanceof RuleError)return v;if(t instanceof RuleError)return t;return isOp(v,t);}
 function opConv(n,x){return cap2(conv,n,x);}
-function opFlt(n){return n instanceof RuleError?n:new FloatVal(n);}
+function opFlt(n){return n;}
 function opBytes(a){return a instanceof RuleError?a:new BytesVal(new Uint8Array(a));}
 function opSize(x){return cap1(size,x);}
 function opReplaceAt(s,x,i,v){return capSt3(replaceAt,s,x,i,v);}
@@ -81,7 +83,7 @@ export const boundedRuntimeClass = `class Runtime{
   used(){return this.b-this.r;}
   data(v,d=0){return data(this,v,d);}
   read(v){return read(v);}
-  exportVal(v,d=0,s={n:0}){return exportVal(this,v,d,s);}
+  exportVal(v){return exportVal(this,v);}
   fold(x,i,f,b){return opFold(this,x,i,f,b);}
   append(x,y,b){return opAppend(this,x,y,b);}
   logical(d,l,r){return opLogical(d,l,r);}
@@ -130,7 +132,7 @@ export const boundedRuntimeSelf = `class Runtime{
   used(){return this.b-this.r;}
   data(v,d=0){return data(this,v,d);}
   read(v){return read(v);}
-  exportVal(v,d=0,s={n:0}){return exportVal(this,v,d,s);}
+  exportVal(v){return exportVal(this,v);}
   fold(x,i,f,b){try{return fold(this,x,i,f,b);}${CATCH_RULE}}
   append(x,y,b){try{return append(this,x,y,b);}${CATCH_RULE}}
   logical(d,l,r){if(d instanceof RuleError)return d;try{return logicalImpl(d,l,r);}${CATCH_RULE}}
@@ -168,7 +170,7 @@ export const boundedRuntimeSelf = `class Runtime{
     }${CATCH_RULE}
   }
   conv(n,x){return cap2(conv,n,x);}
-  flt(n){return n instanceof RuleError?n:new FloatVal(n);}
+  flt(n){return n;}
   bytes(a){return a instanceof RuleError?a:new BytesVal(new Uint8Array(a));}
   size(x){return cap1(size,x);}
   replaceAt(x,i,v){return capSt3(replaceAt,this,x,i,v);}
@@ -200,7 +202,6 @@ export const SHARED_RUNTIME_EXPORT_ENTRIES: ReadonlyArray<readonly [local: strin
   ['runtime', 'runtime'],
   ['RuleError', 'RuleError'],
   ['ResourceLimitError', 'ResourceLimitError'],
-  ['FloatVal', 'FloatVal'],
   ['BytesVal', 'BytesVal'],
   ['DurationVal', 'DurationVal'],
   ['TimestampVal', 'TimestampVal'],
@@ -261,6 +262,7 @@ export const SHARED_RUNTIME_EXPORT_ENTRIES: ReadonlyArray<readonly [local: strin
   ['opListMethod', 'listMethod'],
   ['opCollHas', 'collHas'],
   ['opSetOp', 'setOp'],
+  ...FAST_RUNTIME_EXPORT_ENTRIES,
 ];
 
 export const SHARED_RUNTIME_EXPORTS: readonly string[] = SHARED_RUNTIME_EXPORT_ENTRIES.map(([, name]) => name);

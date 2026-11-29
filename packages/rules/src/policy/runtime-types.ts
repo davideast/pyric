@@ -20,7 +20,6 @@ const DUR_UNITS = {
 };
 const mapOrder = /*#__PURE__*/ new WeakMap();
 
-class FloatVal { constructor(v) { this.v = v; } }
 class BytesVal {
   constructor(d) { this.d = d; this[VAL_TAG] = 1; }
   size() { return BigInt(this.d.length); }
@@ -132,9 +131,9 @@ class MapDiffVal {
 }
 
 function isInt(x) { return typeof x === 'bigint'; }
-function isFloat(x) { return x instanceof FloatVal; }
-function isNum(x) { return typeof x === 'bigint' || x instanceof FloatVal; }
-function asDouble(x) { return x instanceof FloatVal ? x.v : typeof x === 'bigint' ? Number(x) : undefined; }
+function isFloat(x) { return typeof x === 'number'; }
+function isNum(x) { return typeof x === 'number' || typeof x === 'bigint'; }
+function asDouble(x) { return typeof x === 'number' ? x : typeof x === 'bigint' ? Number(x) : undefined; }
 function isMap(x) {
   if (x === null || typeof x !== 'object' || Array.isArray(x)) return false;
   const proto = Object.getPrototypeOf(x);
@@ -170,11 +169,11 @@ function intOp(op, a, b) {
 }
 function floatOp(op, a, b) {
   switch (op) {
-    case '+': return new FloatVal(a + b);
-    case '-': return new FloatVal(a - b);
-    case '*': return new FloatVal(a * b);
-    case '/': return new FloatVal(a / b);
-    case '%': return new FloatVal(a % b);
+    case '+': return a + b;
+    case '-': return a - b;
+    case '*': return a * b;
+    case '/': return a / b;
+    case '%': return a % b;
     default: fail('Unknown float op');
   }
 }
@@ -205,22 +204,21 @@ function cmpNum(mode, a, b) {
   const ai = typeof a === 'bigint';
   const bi = typeof b === 'bigint';
   if (ai && bi) return a === b;
-  const af = a instanceof FloatVal;
-  const bf = b instanceof FloatVal;
+  const af = typeof a === 'number';
+  const bf = typeof b === 'number';
   if (af && bf) {
-    const av = a.v, bv = b.v;
-    if (mode === 1) return av === bv && Object.is(av, bv);
-    if (mode === 3) return av === bv || (Number.isNaN(av) && Number.isNaN(bv));
-    return av === bv;
+    if (mode === 1) return a === b && Object.is(a, b);
+    if (mode === 3) return a === b || (a !== a && b !== b);
+    return a === b;
   }
   if (mode === 1 || mode === 2) return false;
-  if (mode === 3) return ai ? intIsFloat(a, b.v) : intIsFloat(b, a.v);
-  return (ai ? Number(a) : a.v) === (bi ? Number(b) : b.v);
+  if (mode === 3) return ai ? intIsFloat(a, b) : intIsFloat(b, a);
+  return (ai ? Number(a) : a) === (bi ? Number(b) : b);
 }
 function valsEq(st, a, b, mode) {
   rtTick(st);
-  const aNum = typeof a === 'bigint' || a instanceof FloatVal;
-  const bNum = typeof b === 'bigint' || b instanceof FloatVal;
+  const aNum = typeof a === 'number' || typeof a === 'bigint';
+  const bNum = typeof b === 'number' || typeof b === 'bigint';
   if (aNum || bNum) return aNum && bNum && cmpNum(mode, a, b);
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
   const at = a[VAL_TAG];
@@ -258,7 +256,7 @@ function cmpCodePoints(a, b) {
 function conv(name, x) {
   if (name === 'int') {
     if (isInt(x)) return x;
-    if (isFloat(x)) return saturateInt(x.v, Math.trunc);
+    if (isFloat(x)) return saturateInt(x, Math.trunc);
     if (typeof x === 'string') {
       if (!/^[+-]?\\d+$/.test(x)) fail('Type conversion error');
       return checkInt64(BigInt(x));
@@ -267,11 +265,11 @@ function conv(name, x) {
   }
   if (name === 'float') {
     if (isFloat(x)) return x;
-    if (isInt(x)) return new FloatVal(Number(x));
+    if (isInt(x)) return Number(x);
     if (typeof x === 'string') {
       const t = x.replace(/^[\\x00-\\x20]+|[\\x00-\\x20]+$/g, '');
       if (/^[+-]?(?:NaN|Infinity|(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?[fFdD]?)$/.test(t)) {
-        return new FloatVal(parseFloat(t.replace(/[fFdD]$/, '')));
+        return parseFloat(t.replace(/[fFdD]$/, ''));
       }
       fail('Type conversion error');
     }
@@ -279,7 +277,7 @@ function conv(name, x) {
   }
   if (name === 'string') {
     if (typeof x === 'string') return text(x);
-    if (isFloat(x)) return formatFloat(x.v);
+    if (isFloat(x)) return formatFloat(x);
     if (isInt(x) || typeof x === 'boolean') return String(x);
     if (x === null) return 'null';
     fail('Unsupported string() conversion');
@@ -288,16 +286,16 @@ function conv(name, x) {
 }
 function nsMath(fn, a0, a1, arity) {
   if (!isNum(a0) || (arity > 1 && !isNum(a1))) fail('Expected numeric argument for math.' + fn);
-  if (fn === 'abs') return isInt(a0) ? (a0 < 0n && a0 !== INT64_MIN ? -a0 : a0) : new FloatVal(Math.abs(a0.v));
-  if (fn === 'ceil') return new FloatVal(Math.ceil(asDouble(a0)));
-  if (fn === 'floor') return new FloatVal(Math.floor(asDouble(a0)));
-  if (fn === 'round') return isInt(a0) ? a0 : saturateInt(a0.v, Math.round);
-  if (fn === 'sqrt') return new FloatVal(Math.sqrt(asDouble(a0)));
-  if (fn === 'pow') return new FloatVal(Math.pow(asDouble(a0), asDouble(a1)));
+  if (fn === 'abs') return isInt(a0) ? (a0 < 0n && a0 !== INT64_MIN ? -a0 : a0) : Math.abs(a0);
+  if (fn === 'ceil') return Math.ceil(asDouble(a0));
+  if (fn === 'floor') return Math.floor(asDouble(a0));
+  if (fn === 'round') return isInt(a0) ? a0 : saturateInt(a0, Math.round);
+  if (fn === 'sqrt') return Math.sqrt(asDouble(a0));
+  if (fn === 'pow') return Math.pow(asDouble(a0), asDouble(a1));
   if (fn === 'isNaN') return Number.isNaN(asDouble(a0));
-  if (fn === 'sin') return new FloatVal(Math.sin(asDouble(a0)));
-  if (fn === 'cos') return new FloatVal(Math.cos(asDouble(a0)));
-  if (fn === 'log1p') return new FloatVal(Math.log1p(asDouble(a0)));
+  if (fn === 'sin') return Math.sin(asDouble(a0));
+  if (fn === 'cos') return Math.cos(asDouble(a0));
+  if (fn === 'log1p') return Math.log1p(asDouble(a0));
   fail('Unknown math method ' + fn);
 }
 function nsTimestamp(fn, a0, a1, a2) {
