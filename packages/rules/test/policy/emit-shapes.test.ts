@@ -407,4 +407,113 @@ describe('Compile-time static record shapes and fast boundary codec', () => {
     const rtMod = (await import(pathToFileURL(rtPath).href)) as { fM: unknown };
     expect(Object.isFrozen(rtMod.fM)).toBe(true);
   });
+
+  test('enforces registry key invariants, numeric prototype isolation, and orthogonal hardening', async () => {
+    const base = KEYS_20.slice(0, 19);
+    const reg = new ShapeRegistry();
+    expect(reg.register([...base, 'k'.repeat(4097)])).toBeUndefined();
+    expect(reg.register([...base, '0'])).toBeUndefined();
+    expect(reg.register([...base, base[0]!])).toBeUndefined();
+    expect(reg.size).toBe(0);
+
+    // A 20-key policy containing an array-index key skips static shapes and preserves values.
+    const idxFields = ['a: x.a', '"0": x["0"]', ...Array.from({ length: 18 }, (_, i) => `k${i}: x.k${i}`)];
+    const idxCompiled = compileBoundedModule(
+      `use extension bounded;\nexport function rt(x) { return { ${idxFields.join(', ')} }; }\n`,
+    );
+    expect(idxCompiled.moduleSource).not.toContain('function _S0(');
+    const idxMod = await loadMjs(idxCompiled.moduleSource, 'idx-fallback');
+    const idxIn: Record<string, number> = { a: 101, '0': 202 };
+    for (let i = 0; i < 18; i++) idxIn[`k${i}`] = i;
+    const idxOut = idxMod.rt!(idxIn) as Record<string, number>;
+    expect(idxOut.a).toBe(101);
+    expect(idxOut['0']).toBe(202);
+
+    // Numeric index pollution on Object.prototype and Array.prototype cannot hijack
+    // shape lookup tables (_regSp) or pooled Reflect.construct argument arrays (_sb).
+    const src = `use extension bounded;\nexport function rt(s) { return { ${KEYS_20.map((k) => `${JSON.stringify(k)}: s[${JSON.stringify(k)}]`).join(', ')} }; }\n`;
+    const compiled = compileBoundedModule(src);
+    let zeroSetterFired = false;
+    Object.defineProperty(Object.prototype, '20', { value: [['poison']], configurable: true });
+    Object.defineProperty(Array.prototype, '20', { value: [['poison']], configurable: true });
+    Object.defineProperty(Object.prototype, '0', {
+      set() { zeroSetterFired = true; throw new Error('setter fired'); },
+      configurable: true,
+    });
+    try {
+      const mod = await loadMjs(compiled.moduleSource, 'num-proto-iso');
+      const sample = makeRecordObj({ val: 42 });
+      const out = mod.rt!(sample) as Record<string, unknown>;
+      expect(out.val).toBe(42);
+      expect(zeroSetterFired).toBe(false);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>)['20'];
+      delete (Array.prototype as Record<string, unknown>)['20'];
+      delete (Object.prototype as Record<string, unknown>)['0'];
+    }
+
+    // Forged Uint8Array prototype object fails closed with RuleError instead of TypeError.
+    const echoCompiled = compileBoundedModule('use extension bounded;\nexport function echo(x) { return x; }\n');
+    const echoMod = await loadMjs(echoCompiled.moduleSource, 'forged-bytes');
+    const forgedBytes = Object.create(Uint8Array.prototype);
+    expect(() => echoMod.echo!(forgedBytes)).toThrow(/Expected plain bytes data/);
+
+    // Dynamic enumerable Object.prototype property must never leak on repeated exports.
+    expect(echoMod.echo!({ a: 1, b: 2.5 })).toEqual({ a: 1, b: 2.5 });
+    Object.defineProperty(Object.prototype, 'dynLeak', { value: 99, enumerable: true, configurable: true });
+    try {
+      const res = echoMod.echo!({ a: 1, b: 2.5 }) as Record<string, unknown>;
+      expect(Object.keys(res)).toEqual(['a', 'b']);
+      expect(Object.hasOwn(res, 'dynLeak')).toBe(false);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).dynLeak;
+    }
+
+    // runtimeImport rejects all ASCII control characters.
+    for (const bad of ['./rt\t.mjs', './rt\x1b.mjs', './rt\x7f.mjs']) {
+      expect(() => compileBoundedModule('use extension bounded;\nexport function f() { return 1; }\n', {
+        runtimeImport: bad,
+      })).toThrow(/Invalid runtimeImport/);
+    }
+
+    // Shared runtime: RE2 pure annotations, MapDiffVal declarations, out.n on throw, inherited VAL_TAG.
+    const rt = emitSharedRuntime();
+    for (const needle of [
+      'RE2_GEN_CATS = /*#__PURE__*/ new Set',
+      'RE2_SHORT_CATS = /*#__PURE__*/ new Set',
+      'RE2_ORBIT_MAP = /*#__PURE__*/ (() =>',
+      're2PairCache = /*#__PURE__*/ new Map',
+    ]) {
+      expect(rt.moduleSource).toContain(needle);
+    }
+    expect(rt.declarationSource).toContain('addedKeys(st: PolicyBudget): SetVal;');
+    expect(rt.declarationSource).toContain('unchangedKeys(st: PolicyBudget): SetVal;');
+    const rtMod = await loadMjs(rt.moduleSource, 'rt-hardening');
+    const st = rtMod.createBudget!(100);
+    const counter = { n: 16383 };
+    expect(() => rtMod.exportVal!(st, { a: 1n, b: 2n }, 0, counter)).toThrow(/Output depth or node bound/);
+    expect(counter.n).toBe(16385);
+    const BytesCtor = rtMod.BytesVal as unknown as new (d: Uint8Array) => object;
+    const realBytes = new BytesCtor(new Uint8Array([1]));
+    const inheritedTag = Object.create(realBytes);
+    expect(rtMod.valTag!(inheritedTag)).toBe(0);
+    expect(rtMod.eq!(rtMod.createBudget!(100), inheritedTag, realBytes)).toBe(false);
+
+    // Transition trace bindings place value before span.
+    const trCompiled = compilePolicy(`
+      transition Order {
+        require positive {
+          let x = after.n;
+          return x > 0;
+        }
+      }
+    `).standaloneModule();
+    const trMod = await loadMjs(trCompiled.moduleSource, 'tr-bind-order');
+    const verdict = trMod.judge!({ before: {}, after: { n: -1 } }) as {
+      ok: boolean;
+      trace: { bindings: Array<Record<string, unknown>> };
+    };
+    expect(verdict.ok).toBe(false);
+    expect(Object.keys(verdict.trace.bindings[0]!)).toEqual(['name', 'scope', 'value', 'span']);
+  });
 });

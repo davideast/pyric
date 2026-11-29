@@ -55,8 +55,8 @@ function buildSafeTraceHelper(valTagRef: string): string {
 const BIND_HELPER =
   `function _trBind(out, name, scope, v, line, col) {` +
   ` const rec = { name, scope };` +
-  ` if (line !== undefined) rec.span = { line, col, location: line + ':' + col };` +
   ` if (v instanceof Error) rec.error = v.message; else rec.value = _trSafe(v);` +
+  ` if (line !== undefined) rec.span = { line, col, location: line + ':' + col };` +
   ` out.push(rec); }`;
 
 function buildFailureHelpers(

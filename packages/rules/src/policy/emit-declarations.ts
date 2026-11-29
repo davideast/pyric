@@ -148,7 +148,7 @@ const RUNTIME_CUSTOM_DECLS: Readonly<Record<string, string>> = {
   DurationVal: 'export declare class DurationVal { s: number; n: number; constructor(sec: number, nanos: number); equals(other: unknown): boolean; cmp(other: DurationVal): number; negated(): DurationVal; }',
   TimestampVal: 'export declare class TimestampVal { s: number; n: number; constructor(sec: number, nanos: number); toMillis(): number; equals(other: unknown): boolean; cmp(other: TimestampVal): number; }',
   SetVal: 'export declare class SetVal { items: unknown[]; constructor(st: PolicyBudget, items: Iterable<unknown>); equals(st: PolicyBudget, other: unknown): boolean; has(st: PolicyBudget, el: unknown): boolean; }',
-  MapDiffVal: 'export declare class MapDiffVal { before: Record<string, unknown>; after: Record<string, unknown>; constructor(before: Record<string, unknown>, after: Record<string, unknown>); }',
+  MapDiffVal: 'export declare class MapDiffVal { before: Record<string, unknown>; after: Record<string, unknown>; constructor(before: Record<string, unknown>, after: Record<string, unknown>); addedKeys(st: PolicyBudget): SetVal; removedKeys(st: PolicyBudget): SetVal; changedKeys(st: PolicyBudget): SetVal; affectedKeys(st: PolicyBudget): SetVal; unchangedKeys(st: PolicyBudget): SetVal; }',
   valTag: 'export declare function valTag(value: unknown): number;',
 };
 

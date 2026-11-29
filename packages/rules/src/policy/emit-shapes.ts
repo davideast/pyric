@@ -6,7 +6,7 @@
 // CreateDataPropertyOrThrow so exports stay immune to frozen or setter-polluted
 // Object.prototype) with zero eval/new Function.
 import type { CheckedPolicyIR } from './check.js';
-import { canEmitStaticRecord, isForbiddenKey, staticMapKey } from './emit-analyze.js';
+import { canEmitStaticRecord, isArrayIndexKey, isForbiddenKey, staticMapKey } from './emit-analyze.js';
 import { walkIR, type IRExpr } from './ir.js';
 
 const IDENT_KEY_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -32,8 +32,12 @@ export class ShapeRegistry {
     const existing = this.byKey.get(sig);
     if (existing !== undefined) return existing;
     if (this.list.length >= MAX_SHAPES) return undefined;
+    const seen = new Set<string>();
     for (const k of keys) {
-      if (isForbiddenKey(k)) return undefined;
+      if (k.length > 4096 || isForbiddenKey(k) || isArrayIndexKey(k) || seen.has(k)) {
+        return undefined;
+      }
+      seen.add(k);
     }
     const id = this.list.length;
     this.byKey.set(sig, id);

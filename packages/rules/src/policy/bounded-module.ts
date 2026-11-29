@@ -71,7 +71,7 @@ function validateOptions(options?: StandaloneModuleOptions): {
     if (
       typeof options.runtimeImport !== 'string' ||
       options.runtimeImport.trim().length === 0 ||
-      /[\0\r\n]/.test(options.runtimeImport)
+      /[\x00-\x1f\x7f]/.test(options.runtimeImport)
     ) {
       reject('Invalid runtimeImport module specifier');
     }

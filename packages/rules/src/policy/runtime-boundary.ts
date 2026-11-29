@@ -12,14 +12,15 @@ const _BI = /*#__PURE__*/ Array.from({length:529},(_,i)=>BigInt(i-16));
 const _OP=Object.prototype,_ho=Object.hasOwn,_gpd=Object.getOwnPropertyDescriptor,_gpn=Object.getOwnPropertyNames,_gps=Object.getOwnPropertySymbols,_gpo=Object.getPrototypeOf,_dp=Object.defineProperty,_ie=Object.isExtensible,_rc=Reflect.construct;
 const _MV='Missing own data value',_NS='Expected plain data without symbols';
 const _DEF={__proto__:null,value:undefined,enumerable:true,writable:true,configurable:true};
-const _sb=[];
+const _sb = /*#__PURE__*/ Object.create(null);
+function _def(o,k,v){_DEF.value=v;try{_dp(o,k,_DEF);}finally{_DEF.value=undefined;}}
 function _nd(x){return !x||('writable' in _OP?!_ho(x,'value'):x.writable===undefined);}
 function _mkArg(n){const a=[];_DEF.value=null;try{for(let j=0;j<n;j++)_dp(a,j,_DEF);}finally{_DEF.value=undefined;}return a;}
 function _mkSp(ef){const p=Object.create(null);_dp(p,_EXP,{__proto__:null,value:ef});return Object.freeze(p);}
-function _regSp(ctors){const m=[];for(let i=0;i<ctors.length;i++){const c=ctors[i],ks=Object.keys(new c()),l=ks.length;(m[l]||(m[l]=[])).push([ks,c]);}return m;}
+function _regSp(ctors){const m=Object.create(null);for(let i=0;i<ctors.length;i++){const c=ctors[i],ks=Object.keys(new c()),l=ks.length,b=m[l]||(m[l]=[]);_def(b,b.length,[ks,c]);}return m;}
 const _MP = /*#__PURE__*/ _mkSp(_expMap);
 const _M = /*#__PURE__*/ (()=>{function _M(){}_M.prototype=_MP;return Object.freeze(_M);})();
-let _modSp, _taLen, _lf = false, _lh = 0, _on = 0;
+let _modSp, _taLen, _fc = 0, _lf = false, _lh = 0, _on = 0;
 function _inLim(){limit('Input depth or node bound exceeded');}
 function _num(v){
 if((v|0)===v)return v===0?(1/v>0?0n:v):v>=-16&&v<=512?_BI[v+16]:BigInt(v);
@@ -30,7 +31,7 @@ return t==='number'?_num(v):v===null||t==='boolean'?v:t==='string'?text(v):t==='
 }
 function _tryCache(st,v,p,nl,r,sn,h){
 if(!_ie(v)&&_gpo(v)===p&&_gpn(v).length===nl&&_gps(v).length===0){
-_frozenData.set(v,{v:r,n:st.i-sn,h});return true;
+_frozenData.set(v,{v:r,n:st.i-sn,h});_fc=1;return true;
 }
 return false;
 }
@@ -53,23 +54,26 @@ if(v===null||t!=='object'){
 if(++st.i>16384||d>32)_inLim();
 _lf=true;_lh=0;return _prim(v,t);
 }
+if(_fc){
 const c=_frozenData.get(v);
 if(c!==undefined&&!_ie(v)){
 if(st.i+c.n>16384||d+c.h>32)_inLim();
 st.i+=c.n;_lf=true;_lh=c.h;return c.v;
 }
+}
 const sn=st.i;
 if(++st.i>16384||d>32)_inLim();
 const p=_gpo(v);
-if(v instanceof Uint8Array){
+if(p!==_OP&&p!==null&&v instanceof Uint8Array){
 if(p!==Uint8Array.prototype)fail('Expected plain bytes data');
-const len=(_taLen||(_taLen=_gpd(_gpo(Uint8Array.prototype),'byteLength').get)).call(v);
+let len;
+try{len=(_taLen||(_taLen=_gpd(_gpo(Uint8Array.prototype),'byteLength').get)).call(v);}catch{fail('Expected plain bytes data');}
 if(len>65536)limit('Bytes bound exceeded');
 if(_gps(v).length)fail(_NS);
 const ns=_gpn(v);
 for(let i=0;i<ns.length;i++){const x=_gpd(v,ns[i]);if(x&&_nd(x))fail(_MV);}
 const cp=new Uint8Array(len);
-Uint8Array.prototype.set.call(cp,v);
+try{Uint8Array.prototype.set.call(cp,v);}catch{fail('Expected plain bytes data');}
 _lf=false;_lh=0;return new BytesVal(cp);
 }
 if(Array.isArray(v)){
@@ -133,7 +137,7 @@ if(!_lf)af=false;if(_lh>mh)mh=_lh;
 if(r===undefined)r=_rc(hit[1],a);
 }finally{
 for(let j=0;j<i;j++)a[j]=null;
-if(pl.length<32)pl.push(a);
+if(pl.length<32)_def(pl,pl.length,a);
 }
 const h=mh+1;_lf=af&&_tryCache(st,v,p,nl,r,sn,h);_lh=h;return r;
 }
@@ -159,10 +163,7 @@ if(!_lf)af=false;if(_lh>mh)mh=_lh;
 }
 const h=mh+1;_lf=af&&_tryCache(st,v,p,nl,r,sn,h);_lh=h;return r;
 }
-function _setOut(out,k,ev){
-if(k in _OP){_DEF.value=ev;try{_dp(out,k,_DEF);}finally{_DEF.value=undefined;}}
-else out[k]=ev;
-}
+function _setOut(out,k,ev){if(k in _OP)_def(out,k,ev);else out[k]=ev;}
 function _expMap(st,v,d){
 const out={},nd=d+1;
 if(v[_EXP]!==undefined||_gpo(v)===null){for(const k in v)_setOut(out,k,_exp(st,v[k],nd));return out;}
@@ -188,8 +189,7 @@ if(tag===4){const xs=v.items,o=new Array(xs.length);for(let i=0;i<xs.length;i++)
 return isMap(v)?_expMap(st,v,d):v;
 }
 function exportVal(st,v,d=0,out){
-if(out===undefined){_on=0;return _exp(st,v,d);}
-const prev=_on;_on=out.n;
-try{return _exp(st,v,d);}finally{out.n=_on;_on=prev;}
+const prev=_on;_on=out===undefined?0:out.n;
+try{return _exp(st,v,d);}finally{if(out!==undefined)out.n=_on;_on=prev;}
 }
 `;

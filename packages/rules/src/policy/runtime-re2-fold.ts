@@ -1,12 +1,12 @@
 // Embedded Unicode simple case-folding orbits and RE2 general category tables
 // for standalone zero-dependency ES module RE2 matching (pure 7-bit ASCII).
-export const boundedRe2FoldRuntime = `  const RE2_GEN_CATS = new Set([
+export const boundedRe2FoldRuntime = `  const RE2_GEN_CATS = /*#__PURE__*/ new Set([
     'C','Cc','Cf','Co','Cs','L','Ll','Lm','Lo','Lt','Lu','M','Mc','Me','Mn',
     'N','Nd','Nl','No','P','Pc','Pd','Pe','Pf','Pi','Po','Ps','S','Sc','Sk',
     'Sm','So','Z','Zl','Zp','Zs','Any',
   ]);
-  const RE2_SHORT_CATS = new Set(['C','L','M','N','P','S','Z']);
-  const RE2_ORBIT_MAP = (() => {
+  const RE2_SHORT_CATS = /*#__PURE__*/ new Set(['C','L','M','N','P','S','Z']);
+  const RE2_ORBIT_MAP = /*#__PURE__*/ (() => {
     const groups = [
       [0x004b,0x006b,0x212a],[0x0053,0x0073,0x017f],[0x00b5,0x039c,0x03bc],
       [0x00c5,0x00e5,0x212b],[0x01c4,0x01c5,0x01c6],[0x01c7,0x01c8,0x01c9],
@@ -30,7 +30,7 @@ export const boundedRe2FoldRuntime = `  const RE2_GEN_CATS = new Set([
     }
     return map;
   })();
-  const re2PairCache = new Map();
+  const re2PairCache = /*#__PURE__*/ new Map();
   const re2CacheSet = (k, v) => { if (re2PairCache.size >= 4096) re2PairCache.clear(); re2PairCache.set(k, v); };
   function re2Orbit(ch) {
     const special = RE2_ORBIT_MAP.get(ch);
