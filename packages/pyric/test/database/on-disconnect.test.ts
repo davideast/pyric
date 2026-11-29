@@ -15,8 +15,12 @@ import {
   onChildRemoved,
   onDisconnect,
   onValue,
+  orderByValue,
+  query,
   ref,
   set,
+  startAt,
+  update,
   serverTimestamp,
   increment,
   sandbox as rtdbSandbox,
@@ -555,5 +559,28 @@ describe('onDisconnect app ownership', () => {
     goOnline(db);
     stopAdded();
     expect(addedKeys).toEqual(['rooms', 'counters', 'users']);
+  });
+
+  it('emits child_changed on reconnect when queued onDisconnect ops remove and recreate the same child key', async () => {
+    const sandbox = initializeSandbox();
+    const db = getDatabase(sandbox);
+    rtdbSandbox.setDefaultPolicy(db, 'allow');
+
+    const changed: Array<{ key: string | null; val: unknown }> = [];
+    const stop = onChildChanged(
+      query(ref(db), orderByValue(), startAt('b')),
+      (snap) => {
+        changed.push({ key: snap.key, val: snap.val() });
+      },
+    );
+    await onDisconnect(ref(db, 'users/u1')).remove();
+    await update(ref(db, 'users/u1'), { b: 'x', a: 1 });
+    await onDisconnect(ref(db, 'users/u2/name')).update({ c: 'y' });
+
+    goOffline(db);
+    goOnline(db);
+    stop();
+
+    expect(changed).toEqual([{ key: 'users', val: { u2: { name: { c: 'y' } } } }]);
   });
 });

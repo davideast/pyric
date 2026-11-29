@@ -133,6 +133,11 @@ export default scenario(async (app) => {
     expectOk(client, 'database.set', null);
     expectOk(client, 'database.get', 'from admin');
     expectOk(client, 'database.connected', true);
+    expectOk(client, 'database.reconnectAfterOnDisconnectRemoveTxn', {
+      committed: true,
+      value: 1,
+      sawStaleValue: false,
+    });
     expectOk(client, 'firestore.setDoc', null);
     expectOk(client, 'firestore.getDoc', { from: 'admin' });
   });

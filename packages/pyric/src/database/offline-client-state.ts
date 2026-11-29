@@ -109,7 +109,7 @@ export function setClientOffline(target: Target, offline: boolean): void {
   }
 
   for (const childListener of [...state.childListeners]) {
-    if (!childListener.deferredFromServer) {
+    if (!state.childListeners.has(childListener)) {
       continue;
     }
     childListener.deferredFromServer = false;

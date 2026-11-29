@@ -252,4 +252,62 @@ describe('Cross-plane RTDB transactions and update/onDisconnect validation', () 
       await cleanup();
     }
   });
+
+  it('invalidates the served server mirror across goOffline so runTransaction after onDisconnectRemove reads null', async () => {
+    const { served, servedDb, ipDb, cleanup } = await setupPlanes({ jsonWire: true });
+    try {
+      const ipItem = ip.ref(ipDb, 'items/a');
+      const servedItem = served.ref(servedDb, 'items/a');
+
+      await ip.set(ipItem, 53);
+      await served.set(servedItem, 53);
+      await ip.onDisconnect(ipItem).remove();
+      await served.onDisconnect(servedItem).remove();
+
+      ip.goOffline(ipDb);
+      served.goOffline(servedDb);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      ip.goOnline(ipDb);
+      served.goOnline(servedDb);
+
+      const ipSeen: unknown[] = [];
+      let ipContended = false;
+      const ipRes = await ip.runTransaction(
+        ipItem,
+        (current) => {
+          ipSeen.push(current);
+          if (!ipContended && current !== null) {
+            ipContended = true;
+            void ip.set(ipItem, 100).catch(() => undefined);
+          }
+          return typeof current === 'number' ? current + 1 : 1;
+        },
+        { applyLocally: false },
+      );
+
+      const servedSeen: unknown[] = [];
+      let servedContended = false;
+      const servedRes = await served.runTransaction(
+        servedItem,
+        (current) => {
+          servedSeen.push(current);
+          if (!servedContended && current !== null) {
+            servedContended = true;
+            void served.set(servedItem, 100).catch(() => undefined);
+          }
+          return typeof current === 'number' ? current + 1 : 1;
+        },
+        { applyLocally: false },
+      );
+
+      expect(ipRes.committed).toBe(true);
+      expect(ipRes.snapshot.val()).toBe(1);
+      expect(servedRes.committed).toBe(true);
+      expect(servedRes.snapshot.val()).toBe(1);
+      expect(ipSeen.every((value) => value === null)).toBe(true);
+      expect(servedSeen.every((value) => value === null)).toBe(true);
+    } finally {
+      await cleanup();
+    }
+  });
 });
