@@ -5,6 +5,8 @@ import {
   matchRtdbExpression,
 } from '../expression-engine.js';
 import type { RuleLint } from '../types.js';
+import { lintFastRtdbExpr } from './fast-checks.js';
+import { tryFastParseRtdbExpression } from './fast-parser.js';
 import { RtdbRuleRuntimeError, evaluateRtdbExpression, type EvalContext } from './simulator.js';
 
 interface LintContext {
@@ -111,7 +113,7 @@ function getLinterSemantics(): Semantics {
     },
 
     CallExpr_memberAccess(receiver, _dot, _memberName) {
-      // Skip _memberName — it is a property name, not a root identifier.
+      // Skip _memberName -- it is a property name, not a root identifier.
       (receiver as any).lint(this.args.ctx);
     },
 
@@ -230,6 +232,9 @@ export function lintExpression(
   raw: string,
   context: 'read' | 'write' | 'validate' = 'read',
 ): RuleLint[] {
+  const fast = tryFastParseRtdbExpression(raw);
+  if (fast !== null) return lintFastRtdbExpr(fast.ast, context, fast.source);
+
   const matched = matchRtdbExpression(raw);
   if (!matched.ok) return [];
   const { match } = matched;

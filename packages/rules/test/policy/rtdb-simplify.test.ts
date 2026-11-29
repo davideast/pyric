@@ -1,0 +1,202 @@
+import { describe, expect, test } from 'bun:test';
+import { compilePolicy } from '../../src/policy/index.js';
+import { bindRealtime } from '../../src/policy/placement.js';
+import { simplifyRtdbPredicate } from '../../src/policy/rtdb-simplify.js';
+import { DataSnapshot, RtdbRuleRuntimeError, evaluateRtdbExpression } from '../../src/rtdb/grammar/simulator.js';
+import { validateExpression } from '../../src/rtdb/grammar/validator.js';
+
+type Outcome = { ok: true; value: unknown } | { ok: false; error: string };
+
+function runExpr(raw: string, dataVal: unknown, newDataVal: unknown, path = '/items/x'): Outcome {
+  try {
+    const value = evaluateRtdbExpression(raw, {
+      auth: { uid: 'u1' },
+      data: new DataSnapshot(dataVal, path, { items: { x: dataVal } }),
+      newData: new DataSnapshot(newDataVal, path, { items: { x: newDataVal } }),
+      root: new DataSnapshot({ items: { x: dataVal } }, '/'),
+      now: 1700000000000,
+      pathVariableBindings: {},
+    });
+    return { ok: true, value };
+  } catch (err) {
+    if (err instanceof RtdbRuleRuntimeError) return { ok: false, error: err.message };
+    throw err;
+  }
+}
+
+const PROBE_VALUES: readonly unknown[] = [
+  null,
+  0,
+  1,
+  -1,
+  1.5,
+  '',
+  '0',
+  '1',
+  'true',
+  'alpha',
+  'beta',
+  true,
+  false,
+  {},
+  { nested: 1 },
+  { '.value': 0, '.priority': 1 },
+  { '.value': 'alpha', '.priority': 2 },
+  { '.priority': 3 },
+  [1],
+];
+
+describe('simplifyRtdbPredicate', () => {
+  test('deduplicates repeated type guards and flattens associative parentheses', () => {
+    const raw =
+      '((!newData.exists()) || ((newData.child("x").isNumber() && (newData.child("x").isNumber() && (newData.child("x").val() >= (-40)))) && (newData.child("x").isNumber() && (newData.child("x").val() <= 400))))';
+    const simplified = simplifyRtdbPredicate(raw);
+    expect(simplified).toBe(
+      "!newData.exists() || newData.child('x').isNumber() && newData.child('x').val() >= -40 && newData.child('x').val() <= 400",
+    );
+    expect(simplifyRtdbPredicate(simplified)).toBe(simplified);
+    expect(validateExpression(simplified, 'validate')).toEqual([]);
+  });
+
+  test('prunes contradictory ordering branches and redundant scalarGuard when type is already proven', () => {
+    const ordering =
+      '((!data.exists()) || ((data.child("n").isNumber() && newData.child("n").isNumber()) && ((data.child("n").isNumber() && newData.child("n").isNumber() && (data.child("n").val() < newData.child("n").val())) || (data.child("n").isString() && newData.child("n").isString() && (data.child("n").val() < newData.child("n").val())))))';
+    const simplifiedOrd = simplifyRtdbPredicate(ordering);
+    expect(simplifiedOrd).toBe(
+      "!data.exists() || data.child('n').isNumber() && newData.child('n').isNumber() && data.child('n').val() < newData.child('n').val()",
+    );
+
+    const typedScalar =
+      "newData.child('n').isNumber() && (newData.child('n').isNumber() || newData.child('n').isString() || newData.child('n').isBoolean()) && newData.child('n').val() > 0";
+    expect(simplifyRtdbPredicate(typedScalar)).toBe(
+      "newData.child('n').isNumber() && newData.child('n').val() > 0",
+    );
+  });
+
+  test('preserves string literals that look like guards or operators (no regex rewriting)', () => {
+    const raw =
+      '(newData.child("msg").isString() && (newData.child("msg").val() == "a.isNumber() && a.isNumber() || (b)"))';
+    const simplified = simplifyRtdbPredicate(raw);
+    expect(simplified).toContain("a.isNumber() && a.isNumber() || (b)");
+    expect(runExpr(simplified, null, { msg: 'a.isNumber() && a.isNumber() || (b)' })).toEqual({ ok: true, value: true });
+    expect(runExpr(simplified, null, { msg: 'other' })).toEqual({ ok: true, value: false });
+  });
+
+  test('never drops throwing errors or non-absorbing guards in && and ||', () => {
+    const cases = [
+      "root.parent().exists() && false",
+      "root.parent().exists() || true",
+      "data.parent().child('x').isNumber() && data.parent().child('x').isNumber()",
+      "(data.child('a').val() > 0 && newData.child('b').val() == 1) || (data.child('c').val() > 0 && newData.child('b').val() == 1)",
+      "!(newData.child('x').isNumber() && newData.child('x').val() == 0)",
+      "(newData.child('x').isNumber() || newData.child('x').isString() || newData.child('x').isBoolean()) && (data.child('x').isNumber() || data.child('x').isString() || data.child('x').isBoolean()) && newData.child('x').val() != data.child('x').val()",
+      "newData.child('x').isNumber() && newData.child('x').val() == 0 && newData.child('x').val() < 5",
+      "((newData.child('x').isNumber() && newData.child('x').val() > 1) || (newData.child('x').isNumber() && newData.child('x').val() < -1))",
+    ];
+
+    for (const raw of cases) {
+      const simplified = simplifyRtdbPredicate(raw);
+      expect(simplifyRtdbPredicate(simplified), `idempotent: ${raw}`).toBe(simplified);
+      // At root path '/', data.parent() throws just like root.parent().
+      for (const path of ['/', '/items/x']) {
+        for (const v of [null, 0, 'str', { k: 1 }, 2, -2]) {
+          const orig = runExpr(raw, { x: v, a: v, c: v }, { x: v, b: 1 }, path);
+          const simp = runExpr(simplified, { x: v, a: v, c: v }, { x: v, b: 1 }, path);
+          expect(simp.ok, `${raw} @ ${path} v=${JSON.stringify(v)}`).toBe(orig.ok);
+          if (orig.ok && simp.ok) {
+            expect(simp.value, `${raw} @ ${path} v=${JSON.stringify(v)}`).toBe(orig.value);
+          }
+        }
+      }
+    }
+
+    // `!=` must keep scalar guards on BOTH sides (never drop B's guard).
+    const neq =
+      "(newData.child('x').isNumber() || newData.child('x').isString() || newData.child('x').isBoolean()) && (data.child('x').isNumber() || data.child('x').isString() || data.child('x').isBoolean()) && newData.child('x').val() != data.child('x').val()";
+    const simpNeq = simplifyRtdbPredicate(neq);
+    expect(runExpr(simpNeq, { x: { nested: 1 } }, { x: 1 })).toEqual({ ok: true, value: false });
+    expect(runExpr(simpNeq, {}, { x: 1 })).toEqual({ ok: true, value: false });
+
+    // First .parent() guard must survive, second identical copy is deduplicated.
+    expect(
+      simplifyRtdbPredicate("data.parent().child('x').isNumber() && data.parent().child('x').isNumber()"),
+    ).toBe("data.parent().child('x').isNumber()");
+  });
+
+  test('preserves exact verdict across all probe value pairs for scalarGuard == and literal ==', () => {
+    const exprs = [
+      "(newData.child('a').isNumber() || newData.child('a').isString() || newData.child('a').isBoolean()) && (data.child('a').isNumber() || data.child('a').isString() || data.child('a').isBoolean()) && newData.child('a').val() == data.child('a').val()",
+      "(newData.child('a').isNumber() || newData.child('a').isString() || newData.child('a').isBoolean()) && (data.child('a').isNumber() || data.child('a').isString() || data.child('a').isBoolean()) && newData.child('a').val() != data.child('a').val()",
+      "newData.child('a').isNumber() && newData.child('a').val() == 0",
+      "newData.child('a').isString() && newData.child('a').val() == 'alpha'",
+      "newData.child('a').isBoolean() && newData.child('a').val() == true",
+      "(!data.exists() && newData.child('a').isString() && newData.child('a').val() == 'alpha' && newData.child('b').isNumber() && newData.child('b').val() == 0) || (data.exists() && data.child('a').isString() && data.child('a').val() == 'alpha' && newData.child('b').isNumber() && newData.child('b').val() == 0)",
+    ];
+
+    for (const raw of exprs) {
+      const simplified = simplifyRtdbPredicate(raw);
+      expect(validateExpression(simplified, 'validate')).toEqual([]);
+      for (const dv of PROBE_VALUES) {
+        const dataObj = dv === null ? null : { a: dv, b: 0 };
+        for (const nv of PROBE_VALUES) {
+          const newObj = nv === null ? null : { a: nv, b: 0 };
+          expect(runExpr(simplified, dataObj, newObj), `${raw} dv=${JSON.stringify(dv)} nv=${JSON.stringify(nv)}`).toEqual(
+            runExpr(raw, dataObj, newObj),
+          );
+        }
+      }
+    }
+  });
+
+  test('integrates cleanly with compilePolicy().rtdb() and bindRealtime().verify()', () => {
+    const source = `
+      transition updateItem {
+        require range { return after.score is number && after.score >= 0 && after.score <= 100; }
+        require status { return after.status == 'open' || after.status == 'closed'; }
+      }
+    `;
+    const compiled = compilePolicy(source);
+    const rows = compiled.rtdb({ before: 'data', after: 'newData' }, 'mixed');
+    const rangePred = rows.find((r) => r.requirement === 'range')?.predicate;
+    const statusPred = rows.find((r) => r.requirement === 'status')?.predicate;
+    expect(rangePred).toBe(
+      "(newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 100)",
+    );
+    expect(statusPred).toBe(
+      "(newData.child('status').val() == 'open' || newData.child('status').val() == 'closed')",
+    );
+    const binding = bindRealtime({ path: '/items/$id', bindings: { before: 'data', after: 'newData' } }, rows);
+    // Unparenthesized interpolation must preserve both precedence (||) and conjunctive verification (&&).
+    expect(() =>
+      binding.verify({
+        rules: { items: { $id: { '.validate': `auth != null && ${rangePred} && ${statusPred}` } } },
+      }),
+    ).not.toThrow();
+    expect(() =>
+      binding.verify({
+        rules: { items: { $id: { '.validate': `true || ${rangePred}` } } },
+      }),
+    ).toThrow(/Missing \.validate placement/);
+    // Also verify wrapped idempotence.
+    expect(simplifyRtdbPredicate(rangePred!, true)).toBe(rangePred);
+    expect(simplifyRtdbPredicate(statusPred!, true)).toBe(statusPred);
+  });
+
+  test('propagates facts into ternary branches, treats ternary test as bipolar, and keeps syntax errors untouched', () => {
+    const tern = "newData.child('x').isNumber() ? (newData.child('x').isNumber() && newData.child('x').val() > 0) : false";
+    expect(simplifyRtdbPredicate(tern)).toBe(
+      "newData.child('x').isNumber() ? newData.child('x').val() > 0 : false",
+    );
+    const bipolar = "(newData.child('a').isNumber() && newData.child('a').val() == 1) ? false : true";
+    expect(simplifyRtdbPredicate(bipolar)).toBe(
+      "newData.child('a').isNumber() && newData.child('a').val() == 1 ? false : true",
+    );
+    expect(simplifyRtdbPredicate('broken(')).toBe('broken(');
+  });
+
+  test('handles 5000-term associative chain iteratively without stack overflow', () => {
+    // 5000 * 17 chars = 85 KB, comfortably inside MAX_EXPRESSION_LENGTH (128 KiB).
+    const chain = Array.from({ length: 5000 }, () => 'data.exists()').join(' && ');
+    expect(simplifyRtdbPredicate(chain)).toBe('data.exists()');
+  });
+});

@@ -24,6 +24,8 @@ import {
 } from './type-rules.js';
 import { RtdbRegex, compileRtdbRegex } from './regex.js';
 import { DataSnapshot, RtdbRuleRuntimeError } from './data-snapshot.js';
+import { evalFastRtdbExpr } from './fast-eval.js';
+import { tryFastParseRtdbExpression, type FastExpr } from './fast-parser.js';
 
 export { DataSnapshot, RtdbRuleRuntimeError } from './data-snapshot.js';
 
@@ -37,8 +39,8 @@ export interface SimulatedAuth {
 }
 
 /** Property names that must never be read through rule member/index
- *  access. They expose the JS object graph (`constructor` → `Function`,
- *  `__proto__`/`prototype` → the prototype chain) and are the gadget
+ *  access. They expose the JS object graph (`constructor` -> `Function`,
+ *  `__proto__`/`prototype` -> the prototype chain) and are the gadget
  *  keys for a sandbox escape. Real RTDB rule data has no such fields. */
 const FORBIDDEN_MEMBERS = new Set(['__proto__', 'prototype', 'constructor']);
 
@@ -51,7 +53,7 @@ function safeMemberRead(recv: unknown, key: string): unknown {
     return key === 'length' ? recv.length : null;
   }
   if (recv === null || typeof recv !== 'object') return null;
-  // Own-property access only — never walk the prototype chain.
+  // Own-property access only -- never walk the prototype chain.
   if (!Object.hasOwn(recv as object, key)) return null;
   return (recv as Record<string, unknown>)[key] ?? null;
 }
@@ -437,8 +439,13 @@ interface EvaluationTree {
   eval(ctx: EvalContext): unknown;
 }
 
-/** The parsed tree of `raw`, wrapped for the evaluation semantics. */
+/** The parsed tree of `raw`, wrapped for evaluation. */
 function parseForEvaluation(raw: string): EvaluationTree {
+  const fast = tryFastParseRtdbExpression(raw);
+  if (fast !== null) {
+    const { ast } = fast;
+    return { eval: (ctx) => evalFastRtdbExpr(ast, ctx) };
+  }
   const matched = matchRtdbExpression(raw);
   if (!matched.ok) throw new Error(matched.message);
   return getEvalSemantics()(matched.match) as unknown as EvaluationTree;
@@ -446,24 +453,48 @@ function parseForEvaluation(raw: string): EvaluationTree {
 
 /** Evaluates expression text, parsing it on every call. */
 export function evaluateRtdbExpression(raw: string, ctx: EvalContext): unknown {
+  const fast = tryFastParseRtdbExpression(raw);
+  if (fast !== null) return evalFastRtdbExpr(fast.ast, ctx);
   return parseForEvaluation(raw).eval(ctx);
 }
 
 /**
- * Each compiled rule's parsed tree, made on its first evaluation. Keyed by
- * the rule object, so a parse lives exactly as long as the compiled ruleset
- * holding it. The wrapped tree keeps its child wrappers between evaluations,
- * and each evaluation passes its context as an operation argument, so one
- * tree serves every evaluation, nested ones included.
+ * Each compiled rule's parsed tree, attached at compile time or made on first
+ * evaluation. Keyed by the rule object, so a parse lives only as long as the
+ * compiled ruleset holding it.
  */
-const parsedRules = new WeakMap<RtdbRuleExpression, EvaluationTree>();
+interface AttachedAst {
+  readonly raw: string;
+  readonly ast: FastExpr;
+}
 
-/** Evaluates a compiled rule, parsing its text once for the life of the rule. */
+const parsedRules = new WeakMap<RtdbRuleExpression, { readonly raw: string; readonly tree: EvaluationTree }>();
+const parsedRuleAsts = new WeakMap<RtdbRuleExpression, AttachedAst>();
+
+/** Pre-attach an immutable fast AST compiled for `rule` so first simulation skips re-parsing. */
+export function attachRtdbRuleAst(rule: RtdbRuleExpression, ast: FastExpr): void {
+  parsedRuleAsts.set(rule, { raw: rule.raw, ast });
+}
+
+/** Copy any attached fast AST from `source` to a cloned `target` rule expression. */
+export function shareRtdbRuleAst(source: RtdbRuleExpression, target: RtdbRuleExpression): void {
+  const entry = parsedRuleAsts.get(source);
+  if (entry !== undefined && entry.raw === target.raw) parsedRuleAsts.set(target, entry);
+}
+
+/** Evaluates a compiled rule, reusing its pre-parsed AST when `rule.raw` is unchanged. */
 export function evaluateRtdbRule(rule: RtdbRuleExpression, ctx: EvalContext): unknown {
-  let parsed = parsedRules.get(rule);
-  if (parsed === undefined) {
-    parsed = parseForEvaluation(rule.raw);
-    parsedRules.set(rule, parsed);
+  const raw = rule.raw;
+  const attached = parsedRuleAsts.get(rule);
+  if (attached !== undefined && attached.raw === raw) return evalFastRtdbExpr(attached.ast, ctx);
+  const cached = parsedRules.get(rule);
+  if (cached !== undefined && cached.raw === raw) return cached.tree.eval(ctx);
+  const fast = tryFastParseRtdbExpression(raw);
+  if (fast !== null) {
+    parsedRuleAsts.set(rule, { raw, ast: fast.ast });
+    return evalFastRtdbExpr(fast.ast, ctx);
   }
-  return parsed.eval(ctx);
+  const tree = parseForEvaluation(raw);
+  parsedRules.set(rule, { raw, tree });
+  return tree.eval(ctx);
 }

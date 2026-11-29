@@ -1,5 +1,5 @@
 /**
- * `rtdbRules(...)` — the deep handle on a Realtime Database ruleset.
+ * `rtdbRules(...)` -- the deep handle on a Realtime Database ruleset.
  *
  * Accepts any of four inputs and normalizes them to one handle:
  *   - the text of a `database.rules.json` file, comments included
@@ -27,6 +27,7 @@ import type {
 } from '../rtdb/constraints/document.js';
 import {
   compileRtdbRules,
+  compileRtdbRulesShared,
   simulateRtdbRules,
   type CompiledRtdbRules,
 } from '../rtdb/compiled-rules.js';
@@ -104,7 +105,7 @@ function isCompiledJson(x: RtdbRulesInput): x is RtdbRulesJson {
   );
 }
 
-/** A document-backed handle — the full-featured path. */
+/** A document-backed handle -- the full-featured path. */
 class DocumentRtdbRuleset implements RtdbRuleset {
   constructor(private readonly placement: RulesPlacement) {}
 
@@ -133,7 +134,7 @@ class DocumentRtdbRuleset implements RtdbRuleset {
         ? invalidCase(resolved.problem)
         : simulateRtdbCase(resolved.rules.doc, resolved.evaluated);
       if (!result.success) {
-        // Could not evaluate — report as unsupported rather than throw.
+        // Could not evaluate -- report as unsupported rather than throw.
         return {
           ...named,
           expectation: c.expectation,
@@ -196,7 +197,21 @@ class DocumentRtdbRuleset implements RtdbRuleset {
       else if (r.passed) passed++;
       else failed++;
     }
-    return { passed, failed, unsupported, cases: caseResults, coverage: this.coverage(caseResults) };
+    const snapshot = caseResults.slice();
+    let cachedCoverage: RtdbCoverageSummary | undefined;
+    const summarizeCoverage = (): RtdbCoverageSummary => {
+      cachedCoverage ??= this.coverage(snapshot);
+      return cachedCoverage;
+    };
+    return {
+      passed,
+      failed,
+      unsupported,
+      cases: caseResults,
+      get coverage(): RtdbCoverageSummary {
+        return summarizeCoverage();
+      },
+    };
   }
 
   coverage(results: readonly RtdbCaseResult[], options?: RtdbCoverageOptions): RtdbCoverageSummary {
@@ -319,14 +334,53 @@ function cloneRulesJson<T>(value: T, seen = new WeakMap<object, unknown>()): T {
   return copy as T;
 }
 
+interface TextCacheEntry {
+  readonly json: RtdbRulesJson;
+  compiled?: CompiledRtdbRules;
+}
+
+const MAX_TEXT_CACHE_ENTRIES = 16;
+const MAX_TEXT_CACHE_BYTES = 2 * 1024 * 1024;
+const textRulesCache = new Map<string, TextCacheEntry>();
+let textRulesCacheBytes = 0;
+
+function getOrParseCachedRulesText(text: string): TextCacheEntry {
+  const canCache = text.length <= MAX_TEXT_CACHE_BYTES;
+  if (canCache) {
+    const cached = textRulesCache.get(text);
+    if (cached !== undefined) {
+      textRulesCache.delete(text);
+      textRulesCache.set(text, cached);
+      return cached;
+    }
+  }
+  const entry: TextCacheEntry = { json: parseRulesText(text) };
+  if (canCache) {
+    while (
+      textRulesCache.size > 0 &&
+      (textRulesCache.size >= MAX_TEXT_CACHE_ENTRIES || textRulesCacheBytes + text.length > MAX_TEXT_CACHE_BYTES)
+    ) {
+      const oldest = textRulesCache.keys().next().value;
+      if (oldest === undefined) break;
+      textRulesCache.delete(oldest);
+      textRulesCacheBytes -= oldest.length;
+    }
+    textRulesCache.set(text, entry);
+    textRulesCacheBytes += text.length;
+  }
+  return entry;
+}
+
 /** Internal document adapter for already-compiled Firebase rules JSON. */
 class CompiledRtdbRulesDocument implements RtdbRulesDocumentInternal {
   private readonly json: RtdbRulesJson;
+  private readonly textEntry: TextCacheEntry | undefined;
   private compiled: CompiledRtdbRules | undefined;
   private compileError: unknown;
 
-  constructor(json: RtdbRulesJson) {
-    this.json = cloneRulesJson(json);
+  constructor(json: RtdbRulesJson, owned = false, textEntry?: TextCacheEntry) {
+    this.json = owned ? json : cloneRulesJson(json);
+    this.textEntry = textEntry;
   }
 
   toJSON(): RtdbRulesJson {
@@ -335,8 +389,14 @@ class CompiledRtdbRulesDocument implements RtdbRulesDocumentInternal {
 
   compile(): CompiledRtdbRules {
     if (this.compileError !== undefined) throw this.compileError;
+    if (this.compiled !== undefined) return this.compiled;
+    if (this.textEntry?.compiled !== undefined) {
+      this.compiled = this.textEntry.compiled;
+      return this.compiled;
+    }
     try {
-      this.compiled ??= compileRtdbRules(this.json);
+      this.compiled = compileRtdbRulesShared(this.json);
+      if (this.textEntry !== undefined) this.textEntry.compiled = this.compiled;
     } catch (error) {
       // Kept, so a ruleset that does not compile is compiled once, not once per case.
       this.compileError = error;
@@ -370,10 +430,14 @@ class CompiledRtdbRulesDocument implements RtdbRulesDocumentInternal {
 function parseRulesText(text: string): RtdbRulesJson {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(toStrictRulesJson(text));
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw rulesTextError(`Realtime Database rules text is not valid JSON: ${detail}`);
+    parsed = JSON.parse(text);
+  } catch {
+    try {
+      parsed = JSON.parse(toStrictRulesJson(text));
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw rulesTextError(`Realtime Database rules text is not valid JSON: ${detail}`);
+    }
   }
   const rules = (parsed as { rules?: unknown } | null)?.rules;
   const hasRulesObject = typeof rules === 'object' && rules !== null && !Array.isArray(rules);
@@ -387,7 +451,8 @@ function rulesTextError(message: string): RulesCompileError {
 
 function buildRtdbRules(input: RtdbRulesInput | string): RtdbRuleset {
   if (typeof input === 'string') {
-    return everyInstance(new CompiledRtdbRulesDocument(parseRulesText(input)), input);
+    const entry = getOrParseCachedRulesText(input);
+    return everyInstance(new CompiledRtdbRulesDocument(entry.json, true, entry), input);
   }
   if (isDocument(input)) return everyInstance(input);
   if (isCompiledJson(input)) {
@@ -403,15 +468,19 @@ function fromFirebaseJson(
   const loaded = loadFirebaseJsonRules(firebaseJsonPath, options);
   const instances = new Map<string, InstanceRules>();
   for (const file of loaded.files) {
-    let json: RtdbRulesJson;
+    let entry: TextCacheEntry;
     try {
-      json = parseRulesText(file.text);
+      entry = getOrParseCachedRulesText(file.text);
     } catch (error) {
       throw error instanceof RulesCompileError
         ? new RulesCompileError(`${file.path}: ${error.message}`, error.issues)
         : error;
     }
-    const rules: InstanceRules = { doc: new CompiledRtdbRulesDocument(json), file: file.file, source: file.text };
+    const rules: InstanceRules = {
+      doc: new CompiledRtdbRulesDocument(entry.json, true, entry),
+      file: file.file,
+      source: file.text,
+    };
     for (const instance of file.instances) instances.set(instance, rules);
   }
   return new DocumentRtdbRuleset({

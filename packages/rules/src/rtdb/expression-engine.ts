@@ -3,13 +3,20 @@ import { RTDB_EXPR_OHM_SOURCE } from './grammar/RtdbExpr.ohm.generated.js';
 import { MAX_BRACKET_DEPTH, scanBrackets } from '../grammar/bracket-scan.js';
 
 let cachedGrammar: ohm.Grammar | undefined;
+let engineInitialized = false;
+
+/** Mark the RTDB expression engine initialized on first lazy expression parse. */
+export function markRtdbExpressionEngineInitialized(): void {
+  engineInitialized = true;
+}
 
 /** Engine-internal diagnostic used to lock lazy rules-barrel initialization. */
 export function isRtdbExpressionEngineInitialized(): boolean {
-  return cachedGrammar !== undefined;
+  return engineInitialized || cachedGrammar !== undefined;
 }
 
 function getGrammar(): ohm.Grammar {
+  engineInitialized = true;
   cachedGrammar ??= ohm.grammar(RTDB_EXPR_OHM_SOURCE);
   return cachedGrammar;
 }

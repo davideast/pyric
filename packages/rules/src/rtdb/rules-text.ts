@@ -6,112 +6,101 @@
  * rules files permit comment blocks, requiring pre-processing before evaluation.
  */
 export function stripJsonComments(text: string): string {
-  let result = '';
+  const n = text.length;
+  const chunks: string[] = [];
+  let modified = false;
+  let chunkStart = 0;
   let inString = false;
-  let inSingleLineComment = false;
-  let inMultiLineComment = false;
   let i = 0;
 
-  while (i < text.length) {
-    const char = text[i];
-    const nextChar = i + 1 < text.length ? text[i + 1] : '';
+  const flush = (end: number): void => {
+    modified = true;
+    if (end > chunkStart) chunks.push(text.slice(chunkStart, end));
+  };
 
-    if (inSingleLineComment) {
-      const isNewline = char === '\n' || char === '\r';
-      if (isNewline) {
-        inSingleLineComment = false;
-        result += char;
-      }
-      i++;
-      continue;
-    }
-
-    if (inMultiLineComment) {
-      const isEndOfBlock = char === '*' && nextChar === '/';
-      if (isEndOfBlock) {
-        inMultiLineComment = false;
-        i += 2;
-      } else {
-        const isNewline = char === '\n' || char === '\r';
-        if (isNewline) {
-          result += char; // Preserve line numbering for accurate diagnostics
-        }
-        i++;
-      }
-      continue;
-    }
-
+  while (i < n) {
+    const c = text.charCodeAt(i);
     if (inString) {
-      const isEscape = char === '\\';
-      if (isEscape) {
-        result += char;
-        if (nextChar !== '') {
-          result += nextChar;
-          i++;
-        }
-        i++;
+      if (c === 92) {
+        i += i + 1 < n ? 2 : 1;
         continue;
       }
-      const isQuote = char === '"';
-      if (isQuote) {
-        inString = false;
-      }
-      result += char;
+      if (c === 34) inString = false;
       i++;
       continue;
     }
 
-    const isQuote = char === '"';
-    if (isQuote) {
+    if (c === 34) {
       inString = true;
-      result += char;
       i++;
       continue;
     }
 
-    const isLineCommentStart = char === '/' && nextChar === '/';
-    if (isLineCommentStart) {
-      inSingleLineComment = true;
-      i += 2;
-      continue;
+    if (c === 47 && i + 1 < n) {
+      const next = text.charCodeAt(i + 1);
+      if (next === 47) {
+        flush(i);
+        i += 2;
+        while (i < n) {
+          const ch = text.charCodeAt(i);
+          if (ch === 10 || ch === 13) break;
+          i++;
+        }
+        chunkStart = i;
+        continue;
+      }
+      if (next === 42) {
+        flush(i);
+        i += 2;
+        let newlines = '';
+        while (i < n) {
+          const ch = text.charCodeAt(i);
+          if (ch === 42 && i + 1 < n && text.charCodeAt(i + 1) === 47) {
+            i += 2;
+            break;
+          }
+          // Preserve line numbering for accurate diagnostics.
+          if (ch === 10) newlines += '\n';
+          else if (ch === 13) newlines += '\r';
+          i++;
+        }
+        if (newlines.length > 0) chunks.push(newlines);
+        chunkStart = i;
+        continue;
+      }
     }
-
-    const isBlockCommentStart = char === '/' && nextChar === '*';
-    if (isBlockCommentStart) {
-      inMultiLineComment = true;
-      i += 2;
-      continue;
-    }
-
-    result += char;
     i++;
   }
 
-  return result;
+  if (!modified) return text;
+  if (chunkStart < n) chunks.push(text.slice(chunkStart, n));
+  return chunks.join('');
 }
 
-const STRING_CONTROL_ESCAPES: Readonly<Record<string, string>> = {
-  '\n': '\\n',
-  '\r': '\\r',
-  '\t': '\\t',
+const STRING_CONTROL_ESCAPES: Readonly<Record<number, string>> = {
+  10: '\\n',
+  13: '\\r',
+  9: '\\t',
 };
 
-function escapeStringControl(char: string): string {
-  const named = STRING_CONTROL_ESCAPES[char];
+function escapeStringControl(code: number): string {
+  const named = STRING_CONTROL_ESCAPES[code];
   if (named !== undefined) return named;
-  return `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`;
+  return `\\u${code.toString(16).padStart(4, '0')}`;
 }
 
-function isJsonWhitespace(char: string): boolean {
-  return char === ' ' || char === '\t' || char === '\n' || char === '\r';
+function isJsonWhitespaceCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13;
 }
 
 /** True when the next non-whitespace character after `index` closes an object or array. */
 function closesContainerAfter(text: string, index: number): boolean {
   let next = index + 1;
-  while (next < text.length && isJsonWhitespace(text[next])) next++;
-  const closer = text[next];
-  return closer === '}' || closer === ']';
+  const n = text.length;
+  while (next < n && isJsonWhitespaceCode(text.charCodeAt(next))) next++;
+  if (next >= n) return false;
+  const closer = text.charCodeAt(next);
+  return closer === 125 || closer === 93;
 }
 
 /**
@@ -126,37 +115,68 @@ function closesContainerAfter(text: string, index: number): boolean {
  */
 export function toStrictRulesJson(text: string): string {
   const source = stripJsonComments(text);
-  let result = '';
+  const n = source.length;
+  const chunks: string[] = [];
+  let modified = false;
+  let chunkStart = 0;
   let inString = false;
-  let lastSignificant = '';
+  let lastSignificant = 0;
   let i = 0;
 
-  while (i < source.length) {
-    const char = source[i];
+  const flush = (end: number): void => {
+    modified = true;
+    if (end > chunkStart) chunks.push(source.slice(chunkStart, end));
+  };
 
+  while (i < n) {
+    const code = source.charCodeAt(i);
     if (inString) {
-      const isEscape = char === '\\';
-      if (isEscape) {
-        result += source.slice(i, i + 2);
+      if (code === 92) {
         i += 2;
         continue;
       }
-      const isQuote = char === '"';
-      if (isQuote) inString = false;
-      const isControl = char.charCodeAt(0) < 0x20;
-      result += isControl ? escapeStringControl(char) : char;
+      if (code === 34) {
+        inString = false;
+        i++;
+        continue;
+      }
+      if (code < 0x20) {
+        flush(i);
+        chunks.push(escapeStringControl(code));
+        i++;
+        chunkStart = i;
+        continue;
+      }
       i++;
       continue;
     }
 
-    const isQuote = char === '"';
-    if (isQuote) inString = true;
-    const followsMember = lastSignificant !== '' && lastSignificant !== '{' && lastSignificant !== '[' && lastSignificant !== ',';
-    const isTrailingComma = char === ',' && followsMember && closesContainerAfter(source, i);
-    if (!isTrailingComma) result += char;
-    if (!isTrailingComma && !isJsonWhitespace(char)) lastSignificant = char;
+    if (code === 34) {
+      inString = true;
+      lastSignificant = 34;
+      i++;
+      continue;
+    }
+
+    if (code === 44) {
+      const followsMember =
+        lastSignificant !== 0 &&
+        lastSignificant !== 123 &&
+        lastSignificant !== 91 &&
+        lastSignificant !== 44;
+      if (followsMember && closesContainerAfter(source, i)) {
+        flush(i);
+        i++;
+        chunkStart = i;
+        continue;
+      }
+    }
+
+    if (!isJsonWhitespaceCode(code)) lastSignificant = code;
     i++;
   }
 
-  return result;
+  if (!modified) return source;
+  if (chunkStart < n) chunks.push(source.slice(chunkStart, n));
+  return chunks.join('');
 }

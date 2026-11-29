@@ -1,6 +1,19 @@
+import {
+  canonicalRtdbDocCacheKey,
+  cloneCompiledRtdbNode,
+  getCachedCompiledRtdb,
+  setCachedCompiledRtdb,
+} from './compile-cache.js';
 import { CHAINED_TERMS_MESSAGE } from './expression-engine.js';
 import { parseExpression } from './grammar/RtdbExprParser.js';
+import { lintFastRtdbExpr, validateFastRtdbExpr } from './grammar/fast-checks.js';
+import {
+  collectFastIdentifiers,
+  tryFastParseRtdbExpression,
+  type FastParseSuccess,
+} from './grammar/fast-parser.js';
 import { lintExpression } from './grammar/linter.js';
+import { attachRtdbRuleAst } from './grammar/simulator.js';
 import { validateExpression } from './grammar/validator.js';
 import { SimulateHandler } from './simulation/handler.js';
 import type { SimulationInput, SimulateResult, SimulateRtdbOptions } from './simulation/spec.js';
@@ -12,12 +25,42 @@ export type { SimulateRtdbOptions };
 /** The environment-independent tree produced from an RTDB rules document. */
 export type CompiledRtdbRules = RtdbNode;
 
-export function buildRuleExpression(
+function buildRuleExpressionWithCache(
   raw: string,
   context: 'read' | 'write' | 'validate',
-  pathVariables: string[] = [],
+  pathVariables: string[],
+  parseMemo: Map<string, FastParseSuccess | null> | undefined,
 ): RtdbRuleExpression {
   try {
+    let fast: FastParseSuccess | null;
+    if (parseMemo !== undefined) {
+      const existing = parseMemo.get(raw);
+      if (existing !== undefined) {
+        fast = existing;
+      } else {
+        fast = tryFastParseRtdbExpression(raw);
+        parseMemo.set(raw, fast);
+      }
+    } else {
+      fast = tryFastParseRtdbExpression(raw);
+    }
+    if (fast !== null) {
+      const referencedIdentifiers = collectFastIdentifiers(fast.ast);
+      const errors = validateFastRtdbExpr(fast.ast, context, pathVariables);
+      const warnings = lintFastRtdbExpr(fast.ast, context, fast.source);
+      const rule: RtdbRuleExpression = {
+        raw,
+        parsed: {
+          raw,
+          valid: errors.length === 0,
+          errors,
+          warnings,
+          referencedIdentifiers,
+        },
+      };
+      attachRtdbRuleAst(rule, fast.ast);
+      return rule;
+    }
     const parsed = parseExpression(raw);
     const errors = parsed.valid ? validateExpression(raw, context, pathVariables) : parsed.errors;
     const warnings = parsed.valid ? lintExpression(raw, context) : [];
@@ -48,10 +91,19 @@ export function buildRuleExpression(
   }
 }
 
+export function buildRuleExpression(
+  raw: string,
+  context: 'read' | 'write' | 'validate',
+  pathVariables: string[] = [],
+): RtdbRuleExpression {
+  return buildRuleExpressionWithCache(raw, context, pathVariables, undefined);
+}
+
 function compileNode(
   rulesObj: Record<string, unknown>,
   path: string,
   pathVariables: string[],
+  parseMemo: Map<string, FastParseSuccess | null>,
 ): RtdbNode {
   const node: RtdbNode = {
     path,
@@ -67,7 +119,7 @@ function compileNode(
     const value = rulesObj[key];
     if (value !== undefined) {
       if (typeof value === 'boolean' || typeof value === 'string' || value === null) {
-        node[context] = buildRuleExpression(String(value), context, pathVariables);
+        node[context] = buildRuleExpressionWithCache(String(value), context, pathVariables, parseMemo);
       } else {
         const raw = JSON.stringify(value) ?? String(value);
         node[context] = {
@@ -101,14 +153,14 @@ function compileNode(
       ? [...pathVariables, key]
       : [...pathVariables];
     node.children.push(
-      compileNode(child as Record<string, unknown>, childPath, childPathVariables),
+      compileNode(child as Record<string, unknown>, childPath, childPathVariables, parseMemo),
     );
   }
 
   return node;
 }
 
-export function compileRtdbRules(rulesJson: unknown): CompiledRtdbRules {
+function validateRulesDocument(rulesJson: unknown): { document: Record<string, unknown>; rules: Record<string, unknown> } {
   if (!rulesJson || typeof rulesJson !== 'object') {
     throw new Error('Invalid rules JSON: expected an object');
   }
@@ -116,10 +168,45 @@ export function compileRtdbRules(rulesJson: unknown): CompiledRtdbRules {
   if (!('rules' in document)) {
     throw new Error('Invalid rules JSON: missing top-level "rules" key');
   }
-  if (typeof document.rules !== 'object' || document.rules === null || Array.isArray(document.rules)) {
+  const rules = document.rules;
+  if (typeof rules !== 'object' || rules === null || Array.isArray(rules)) {
     throw new Error('Invalid rules JSON: "rules" must be an object');
   }
-  return compileNode(document.rules as Record<string, unknown>, '/', []);
+  return { document, rules: rules as Record<string, unknown> };
+}
+
+/**
+ * Compile `rulesJson`, reusing a private bounded LRU entry for identical
+ * plain JSON documents. Internal callers that never mutate or expose the
+ * returned `RtdbNode` may call this directly to skip defensive tree cloning.
+ */
+export function compileRtdbRulesShared(rulesJson: unknown): CompiledRtdbRules {
+  const { document, rules } = validateRulesDocument(rulesJson);
+  const cacheKey = canonicalRtdbDocCacheKey(document);
+  if (cacheKey !== null) {
+    const cached = getCachedCompiledRtdb(cacheKey);
+    if (cached !== undefined) return cached;
+  }
+  // Memoize parses strictly within this single compile call (never across calls).
+  const parseMemo = new Map<string, FastParseSuccess | null>();
+  const compiled = compileNode(rules, '/', [], parseMemo);
+  if (cacheKey !== null) setCachedCompiledRtdb(cacheKey, compiled);
+  return compiled;
+}
+
+export function compileRtdbRules(rulesJson: unknown): CompiledRtdbRules {
+  const { document, rules } = validateRulesDocument(rulesJson);
+  const cacheKey = canonicalRtdbDocCacheKey(document);
+  if (cacheKey !== null) {
+    const cached = getCachedCompiledRtdb(cacheKey);
+    if (cached !== undefined) return cloneCompiledRtdbNode(cached);
+    const parseMemo = new Map<string, FastParseSuccess | null>();
+    const compiled = compileNode(rules, '/', [], parseMemo);
+    setCachedCompiledRtdb(cacheKey, compiled);
+    return cloneCompiledRtdbNode(compiled);
+  }
+  const parseMemo = new Map<string, FastParseSuccess | null>();
+  return compileNode(rules, '/', [], parseMemo);
 }
 
 function rawToRuleValue(raw: string): string | boolean {

@@ -37,6 +37,7 @@ import {
   type RtdbTerm,
   type ValueKind,
 } from './rtdb-expr-helpers.js';
+import { printSimplifiedRtdbTree } from './rtdb-simplify.js';
 import { EMPTY_KINDS, emitRtdbValue, type RtdbLowerCtx } from './rtdb-value.js';
 
 export {
@@ -384,11 +385,14 @@ export function lowerRtdbExpression(
       if (!ctx.usedLets.has(entry)) tryCapture(() => ctx.emitValue(entry.expr, undefined, entry.env));
     }
     if (result && !problems.size) {
-      const candidate = checkLength(withGuards(result));
-      const parsed = parseRtdbExpressionTree(candidate);
+      const rawCandidate = checkLength(withGuards(result));
+      let candidate = rawCandidate;
+      const parsed = parseRtdbExpressionTree(rawCandidate);
       if (!parsed.ok) {
         recordProblem('Generated RTDB predicate failed to parse: ' + parsed.message);
       } else {
+        const simplified = printSimplifiedRtdbTree(parsed.tree);
+        if (simplified.length <= rawCandidate.length) candidate = simplified;
         for (const err of validateRtdbExpression(candidate, context, [...pathVars])) {
           recordProblem('Generated RTDB predicate failed type check: ' + err.message);
         }
