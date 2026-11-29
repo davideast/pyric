@@ -258,4 +258,52 @@ describe('Compile-time static record shapes and fast boundary codec', () => {
     expect(rtMod.exportVal!(st, [1n, 2n], 0, outCounter)).toEqual([1, 2]);
     expect(outCounter.n).toBe(3);
   });
+
+  test('emits fast-mode new _M() for <20-key static records with nested temps and pollution safety', async () => {
+    const src = `
+      use extension bounded;
+      export function emptyRec() { return {}; }
+      export function nested(a, flag) {
+        return {
+          'outer': { 'inner': flag && a > 0 ? a + 1 : 0, 'a-b': 'dash', '01': 'lead' },
+          'toString': 'own',
+          'sum': bounded.fold(range(3), 0, (acc, x) => acc + (flag ? x : 1), 4),
+          'tail': a
+        };
+      }
+      export function errOrder() {
+        return { 'first': 1 / 0, 'second': (1).missing };
+      }
+      export function missingToString() {
+        return ({ 'x': 1 }).toString;
+      }
+    `;
+    const selfCompiled = compileBoundedModule(src);
+    expect(selfCompiled.moduleSource).toContain('new _M()');
+    const mod = await loadMjs(selfCompiled.moduleSource, 'small-fast-self');
+    expect(mod.emptyRec!()).toEqual({});
+    const out = mod.nested!(5, true) as Record<string, unknown>;
+    expect(out).toEqual({
+      outer: { inner: 6, 'a-b': 'dash', '01': 'lead' },
+      toString: 'own',
+      sum: 3,
+      tail: 5,
+    });
+    expect(Object.keys(out)).toEqual(['outer', 'toString', 'sum', 'tail']);
+    expect(Object.keys(out.outer as Record<string, unknown>)).toEqual(['inner', 'a-b', '01']);
+    expect(() => mod.errOrder!()).toThrow('Divide by zero');
+    expect(() => mod.missingToString!()).toThrow('Missing own data value');
+
+    const rt = emitSharedRuntime();
+    writeFileSync(join(tempDir, 'policy-runtime.mjs'), rt.moduleSource, 'utf8');
+    const shCompiled = compileBoundedModule(src, { runtimeImport: './policy-runtime.mjs' });
+    expect(shCompiled.moduleSource).toContain('fM as _fmc');
+    const shMod = await loadMjs(shCompiled.moduleSource, 'small-fast-shared');
+    expect(shMod.nested!(2, false)).toEqual({
+      outer: { inner: 0, 'a-b': 'dash', '01': 'lead' },
+      toString: 'own',
+      sum: 3,
+      tail: 2,
+    });
+  });
 });

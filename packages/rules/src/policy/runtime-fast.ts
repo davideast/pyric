@@ -90,5 +90,5 @@ export const FAST_RUNTIME_EXPORT_ENTRIES: ReadonlyArray<readonly [local: string,
   ['fGe', 'fGe'], ['fEq', 'fEq'], ['fNe', 'fNe'], ['fMem', 'fMem'], ['fIx', 'fIx'],
   ['fIn', 'fIn'], ['fRec', 'fRec'], ['fMl', 'fMl'], ['fCf', 'fCf'], ['fCi', 'fCi'],
   ['fM1', 'fM1'], ['fMnan', 'fMnan'], ['fMrnd', 'fMrnd'], ['fMabs', 'fMabs'], ['fMpow', 'fMpow'],
-  ['_exp', 'fExp'], ['_mkSp', 'fMkSp'], ['_regSp', 'fRegSp'],
+  ['_exp', 'fExp'], ['_mkSp', 'fMkSp'], ['_regSp', 'fRegSp'], ['_M', 'fM'],
 ];

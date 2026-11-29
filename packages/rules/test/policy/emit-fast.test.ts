@@ -41,7 +41,7 @@ describe('Unboxed float and fast-path standalone codegen', () => {
     expect(source).not.toContain('$.logical(');
     expect(source).not.toContain('$.choose(');
     expect(source).toContain('Math.floor(');
-    expect(source).toContain('__proto__:null');
+    expect(source).toContain('new _M()');
     expect(mod.calc!(1.0, true)).toBe(7);
     expect(mod.calc!(-1.0, true)).toBe(-4);
     expect(mod.rec!(3)).toEqual({ x: 1, y: 3 });

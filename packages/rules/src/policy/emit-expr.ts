@@ -54,7 +54,7 @@ const SHARED_ALIASES: Readonly<Record<string, string>> = {
   fGe: '_fge', fEq: '_feq', fNe: '_fne', fMem: '_fme', fIx: '_fix',
   fIn: '_fin', fRec: '_frc', fMl: '_fml', fCf: '_fcf', fCi: '_fci',
   fM1: '_fm1', fMnan: '_fmn', fMrnd: '_fmr', fMabs: '_fma', fMpow: '_fmp',
-  fExp: '_fe', fMkSp: '_fms', fRegSp: '_frs',
+  fExp: '_fe', fMkSp: '_fms', fRegSp: '_frs', fM: '_fmc',
 };
 
 const STATEFUL_HELPERS = new Set(['replaceAt', 'range', 'locate', 'sorted', 'chain', 'omit']);
@@ -108,8 +108,10 @@ export function emitTempDecl(maxTemp: number, indent: string): string | undefine
   return `${indent}let ${names.join(', ')};`;
 }
 
-function formatPropKey(key: string): string {
-  return key !== '__proto__' && IDENT_KEY_RE.test(key) ? key : JSON.stringify(key);
+function formatPropAssign(target: string, key: string, val: string): string {
+  return key !== '__proto__' && IDENT_KEY_RE.test(key)
+    ? `${target}.${key}=${val}`
+    : `${target}[${JSON.stringify(key)}]=${val}`;
 }
 
 function emitFloatNumber(value: number): string {
@@ -282,22 +284,25 @@ export function emitExpr(
     }
     case 'mapLiteral': {
       if (canEmitStaticRecord(e.entries)) {
-        const keys: string[] = [];
-        const vals: string[] = [];
-        let allSafe = true;
-        for (const { key, value } of e.entries) {
-          keys.push(staticMapKey(key)!);
-          if (analyzeExpr(value, types, state.fnSummaries).mayFail) allSafe = false;
-          vals.push(child(value));
-        }
+        const keys = e.entries.map(({ key }) => staticMapKey(key)!);
         const shapeId = state.shapes?.register(keys);
+        let allSafe = true;
+        for (const { value } of e.entries) {
+          if (analyzeExpr(value, types, state.fnSummaries).mayFail) allSafe = false;
+        }
         if (shapeId !== undefined) {
+          const vals = e.entries.map(({ value }) => child(value));
           const inst = `new _S${shapeId}(${vals.join(',')})`;
           return allSafe ? inst : `${f('fRec')}(${inst})`;
         }
-        const fields = keys.map((k, i) => `${formatPropKey(k)}:${vals[i]!}`);
-        const body = fields.length ? `__proto__:null,${fields.join(',')}` : '__proto__:null';
-        return allSafe ? `({${body}})` : `${f('fRec')}({${body}})`;
+        const ctor = sh ? useShared(sh, 'fM') : '_M';
+        if (keys.length === 0) return `new ${ctor}()`;
+        const t = allocTemp(state, tempDepth);
+        const assigns = e.entries.map(({ value }, i) =>
+          formatPropAssign(t, keys[i]!, child(value, bindings, types, tempDepth + 1)),
+        );
+        const inst = `(${t}=new ${ctor}(),${assigns.join(',')},${t})`;
+        return allSafe ? inst : `${f('fRec')}(${inst})`;
       }
       const pairs = e.entries.map(({ key, value }) => {
         const k = staticMapKey(key);
