@@ -438,4 +438,60 @@ describe('simplifyRtdbPredicate', () => {
       }
     }
   });
+
+  test('folds safe ASCII string-literal disjunctions to full-string anchored matches() safely', () => {
+    const multi =
+      "newData.child('phase').val() == 'lobby' || newData.child('phase').val() == 'countdown' || newData.child('phase').val() == 'playing' || newData.child('phase').val() == 'results'";
+    const multiSimp = simplifyRtdbPredicate(multi);
+    expect(multiSimp).toBe(
+      "newData.child('phase').isString() && newData.child('phase').val().matches(/^(lobby|countdown|playing|results)$/)",
+    );
+
+    // Empty string alternative uses trailing `?` (NEVER empty alternation `(|...)`).
+    const withEmpty =
+      "newData.child('s').val() == '' || newData.child('s').val() == '0' || newData.child('s').val() == '1' || newData.child('s').val() == '2' || newData.child('s').val() == '3'";
+    const emptySimp = simplifyRtdbPredicate(withEmpty);
+    expect(emptySimp).toBe("newData.child('s').isString() && newData.child('s').val().matches(/^[0123]?$/)");
+    expect(emptySimp).not.toContain('(|');
+
+    // Hyphen in single-char literals MUST NOT collapse into character range `[a-z]`.
+    const withDash =
+      "newData.child('c').val() == 'a' || newData.child('c').val() == '-' || newData.child('c').val() == 'z' || newData.child('c').val() == '0'";
+    const dashSimp = simplifyRtdbPredicate(withDash);
+    expect(dashSimp).toBe("newData.child('c').isString() && newData.child('c').val().matches(/^(a|-|z|0)$/)");
+
+    // Known string prefix drops redundant `.isString()`.
+    const preTyped =
+      "newData.child('s').isString() && (newData.child('s').val() == '0' || newData.child('s').val() == '1' || newData.child('s').val() == '2' || newData.child('s').val() == '3')";
+    expect(simplifyRtdbPredicate(preTyped)).toBe("newData.child('s').isString() && newData.child('s').val().matches(/^[0123]$/)");
+
+    // Unsafe characters (regex/automaton metacharacters, backslash escapes, non-ASCII, CR/LF) never fold.
+    const unsafe = [
+      "newData.child('x').val() == 'a.b' || newData.child('x').val() == 'c+d' || newData.child('x').val() == 'e&f' || newData.child('x').val() == 'g~h'",
+      "newData.child('x').val() == 'a\\nb' || newData.child('x').val() == 'c\\td' || newData.child('x').val() == 'e\\\\f' || newData.child('x').val() == 'g'",
+      "newData.child('x').val() == 'a' || newData.child('x').val() == 'b'",
+    ];
+    for (const u of unsafe) expect(simplifyRtdbPredicate(u), u).not.toContain('.matches(');
+
+    // Exhaustive verdict parity incl. trailing newline, '|', '|0', range midpoint 'm', uppercase, non-strings, negation.
+    const probes: unknown[] = [
+      null, '', '0', '1', '2', '3', '4', '|', '|0', '00', '0\n', '\n0',
+      'lobby', 'lobby\n', '\nlobby', 'LOBBY', 'results', 'playing2',
+      'a', '-', 'z', 'm', 'a-z', 0, 1, true, false, { nested: 1 }, [],
+    ];
+    for (const [field, expr] of [
+      ['phase', multi],
+      ['phase', `!(${multi})`],
+      ['s', withEmpty],
+      ['s', `!(${withEmpty})`],
+      ['c', withDash],
+    ] as const) {
+      const simp = simplifyRtdbPredicate(expr);
+      expect(validateExpression(simp, 'validate')).toEqual([]);
+      for (const v of probes) {
+        const nd = v === null ? null : { [field]: v };
+        expect(runExpr(simp, null, nd), `${field}=${JSON.stringify(v)}`).toEqual(runExpr(expr, null, nd));
+      }
+    }
+  });
 });

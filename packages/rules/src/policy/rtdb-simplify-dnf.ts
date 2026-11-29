@@ -6,6 +6,7 @@ import {
   printRtdbExpressionTree,
   type RtdbExpressionTree,
 } from '../rtdb/grammar/expression-tree.js';
+import { rtdbRegexError } from '../rtdb/grammar/regex.js';
 import {
   classifyGuard,
   cloneEnv,
@@ -27,6 +28,9 @@ const MAX_DNF_RUN_LENGTH = 64;
 const MAX_BRANCH_RUN_LENGTH = 12;
 const MAX_BRANCH_CANDIDATES = 3;
 const MAX_BRANCH_DEPTH = 2;
+// Restrict enum regex folding strictly to plain ASCII characters with zero
+// regex or dk.brics.automaton metacharacters, no escapes, and no CR/LF.
+const SAFE_ENUM_LITERAL_RE = /^[A-Za-z0-9_-]*$/;
 
 function isStaticAncestorOrSame(
   ancestor: StaticSnapshotPath,
@@ -401,6 +405,97 @@ export function factorTotalDnf(
     } else {
       out.push(...slice);
     }
+    i = j;
+  }
+  return out;
+}
+
+function safeStringEqLiteral(
+  node: RtdbExpressionTree,
+): { snap: string; receiver: RtdbExpressionTree; value: string } | null {
+  if (node.type !== 'binary' || (node.operator !== '==' && node.operator !== '===')) return null;
+  const check = (
+    valSide: RtdbExpressionTree,
+    litSide: RtdbExpressionTree,
+  ): { snap: string; receiver: RtdbExpressionTree; value: string } | null => {
+    const snap = totalValSnapshotKey(valSide);
+    if (snap === null || valSide.type !== 'call') return null;
+    if (litSide.type !== 'string' || litSide.raw.includes('\\')) return null;
+    if (!SAFE_ENUM_LITERAL_RE.test(litSide.value)) return null;
+    return { snap, receiver: valSide.receiver, value: litSide.value };
+  };
+  return check(node.left, node.right) ?? check(node.right, node.left);
+}
+
+/**
+ * Fold consecutive strict string-literal equality disjuncts on the same total
+ * snapshot (`S.val() == 'a' || S.val() == 'b' || ...`) into a full-string
+ * anchored RTDB `matches()` check when strictly shorter.
+ *
+ * RTDB's dk.brics.automaton matcher strips leading `^` and trailing `$` for
+ * full-string matching (no trailing-newline ambiguity). Empty string `''` is
+ * encoded via trailing `?` on non-empty alternatives (never `(|a|b)`, where
+ * RTDB's dialect parser reads `|` as a literal character), and single-char
+ * class compaction excludes `'-'` so range syntax `[a-z]` is never formed.
+ */
+export function foldStringEnumDisjunctions(
+  disjuncts: readonly RtdbExpressionTree[],
+  env: FactEnv,
+): RtdbExpressionTree[] {
+  const out: RtdbExpressionTree[] = [];
+  let i = 0;
+  while (i < disjuncts.length) {
+    const first = safeStringEqLiteral(disjuncts[i]!);
+    if (first === null) {
+      out.push(disjuncts[i]!);
+      i++;
+      continue;
+    }
+    const seen = new Set<string>([first.value]);
+    const unique: string[] = [first.value];
+    let j = i + 1;
+    while (j < disjuncts.length) {
+      const next = safeStringEqLiteral(disjuncts[j]!);
+      if (next === null || next.snap !== first.snap) break;
+      if (!seen.has(next.value)) {
+        seen.add(next.value);
+        unique.push(next.value);
+      }
+      j++;
+    }
+    const hasEmpty = seen.has('');
+    const nonEmpty = unique.filter((v) => v.length > 0);
+    if (j - i >= 2 && nonEmpty.length >= 2) {
+      const allSingleWord = nonEmpty.every((v) => v.length === 1 && v !== '-');
+      const opt = hasEmpty ? '?' : '';
+      const body = allSingleWord
+        ? `^[${nonEmpty.join('')}]${opt}$`
+        : `^(${nonEmpty.join('|')})${opt}$`;
+      if (rtdbRegexError(body) === null) {
+        const matchCall: RtdbExpressionTree = {
+          type: 'call',
+          receiver: { type: 'call', receiver: first.receiver, method: 'val', args: [] },
+          method: 'matches',
+          args: [{ type: 'regex', raw: `/${body}/` }],
+        };
+        const replacement: RtdbExpressionTree =
+          env.types.get(first.snap) === 'string'
+            ? matchCall
+            : {
+                type: 'binary',
+                operator: '&&',
+                left: { type: 'call', receiver: first.receiver, method: 'isString', args: [] },
+                right: matchCall,
+              };
+        const origLen = printedOrLength(disjuncts.slice(i, j));
+        if (printRtdbExpressionTree(replacement).length < origLen) {
+          out.push(replacement);
+          i = j;
+          continue;
+        }
+      }
+    }
+    for (let k = i; k < j; k++) out.push(disjuncts[k]!);
     i = j;
   }
   return out;

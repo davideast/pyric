@@ -11,6 +11,7 @@ import {
 import {
   evalKnownStringLengthComparison,
   factorTotalDnf,
+  foldStringEnumDisjunctions,
   pruneRedundantTypeBeforeKnownEq,
   pruneStaticAncestorExists,
 } from './rtdb-simplify-dnf.js';
@@ -452,6 +453,7 @@ function simplifyOr(node: RtdbExpressionTree, env: FactEnv, negated: boolean): R
   if (out.length >= 2) out = factorLeadingGuards(out, env, negated);
   if (out.length >= 2) out = factorTotalDnf(out, env);
   if (out.length >= 2) out = factorTrailingTotalConjuncts(out, env);
+  if (out.length >= 2) out = foldStringEnumDisjunctions(out, env);
   if (out.length === 0) return { type: 'boolean', value: false };
   if (out.length === 1 && raw.length >= 2 && !isBooleanTypedExpr(out[0]!)) {
     out.push({ type: 'boolean', value: false });
