@@ -265,7 +265,17 @@ function emitEquality(
       return `(${snapExists(other)} && (${n}.val() != ${lit}))`;
     };
     if (bNode.type === 'literal' && typeof bNode.value === 'boolean') {
-      return ctx.makeTerm(buildForLit(bNode.value), 'boolean', other.guards, { pureWhenGuarded: true });
+      const totalLit =
+        other.kind === 'authClaim' ||
+        isNullableSnap(other) ||
+        other.fallback === 'absentEmptyMap' ||
+        (other.kind === 'boolean' && Boolean(other.pureWhenGuarded) && Boolean(other.typedLeaf));
+      return ctx.makeTerm(
+        buildForLit(bNode.value),
+        'boolean',
+        other.guards,
+        totalLit ? { pureWhenGuarded: true } : undefined,
+      );
     }
     const bp = withGuards(ctx.emitBool(bNode, 'pos', env, EMPTY_KINDS, false));
     const bn = withGuards(ctx.emitBool(bNode, 'neg', env, EMPTY_KINDS, false));
@@ -318,6 +328,17 @@ function emitEquality(
   if ((lUnsafe && rhs.kind === 'boolean') || (rUnsafe && lhs.kind === 'boolean')) return boolPair(node.left, node.right);
   if (lUnsafe && rhs.kind === 'unknown' && rhs.snapshotNode) return boolOther(node.left, rhs);
   if (rUnsafe && lhs.kind === 'unknown' && lhs.snapshotNode) return boolOther(node.right, lhs);
+  if (lUnsafe || rUnsafe) {
+    const bNode = lUnsafe ? node.left : node.right;
+    const other = lUnsafe ? rhs : lhs;
+    if (
+      other.kind === 'authClaim' || other.kind === 'authUid' ||
+      other.kind === 'authObj' || other.kind === 'emptyMap'
+    ) {
+      return boolOther(bNode, other);
+    }
+    return ctx.fail('Unsupported RTDB equality between boolean and ' + other.kind);
+  }
   if (lhs.kind === 'authUid') return emitAuthUidEq(lhs, rhs, effectivePol, true, ctx.makeTerm, ctx.fail);
   if (rhs.kind === 'authUid') return emitAuthUidEq(rhs, lhs, effectivePol, false, ctx.makeTerm, ctx.fail);
   if (lhs.kind === 'authClaim') return emitAuthClaimEq(lhs, rhs, effectivePol, true, ctx.makeTerm, ctx.fail);

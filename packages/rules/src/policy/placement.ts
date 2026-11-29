@@ -149,7 +149,7 @@ export function bindRealtime<R extends RequirementRow>(placement: RealtimePlacem
     throw new Error(residuals.map(row => row.requirement + ': ' + (row.completeReason ?? row.reason)).join('\n'));
   const closedSchemas: RtdbClosedSchema[] = [
     ...(placement.closedSchemas ?? []),
-    ...requirements.flatMap(row => row.closedSchemas ?? []),
+    ...requirements.flatMap(row => (row.predicate ? (row.closedSchemas ?? []) : [])),
   ];
   return {
     path: placement.path,

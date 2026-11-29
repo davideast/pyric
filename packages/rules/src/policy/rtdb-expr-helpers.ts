@@ -25,6 +25,8 @@ export interface RtdbTerm {
   readonly snapshotNode?: string;
   /** Static child segments under `newData` (`[]` for `newData` itself), used for closed-schema placement. */
   readonly staticNewDataPath?: readonly string[];
+  /** Accumulated child segment count from binding root (capped at 32 across binding, member, and `.get` steps). */
+  readonly pathDepth?: number;
   /** True when top-level or explicitly declared `nullable: true` snapshot binding (absent means `null`, not error). */
   readonly isRootBinding?: boolean;
   /**

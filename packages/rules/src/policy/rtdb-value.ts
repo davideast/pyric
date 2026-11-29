@@ -133,6 +133,8 @@ function emitMapGet(
     return isEmptyMapDef ? ctx.makeTerm('{}', 'emptyMap', g) : ctx.makeTerm('null', 'null', g);
   }
   if (!recv.snapshotNode) return ctx.fail('RTDB .get() requires a map snapshot receiver');
+  const nextDepth = (recv.pathDepth ?? 0) + 1;
+  if (nextDepth > 32) return ctx.fail('RTDB snapshot path exceeds max depth (32)');
   const recvMapGuard = recv.fallback === 'alwaysMap' ? [] : [snapIsMap(recv)];
   if (isLitKey) {
     const lit = keyNode.value as string;
@@ -142,6 +144,7 @@ function emitMapGet(
     return ctx.makeTerm(childExpr + '.val()', 'unknown', mergeGuards(recv.guards, recvMapGuard), {
       snapshotNode: childExpr,
       staticNewDataPath: staticPath,
+      pathDepth: nextDepth,
       fallback,
       activeCond: recv.activeCond,
     });
@@ -153,6 +156,7 @@ function emitMapGet(
   // Keep `keyGuard` in `guards` (not `activeCond`) so traversal/invalid keys fail closed under both polarities.
   return ctx.makeTerm(childExpr + '.val()', 'unknown', mergeGuards(recv.guards, recvMapGuard, strKey.guards, [keyGuard]), {
     snapshotNode: childExpr,
+    pathDepth: nextDepth,
     fallback,
     activeCond: recv.activeCond,
   });
@@ -208,6 +212,7 @@ function buildConditionalSnapshot(
   }
   return ctx.makeTerm(snap.text, 'unknown', mergeGuards(condGuards, branchGuards, altGuards), {
     snapshotNode: snap.snapshotNode,
+    pathDepth: snap.pathDepth,
     fallback: resultFallback,
     activeCond: combineAndDedup(condTest, snap.activeCond),
   });
@@ -236,6 +241,7 @@ function emitSnapshotTernary(
     ) {
       return ctx.makeTerm(yes.text, 'unknown', yes.guards, {
         snapshotNode: yes.snapshotNode,
+        pathDepth: yes.pathDepth,
         fallback: 'alwaysMap',
         activeCond: yes.activeCond,
       });

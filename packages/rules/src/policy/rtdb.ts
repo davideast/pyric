@@ -80,6 +80,10 @@ export interface LowerRtdbOptions {
    * Opt in to lowering unconditional positive `newData...keys().hasOnly([...])` into
    * companion `closedSchemas` metadata (`$other: { '.validate': false }`).
    * Defaults to `false` so single-expression callers can never fail open without `$other: false`.
+   * Soundness contract: Firebase RTDB evaluates child `.validate` rules only on touched
+   * paths, so a sparse `update()` does not re-validate untouched pre-existing legacy sibling
+   * keys; soundness matches standalone policies for full-object writes or when existing data
+   * already satisfies the closed schema.
    */
   allowClosedSchema?: boolean;
 }
@@ -202,6 +206,8 @@ export function lowerRtdbExpression(
       return fail('Unsupported RTDB auth member: ' + label);
     }
     if (!base.snapshotNode) return fail('Unsupported RTDB member access: ' + label);
+    const nextDepth = (base.pathDepth ?? 0) + parts.length;
+    if (nextDepth > 32) return fail('RTDB snapshot path exceeds max depth (32): ' + label);
     let nodeExpr = base.snapshotNode;
     const staticPath = base.staticNewDataPath ? [...base.staticNewDataPath] : undefined;
     for (const seg of parts) {
@@ -212,6 +218,7 @@ export function lowerRtdbExpression(
     return makeTerm(nodeExpr + '.val()', 'unknown', base.guards, {
       snapshotNode: nodeExpr,
       staticNewDataPath: staticPath,
+      pathDepth: nextDepth,
       isRootBinding: false,
       activeCond: base.activeCond,
       typedLeaf: false,
@@ -279,7 +286,8 @@ export function lowerRtdbExpression(
     if (binding.snapshot === 'root') features.add('root');
     if (binding.parentDepth > 0) features.add('parent');
     if (!remaining.every((k) => isSafeRtdbChildKey(k))) return fail('Unsupported RTDB field ' + path);
-    if (binding.segments.length + remaining.length > 32) return fail('RTDB snapshot path exceeds max depth (32): ' + path);
+    const depth = binding.segments.length + remaining.length;
+    if (depth > 32) return fail('RTDB snapshot path exceeds max depth (32): ' + path);
     const built = buildSnapshotNodeExpr(binding.snapshot, binding.parentDepth, [...binding.segments, ...remaining], pathVars);
     const activeCond = combineActiveConds(built.activeConds);
     // Strict missing-vs-null rule: dotted bindings default non-root unless explicitly `nullable: true`.
@@ -292,6 +300,7 @@ export function lowerRtdbExpression(
       return makeTerm(text, hint, mergeGuards(built.guards, [check]), {
         snapshotNode: built.nodeExpr,
         staticNewDataPath: built.staticNewDataPath,
+        pathDepth: depth,
         isRootBinding,
         activeCond,
         typedLeaf: true,
@@ -301,6 +310,7 @@ export function lowerRtdbExpression(
     return makeTerm(built.nodeExpr + '.val()', 'unknown', built.guards, {
       snapshotNode: built.nodeExpr,
       staticNewDataPath: built.staticNewDataPath,
+      pathDepth: depth,
       isRootBinding,
       activeCond,
       typedLeaf: false,
@@ -328,6 +338,7 @@ export function lowerRtdbExpression(
       return makeTerm(text, kind, mergeGuards(term.guards, [check]), {
         snapshotNode: term.snapshotNode,
         staticNewDataPath: term.staticNewDataPath,
+        pathDepth: term.pathDepth,
         isRootBinding: term.isRootBinding,
         fallback: term.fallback,
         activeCond: term.activeCond,
