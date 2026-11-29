@@ -287,3 +287,106 @@ test('emitted .d.mts stubs satisfy strict TypeScript without allowJs (zero TS701
     diagnostics.map((d) => `${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`),
   ).toEqual([]);
 });
+
+test('emitted transition and loop modules are minifier-safe (zero constructor.name reliance)', async () => {
+  const trSrc = `
+    use extension derive;
+    use extension bounded;
+    use extension methods;
+    transition MinSafe {
+      derive {
+        let f = 1.5;
+        let s = [1, 2].toSet();
+        return { 'f': f, 's': s };
+      }
+      require check {
+        let b = input.raw;
+        return after.x == derived.f && (1 / input.d) == 1 && bounded.all(input.items, i => i == 1, 1) && b is bytes;
+      }
+    }
+  `;
+  const loopSrc = `
+    use extension loops;
+    function loopErr(xs) {
+      let total = 0;
+      for (const x of bounded(xs, 4)) {
+        total = total + x.v;
+      }
+      return total;
+    }
+  `;
+  const trSelf = compilePolicy(trSrc).standaloneModule();
+  const trShared = compilePolicy(trSrc).standaloneModule({ runtimeImport: './policy-runtime.mjs' });
+  const trCompact = compilePolicy(trSrc).standaloneModule({ traceMode: 'compact' });
+  const trNone = compilePolicy(trSrc).standaloneModule({ traceMode: 'none' });
+  const loopSelf = compileFunction(loopSrc).standaloneModule();
+  const loopShared = compileFunction(loopSrc).standaloneModule({ runtimeImport: './policy-runtime.mjs' });
+
+  for (const s of [
+    trSelf.moduleSource,
+    trShared.moduleSource,
+    trCompact.moduleSource,
+    trNone.moduleSource,
+    loopSelf.moduleSource,
+    loopShared.moduleSource,
+  ]) {
+    expect(s).not.toContain('constructor.name');
+  }
+
+  // Simulate aggressive class-name mangling (e.g. esbuild --minify without --keep-names).
+  const mangle = (code: string) =>
+    code
+      .replace(/\bRuleError\b/g, '_E1')
+      .replace(/\bResourceLimitError\b/g, '_E2')
+      .replace(/\bFloatVal\b/g, '_V0')
+      .replace(/\bBytesVal\b/g, '_V1')
+      .replace(/\bTimestampVal\b/g, '_V2')
+      .replace(/\bDurationVal\b/g, '_V3')
+      .replace(/\bSetVal\b/g, '_V4');
+
+  const mangledTr = instantiateStandaloneModule(mangle(trSelf.moduleSource));
+  const evalErr = mangledTr.judge!({
+    before: {},
+    after: { x: 1.5 },
+    input: { d: 0, items: [1], raw: new Uint8Array([9]) },
+  }) as {
+    ok: false;
+    fatal?: true;
+    trace: { outcome: string; bindings: Array<{ name: string; value?: unknown }> };
+  };
+  expect(evalErr.ok).toBe(false);
+  expect(evalErr.fatal).toBeUndefined();
+  expect(evalErr.trace.outcome).toBe('eval-error');
+  const byName = Object.fromEntries(evalErr.trace.bindings.map((b) => [b.name, b.value]));
+  expect(byName.f).toBe(1.5);
+  expect(byName.b).toEqual({ $bytes: [9], size: 1 });
+  expect(byName.s).toEqual({ $set: [1, 2] });
+
+  const fatalErr = mangledTr.judge!({
+    before: {},
+    after: { x: 1.5 },
+    input: { d: 1, items: [1, 1], raw: new Uint8Array([9]) },
+  }) as { ok: false; fatal?: true; trace: { outcome: string; fatal: boolean } };
+  expect(fatalErr.ok).toBe(false);
+  expect(fatalErr.fatal).toBe(true);
+  expect(fatalErr.trace.outcome).toBe('resource-limit');
+
+  const mangledLoop = instantiateStandaloneModule(mangle(loopSelf.moduleSource));
+  expect(() => mangledLoop.loopErr!([{}])).toThrow(/own data/);
+  expect(mangledLoop.loopErr!([{ v: 2 }, { v: 3 }])).toBe(5);
+
+  // Verify shared-runtime mode also returns structured verdict & trace values.
+  const shFile = join(tempDir, `min-safe-shared-${seq++}.mjs`);
+  writeFileSync(shFile, trShared.moduleSource, 'utf8');
+  const shMod = (await import(pathToFileURL(shFile).href)) as {
+    judge: (t: unknown) => typeof evalErr;
+  };
+  const shRes = shMod.judge({
+    before: {},
+    after: { x: 1.5 },
+    input: { d: 0, items: [1], raw: new Uint8Array([9]) },
+  });
+  expect(shRes.ok).toBe(false);
+  expect(shRes.trace.outcome).toBe('eval-error');
+  expect(Object.fromEntries(shRes.trace.bindings.map((b) => [b.name, b.value])).f).toBe(1.5);
+});

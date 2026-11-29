@@ -13,7 +13,7 @@ function read(v) { if (v instanceof RuleError) throw v; return v; }
 function bool(x) { if (typeof x !== 'boolean') fail('Expected a boolean'); return x; }
 function list(x) { if (!Array.isArray(x)) fail('Expected a list'); if (x.length > 4096) limit('List bound exceeded'); return x; }
 function text(x) { if (typeof x !== 'string') fail('Expected a string'); if (x.length > 4096) limit('String bound exceeded'); return x; }
-function valTag(x) { return x !== null && typeof x === 'object' ? x[VAL_TAG] : 0; }
+function valTag(x) { return x !== null && typeof x === 'object' ? (x[VAL_TAG] || 0) : 0; }
 function checkKey(k) { if (FORBIDDEN_KEYS.has(k)) fail('Missing own data value: forbidden key ' + k); return k; }
 function ownData(obj, key) {
   if (typeof key === 'string') checkKey(key);

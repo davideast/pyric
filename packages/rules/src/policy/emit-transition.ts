@@ -18,23 +18,34 @@ export interface TransitionEmitHooks {
   data(expr: string): string;
   read(expr: string): string;
   exportVal(expr: string): string;
+  ruleError(): string;
+  limitError(): string;
+  floatVal(): string;
+  valTag(): string;
 }
 
-const SAFE_TRACE_HELPER =
-  `function _trSafe(x, d = 0, st = { n: 0 }) {` +
-  ` return ++st.n > 512 ? { $truncated: 'max-nodes' }` +
-  ` : d > 12 ? { $truncated: 'max-depth' }` +
-  ` : typeof x === 'bigint' ? (x >= -9007199254740991n && x <= 9007199254740991n ? Number(x) : { $int64: String(x) })` +
-  ` : typeof x === 'string' ? (x.length > 512 ? x.slice(0, 512) + '...(truncated)' : x)` +
-  ` : typeof x === 'number' ? (Object.is(x, -0) ? { $float: '-0' } : Number.isFinite(x) ? x : { $float: String(x) })` +
-  ` : x && x.constructor && x.constructor.name === 'FloatVal' ? _trSafe(x.v, d + 1, st)` +
-  ` : x && x.constructor && x.constructor.name === 'BytesVal' ? { $bytes: Array.from(x.d.slice(0, 64)), size: x.d.length }` +
-  ` : x && x.constructor && x.constructor.name === 'TimestampVal' ? { $timestamp: { seconds: x.s, nanos: x.n } }` +
-  ` : x && x.constructor && x.constructor.name === 'DurationVal' ? { $duration: { seconds: x.s, nanos: x.n } }` +
-  ` : x && x.constructor && x.constructor.name === 'SetVal' ? { $set: x.items.slice(0, 64).map((v) => _trSafe(v, d + 1, st)) }` +
-  ` : Array.isArray(x) ? x.slice(0, 64).map((v) => _trSafe(v, d + 1, st))` +
-  ` : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).slice(0, 64).map((k) => [k, _trSafe(x[k], d + 1, st)]))` +
-  ` : x === undefined ? null : x; }`;
+function buildSafeTraceHelper(floatValRef: string, valTagRef: string): string {
+  return (
+    `function _trSafe(x, d = 0, st = { n: 0 }) {` +
+    ` if (++st.n > 512) return { $truncated: 'max-nodes' };` +
+    ` if (d > 12) return { $truncated: 'max-depth' };` +
+    ` if (typeof x === 'bigint') return x >= -9007199254740991n && x <= 9007199254740991n ? Number(x) : { $int64: String(x) };` +
+    ` if (typeof x === 'string') return x.length > 512 ? x.slice(0, 512) + '...(truncated)' : x;` +
+    ` if (typeof x === 'number') return Object.is(x, -0) ? { $float: '-0' } : Number.isFinite(x) ? x : { $float: String(x) };` +
+    ` if (x instanceof ${floatValRef}) return _trSafe(x.v, d + 1, st);` +
+    ` if (x === null || x === undefined) return null;` +
+    ` if (typeof x === 'object') {` +
+    ` const t = ${valTagRef}(x);` +
+    ` if (t === 1) return { $bytes: Array.from(x.d.slice(0, 64)), size: x.d.length };` +
+    ` if (t === 2) return { $timestamp: { seconds: x.s, nanos: x.n } };` +
+    ` if (t === 3) return { $duration: { seconds: x.s, nanos: x.n } };` +
+    ` if (t === 4) return { $set: x.items.slice(0, 64).map((v) => _trSafe(v, d + 1, st)) };` +
+    ` if (Array.isArray(x)) return x.slice(0, 64).map((v) => _trSafe(v, d + 1, st));` +
+    ` return Object.fromEntries(Object.keys(x).slice(0, 64).map((k) => [k, _trSafe(x[k], d + 1, st)]));` +
+    ` }` +
+    ` return x; }`
+  );
+}
 
 const BIND_HELPER =
   `function _trBind(out, name, scope, v, line, col) {` +
@@ -43,12 +54,17 @@ const BIND_HELPER =
   ` if (v instanceof Error) rec.error = v.message; else rec.value = _trSafe(v);` +
   ` out.push(rec); }`;
 
-function buildFailureHelpers(traceMode: TraceMode, budget: number): string[] {
+function buildFailureHelpers(
+  traceMode: TraceMode,
+  budget: number,
+  ruleErrRef: string,
+  limitErrRef: string,
+): string[] {
   if (traceMode === 'none') {
     return [
       `function _trCatch(m, err) {` +
-        ` if (err instanceof Error && err.constructor.name === 'RuleError') return { ok: false, requirement: m[0], location: m[1], reason: err.message };` +
-        ` if (err instanceof Error && err.constructor.name === 'ResourceLimitError') return { ok: false, requirement: m[0], location: m[1], reason: err.message, fatal: true };` +
+        ` if (err instanceof ${ruleErrRef}) return { ok: false, requirement: m[0], location: m[1], reason: err.message };` +
+        ` if (err instanceof ${limitErrRef}) return { ok: false, requirement: m[0], location: m[1], reason: err.message, fatal: true };` +
         ` return undefined; }`,
     ];
   }
@@ -59,8 +75,8 @@ function buildFailureHelpers(traceMode: TraceMode, budget: number): string[] {
         ` const trace = { requirement: m[0], span: { line: m[2], col: m[3], location: m[1] }, outcome, fatal, bindings, failingSubExpression: sub, expressionUnitsUsed: used, expressionLimit: ${budget} };` +
         ` return fatal ? { ok: false, requirement: m[0], location: m[1], reason, fatal: true, trace } : { ok: false, requirement: m[0], location: m[1], reason, trace }; }`,
       `function _trCatch(m, err, bindings, used) {` +
-        ` if (err instanceof Error && err.constructor.name === 'RuleError') return _trFail(m, err.message, 'eval-error', false, bindings, used, true);` +
-        ` if (err instanceof Error && err.constructor.name === 'ResourceLimitError') return _trFail(m, err.message, 'resource-limit', true, bindings, used, true);` +
+        ` if (err instanceof ${ruleErrRef}) return _trFail(m, err.message, 'eval-error', false, bindings, used, true);` +
+        ` if (err instanceof ${limitErrRef}) return _trFail(m, err.message, 'resource-limit', true, bindings, used, true);` +
         ` return undefined; }`,
     ];
   }
@@ -71,8 +87,8 @@ function buildFailureHelpers(traceMode: TraceMode, budget: number): string[] {
       ` const trace = { requirement: m[0], span: { line: m[2], col: m[3], location: m[1] }, source: src, outcome, fatal, bindings, failingSubExpression: sub, expressionUnitsUsed: used, expressionLimit: ${budget} };` +
       ` return fatal ? { ok: false, requirement: m[0], location: m[1], reason, fatal: true, trace } : { ok: false, requirement: m[0], location: m[1], reason, trace }; }`,
     `function _trCatch(m, err, bindings, used) {` +
-      ` if (err instanceof Error && err.constructor.name === 'RuleError') return _trFail(m, err.message, 'eval-error', false, bindings, used, true);` +
-      ` if (err instanceof Error && err.constructor.name === 'ResourceLimitError') return _trFail(m, err.message, 'resource-limit', true, bindings, used, true);` +
+      ` if (err instanceof ${ruleErrRef}) return _trFail(m, err.message, 'eval-error', false, bindings, used, true);` +
+      ` if (err instanceof ${limitErrRef}) return _trFail(m, err.message, 'resource-limit', true, bindings, used, true);` +
       ` return undefined; }`,
   ];
 }
@@ -104,10 +120,10 @@ export function emitTransitionExports(
     ((transition.derivation?.lets.length ?? 0) > 0 ||
       transition.requirements.some((r) => r.lets.length > 0));
   if (hasBindings) {
-    code.push(SAFE_TRACE_HELPER, BIND_HELPER);
+    code.push(buildSafeTraceHelper(hooks.floatVal(), hooks.valTag()), BIND_HELPER);
   }
   if (transition.requirements.length > 0) {
-    code.push(...buildFailureHelpers(traceMode, budget));
+    code.push(...buildFailureHelpers(traceMode, budget, hooks.ruleError(), hooks.limitError()));
   }
 
   if (transition.derivation) {

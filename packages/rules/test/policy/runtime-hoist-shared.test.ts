@@ -61,7 +61,7 @@ test('emitSharedRuntime emits pure isomorphic ESM with static named exports and 
   expect(sharedRuntime.moduleSource).not.toContain('node:');
   expect(sharedRuntime.moduleSource).not.toContain('Object.keys(operations)');
   expect(sharedRuntime.moduleSource).toContain('if (_re2St === null) limit(');
-  expect(sharedRuntime.moduleSource).toContain('export {');
+  expect(sharedRuntime.moduleSource).toMatch(/export\s*\{/);
   const mod = (await import(pathToFileURL(sharedRuntimePath).href)) as Record<string, unknown>;
   for (const name of sharedRuntime.exports) {
     expect(mod[name]).toBeDefined();

@@ -21,6 +21,7 @@ export interface SharedRuntimeResult {
 }
 
 const boundedOpsRuntime = `let _utf8Enc;
+function uMeth(n) { fail('Unknown method ' + n); }
 function member(xs, key) {
   if (!isMap(xs)) fail('Expected a record for member access');
   return ownData(xs, key);
@@ -184,10 +185,10 @@ function methodSize(obj) {
   if (typeof obj === 'string') { text(obj); return BigInt(obj.length); }
   if (Array.isArray(obj)) { list(obj); return BigInt(obj.length); }
   if (isMap(obj)) return BigInt(Object.keys(obj).length);
-  fail('Unknown method size');
+  uMeth('size');
 }
 function mapGet(obj, keyArg, def) {
-  if (!isMap(obj)) fail('Unknown method get');
+  if (!isMap(obj)) uMeth('get');
   if (Array.isArray(keyArg)) {
     for (const seg of keyArg) if (typeof seg !== 'string') fail('Expected string path segment');
     let cur = obj;
@@ -201,31 +202,31 @@ function mapGet(obj, keyArg, def) {
   return Object.hasOwn(obj, keyArg) ? obj[keyArg] : def;
 }
 function mapKeys(st, obj) {
-  if (!isMap(obj)) fail('Unknown method keys');
+  if (!isMap(obj)) uMeth('keys');
   const ks = Object.keys(obj);
   rtTick(st, ks.length);
   return ks.sort(cmpCodePoints);
 }
 function mapValues(st, obj) {
-  if (!isMap(obj)) fail('Unknown method values');
+  if (!isMap(obj)) uMeth('values');
   const order = mapOrder.get(obj) || Object.keys(obj);
   rtTick(st, order.length);
   return order.map((k) => obj[k]);
 }
 function mapDiff(obj, other) {
-  if (!isMap(obj)) fail('Unknown method diff');
+  if (!isMap(obj)) uMeth('diff');
   if (!isMap(other)) fail('diff() requires a map');
   return new MapDiffVal(other, obj);
 }
 function mapDiffMethod(st, obj, name) {
-  if (valTag(obj) !== 5) fail('Unknown method ' + name);
+  if (valTag(obj) !== 5) uMeth(name);
   if (name === 'addedKeys' || name === 'removedKeys' || name === 'changedKeys' || name === 'affectedKeys' || name === 'unchangedKeys') {
     return obj[name](st);
   }
   fail('Unknown map_diff method ' + name);
 }
 function bytesMethod(obj, name) {
-  if (valTag(obj) !== 1) fail('Unknown method ' + name);
+  if (valTag(obj) !== 1) uMeth(name);
   if (name === 'toBase64') return obj.toBase64();
   if (name === 'toHexString') return obj.toHexString();
   fail('Unknown bytes method ' + name);
@@ -237,7 +238,7 @@ function temporalMethod(obj, name) {
     if (name === 'nanos') return BigInt(obj.n);
     fail('Unknown duration method ' + name);
   }
-  if (t !== 2) fail('Unknown method ' + name);
+  if (t !== 2) uMeth(name);
   const d = () => new Date(obj.toMillis());
   switch (name) {
     case 'seconds': return BigInt(((obj.s % 60) + 60) % 60);
@@ -262,7 +263,7 @@ function temporalMethod(obj, name) {
   }
 }
 function strMethod(obj, name) {
-  if (typeof obj !== 'string') fail('Unknown method ' + name);
+  if (typeof obj !== 'string') uMeth(name);
   text(obj);
   if (name === 'lower') return obj.replace(/[A-Z]+/g, (s) => s.toLowerCase());
   if (name === 'upper') return obj.replace(/[a-z]+/g, (s) => s.toUpperCase());
@@ -271,27 +272,27 @@ function strMethod(obj, name) {
   fail('Unknown string method ' + name);
 }
 function strMatches(st, obj, pat) {
-  if (typeof obj !== 'string') fail('Unknown method matches');
+  if (typeof obj !== 'string') uMeth('matches');
   text(obj);
   return re2MatchesSt(st, obj, pat);
 }
 function strSplit(st, obj, pat) {
-  if (typeof obj !== 'string') fail('Unknown method split');
+  if (typeof obj !== 'string') uMeth('split');
   text(obj);
   return re2SplitSt(st, obj, pat);
 }
 function strReplace(st, obj, pat, rep) {
-  if (typeof obj !== 'string') fail('Unknown method replace');
+  if (typeof obj !== 'string') uMeth('replace');
   text(obj);
   return re2ReplaceSt(st, obj, pat, rep);
 }
 function listToSet(st, obj) {
-  if (!Array.isArray(obj)) fail('Unknown method toSet');
+  if (!Array.isArray(obj)) uMeth('toSet');
   list(obj);
   return new SetVal(st, obj);
 }
 function listMethod(st, obj, name, arg) {
-  if (!Array.isArray(obj)) fail('Unknown method ' + name);
+  if (!Array.isArray(obj)) uMeth(name);
   list(obj);
   if (name === 'concat') {
     const other = list(arg);
@@ -329,10 +330,10 @@ function collHas(st, obj, name, arg) {
     if (name === 'hasOnly') return obj.every((m) => cand.some((c) => listEq(st, m, c)));
     fail('Unknown list method ' + name);
   }
-  fail('Unknown method ' + name);
+  uMeth(name);
 }
 function setOp(st, obj, name, arg) {
-  if (valTag(obj) !== 4) fail('Unknown method ' + name);
+  if (valTag(obj) !== 4) uMeth(name);
   if (valTag(arg) !== 4) fail('Expected a set');
   rtTick(st, obj.items.length + arg.items.length);
   if (name === 'union') return new SetVal(st, [...obj.items, ...arg.items]);
@@ -354,7 +355,7 @@ function methodFixed(st, obj, name, argc, a0, a1) {
     }
     const t = valTag(obj);
     if (t === 2 || t === 3) return temporalMethod(obj, name);
-    fail('Unknown method ' + name);
+    uMeth(name);
   }
   if (argc === 1) {
     if (name === 'matches') return strMatches(st, obj, a0);
@@ -363,10 +364,10 @@ function methodFixed(st, obj, name, argc, a0, a1) {
     if (name === 'hasAll' || name === 'hasAny' || name === 'hasOnly') return collHas(st, obj, name, a0);
     if (name === 'union' || name === 'difference' || name === 'intersection') return setOp(st, obj, name, a0);
     if (name === 'diff') return mapDiff(obj, a0);
-    fail('Unknown method ' + name);
+    uMeth(name);
   }
   if (argc === 2 && name === 'replace') return strReplace(st, obj, a0, a1);
-  fail('Unknown method ' + name);
+  uMeth(name);
 }
 function binary(st, op, left, right) {
   if (op === '==') return eq(st, left, right);
@@ -421,7 +422,6 @@ function neg(x) {
   if (valTag(x) === 3) return x.negated();
   fail('Unsupported unary minus');
 }
-function notImpl(x) { return !bool(x); }
 function absImpl(n) {
   return isInt(n) ? (n < 0n && n !== INT64_MIN ? -n : n) : isFloat(n) ? new FloatVal(Math.abs(n.v)) : fail('Expected a number');
 }
@@ -566,11 +566,16 @@ function loopList(xs, bound) {
 }
 `;
 
+function compactRuntimeSource(src: string): string {
+  // Emitted runtime uses only single-line string literals (no template strings).
+  return src.replace(/^[ \t]+/gm, '').replace(/^\/\/[^\n]*\n/gm, '').replace(/\n{2,}/g, '\n');
+}
+
 const boundedRuntimeBase =
   boundedCoreRuntime + boundedTypesRuntime + boundedRe2Bridge + boundedOpsRuntime;
 
 /** Default self-contained hoisted runtime embedded at module scope in emitted ES modules. */
-export const boundedRuntime = boundedRuntimeBase + boundedRuntimeSelf;
+export const boundedRuntime = compactRuntimeSource(boundedRuntimeBase + boundedRuntimeSelf);
 
 /**
  * Emit a standalone, zero-dependency, tree-shakeable shared runtime ES module
@@ -579,7 +584,9 @@ export const boundedRuntime = boundedRuntimeBase + boundedRuntimeSelf;
 export function emitSharedRuntime(): SharedRuntimeResult {
   return {
     target: 'shared-runtime',
-    moduleSource: boundedRuntimeBase + boundedRuntimeOps + boundedRuntimeClass + boundedSharedExports,
+    moduleSource: compactRuntimeSource(
+      boundedRuntimeBase + boundedRuntimeOps + boundedRuntimeClass + boundedSharedExports,
+    ),
     declarationSource: emitSharedRuntimeDeclarations(),
     exports: [...SHARED_RUNTIME_EXPORTS],
   };

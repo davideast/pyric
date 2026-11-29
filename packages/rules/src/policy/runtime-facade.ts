@@ -206,6 +206,7 @@ export const SHARED_RUNTIME_EXPORT_ENTRIES: ReadonlyArray<readonly [local: strin
   ['TimestampVal', 'TimestampVal'],
   ['SetVal', 'SetVal'],
   ['MapDiffVal', 'MapDiffVal'],
+  ['valTag', 'valTag'],
   ['opLogical', 'logical'],
   ['opBinary', 'binary'],
   ['opNeg', 'neg'],
@@ -265,8 +266,8 @@ export const SHARED_RUNTIME_EXPORT_ENTRIES: ReadonlyArray<readonly [local: strin
 export const SHARED_RUNTIME_EXPORTS: readonly string[] = SHARED_RUNTIME_EXPORT_ENTRIES.map(([, name]) => name);
 
 export const boundedSharedExports =
-  'export { ' +
+  'export{' +
   SHARED_RUNTIME_EXPORT_ENTRIES.map(([local, exported]) =>
     local === exported ? local : `${local} as ${exported}`,
-  ).join(', ') +
-  ' };\n';
+  ).join(',') +
+  '};\n';

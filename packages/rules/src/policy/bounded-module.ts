@@ -49,6 +49,7 @@ export interface StandaloneModuleResult {
 
 const SHARED_ALIASES: Readonly<Record<string, string>> = {
   createBudget: '_rb', used: '_ru', tick: '_rt', read: '_rr', data: '_rd', exportVal: '_rx',
+  RuleError: '_rre', ResourceLimitError: '_rrl', FloatVal: '_rfl', valTag: '_rvt',
   logical: '_rl', binary: '_rbi', neg: '_rn', not: '_rnt', choose: '_rc',
   makeList: '_rml', makeRecord: '_rmr', bool: '_rbo', member: '_rm',
   index: '_ri', indexAt: '_ria', slice: '_rsl', inOp: '_rin', isOp: '_ris',
@@ -200,7 +201,7 @@ function emitExpr(e: IRExpr, bindings: ReadonlyMap<string, string>, state: EmitS
         ? `${use(sh, 'slice')}($,${child(e.object)},${child(e.start)},${child(e.end)})`
         : `$.slice(${child(e.object)},${child(e.start)},${child(e.end)})`;
     case 'listLiteral': {
-      const items = e.elements.map((el) => child(el)).join(', ');
+      const items = e.elements.map((el) => child(el)).join(sh ? ',' : ', ');
       return sh ? `${use(sh, 'makeList')}([${items}])` : `$.makeList([${items}])`;
     }
     case 'mapLiteral': {
@@ -214,7 +215,7 @@ function emitExpr(e: IRExpr, bindings: ReadonlyMap<string, string>, state: EmitS
         return `[${kExpr},${child(value)}]`;
       });
       return sh
-        ? `${use(sh, 'makeRecord')}([${pairs.join(', ')}])`
+        ? `${use(sh, 'makeRecord')}([${pairs.join(',')}])`
         : `$.makeRecord([${pairs.join(', ')}])`;
     }
     case 'unaryOp': {
@@ -238,7 +239,7 @@ function emitExpr(e: IRExpr, bindings: ReadonlyMap<string, string>, state: EmitS
       const b = child(e.right);
       if (e.op === '&&' || e.op === '||') {
         return sh
-          ? `${use(sh, 'logical')}(${e.op === '||'},() => ${a},() => ${b})`
+          ? `${use(sh, 'logical')}(${e.op === '||'},()=>${a},()=>${b})`
           : `$.logical(${e.op === '||'},() => ${a},() => ${b})`;
       }
       return sh
@@ -255,7 +256,7 @@ function emitExpr(e: IRExpr, bindings: ReadonlyMap<string, string>, state: EmitS
         : `$.isOp(${child(e.value)},${JSON.stringify(e.typeName)})`;
     case 'ternary':
       return sh
-        ? `${use(sh, 'choose')}(${child(e.condition)},() => ${child(e.consequent)},() => ${child(e.alternate)})`
+        ? `${use(sh, 'choose')}(${child(e.condition)},()=>${child(e.consequent)},()=>${child(e.alternate)})`
         : `$.choose(${child(e.condition)},() => ${child(e.consequent)},() => ${child(e.alternate)})`;
     case 'methodCall': {
       if (
@@ -277,7 +278,8 @@ function emitExpr(e: IRExpr, bindings: ReadonlyMap<string, string>, state: EmitS
     case 'functionCall': {
       const callee = state.fnMap.get(e.name);
       if (callee) {
-        return 'p' + callee.id + '($' + e.args.map((a) => ', ' + child(a)).join('') + ')';
+        const sep = sh ? ',' : ', ';
+        return 'p' + callee.id + '($' + e.args.map((a) => sep + child(a)).join('') + ')';
       }
       if (RULES_CONVERSION_ARITIES.has(e.name)) {
         return sh
@@ -285,10 +287,10 @@ function emitExpr(e: IRExpr, bindings: ReadonlyMap<string, string>, state: EmitS
           : `$.conv(${JSON.stringify(e.name)},${child(e.args[0]!)})`;
       }
       if (STANDALONE_HELPER_ARITIES.has(e.name)) {
-        const argList = e.args.map((a) => child(a)).join(', ');
+        const argList = e.args.map((a) => child(a)).join(sh ? ',' : ', ');
         if (sh) {
           const fnAlias = use(sh, e.name);
-          return STATEFUL_HELPERS.has(e.name) ? `${fnAlias}($, ${argList})` : `${fnAlias}(${argList})`;
+          return STATEFUL_HELPERS.has(e.name) ? `${fnAlias}($,${argList})` : `${fnAlias}(${argList})`;
         }
         return '$.' + e.name + '(' + argList + ')';
       }
@@ -316,11 +318,11 @@ function emitExpr(e: IRExpr, bindings: ReadonlyMap<string, string>, state: EmitS
           stmts.push(`const ${v} = ${valCode};`);
         }
         const retCode = emitExpr(e.body, local, state);
-        const bodyCode = stmts.length ? `{ ${stmts.join(' ')} return ${retCode}; }` : retCode;
+        const bodyCode = stmts.length ? `{${stmts.join('')}${sh ? '' : ' '}return ${retCode};}` : retCode;
         const listCode = child(e.list);
         const initCode = child(e.initial);
         return sh
-          ? `${use(sh, 'fold')}($,${listCode},${initCode},(${accVar}, ${itemVar}) => ${bodyCode},${e.limit})`
+          ? `${use(sh, 'fold')}($,${listCode},${initCode},(${accVar},${itemVar})=>${bodyCode},${e.limit})`
           : `$.fold(${listCode},${initCode},(${accVar}, ${itemVar}) => ${bodyCode},${e.limit})`;
       }
       const itemVar = 'v' + state.nextId++;
@@ -328,7 +330,7 @@ function emitExpr(e: IRExpr, bindings: ReadonlyMap<string, string>, state: EmitS
       const listCode = child(e.list);
       const bodyCode = emitExpr(e.body, local, state);
       return sh
-        ? `${use(sh, 'traverse')}($,${JSON.stringify(e.op)},${listCode},${itemVar} => ${bodyCode},${e.limit})`
+        ? `${use(sh, 'traverse')}($,${JSON.stringify(e.op)},${listCode},${itemVar}=>${bodyCode},${e.limit})`
         : `$.traverse(${JSON.stringify(e.op)},${listCode},${itemVar} => ${bodyCode},${e.limit})`;
     }
     default:
@@ -348,7 +350,7 @@ function emitLets(
     const v = 'v' + state.nextId++;
     scope.set(letBinding.name, v);
     const decl = mutableNames?.has(letBinding.name) ? 'let' : 'const';
-    lines.push(`  ${decl} ${v} = ${val};`);
+    lines.push(state.shared ? `${decl} ${v}=${val};` : `  ${decl} ${v} = ${val};`);
   }
   return lines;
 }
@@ -402,14 +404,16 @@ function emitFunction(
     }
     body.push('  }');
   }
-  body.push('  return ' + emitExpr(fn.body, scope, state) + ';');
-  body.unshift(shared ? `  ${use(shared, 'tick')}($, ${state.cost});` : `  $.tick(${state.cost});`);
+  body.push((shared ? 'return ' : '  return ') + emitExpr(fn.body, scope, state) + ';');
+  body.unshift(shared ? `${use(shared, 'tick')}($,${state.cost});` : `  $.tick(${state.cost});`);
 
   const lines: string[] = [];
   const fnBody = loop
-    ? `  try {\n${body.join('\n')}\n  } catch (e) {\n    if (e instanceof Error && e.constructor.name === 'RuleError') return e;\n    throw e;\n  }`
+    ? `  try {\n${body.join('\n')}\n  } catch (e) {\n    if (e instanceof ${shared ? use(shared, 'RuleError') : 'RuleError'}) return e;\n    throw e;\n  }`
     : body.join('\n');
-  lines.push(`// ${fn.name}\nfunction p${id}($${args.map((a) => ', ' + a).join('')}) {\n${fnBody}\n}`);
+  const paramSep = shared ? ',' : ', ';
+  const fnHead = shared ? `function p${id}($${args.map((a) => paramSep + a).join('')}){` : `// ${fn.name}\nfunction p${id}($${args.map((a) => paramSep + a).join('')}) {`;
+  lines.push(`${fnHead}\n${fnBody}\n}`);
   const shouldExport = forceExport || fn.exported;
   if (shouldExport) {
     if (shared) {
@@ -478,6 +482,10 @@ export function emitStandaloneModule(
         data: (expr) => (shared ? `${use(shared, 'data')}($, ${expr})` : `$.data(${expr})`),
         read: (expr) => (shared ? `${use(shared, 'read')}(${expr})` : `$.read(${expr})`),
         exportVal: (expr) => (shared ? `${use(shared, 'exportVal')}($, ${expr})` : `$.exportVal(${expr})`),
+        ruleError: () => (shared ? use(shared, 'RuleError') : 'RuleError'),
+        limitError: () => (shared ? use(shared, 'ResourceLimitError') : 'ResourceLimitError'),
+        floatVal: () => (shared ? use(shared, 'FloatVal') : 'FloatVal'),
+        valTag: () => (shared ? use(shared, 'valTag') : 'valTag'),
       },
       traceMode,
     );

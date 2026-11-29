@@ -149,6 +149,7 @@ const RUNTIME_CUSTOM_DECLS: Readonly<Record<string, string>> = {
   TimestampVal: 'export declare class TimestampVal { s: number; n: number; constructor(sec: number, nanos: number); toMillis(): number; equals(other: unknown): boolean; cmp(other: TimestampVal): number; }',
   SetVal: 'export declare class SetVal { items: unknown[]; constructor(st: PolicyBudget, items: Iterable<unknown>); equals(st: PolicyBudget, other: unknown): boolean; has(st: PolicyBudget, el: unknown): boolean; }',
   MapDiffVal: 'export declare class MapDiffVal { before: Record<string, unknown>; after: Record<string, unknown>; constructor(before: Record<string, unknown>, after: Record<string, unknown>); }',
+  valTag: 'export declare function valTag(value: unknown): number;',
 };
 
 /** Emit a strict TypeScript `.d.mts` declaration stub matching `emitSharedRuntime()`. */
