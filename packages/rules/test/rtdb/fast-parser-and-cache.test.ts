@@ -327,6 +327,101 @@ describe('compileRtdbRules cross-instance cache soundness', () => {
     expect(cleanUsers.children[0]!.write).toBeUndefined();
   });
 
+  test('prevents Proxy TOCTOU global cache poisoning across top-level, nested, stateful, array, and throwing traps', () => {
+    // 1. Fail-open direction: getOwnPropertyDescriptor advertises 'false', [[Get]] returns 'true'.
+    const openTarget = { rules: { proxyToctouOpen: { '.read': 'true' } } };
+    const fakeDenyRules = { proxyToctouOpen: { '.read': 'false' } };
+    const openProxy = new Proxy(openTarget, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'rules') {
+          return { value: fakeDenyRules, writable: true, enumerable: true, configurable: true };
+        }
+        return Object.getOwnPropertyDescriptor(t, prop);
+      },
+    });
+    expect(canonicalRtdbDocCacheKey(openProxy)).toBeNull();
+    expect(compileRtdbRules(openProxy).children[0]!.read?.raw).toBe('true');
+    const cleanDeny = compileRtdbRules({ rules: { proxyToctouOpen: { '.read': 'false' } } });
+    expect(cleanDeny.children[0]!.read?.raw).toBe('false');
+    const denied = simulateRtdbRules(cleanDeny, {
+      operation: 'read',
+      path: '/proxyToctouOpen',
+      auth: null,
+      mockData: { proxyToctouOpen: 'secret' },
+    });
+    expect(denied.success && denied.data.allowed).toBe(false);
+
+    // 2. Reverse direction: descriptor advertises 'true', [[Get]] returns 'false'.
+    const closeTarget = { rules: { proxyToctouClose: { '.read': 'false' } } };
+    const fakeAllowRules = { proxyToctouClose: { '.read': 'true' } };
+    const closeProxy = new Proxy(closeTarget, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'rules') {
+          return { value: fakeAllowRules, writable: true, enumerable: true, configurable: true };
+        }
+        return Object.getOwnPropertyDescriptor(t, prop);
+      },
+    });
+    expect(compileRtdbRules(closeProxy).children[0]!.read?.raw).toBe('false');
+    expect(compileRtdbRules({ rules: { proxyToctouClose: { '.read': 'true' } } }).children[0]!.read?.raw).toBe('true');
+
+    // 3. Nested stateful flipping Proxy: descriptor and first [[Get]] both return 'false',
+    //    subsequent [[Get]] flips to 'true'. Compiling the detached snapshot locks in 'false'.
+    let reads = 0;
+    const flipNode = new Proxy({ '.read': 'false' }, {
+      get(t, prop, recv) {
+        if (prop === '.read') {
+          reads++;
+          return reads === 1 ? 'false' : 'true';
+        }
+        return Reflect.get(t, prop, recv);
+      },
+    });
+    const flipCompiled = compileRtdbRules({ rules: { proxyFlip: flipNode } });
+    expect(flipCompiled.children[0]!.read?.raw).toBe('false');
+    expect(reads).toBe(1);
+    expect(compileRtdbRules({ rules: { proxyFlip: { '.read': 'false' } } }).children[0]!.read?.raw).toBe('false');
+
+    // 4. Array Proxy mismatch and huge sparse array length cap (no OOM).
+    const indexProxy = new Proxy(['realKey'], {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === '0') return { value: 'fakeKey', writable: true, enumerable: true, configurable: true };
+        return Object.getOwnPropertyDescriptor(t, prop);
+      },
+    });
+    expect(canonicalRtdbDocCacheKey({ rules: { proxyIdx: { '.indexOn': indexProxy } } })).toBeNull();
+    expect(compileRtdbRules({ rules: { proxyIdx: { '.indexOn': indexProxy } } }).children[0]!.indexOn).toEqual(['realKey']);
+    expect(compileRtdbRules({ rules: { proxyIdx: { '.indexOn': ['fakeKey'] } } }).children[0]!.indexOn).toEqual(['fakeKey']);
+    const hugeSparse: unknown[] = [];
+    hugeSparse.length = 1_000_000_000;
+    expect(canonicalRtdbDocCacheKey({ rules: { sparse: { '.indexOn': hugeSparse } } })).toBeNull();
+
+    // 5. Throwing [[Get]] trap on an unrelated top-level sibling bypasses cache cleanly.
+    const throwSibling = new Proxy(
+      { rules: { proxyThrowSib: { '.read': 'false' } }, extra: 1 },
+      {
+        get(t, prop, recv) {
+          if (prop === 'extra') throw new Error('sibling trap');
+          return Reflect.get(t, prop, recv);
+        },
+      },
+    );
+    expect(canonicalRtdbDocCacheKey(throwSibling)).toBeNull();
+    expect(compileRtdbRules(throwSibling).children[0]!.read?.raw).toBe('false');
+
+    // 6. rtdbRules(proxy) never poisons subsequent plain-object handles.
+    const hProxy = rtdbRules(openProxy as unknown as { rules: Record<string, unknown> });
+    const hPlain = rtdbRules({ rules: { proxyToctouOpen: { '.read': 'false' } } });
+    expect(hProxy.simulate([{ expectation: 'ALLOW', operation: 'read', path: '/proxyToctouOpen', auth: null }]).cases[0]!.decision).toBe('ALLOW');
+    expect(hPlain.simulate([{ expectation: 'DENY', operation: 'read', path: '/proxyToctouOpen', auth: null }]).cases[0]!.decision).toBe('DENY');
+
+    // 7. Own __proto__ rule key stays own enumerable and does not poison Object prototype.
+    const protoDoc = JSON.parse('{"rules":{"__proto__":{".read":"false"}}}') as { rules: Record<string, unknown> };
+    const hProto = rtdbRules(protoDoc);
+    expect(Object.hasOwn(hProto.toJSON().rules, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(hProto.toJSON().rules)).toBe(Object.prototype);
+  });
+
   test('handles LRU eviction cleanly past cache capacity', () => {
     for (let i = 0; i < 48; i++) {
       const compiled = compileRtdbRules({ rules: { [`n${i}`]: { '.read': `now > ${i}` } } });
