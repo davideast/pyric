@@ -30,6 +30,8 @@ import {
   unknownVariableMessage,
   type TypedOperator,
 } from './type-rules.js';
+import { validateFastRtdbExpr } from './fast-checks.js';
+import { tryFastParseRtdbExpression } from './fast-parser.js';
 import { rtdbRegexError } from './regex.js';
 
 interface ValidateContext {
@@ -288,6 +290,9 @@ export function validateExpression(
   context: 'read' | 'write' | 'validate',
   pathVariables: string[] = [],
 ): RuleError[] {
+  const fast = tryFastParseRtdbExpression(raw);
+  if (fast !== null) return validateFastRtdbExpr(fast.ast, context, pathVariables);
+
   const matched = matchRtdbExpression(raw);
   if (!matched.ok) return [];
   const { match } = matched;

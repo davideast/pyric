@@ -1,4 +1,4 @@
-import { compileRtdbRules } from './compiled-rules.js';
+import { compileRtdbRulesShared } from './compiled-rules.js';
 import { checkRtdbRules, type RtdbRulesFinding } from './constraints/document.js';
 
 /**
@@ -39,7 +39,7 @@ export function rtdbRulesSourceRejection(rules: unknown): RtdbRulesSourceRejecti
       findings: [],
     };
   }
-  const { errors } = checkRtdbRules(() => compileRtdbRules(rules));
+  const { errors } = checkRtdbRules(() => compileRtdbRulesShared(rules));
   if (errors.length === 0) return null;
   const reasons = errors.map((finding) => `${locate(finding)}: ${finding.message}`);
   return {

@@ -15,6 +15,8 @@ import {
   createRtdbExpressionSemantics,
   matchRtdbExpression,
 } from '../expression-engine.js';
+import { fastExprToTree } from './fast-checks.js';
+import { tryFastParseRtdbExpression } from './fast-parser.js';
 import {
   UNTERMINATED_STRING_LITERAL,
   containsRawNewlineInRtdbString,
@@ -158,6 +160,15 @@ function getTreeSemantics(): Semantics {
  * a string literal.
  */
 export function parseRtdbExpressionTree(raw: string): RtdbExpressionTreeResult {
+  const fast = tryFastParseRtdbExpression(raw);
+  if (fast !== null) {
+    try {
+      return { ok: true, tree: fastExprToTree(fast.ast) };
+    } catch (error) {
+      if (error instanceof RangeError) return { ok: false, message: CHAINED_TERMS_MESSAGE };
+      throw error;
+    }
+  }
   if (containsRawNewlineInRtdbString(raw)) return { ok: false, message: UNTERMINATED_STRING_LITERAL };
   const matched = matchRtdbExpression(raw);
   if (!matched.ok) return { ok: false, message: matched.message };
@@ -169,7 +180,7 @@ export function parseRtdbExpressionTree(raw: string): RtdbExpressionTreeResult {
   }
 }
 
-// ─── Printing ───────────────────────────────────────────────────────
+// --- Printing -------------------------------------------------------
 
 /** Binding strength, loosest first, following the grammar's rule nesting. */
 const PRECEDENCE = {

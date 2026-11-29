@@ -12,14 +12,27 @@ const enginePath = new URL(
   '../rtdb/expression-engine.js',
   import.meta.resolve('@pyric/rules/internal'),
 ).pathname;
+const fastParserPath = new URL(
+  '../rtdb/grammar/fast-parser.js',
+  import.meta.resolve('@pyric/rules/internal'),
+).pathname;
 const engine = await import(enginePath);
+const fastParser = await import(fastParserPath);
 const matchRtdbExpression = engine.matchRtdbExpression as (raw: string) => unknown;
+const tryFastParseRtdbExpression = fastParser.tryFastParseRtdbExpression as (raw: string) => unknown;
 let parses = 0;
 mock.module(enginePath, () => ({
   ...engine,
   matchRtdbExpression: (raw: string) => {
     parses++;
     return matchRtdbExpression(raw);
+  },
+}));
+mock.module(fastParserPath, () => ({
+  ...fastParser,
+  tryFastParseRtdbExpression: (raw: string) => {
+    parses++;
+    return tryFastParseRtdbExpression(raw);
   },
 }));
 
@@ -79,8 +92,10 @@ describe('RTDB rules parsing', () => {
     const db = getDatabase(box.withAuth({ uid: 'u' }));
     sandbox.setRules(admin, RULES);
     await set(ref(db, 'rooms/r1/score'), 1);
-    sandbox.setRules(admin, { rules: { rooms: { $room: { '.write': 'false' } } } });
+    // Reset before setRules because compiled ASTs are attached eagerly at deploy time
+    // and reused without re-parsing on evaluation.
     parses = 0;
+    sandbox.setRules(admin, { rules: { rooms: { $room: { '.write': 'false' } } } });
     await expect(set(ref(db, 'rooms/r1/score'), 2)).rejects.toThrow();
     const afterFirst = parses;
     expect(afterFirst).toBe(1);

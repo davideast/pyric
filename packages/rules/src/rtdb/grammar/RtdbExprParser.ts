@@ -5,6 +5,7 @@ import {
   matchRtdbExpression,
 } from '../expression-engine.js';
 import type { ParsedExpression } from '../types.js';
+import { collectFastIdentifiers, tryFastParseRtdbExpression } from './fast-parser.js';
 import {
   UNTERMINATED_STRING_LITERAL,
   containsRawNewlineInRtdbString,
@@ -26,14 +27,14 @@ function getIdentifierSemantics(): Semantics {
       return [];
     },
     CallExpr_methodCall(receiver, _dot, _methodName, _open, args, _close) {
-      // Skip _methodName — it's a method, not a root identifier
+      // Skip _methodName -- it's a method, not a root identifier
       return [
         ...(receiver as any).identifiers(),
         ...args.asIteration().children.flatMap((a: any) => (a as any).identifiers()),
       ];
     },
     CallExpr_memberAccess(receiver, _dot, _memberName) {
-      // Skip _memberName — it's a property, not a root identifier
+      // Skip _memberName -- it's a property, not a root identifier
       return (receiver as any).identifiers();
     },
     ident(_dollar, _start, _rest) {
@@ -57,6 +58,17 @@ function containsAssignment(raw: string): boolean {
 }
 
 export function parseExpression(raw: string): ParsedExpression {
+  const fast = tryFastParseRtdbExpression(raw);
+  if (fast !== null) {
+    return {
+      raw,
+      valid: true,
+      errors: [],
+      warnings: [],
+      referencedIdentifiers: collectFastIdentifiers(fast.ast),
+    };
+  }
+
   if (containsRawNewlineInRtdbString(raw)) {
     return {
       raw,
