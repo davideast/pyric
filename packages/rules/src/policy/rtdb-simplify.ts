@@ -11,22 +11,113 @@ import {
 import {
   classifyGuard,
   cloneEnv,
-  deterministicParentGuardKey,
   emptyEnv,
   evalKnownGuard,
   flattenOp,
-  guardKey,
+  isBooleanTypedExpr,
+  isExistsImpliedCall,
   isNotHasChildrenOf,
+  isStrictStaticAncestor,
   isTotalErrorFreeBoolean,
+  leafExprKey,
   makeCompactScalar,
   rebuildOp,
+  recordExactFalse,
+  recordExactTrue,
   recordNegative,
   recordPositive,
+  staticSnapshotPath,
   strictLiteralEqTarget,
   totalSnapshotKey,
   totalValSnapshotKey,
   type FactEnv,
+  type StaticSnapshotPath,
 } from './rtdb-simplify-facts.js';
+
+function isZeroArgCall(node: RtdbExpressionTree, method: string): node is Extract<RtdbExpressionTree, { type: 'call' }> {
+  return node.type === 'call' && node.method === method && node.args.length === 0;
+}
+
+function pruneStaticAncestorHasChildren(terms: RtdbExpressionTree[], env: FactEnv): RtdbExpressionTree[] {
+  const kept: RtdbExpressionTree[] = [];
+  const prefixEnv = cloneEnv(env);
+  for (let i = 0; i < terms.length; i++) {
+    const item = terms[i]!;
+    let redundant = false;
+    if (isZeroArgCall(item, 'hasChildren')) {
+      const anc = staticSnapshotPath(item.receiver);
+      if (anc !== null) {
+        const scanEnv = cloneEnv(prefixEnv);
+        for (let k = i + 1; k < terms.length; k++) {
+          const next = terms[k]!;
+          if (
+            next.type === 'call' &&
+            next.args.length === 0 &&
+            (next.method === 'exists' || isExistsImpliedCall(next))
+          ) {
+            const desc = staticSnapshotPath(next.receiver);
+            if (desc !== null && isStrictStaticAncestor(anc, desc)) {
+              redundant = true;
+              break;
+            }
+          }
+          if (!isTotalErrorFreeBoolean(next, scanEnv)) break;
+          const ng = classifyGuard(next);
+          if (ng !== null) recordPositive(scanEnv, ng);
+        }
+      }
+    }
+    if (redundant) continue;
+    kept.push(item);
+    const kg = classifyGuard(item);
+    if (kg !== null) recordPositive(prefixEnv, kg);
+  }
+  return kept;
+}
+
+function negatedStaticHasChildrenPaths(node: RtdbExpressionTree): StaticSnapshotPath[] | null {
+  if (node.type !== 'unary' || node.operator !== '!') return null;
+  const parts = flattenOp(node.argument, '&&');
+  const paths: StaticSnapshotPath[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]!;
+    if (!isZeroArgCall(p, 'hasChildren')) return null;
+    const sp = staticSnapshotPath(p.receiver);
+    if (sp === null) return null;
+    paths.push(sp);
+  }
+  return paths.length > 0 ? paths : null;
+}
+
+function pruneNegatedAncestorHasChildren(disjuncts: RtdbExpressionTree[], env: FactEnv): RtdbExpressionTree[] {
+  const kept: RtdbExpressionTree[] = [];
+  for (let i = 0; i < disjuncts.length; i++) {
+    const item = disjuncts[i]!;
+    const ancs = negatedStaticHasChildrenPaths(item);
+    let redundant = false;
+    if (ancs !== null) {
+      for (let k = i + 1; k < disjuncts.length; k++) {
+        const next = disjuncts[k]!;
+        if (
+          next.type === 'unary' &&
+          next.operator === '!' &&
+          next.argument.type === 'call' &&
+          next.argument.args.length === 0 &&
+          (next.argument.method === 'exists' || isExistsImpliedCall(next.argument))
+        ) {
+          const desc = staticSnapshotPath(next.argument.receiver);
+          if (desc !== null && ancs.every((a) => isStrictStaticAncestor(a, desc))) {
+            redundant = true;
+            break;
+          }
+        }
+        if (!isTotalErrorFreeBoolean(next, env)) break;
+      }
+    }
+    if (!redundant) kept.push(item);
+  }
+  return kept;
+}
 
 function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): RtdbExpressionTree {
   const rawTerms = flattenOp(node, '&&');
@@ -64,9 +155,25 @@ function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): 
         const known = evalKnownGuard(g, cur);
         if (known === true) continue;
         if (known === false) return failOut();
+        const lk = cur.seenTrue.size > 0 || cur.seenFalse.size > 0 ? leafExprKey(item) : null;
+        if (lk !== null) {
+          if (cur.seenTrue.has(lk)) {
+            recordPositive(cur, g);
+            continue;
+          }
+          if (cur.seenFalse.has(lk)) return failOut();
+        }
         recordPositive(cur, g);
+        recordExactTrue(cur, item);
         out.push(item);
         continue;
+      }
+      if (cur.seenTrue.size > 0 || cur.seenFalse.size > 0) {
+        const lk = leafExprKey(item);
+        if (lk !== null) {
+          if (cur.seenTrue.has(lk)) continue;
+          if (cur.seenFalse.has(lk)) return failOut();
+        }
       }
       if (
         item.type === 'unary' &&
@@ -81,11 +188,7 @@ function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): 
           if (cur.exists.get(snap) === true) cur.scalars.add(snap);
         }
       }
-      const parentKey = deterministicParentGuardKey(item);
-      if (parentKey !== null) {
-        if (cur.seenParentGuards.has(parentKey)) continue;
-        cur.seenParentGuards.add(parentKey);
-      }
+      recordExactTrue(cur, item);
       const litEq = strictLiteralEqTarget(item);
       if (litEq !== null) {
         cur.types.set(litEq.snap, litEq.scalar);
@@ -93,6 +196,22 @@ function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): 
         cur.scalars.add(litEq.snap);
       }
       out.push(item);
+    }
+  }
+
+  // Collapse adjacent `X.exists() && X.{hasChildren,isNumber,isString,isBoolean}()`:
+  // both evaluate identical receiver AST `X` first and throw identically on invalid `X`.
+  for (let i = 0; i < out.length - 1; i++) {
+    const curTerm = out[i]!;
+    const nextTerm = out[i + 1]!;
+    if (
+      isZeroArgCall(curTerm, 'exists') &&
+      isExistsImpliedCall(nextTerm) &&
+      nextTerm.type === 'call' &&
+      printRtdbExpressionTree(curTerm.receiver) === printRtdbExpressionTree(nextTerm.receiver)
+    ) {
+      out.splice(i, 1);
+      i--;
     }
   }
 
@@ -129,7 +248,7 @@ function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): 
 
   // Rewrite remaining full 3-way scalarGuard disjunctions to equivalent
   // `S.exists() && !S.hasChildren()`.
-  const compact: RtdbExpressionTree[] = [];
+  let compact: RtdbExpressionTree[] = [];
   const existsSeen = new Set<string>();
   for (const [k, v] of env.exists) if (v) existsSeen.add(k);
   for (let i = 0; i < out.length; i++) {
@@ -152,6 +271,9 @@ function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): 
     }
     compact.push(item);
   }
+  if (compact.length >= 2) {
+    compact = pruneStaticAncestorHasChildren(compact, env);
+  }
   if (!negated) {
     for (let i = 0; i < compact.length - 4; i++) {
       const a0 = classifyGuard(compact[i]!);
@@ -172,25 +294,35 @@ function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): 
   }
 
   if (compact.length === 0) return { type: 'boolean', value: true };
+  // Preserve boolean-typing check when collapsing a multi-term `&&` to a non-boolean-typed expr.
+  if (compact.length === 1 && rawTerms.length >= 2 && !isBooleanTypedExpr(compact[0]!)) {
+    compact.push({ type: 'boolean', value: true });
+  }
   return rebuildOp('&&', compact);
 }
 
+/**
+ * Left-distributivity `(E && A) || (E && B) -> E && (A || B)` across consecutive
+ * disjuncts sharing an identical leading conjunct `E`. Preserves strict RTDB
+ * 4-valued semantics (true, false, runtime error, non-boolean error) because `E`
+ * is pure and remains the very first term evaluated in both forms.
+ */
 function factorLeadingGuards(disjuncts: RtdbExpressionTree[], env: FactEnv, negated: boolean): RtdbExpressionTree[] {
   const result: RtdbExpressionTree[] = [];
   let i = 0;
   while (i < disjuncts.length) {
     const termsI = flattenOp(disjuncts[i]!, '&&');
-    const gI = termsI.length >= 2 ? classifyGuard(termsI[0]!) : null;
-    const keyI = guardKey(gI);
-    if (keyI === null || gI === null) {
+    if (termsI.length < 2) {
       result.push(disjuncts[i]!);
       i++;
       continue;
     }
+    const lead = termsI[0]!;
+    const keyI = printRtdbExpressionTree(lead);
     let j = i + 1;
     while (j < disjuncts.length) {
       const termsJ = flattenOp(disjuncts[j]!, '&&');
-      if (termsJ.length >= 2 && guardKey(classifyGuard(termsJ[0]!)) === keyI) j++;
+      if (termsJ.length >= 2 && printRtdbExpressionTree(termsJ[0]!) === keyI) j++;
       else break;
     }
     if (j - i >= 2) {
@@ -199,9 +331,19 @@ function factorLeadingGuards(disjuncts: RtdbExpressionTree[], env: FactEnv, nega
         bodies.push(rebuildOp('&&', flattenOp(disjuncts[m]!, '&&').slice(1)));
       }
       const innerEnv = cloneEnv(env);
-      recordPositive(innerEnv, gI);
+      const gLead = classifyGuard(lead);
+      if (gLead !== null) recordPositive(innerEnv, gLead);
+      recordExactTrue(innerEnv, lead);
       const innerOr = simplifyNode(rebuildOp('||', bodies), innerEnv, negated, true);
-      result.push(rebuildOp('&&', [termsI[0]!, innerOr]));
+      if (innerOr.type === 'boolean' && innerOr.value) {
+        result.push(
+          !isBooleanTypedExpr(lead)
+            ? rebuildOp('&&', [lead, { type: 'boolean', value: true }])
+            : lead,
+        );
+      } else {
+        result.push(rebuildOp('&&', [lead, ...flattenOp(innerOr, '&&')]));
+      }
       i = j;
     } else {
       result.push(disjuncts[i]!);
@@ -289,13 +431,28 @@ function simplifyOr(node: RtdbExpressionTree, env: FactEnv, negated: boolean): R
           return rebuildOp('||', out);
         }
         recordNegative(cur, g);
+      } else if (cur.seenTrue.size > 0 || cur.seenFalse.size > 0) {
+        const lk = leafExprKey(item);
+        if (lk !== null) {
+          if (cur.seenFalse.has(lk)) continue;
+          if (cur.seenTrue.has(lk)) {
+            if (out.every((x) => isTotalErrorFreeBoolean(x, env))) return { type: 'boolean', value: true };
+            out.push({ type: 'boolean', value: true });
+            return rebuildOp('||', out);
+          }
+        }
       }
+      recordExactFalse(cur, item);
       out.push(item);
     }
   }
+  if (out.length >= 2) out = pruneNegatedAncestorHasChildren(out, env);
   if (out.length >= 2) out = factorLeadingGuards(out, env, negated);
   if (out.length >= 2) out = factorTrailingTotalConjuncts(out, env);
   if (out.length === 0) return { type: 'boolean', value: false };
+  if (out.length === 1 && raw.length >= 2 && !isBooleanTypedExpr(out[0]!)) {
+    out.push({ type: 'boolean', value: false });
+  }
   return rebuildOp('||', out);
 }
 
@@ -309,13 +466,29 @@ function simplifyNode(
   if (g !== null) {
     const known = evalKnownGuard(g, env);
     if (known !== undefined) return { type: 'boolean', value: known };
+    if (env.seenTrue.size > 0 || env.seenFalse.size > 0) {
+      const lk = leafExprKey(node);
+      if (lk !== null) {
+        if (env.seenTrue.has(lk)) return { type: 'boolean', value: true };
+        if (env.seenFalse.has(lk)) return { type: 'boolean', value: false };
+      }
+    }
     if (expandScalar && g.kind === 'scalar') return makeCompactScalar(g.receiver);
     return node;
+  }
+  if (env.seenTrue.size > 0 || env.seenFalse.size > 0) {
+    const lk = leafExprKey(node);
+    if (lk !== null) {
+      if (env.seenTrue.has(lk)) return { type: 'boolean', value: true };
+      if (env.seenFalse.has(lk)) return { type: 'boolean', value: false };
+    }
   }
   if (node.type === 'binary' && node.operator === '&&') return simplifyAnd(node, env, negated);
   if (node.type === 'binary' && node.operator === '||') return simplifyOr(node, env, negated);
   if (node.type === 'unary' && node.operator === '!') {
-    return { type: 'unary', operator: '!', argument: simplifyNode(node.argument, env, true, true) };
+    const inner = simplifyNode(node.argument, env, true, true);
+    if (inner.type === 'boolean') return { type: 'boolean', value: !inner.value };
+    return { type: 'unary', operator: '!', argument: inner };
   }
   if (node.type === 'ternary') {
     // A ternary condition is bipolar (drives both positive and negative branches).
@@ -330,6 +503,8 @@ function simplifyNode(
       recordPositive(posEnv, tg);
       recordNegative(negEnv, tg);
     }
+    recordExactTrue(posEnv, test);
+    recordExactFalse(negEnv, test);
     return {
       type: 'ternary',
       test,

@@ -16,7 +16,8 @@ export interface FactEnv {
   readonly exists: Map<string, boolean>;
   readonly scalars: Set<string>;
   readonly notTypes: Map<string, Set<ScalarType>>;
-  readonly seenParentGuards: Set<string>;
+  readonly seenTrue: Set<string>;
+  readonly seenFalse: Set<string>;
 }
 
 export function emptyEnv(): FactEnv {
@@ -25,7 +26,8 @@ export function emptyEnv(): FactEnv {
     exists: new Map(),
     scalars: new Set(),
     notTypes: new Map(),
-    seenParentGuards: new Set(),
+    seenTrue: new Set(),
+    seenFalse: new Set(),
   };
 }
 
@@ -37,7 +39,8 @@ export function cloneEnv(env: FactEnv): FactEnv {
     exists: new Map(env.exists),
     scalars: new Set(env.scalars),
     notTypes,
-    seenParentGuards: new Set(env.seenParentGuards),
+    seenTrue: new Set(env.seenTrue),
+    seenFalse: new Set(env.seenFalse),
   };
 }
 
@@ -96,34 +99,92 @@ export function totalSnapshotKey(node: RtdbExpressionTree): string | null {
   }
 }
 
-/**
- * Canonical key for a deterministic snapshot guard containing `.parent()`.
- * Used only to drop an identical guard after its first occurrence has already
- * returned true earlier in the same `&&` chain.
- */
-export function deterministicParentGuardKey(node: RtdbExpressionTree): string | null {
-  if (
-    node.type !== 'call' ||
-    node.args.length !== 0 ||
-    (node.method !== 'isNumber' &&
-      node.method !== 'isString' &&
-      node.method !== 'isBoolean' &&
-      node.method !== 'exists')
-  ) {
-    return null;
+const BOOLEAN_METHODS = new Set([
+  'exists', 'hasChild', 'hasChildren', 'isString', 'isNumber', 'isBoolean',
+  'contains', 'beginsWith', 'endsWith', 'matches',
+]);
+
+const EXISTS_IMPLIED_METHODS = new Set(['hasChildren', 'isNumber', 'isString', 'isBoolean']);
+
+/** True when `node` can only return a boolean or throw (never yield a non-boolean). */
+export function isBooleanTypedExpr(node: RtdbExpressionTree): boolean {
+  if (node.type === 'boolean') return true;
+  if (node.type === 'unary' && node.operator === '!') return true;
+  if (node.type === 'call') return BOOLEAN_METHODS.has(node.method);
+  if (node.type === 'binary') {
+    const op = node.operator;
+    return (
+      op === '&&' || op === '||' ||
+      op === '==' || op === '===' || op === '!=' || op === '!==' ||
+      op === '<' || op === '<=' || op === '>' || op === '>='
+    );
   }
-  let sawParent = false;
-  let cur = node.receiver;
+  return false;
+}
+
+/** True when `node` is a zero-arg snapshot call that requires `receiver.exists()`. */
+export function isExistsImpliedCall(node: RtdbExpressionTree): boolean {
+  return node.type === 'call' && node.args.length === 0 && EXISTS_IMPLIED_METHODS.has(node.method);
+}
+
+/**
+ * Canonical printed key for a non-composite leaf expression. Skips `&&`/`||`
+ * and boolean literals so exact-AST propagation stays linear on deep chains.
+ */
+export function leafExprKey(node: RtdbExpressionTree): string | null {
+  if (node.type === 'boolean') return null;
+  if (node.type === 'binary' && (node.operator === '&&' || node.operator === '||')) return null;
+  return printRtdbExpressionTree(node);
+}
+
+/**
+ * Record that `node` already evaluated to boolean `true` without throwing.
+ * Safe for all RTDB expressions because evaluation is pure and deterministic.
+ * In RTDB `!x` is `typeof x === 'boolean' ? !x : false`, so `!x === true`
+ * proves `x === false` (boolean).
+ */
+export function recordExactTrue(env: FactEnv, node: RtdbExpressionTree): void {
+  const key = leafExprKey(node);
+  if (key !== null) env.seenTrue.add(key);
+  if (node.type === 'unary' && node.operator === '!') {
+    const innerKey = leafExprKey(node.argument);
+    if (innerKey !== null) env.seenFalse.add(innerKey);
+  }
+  if (isExistsImpliedCall(node) && node.type === 'call') {
+    env.seenTrue.add(
+      printRtdbExpressionTree({ type: 'call', receiver: node.receiver, method: 'exists', args: [] }),
+    );
+  }
+}
+
+/**
+ * Record that `node` already evaluated to boolean `false` without throwing.
+ * Does NOT infer `x === true` from `!x === false`, because RTDB evaluates
+ * `!nonBool` to `false` rather than throwing.
+ */
+export function recordExactFalse(env: FactEnv, node: RtdbExpressionTree): void {
+  const key = leafExprKey(node);
+  if (key !== null) env.seenFalse.add(key);
+}
+
+export interface StaticSnapshotPath {
+  readonly root: 'data' | 'newData' | 'root';
+  readonly segments: readonly string[];
+}
+
+/**
+ * Splits a static `data`/`newData`/`root` `.child('...')` chain into plain
+ * non-dot data segments matching DataSnapshot.child() traversal. Rejects
+ * `.priority`, `.value`, or any dot-prefixed key.
+ */
+export function staticSnapshotPath(node: RtdbExpressionTree): StaticSnapshotPath | null {
+  const segments: string[] = [];
+  let cur = node;
   for (;;) {
     if (cur.type === 'identifier') {
-      if (!sawParent) return null;
       if (cur.name !== 'data' && cur.name !== 'newData' && cur.name !== 'root') return null;
-      return printRtdbExpressionTree(node);
-    }
-    if (cur.type === 'call' && cur.method === 'parent' && cur.args.length === 0) {
-      sawParent = true;
-      cur = cur.receiver;
-      continue;
+      segments.reverse();
+      return { root: cur.name, segments };
     }
     if (
       cur.type === 'call' &&
@@ -131,11 +192,31 @@ export function deterministicParentGuardKey(node: RtdbExpressionTree): string | 
       cur.args.length === 1 &&
       cur.args[0]!.type === 'string'
     ) {
+      const parts = cur.args[0]!.value.split('/').filter((s) => s.length > 0);
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const part = parts[i]!;
+        if (part.startsWith('.')) return null;
+        segments.push(part);
+      }
       cur = cur.receiver;
       continue;
     }
     return null;
   }
+}
+
+/** True when `ancestor` is a strict prefix of `descendant` on the same root snapshot. */
+export function isStrictStaticAncestor(
+  ancestor: StaticSnapshotPath,
+  descendant: StaticSnapshotPath,
+): boolean {
+  if (ancestor.root !== descendant.root || ancestor.segments.length >= descendant.segments.length) {
+    return false;
+  }
+  for (let i = 0; i < ancestor.segments.length; i++) {
+    if (ancestor.segments[i] !== descendant.segments[i]) return false;
+  }
+  return true;
 }
 
 export function classifyGuard(node: RtdbExpressionTree): PureGuard | null {
@@ -182,13 +263,6 @@ export function isNotHasChildrenOf(node: RtdbExpressionTree, snap: string): bool
     node.argument.args.length === 0 &&
     totalSnapshotKey(node.argument.receiver) === snap
   );
-}
-
-export function guardKey(g: PureGuard | null): string | null {
-  if (g === null) return null;
-  if (g.kind === 'type') return `T:${g.scalar}:${g.snap}`;
-  if (g.kind === 'exists') return `E:${g.value ? 1 : 0}:${g.snap}`;
-  return `S:${g.snap}`;
 }
 
 export function evalKnownGuard(g: PureGuard, env: FactEnv): boolean | undefined {

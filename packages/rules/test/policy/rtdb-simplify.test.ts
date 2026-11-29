@@ -199,4 +199,118 @@ describe('simplifyRtdbPredicate', () => {
     const chain = Array.from({ length: 5000 }, () => 'data.exists()').join(' && ');
     expect(simplifyRtdbPredicate(chain)).toBe('data.exists()');
   });
+
+  test('deduplicates repeated pure dynamic guards and factors shared leading conjuncts', () => {
+    const expr =
+      "auth != null && auth.uid != null && auth != null && auth.uid != null && " +
+      "$id.length > 0 && !$id.contains('/') && " +
+      "root.child('items').child($id).exists() && root.child('items').child($id).hasChildren() && " +
+      "(($id.length > 0 && !$id.contains('/') && root.child('items').child($id).child('open').val() == true) || " +
+      "($id.length > 0 && !$id.contains('/') && root.child('items').child($id).child('local').val() == true))";
+    expect(simplifyRtdbPredicate(expr)).toBe(
+      "auth != null && auth.uid != null && $id.length > 0 && !$id.contains('/') && " +
+      "root.child('items').child($id).hasChildren() && " +
+      "(root.child('items').child($id).child('open').val() == true || " +
+      "root.child('items').child($id).child('local').val() == true)",
+    );
+
+    const factored =
+      "($id.length > 0 && !$id.contains('/') && data.child('a').val() == 1) || " +
+      "($id.length > 0 && !$id.contains('/') && data.child('b').val() == 2)";
+    expect(simplifyRtdbPredicate(factored)).toBe(
+      "$id.length > 0 && !$id.contains('/') && (data.child('a').val() == 1 || data.child('b').val() == 2)",
+    );
+
+    // Reverse order: hasChildren() proves exists() via seenTrue.
+    expect(simplifyRtdbPredicate('data.hasChildren() && data.exists()')).toBe('data.hasChildren()');
+    expect(
+      simplifyRtdbPredicate("root.child('items').child($id).exists() && root.child('items').child($id).isString()"),
+    ).toBe("root.child('items').child($id).isString()");
+  });
+
+  test('preserves RTDB non-boolean unary ! and runtime error semantics under seenTrue/seenFalse', () => {
+    // In RTDB, `!nonBool` evaluates to `false` (does not throw), so `!x === false`
+    // must NOT infer `x === true`, and `!!(nonBool && ...)` must keep throwing.
+    const cases = [
+      '!data.val() || data.val()',
+      '!data.val() && data.val()',
+      '!!(data.val() && data.val())',
+      '!!(data.val() && true)',
+      '!!(data.val() || false)',
+      '!!(data.val() && (data.val() || true))',
+      '((data.val() && true) || (data.val() && false))',
+      '!!((data.val() && true) || (data.val() && false))',
+      '((data.parent().exists() && true) || (data.parent().exists() && false))',
+    ];
+    const probes: unknown[] = [null, true, false, 0, 1, '', 'x', { a: 1 }];
+    for (const raw of cases) {
+      const simplified = simplifyRtdbPredicate(raw);
+      for (const path of ['/items/x', '/']) {
+        for (const v of probes) {
+          const orig = runExpr(raw, v, v, path);
+          const next = runExpr(simplified, v, v, path);
+          expect(next.ok).toBe(orig.ok);
+          if (orig.ok && next.ok) expect(next.value).toBe(orig.value);
+        }
+      }
+    }
+    expect(simplifyRtdbPredicate('!data.val() || data.val()')).toBe('!data.val() || data.val()');
+    expect(simplifyRtdbPredicate('!!(data.val() && data.val())')).toBe('!!(data.val() && true)');
+  });
+
+  test('prunes redundant static ancestor hasChildren guards safely without touching dot keys or throwing spans', () => {
+    const pos =
+      "newData.hasChildren() && newData.child('list').hasChildren() && " +
+      "newData.child('list/0').exists() && !newData.child('list/0').hasChildren() && " +
+      "data.hasChildren() && data.child('list').hasChildren() && " +
+      "data.child('list/0').exists() && !data.child('list/0').hasChildren() && " +
+      "newData.child('list/0').val() == data.child('list/0').val()";
+    expect(simplifyRtdbPredicate(pos)).toBe(
+      "newData.child('list/0').exists() && !newData.child('list/0').hasChildren() && " +
+      "newData.child('list/0').val() == data.child('list/0').val()",
+    );
+
+    const neg =
+      "!(newData.hasChildren() && newData.child('list').hasChildren()) || !newData.child('list/0').exists()";
+    expect(simplifyRtdbPredicate(neg)).toBe("!newData.child('list/0').exists()");
+
+    // Priority metadata node: data.child('.priority').exists() is true on scalar-with-priority while hasChildren() is false.
+    const prio = "data.hasChildren() && data.child('.priority').exists()";
+    expect(simplifyRtdbPredicate(prio)).toBe(prio);
+    const prioVal = { '.value': 42, '.priority': 'p1' };
+    expect(runExpr(prio, prioVal, prioVal)).toEqual({ ok: true, value: false });
+
+    // Non-total intermediate expression must prevent dropping ancestor hasChildren().
+    const guardedErr = "data.hasChildren() && data.parent().exists() && data.child('a').exists()";
+    expect(simplifyRtdbPredicate(guardedErr)).toBe(guardedErr);
+    expect(runExpr(guardedErr, null, null, '/')).toEqual({ ok: true, value: false });
+    expect(runExpr(guardedErr, { a: 1 }, { a: 1 }, '/').ok).toBe(false);
+
+    // Exhaustive verdict parity on positive and negative forms across edge RTDB shapes.
+    const shapes: unknown[] = [
+      null,
+      1,
+      'str',
+      {},
+      { '.priority': 'p' },
+      { list: null },
+      { list: 5 },
+      { list: { '.value': 5, '.priority': 'p' } },
+      { list: {} },
+      { list: { '0': null } },
+      { list: { '0': { '.priority': 'p' } } },
+      { list: { '0': 'u1' } },
+      { list: { '0': { nested: 1 } } },
+      { list: ['u1'] },
+      { list: { '0': { '.value': 'u1', '.priority': 1 } } },
+    ];
+    for (const expr of [pos, neg]) {
+      const simp = simplifyRtdbPredicate(expr);
+      for (const d of shapes) {
+        for (const nd of shapes) {
+          expect(runExpr(simp, d, nd)).toEqual(runExpr(expr, d, nd));
+        }
+      }
+    }
+  });
 });
