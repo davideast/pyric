@@ -16,6 +16,13 @@ import {
   pruneStaticAncestorExists,
 } from './rtdb-simplify-dnf.js';
 import {
+  compactExactScalarDisjunction,
+  foldNullableScalarEq,
+  pruneAdjacentExactTypeBeforeLitEq,
+  pruneExactScalarBeforeTotalScalarEq,
+  pruneRedundantNonEmptyLength,
+} from './rtdb-simplify-exact.js';
+import {
   classifyGuard,
   cloneEnv,
   emptyEnv,
@@ -277,6 +284,15 @@ function simplifyAnd(node: RtdbExpressionTree, env: FactEnv, negated: boolean): 
   if (compact.length >= 2) {
     compact = pruneStaticAncestorExists(compact, env);
   }
+  if (!negated && compact.length >= 2) {
+    compact = pruneAdjacentExactTypeBeforeLitEq(compact);
+  }
+  if (compact.length >= 2) {
+    compact = pruneRedundantNonEmptyLength(compact, env);
+  }
+  if (!negated && compact.length >= 3) {
+    compact = pruneExactScalarBeforeTotalScalarEq(compact, env);
+  }
   if (!negated) {
     for (let i = 0; i < compact.length - 4; i++) {
       const a0 = classifyGuard(compact[i]!);
@@ -450,6 +466,8 @@ function simplifyOr(node: RtdbExpressionTree, env: FactEnv, negated: boolean): R
     }
   }
   if (out.length >= 2) out = pruneNegatedAncestorHasChildren(out, env);
+  if (out.length >= 2) out = foldNullableScalarEq(out);
+  if (out.length >= 3) out = compactExactScalarDisjunction(out);
   if (out.length >= 2) out = factorLeadingGuards(out, env, negated);
   if (out.length >= 2) out = factorTotalDnf(out, env);
   if (out.length >= 2) out = factorTrailingTotalConjuncts(out, env);
