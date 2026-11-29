@@ -2,6 +2,7 @@
 // Preserves strict Kleene semantics, missing-vs-null distinction, and fail-closed map equality.
 import {
   arithGuards,
+  isAlwaysMap,
   isNullableSnap,
   mergeGuards,
   scalarGuard,
@@ -26,37 +27,44 @@ export type MakeTermFn = (
 
 export type NarrowFn = (term: RtdbTerm, kind: 'number' | 'string' | 'boolean') => RtdbTerm | undefined;
 
-export function emitNullEq(other: RtdbTerm, effectivePol: Polarity, makeTerm: MakeTermFn, fail: (msg: string) => never): RtdbTerm {
-  if (other.kind === 'null') return makeTerm(String(effectivePol === 'pos'), 'boolean', [], { pureWhenGuarded: true });
-  if (other.kind === 'emptyMap' || other.fallback === 'emptyMap') {
-    return makeTerm(String(effectivePol === 'neg'), 'boolean', other.guards, { pureWhenGuarded: true });
+export function emitNullEq(
+  other: RtdbTerm,
+  effectivePol: Polarity,
+  makeTerm: MakeTermFn,
+  fail: (msg: string) => never,
+  nullGuards: readonly string[] = [],
+): RtdbTerm {
+  const g = mergeGuards(nullGuards, other.guards);
+  if (other.kind === 'null') return makeTerm(String(effectivePol === 'pos'), 'boolean', g, { pureWhenGuarded: true });
+  if (isAlwaysMap(other) || other.fallback === 'absentEmptyMap') {
+    return makeTerm(String(effectivePol === 'neg'), 'boolean', g, { pureWhenGuarded: true });
   }
   if (other.kind === 'authObj') {
-    return makeTerm(effectivePol === 'pos' ? '(auth == null)' : '(auth != null)', 'boolean', other.guards, { pureWhenGuarded: true });
+    return makeTerm(effectivePol === 'pos' ? '(auth == null)' : '(auth != null)', 'boolean', g, { pureWhenGuarded: true });
   }
   if (other.kind === 'authUid') {
-    return makeTerm(effectivePol === 'pos' ? AUTH_UID_ABSENT : AUTH_UID_PRESENT, 'boolean', other.guards, { pureWhenGuarded: true });
+    return makeTerm(effectivePol === 'pos' ? AUTH_UID_ABSENT : AUTH_UID_PRESENT, 'boolean', g, { pureWhenGuarded: true });
   }
   if (other.kind === 'authClaim') {
     const text = effectivePol === 'pos'
       ? `(auth == null || (${other.text} == null))`
       : `(auth != null && (${other.text} != null))`;
-    return makeTerm(text, 'boolean', other.guards, { pureWhenGuarded: true });
+    return makeTerm(text, 'boolean', g, { pureWhenGuarded: true });
   }
   if (other.snapshotNode && !other.typedLeaf) {
     if (effectivePol === 'neg') {
-      return makeTerm(snapExists(other), 'boolean', other.guards, { pureWhenGuarded: isNullableSnap(other) });
+      return makeTerm(snapExists(other), 'boolean', g, { pureWhenGuarded: isNullableSnap(other) });
     }
     if (!isNullableSnap(other)) {
       fail('Null equality on child snapshot cannot distinguish missing key from null');
     }
-    return makeTerm(snapAbsent(other), 'boolean', other.guards, { pureWhenGuarded: true });
+    return makeTerm(snapAbsent(other), 'boolean', g, { pureWhenGuarded: true });
   }
   if (other.kind === 'stringList') fail('Unsupported RTDB equality between null and listLiteral');
   return makeTerm(
     String(effectivePol === 'neg'),
     'boolean',
-    mergeGuards(other.guards, arithGuards(other)),
+    mergeGuards(g, arithGuards(other)),
     { pureWhenGuarded: true },
   );
 }
@@ -69,7 +77,7 @@ export function emitUntypedScalarEq(
   makeTerm: MakeTermFn,
   narrow: NarrowFn,
 ): RtdbTerm {
-  if (snap.fallback === 'emptyMap') {
+  if (snap.fallback === 'alwaysMap') {
     return makeTerm(
       String(effectivePol === 'neg'),
       'boolean',
@@ -84,7 +92,7 @@ export function emitUntypedScalarEq(
   }
   const snapVal = snap.snapshotNode! + '.val()';
   const neq = snapOnLeft ? `(${snapVal} != ${scalar.text})` : `(${scalar.text} != ${snapVal})`;
-  if (isNullableSnap(snap)) {
+  if (isNullableSnap(snap) || snap.fallback === 'absentEmptyMap') {
     const text = snap.activeCond ? `(!${snap.activeCond} || ${neq})` : neq;
     return makeTerm(text, 'boolean', mergeGuards(snap.guards, scalar.guards, arithGuards(scalar)), { pureWhenGuarded: true });
   }
@@ -97,14 +105,16 @@ export function emitUntypedScalarEq(
 }
 
 export function emitAuthUidEq(
+  authTerm: RtdbTerm,
   other: RtdbTerm,
   effectivePol: Polarity,
   authOnLeft: boolean,
   makeTerm: MakeTermFn,
   fail: (msg: string) => never,
 ): RtdbTerm {
+  const baseGuards = mergeGuards(authTerm.guards, other.guards);
   if (other.kind === 'authUid') {
-    return makeTerm(String(effectivePol === 'pos'), 'boolean', [], { pureWhenGuarded: true });
+    return makeTerm(String(effectivePol === 'pos'), 'boolean', baseGuards, { pureWhenGuarded: true });
   }
   if (other.kind === 'string') {
     const eq = authOnLeft ? `(auth.uid == ${other.text})` : `(${other.text} == auth.uid)`;
@@ -112,13 +122,13 @@ export function emitAuthUidEq(
     const text = effectivePol === 'pos'
       ? `(${AUTH_UID_PRESENT} && ${eq})`
       : `(${AUTH_UID_ABSENT} || ${neq})`;
-    return makeTerm(text, 'boolean', other.guards, { pureWhenGuarded: true });
+    return makeTerm(text, 'boolean', baseGuards, { pureWhenGuarded: true });
   }
-  if (other.kind === 'number' || other.kind === 'boolean' || other.kind === 'emptyMap' || other.fallback === 'emptyMap') {
+  if (other.kind === 'number' || other.kind === 'boolean' || isAlwaysMap(other)) {
     return makeTerm(
       String(effectivePol === 'neg'),
       'boolean',
-      mergeGuards(other.guards, arithGuards(other)),
+      mergeGuards(baseGuards, arithGuards(other)),
       { pureWhenGuarded: true },
     );
   }
@@ -128,7 +138,7 @@ export function emitAuthUidEq(
     const text = effectivePol === 'pos'
       ? `((${AUTH_UID_PRESENT} && ${eq}) || (${AUTH_UID_ABSENT} && (auth == null || (${other.text} == null))))`
       : `((${AUTH_UID_PRESENT} && ${neq}) || (${AUTH_UID_ABSENT} && auth != null && (${other.text} != null)))`;
-    return makeTerm(text, 'boolean', other.guards, { pureWhenGuarded: true });
+    return makeTerm(text, 'boolean', baseGuards, { pureWhenGuarded: true });
   }
   if (other.kind === 'unknown' && other.snapshotNode) {
     const n = other.snapshotNode;
@@ -140,7 +150,7 @@ export function emitAuthUidEq(
         return makeTerm(
           `((${AUTH_UID_PRESENT} && ${isStr} && ${eq}) || (${AUTH_UID_ABSENT} && ${snapAbsent(other)}))`,
           'boolean',
-          other.guards,
+          baseGuards,
           { pureWhenGuarded: true },
         );
       }
@@ -148,17 +158,24 @@ export function emitAuthUidEq(
       return makeTerm(
         `((${AUTH_UID_PRESENT} && ${snapNeq}) || (${AUTH_UID_ABSENT} && ${snapExists(other)}))`,
         'boolean',
-        other.guards,
+        baseGuards,
         { pureWhenGuarded: true },
       );
     }
+    if (other.fallback === 'absentEmptyMap') {
+      if (effectivePol === 'pos') {
+        return makeTerm(eq, 'boolean', mergeGuards(baseGuards, [AUTH_UID_PRESENT, isStr]), { pureWhenGuarded: true });
+      }
+      const snapNeq = other.activeCond ? `(!${other.activeCond} || ${neq})` : neq;
+      return makeTerm(`(${AUTH_UID_ABSENT} || ${snapNeq})`, 'boolean', baseGuards, { pureWhenGuarded: true });
+    }
     if (effectivePol === 'pos') {
-      return makeTerm(eq, 'boolean', mergeGuards(other.guards, [AUTH_UID_PRESENT, isStr]), { pureWhenGuarded: true });
+      return makeTerm(eq, 'boolean', mergeGuards(baseGuards, [AUTH_UID_PRESENT, isStr]), { pureWhenGuarded: true });
     }
     return makeTerm(
       `(${AUTH_UID_ABSENT} || ${neq})`,
       'boolean',
-      mergeGuards(other.guards, [snapExists(other)]),
+      mergeGuards(baseGuards, [snapExists(other)]),
       { pureWhenGuarded: true },
     );
   }
@@ -182,7 +199,7 @@ export function emitAuthClaimEq(
       : `(auth == null || ${neq})`;
     return makeTerm(text, 'boolean', mergeGuards(claim.guards, other.guards, arithGuards(other)), { pureWhenGuarded: true });
   }
-  if (other.kind === 'unknown' && other.snapshotNode && other.fallback !== 'emptyMap') {
+  if (other.kind === 'unknown' && other.snapshotNode && other.fallback !== 'alwaysMap' && other.fallback !== 'absentEmptyMap') {
     const n = other.snapshotNode;
     const eq = claimOnLeft ? `(${c} == ${n}.val())` : `(${n}.val() == ${c})`;
     const neq = claimOnLeft ? `(${c} != ${n}.val())` : `(${n}.val() != ${c})`;
@@ -225,7 +242,7 @@ export function emitSnapPairEq(
   makeTerm: MakeTermFn,
   fail: (msg: string) => never,
 ): RtdbTerm {
-  if (lhs.fallback === 'emptyMap' || rhs.fallback === 'emptyMap') {
+  if (lhs.fallback === 'alwaysMap' || lhs.fallback === 'absentEmptyMap' || rhs.fallback === 'alwaysMap' || rhs.fallback === 'absentEmptyMap') {
     fail('Unsupported RTDB map equality');
   }
   const ln = lhs.snapshotNode!;

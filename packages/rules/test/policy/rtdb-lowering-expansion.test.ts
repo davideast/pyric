@@ -383,6 +383,58 @@ describe('RTDB lowering expansion: soundness & missing-vs-null semantics', () =>
     })).toThrow(/evil/);
     // .read rejects newData bindings.
     expect(() => bindRealtime({ path: '/items', bindings: { after: 'newData' }, operation: '.read' }, [])).toThrow(/newData/);
+    // Duplicate or permissive wildcard siblings rejected.
+    expect(() => placed.verify({
+      rules: { items: { $id: { '.validate': pred.predicate, a: { '.validate': true }, b: { '.validate': true }, $other: { '.validate': false }, $extra: { '.validate': true } } } },
+    })).toThrow(/Wildcard|Duplicate/);
+  });
+
+  test('regression pins: bare !authClaim, .get(k, {}) on primitive leaf, and unproven ternary map fallback', () => {
+    // 1. Negated boolean auth.token claim must fail closed on missing, null, string, and number claims.
+    const claimBindings: RtdbBindings = {
+      'input.gw': { kind: 'auth.token', claim: 'gateway', type: 'boolean' },
+    };
+    const negClaim = lowerRtdbExpression(parseExpr('!input.gw'), claimBindings);
+    expect(negClaim.problems).toEqual([]);
+    expect(simPredicate(negClaim.predicate!, { auth: { uid: 'u1', token: { gateway: false } }, newData: 1 })).toBe('ALLOW');
+    expect(simPredicate(negClaim.predicate!, { auth: { uid: 'u1', token: { gateway: true } }, newData: 1 })).toBe('DENY');
+    expect(simPredicate(negClaim.predicate!, { auth: { uid: 'u1', token: {} }, newData: 1 })).toBe('DENY');
+    expect(simPredicate(negClaim.predicate!, { auth: { uid: 'u1', token: { gateway: 'true' } }, newData: 1 })).toBe('DENY');
+    expect(simPredicate(negClaim.predicate!, { auth: { uid: 'u1', token: { gateway: 0 } }, newData: 1 })).toBe('DENY');
+    expect(simPredicate(negClaim.predicate!, { auth: null, newData: 1 })).toBe('DENY');
+
+    // Ternary on boolean claim must also fail closed when claim is missing or non-boolean.
+    const ternClaim = lowerRtdbExpression(parseExpr('(input.gw ? 1 : 2) == 2'), claimBindings);
+    expect(ternClaim.problems).toEqual([]);
+    expect(simPredicate(ternClaim.predicate!, { auth: { uid: 'u1', token: { gateway: false } }, newData: 1 })).toBe('ALLOW');
+    expect(simPredicate(ternClaim.predicate!, { auth: { uid: 'u1', token: {} }, newData: 1 })).toBe('DENY');
+    expect(simPredicate(ternClaim.predicate!, { auth: { uid: 'u1', token: { gateway: 'false' } }, newData: 1 })).toBe('DENY');
+
+    // 2. .get(k, {}) must NOT assume present primitive child is a map.
+    const snapBindings: RtdbBindings = { before: 'data', after: 'newData' };
+    for (const src of [
+      'before.get("k", {}) is map',
+      '!(before.get("k", {}) is map)',
+      'before.get("k", {}) == 42',
+      'before.get("k", {}) != 42',
+      '!(before.get("k", {}).get("a", null) == "x")',
+      '!("a" in before.get("k", {}))',
+      'before.get("k", {}) == null',
+      'before.get("k", {}) != null',
+    ]) {
+      const ast = parseExpr(src);
+      const res = lowerRtdbExpression(ast, snapBindings);
+      expect(res.problems, src).toEqual([]);
+      for (const before of [42, { keep: 1 }, { k: 42 }, { k: { a: 'x' } }, { k: { a: 'y' } }]) {
+        const expected = evalStandalone(ast, { before, after: 1 });
+        const actual = simPredicate(res.predicate!, { data: { item: before }, newData: 1 });
+        expect(actual, `${src} on ${JSON.stringify(before)}`).toBe(expected);
+      }
+    }
+
+    // 3. Unproven ternary map fallback `flag ? before : {}` and mixed `{}` / `null` fallback are refused.
+    expect(lowerRtdbExpression(parseExpr('(after.flag ? before : {}) is map'), snapBindings).predicate).toBeUndefined();
+    expect(lowerRtdbExpression(parseExpr('(after.flag ? before.get("k", {}) : null) == null'), snapBindings).predicate).toBeUndefined();
   });
 
   test('collects multiple distinct diagnostics without aborting on first error or emitting cascading let noise', () => {

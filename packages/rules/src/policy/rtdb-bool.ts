@@ -22,11 +22,11 @@ import {
   RecordedProblemError,
   arithGuards,
   collectKnownKinds,
-  combineAndDedup,
   filterUnsubsumedGuards,
   flip,
   inferLiteralKind,
   integerCheck,
+  isAlwaysMap,
   isDefinitelyBoolean,
   isNewDataNullCheck,
   isNullableSnap,
@@ -37,6 +37,7 @@ import {
   snapActive,
   snapExists,
   snapHasChildren,
+  snapIsMap,
   withGuards,
   type LetEntry,
   type Polarity,
@@ -64,8 +65,8 @@ function emitInExpr(
     return ctx.makeTerm(String(pol === 'neg'), 'boolean', mergeGuards(coll.guards, strKey.guards), { pureWhenGuarded: true });
   }
   if (!coll.snapshotNode) return ctx.fail('Unsupported RTDB expression: inExpr requires a map snapshot');
-  const mapCheck = coll.fallback === 'emptyMap' ? undefined : snapHasChildren(coll);
-  const pureIn = coll.fallback === 'emptyMap';
+  const mapCheck = coll.fallback === 'alwaysMap' ? undefined : snapIsMap(coll);
+  const pureIn = coll.fallback === 'alwaysMap';
   if (litKey !== undefined) {
     if (!isSafeRtdbChildKey(litKey)) return ctx.fail('Unsupported RTDB key in inExpr: ' + JSON.stringify(litKey));
     const childExists = snapActive(coll, appendStaticChild(coll.snapshotNode, litKey) + '.exists()');
@@ -76,8 +77,9 @@ function emitInExpr(
   const strKey = ctx.narrow(elem!, 'string');
   if (!strKey) return ctx.fail('Unsupported RTDB dynamic inExpr key: expected string');
   const keyGuard = safeDynamicChildKeyGuard(strKey.text);
-  const childExists = `(${combineAndDedup(coll.activeCond, keyGuard)!} && ${coll.snapshotNode}.child(${strKey.text}).exists())`;
-  const g = mergeGuards(coll.guards, strKey.guards);
+  const childExists = snapActive(coll, `${coll.snapshotNode}.child(${strKey.text}).exists()`);
+  // Keep `keyGuard` in `guards` so invalid/traversal keys fail closed under both polarities.
+  const g = mergeGuards(coll.guards, strKey.guards, [keyGuard]);
   if (pol === 'pos') return ctx.makeTerm(childExists, 'boolean', g, { pureWhenGuarded: pureIn });
   const negText = mapCheck ? `(${mapCheck} && !${childExists})` : `(!${childExists})`;
   return ctx.makeTerm(negText, 'boolean', g, { pureWhenGuarded: pureIn });
@@ -104,8 +106,8 @@ function emitKeysCheck(
       return ctx.makeTerm(String(pol === 'pos' ? holds : !holds), 'boolean', recv.guards, { pureWhenGuarded: true });
     }
     if (!recv.snapshotNode) return ctx.fail('RTDB keys().hasAll() requires a map snapshot');
-    const mapGuard = recv.fallback === 'emptyMap' ? undefined : snapHasChildren(recv);
-    const pureAll = recv.fallback === 'emptyMap';
+    const mapGuard = recv.fallback === 'alwaysMap' ? undefined : snapIsMap(recv);
+    const pureAll = recv.fallback === 'alwaysMap';
     if (keys.length === 0) {
       if (pol === 'pos') return ctx.makeTerm(mapGuard ?? 'true', 'boolean', recv.guards, { pureWhenGuarded: pureAll });
       return ctx.makeTerm('false', 'boolean', recv.guards, { pureWhenGuarded: pureAll });
@@ -117,7 +119,10 @@ function emitKeysCheck(
   }
   ctx.features.add('keys.hasOnly');
   const staticPath = recv.staticNewDataPath;
-  if (pol !== 'pos' || !uncond || staticPath === undefined || recv.activeCond || recv.fallback === 'emptyMap') {
+  if (
+    pol !== 'pos' || !uncond || staticPath === undefined || recv.activeCond ||
+    recv.fallback === 'alwaysMap' || recv.fallback === 'absentEmptyMap'
+  ) {
     return ctx.fail('Unsupported RTDB keys().hasOnly(): must be an unconditional positive constraint on newData');
   }
   ctx.recordClosedSchema(staticPath, keys);
@@ -136,7 +141,7 @@ function emitIsExpr(
 ): RtdbTerm {
   ctx.features.add('is ' + node.typeName);
   const inner = ctx.emitValue(node.value, undefined, env);
-  if (inner.kind === 'emptyMap' || inner.fallback === 'emptyMap') {
+  if (isAlwaysMap(inner)) {
     if (node.typeName === 'map') return ctx.makeTerm(String(pol === 'pos'), 'boolean', inner.guards, { pureWhenGuarded: true });
     if (['int', 'number', 'string', 'bool', 'null'].includes(node.typeName)) {
       return ctx.makeTerm(String(pol === 'neg'), 'boolean', inner.guards, { pureWhenGuarded: true });
@@ -172,10 +177,12 @@ function emitIsExpr(
   if (inner.snapshotNode) {
     const n = inner.snapshotNode;
     const nullable = isNullableSnap(inner);
+    const isAbsentMap = inner.fallback === 'absentEmptyMap';
+    const totalLeaf = nullable || isAbsentMap;
     if (node.typeName === 'map') {
-      const pred = snapHasChildren(inner);
-      if (pol === 'pos') return ctx.makeTerm(pred, 'boolean', inner.guards, { pureWhenGuarded: nullable });
-      if (nullable) return ctx.makeTerm('(!' + pred + ')', 'boolean', inner.guards, { pureWhenGuarded: true });
+      const pred = snapIsMap(inner);
+      if (pol === 'pos') return ctx.makeTerm(pred, 'boolean', inner.guards, { pureWhenGuarded: totalLeaf });
+      if (totalLeaf) return ctx.makeTerm('(!' + pred + ')', 'boolean', inner.guards, { pureWhenGuarded: true });
       // On a non-nullable child snapshot, require existence so missing keys (and null/empty) fail closed.
       return ctx.makeTerm(`(${snapExists(inner)} && !${pred})`, 'boolean', inner.guards);
     }
@@ -183,11 +190,12 @@ function emitIsExpr(
       const base = node.typeName === 'int' ? integerCheck(n)
         : n + (node.typeName === 'number' ? '.isNumber()' : node.typeName === 'string' ? '.isString()' : '.isBoolean()');
       const pred = snapActive(inner, base);
-      if (pol === 'pos') return ctx.makeTerm(pred, 'boolean', inner.guards, { pureWhenGuarded: nullable });
-      if (!nullable) return ctx.fail('Negated is ' + node.typeName + ' on child snapshot is unsound for missing vs null');
+      if (pol === 'pos') return ctx.makeTerm(pred, 'boolean', inner.guards, { pureWhenGuarded: totalLeaf });
+      if (!totalLeaf) return ctx.fail('Negated is ' + node.typeName + ' on child snapshot is unsound for missing vs null');
       return ctx.makeTerm('(!' + pred + ')', 'boolean', inner.guards, { pureWhenGuarded: true });
     }
     if (node.typeName === 'null') {
+      if (isAbsentMap) return ctx.makeTerm(String(pol === 'neg'), 'boolean', inner.guards, { pureWhenGuarded: true });
       if (!nullable) return ctx.fail('is null on child snapshot cannot distinguish missing key from null');
       return ctx.makeTerm(pol === 'pos' ? snapAbsent(inner) : snapExists(inner), 'boolean', inner.guards, { pureWhenGuarded: true });
     }
@@ -233,7 +241,7 @@ function emitEquality(
   };
   const boolOther = (bNode: Expression, other: RtdbTerm) => {
     if (
-      other.kind === 'null' || other.kind === 'emptyMap' || other.fallback === 'emptyMap' ||
+      other.kind === 'null' || isAlwaysMap(other) ||
       other.kind === 'authUid' || other.kind === 'authObj'
     ) {
       if (bNode.type === 'literal') return ctx.makeTerm(String(effectivePol === 'neg'), 'boolean', other.guards, { pureWhenGuarded: true });
@@ -251,7 +259,7 @@ function emitEquality(
         const want = effectivePol === 'pos' ? lit : !lit;
         return `(${snapActive(other, `${n}.isBoolean()`)} && (${n}.val() == ${want}))`;
       }
-      if (isNullableSnap(other)) {
+      if (isNullableSnap(other) || other.fallback === 'absentEmptyMap') {
         return other.activeCond ? `(!${other.activeCond} || (${n}.val() != ${lit}))` : `(${n}.val() != ${lit})`;
       }
       return `(${snapExists(other)} && (${n}.val() != ${lit}))`;
@@ -296,21 +304,22 @@ function emitEquality(
   const lUnsafe = lhs.kind === 'boolean' && !lhs.pureWhenGuarded;
   const rUnsafe = rhs.kind === 'boolean' && !rhs.pureWhenGuarded;
   if (lhs.kind === 'null' || rhs.kind === 'null') {
+    const nullSide = lhs.kind === 'null' ? lhs : rhs;
     const other = lhs.kind === 'null' ? rhs : lhs;
     if (other.kind === 'boolean' && !other.pureWhenGuarded) {
-      if (effectivePol === 'pos') return ctx.makeTerm('false', 'boolean');
+      if (effectivePol === 'pos') return ctx.makeTerm('false', 'boolean', nullSide.guards);
       const sub = lhs.kind === 'null' ? node.right : node.left;
       const p = withGuards(ctx.emitBool(sub, 'pos', env, EMPTY_KINDS, false));
       const n = withGuards(ctx.emitBool(sub, 'neg', env, EMPTY_KINDS, false));
-      return ctx.makeTerm(`(${p} || ${n})`, 'boolean');
+      return ctx.makeTerm(`(${p} || ${n})`, 'boolean', nullSide.guards);
     }
-    return emitNullEq(other, effectivePol, ctx.makeTerm, ctx.fail);
+    return emitNullEq(other, effectivePol, ctx.makeTerm, ctx.fail, nullSide.guards);
   }
   if ((lUnsafe && rhs.kind === 'boolean') || (rUnsafe && lhs.kind === 'boolean')) return boolPair(node.left, node.right);
   if (lUnsafe && rhs.kind === 'unknown' && rhs.snapshotNode) return boolOther(node.left, rhs);
   if (rUnsafe && lhs.kind === 'unknown' && lhs.snapshotNode) return boolOther(node.right, lhs);
-  if (lhs.kind === 'authUid') return emitAuthUidEq(rhs, effectivePol, true, ctx.makeTerm, ctx.fail);
-  if (rhs.kind === 'authUid') return emitAuthUidEq(lhs, effectivePol, false, ctx.makeTerm, ctx.fail);
+  if (lhs.kind === 'authUid') return emitAuthUidEq(lhs, rhs, effectivePol, true, ctx.makeTerm, ctx.fail);
+  if (rhs.kind === 'authUid') return emitAuthUidEq(rhs, lhs, effectivePol, false, ctx.makeTerm, ctx.fail);
   if (lhs.kind === 'authClaim') return emitAuthClaimEq(lhs, rhs, effectivePol, true, ctx.makeTerm, ctx.fail);
   if (rhs.kind === 'authClaim') return emitAuthClaimEq(rhs, lhs, effectivePol, false, ctx.makeTerm, ctx.fail);
   if (lhs.kind === 'unknown' && lhs.snapshotNode && (rhs.kind === 'number' || rhs.kind === 'string' || rhs.kind === 'boolean')) {
@@ -374,8 +383,9 @@ export function emitRtdbBool(
   if (node.type === 'binaryOp' && (node.op === '&&' || node.op === '||')) {
     ctx.features.add(node.op);
     const emitAnd = (node.op === '&&' && pol === 'pos') || (node.op === '||' && pol === 'neg');
-    const leftUncond = emitAnd ? uncond : (uncond && pol === 'pos' && isNewDataNullCheck(node.right, ctx.isNewDataRoot));
-    const rightUncond = emitAnd ? uncond : (uncond && pol === 'pos' && isNewDataNullCheck(node.left, ctx.isNewDataRoot));
+    const isUnshadowedNewData = (p: string) => !env.has(p) && ctx.isNewDataRoot(p);
+    const leftUncond = emitAnd ? uncond : (uncond && pol === 'pos' && isNewDataNullCheck(node.right, isUnshadowedNewData));
+    const rightUncond = emitAnd ? uncond : (uncond && pol === 'pos' && isNewDataNullCheck(node.left, isUnshadowedNewData));
     const rightKinds = emitAnd && pol === 'pos' ? collectKnownKinds(node.left, knownKinds) : knownKinds;
     const lt = ctx.tryCapture(() => ctx.emitBool(node.left, pol, env, knownKinds, leftUncond));
     const rt = ctx.tryCapture(() => ctx.emitBool(node.right, pol, env, rightKinds, rightUncond));
@@ -421,7 +431,7 @@ export function emitRtdbBool(
         if (recv.snapshotNode) return ctx.makeTerm(snapHasChildren(recv), 'boolean', recv.guards, { pureWhenGuarded: true });
       } else if (known !== 'string') {
         const recv = ctx.tryCapture(() => ctx.emitValue(sizeRecvNode, undefined, env));
-        if (recv && recv.fallback === 'emptyMap' && recv.snapshotNode) {
+        if (recv && recv.fallback === 'alwaysMap' && recv.snapshotNode) {
           return ctx.makeTerm(snapHasChildren(recv), 'boolean', recv.guards, { pureWhenGuarded: true });
         }
       }
@@ -431,7 +441,10 @@ export function emitRtdbBool(
     const rawL = ctx.tryCapture(() => ctx.emitValue(node.left, hint === 'string' || hint === 'number' ? hint : undefined, env));
     const rawR = ctx.tryCapture(() => ctx.emitValue(node.right, hint === 'string' || hint === 'number' ? hint : undefined, env));
     if (!rawL || !rawR) throw new RecordedProblemError('');
-    if (rawL.kind === 'unknown' && rawR.kind === 'unknown' && rawL.snapshotNode && rawR.snapshotNode && !rawL.fallback && !rawR.fallback) {
+    if (
+      rawL.kind === 'unknown' && rawR.kind === 'unknown' && rawL.snapshotNode && rawR.snapshotNode &&
+      rawL.fallback !== 'alwaysMap' && rawR.fallback !== 'alwaysMap'
+    ) {
       const a = rawL.snapshotNode;
       const b = rawR.snapshotNode;
       const aNum = snapActive(rawL, `${a}.isNumber()`);
@@ -459,7 +472,12 @@ export function emitRtdbBool(
     ctx.features.add(node.op);
     return emitEquality(ctx, node, pol, env, knownKinds);
   }
-  const value = ctx.narrow(ctx.emitValue(node, 'boolean', env), 'boolean');
+  const rawVal = ctx.emitValue(node, undefined, env);
+  if (rawVal.kind === 'authClaim' && rawVal.claimType === 'boolean') {
+    const want = pol === 'pos' ? 'true' : 'false';
+    return ctx.makeTerm(`(auth != null && (${rawVal.text} == ${want}))`, 'boolean', rawVal.guards);
+  }
+  const value = ctx.narrow(rawVal, 'boolean');
   if (!value) return ctx.fail('RTDB validation requires a boolean result');
   if (pol === 'pos') return value;
   if (value.snapshotNode) {

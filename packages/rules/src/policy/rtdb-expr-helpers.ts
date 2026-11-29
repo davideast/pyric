@@ -27,8 +27,13 @@ export interface RtdbTerm {
   readonly staticNewDataPath?: readonly string[];
   /** True when top-level or explicitly declared `nullable: true` snapshot binding (absent means `null`, not error). */
   readonly isRootBinding?: boolean;
-  /** Fallback value when snapshot is absent or `activeCond` is false (from `.get(_, null|{})` or ternary). */
-  readonly fallback?: 'null' | 'emptyMap';
+  /**
+   * Fallback semantics when snapshot is absent or `activeCond` is false:
+   * - `'null'`: absent/`!activeCond` yields `null`; present yields snapshot value (map or primitive).
+   * - `'absentEmptyMap'`: absent/`!activeCond` yields `{}`; present may STILL be a primitive leaf (e.g. `.get(k, {})`).
+   * - `'alwaysMap'`: guaranteed map on every branch (e.g. `x is map ? x : {}` or proven-map ternary).
+   */
+  readonly fallback?: 'null' | 'absentEmptyMap' | 'alwaysMap';
   /** Pure boolean guard evaluated before touching `snapshotNode`; when false, term evaluates to `fallback`. */
   readonly activeCond?: string;
   readonly typedLeaf?: boolean;
@@ -223,6 +228,19 @@ export function snapExists(term: RtdbTerm): string {
 
 export function snapHasChildren(term: RtdbTerm): string {
   return snapActive(term, `${term.snapshotNode!}.hasChildren()`);
+}
+
+export function isAlwaysMap(term: RtdbTerm): boolean {
+  return term.kind === 'emptyMap' || term.fallback === 'alwaysMap';
+}
+
+/** Exact RTDB check that `term` evaluates to a map (distinguishes absent `{}` from present primitive leaves). */
+export function snapIsMap(term: RtdbTerm): string {
+  if (term.fallback === 'alwaysMap') return 'true';
+  if (term.fallback === 'absentEmptyMap') {
+    return `(${snapAbsent(term)} || ${term.snapshotNode!}.hasChildren())`;
+  }
+  return snapHasChildren(term);
 }
 
 export function nonZeroConstantNumber(expr: Expression): number | undefined {

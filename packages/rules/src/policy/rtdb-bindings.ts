@@ -128,11 +128,14 @@ export function parseSafeRtdbClaimPath(claim: string): readonly string[] | undef
   return parts;
 }
 
+const SIMPLE_GUARD_TARGET = /^(?:\$[A-Za-z_][A-Za-z0-9_]*|auth\.uid|(?:data|newData|root)(?:\.parent\(\))*(?:\.child\((?:"[A-Za-z0-9_/-]+"|\$[A-Za-z_][A-Za-z0-9_]*|auth\.uid)\))*\.val\(\))$/;
+
 /** Runtime guard blocking empty, multi-segment (`/`), priority (`.`), and forbidden RTDB key chars on dynamic `.child(expr)`. */
 export function safeDynamicChildKeyGuard(exprText: string): string {
-  return `(${exprText}.length > 0 && !${exprText}.contains("/") && !${exprText}.contains(".")`
-    + ` && !${exprText}.contains("#") && !${exprText}.contains("$")`
-    + ` && !${exprText}.contains("[") && !${exprText}.contains("]"))`;
+  const target = SIMPLE_GUARD_TARGET.test(exprText) ? exprText : `(${exprText})`;
+  return `(${target}.length > 0 && !${target}.contains("/") && !${target}.contains(".")`
+    + ` && !${target}.contains("#") && !${target}.contains("$")`
+    + ` && !${target}.contains("[") && !${target}.contains("]"))`;
 }
 
 function normalizePathSegment(seg: unknown): RtdbPathSegment | undefined {
@@ -263,13 +266,13 @@ export function buildSnapshotNodeExpr(
       allStatic = false;
       flushStatic();
       pathVars.add(seg.wildcard);
-      activeConds.push(safeDynamicChildKeyGuard(seg.wildcard));
+      // Place in `guards` (not `activeCond`) so invalid/traversal keys fail closed under both polarities.
+      guards.push(safeDynamicChildKeyGuard(seg.wildcard));
       expr += '.child(' + seg.wildcard + ')';
     } else {
       allStatic = false;
       flushStatic();
-      guards.push('(auth != null && auth.uid != null)');
-      activeConds.push(safeDynamicChildKeyGuard('auth.uid'));
+      guards.push('(auth != null && auth.uid != null)', safeDynamicChildKeyGuard('auth.uid'));
       expr += '.child(auth.uid)';
     }
   }
@@ -321,19 +324,27 @@ export function verifyRtdbClosedSchema(
   }
   const rec = node as Record<string, unknown>;
   const allowed = new Set(schema.allowedKeys);
+  let wildcardCount = 0;
   let hasClosedWildcard = false;
   for (const [key, child] of Object.entries(rec)) {
     if (key.startsWith('.')) continue;
     if (key.startsWith('$')) {
+      wildcardCount++;
       const val = child && typeof child === 'object' && !Array.isArray(child) && Object.hasOwn(child, '.validate')
         ? (child as Record<string, unknown>)['.validate']
         : undefined;
-      if (val === false || val === 'false') hasClosedWildcard = true;
+      if (val !== false && val !== 'false') {
+        return 'Wildcard child "' + key + '" must enforce ".validate": false at ' + location;
+      }
+      hasClosedWildcard = true;
       continue;
     }
     if (!allowed.has(key)) {
       return 'Unlisted literal child "' + key + '" bypasses closed schema at ' + location;
     }
+  }
+  if (wildcardCount > 1) {
+    return 'Duplicate wildcard children in closed schema at ' + location;
   }
   if (!hasClosedWildcard) {
     return 'Missing closed-schema $other: { ".validate": false } at ' + location;

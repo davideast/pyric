@@ -2,6 +2,10 @@
 // Unifies numeric predicates, exact safe-integer increments, validated environment
 // and cross-path bindings (auth, now, wildcards, root.child, parent), optional and
 // closed-object lowering, Kleene dual-polarity guards, and multi-diagnostic collection.
+//
+// Data-model contract (matches existing root `== null` lowering): predicates assume
+// normalized RTDB persistence payloads where empty maps `{}` and `null` child entries
+// are stripped on write and JSON arrays are stored as numeric-keyed maps ("0".."n").
 import type { Expression, FunctionDef } from '../grammar/FirestoreAST.js';
 import { parseRtdbExpressionTree, type RtdbExpressionTree } from '../rtdb/grammar/expression-tree.js';
 import { validateExpression as validateRtdbExpression } from '../rtdb/grammar/validator.js';
@@ -169,20 +173,30 @@ export function lowerRtdbExpression(
     return { text, kind, guards, ...extra };
   }
 
-  function makeClaimTerm(segments: readonly string[], claimType?: RtdbLeafType): RtdbTerm {
+  function makeClaimTerm(
+    segments: readonly string[],
+    claimType?: RtdbLeafType,
+    extraGuards: readonly string[] = [],
+  ): RtdbTerm {
     features.add('auth.token');
-    return makeTerm('auth.token.' + segments.join('.'), 'authClaim', [], { claimType, pureWhenGuarded: true });
+    return makeTerm('auth.token.' + segments.join('.'), 'authClaim', extraGuards, { claimType, pureWhenGuarded: true });
   }
 
   function stepMember(base: RtdbTerm, parts: readonly string[], label: string): RtdbTerm {
     if (base.kind === 'authObj') {
       if (parts.length === 1 && parts[0] === 'uid') {
         features.add('auth.uid');
-        return makeTerm('auth.uid', 'authUid', base.guards, { pureWhenGuarded: true });
+        // Stepping `.uid` off `auth` fails in standalone CEL when `auth == null`.
+        return makeTerm('auth.uid', 'authUid', mergeGuards(base.guards, ['(auth != null)']), { pureWhenGuarded: true });
       }
       if (parts.length >= 2 && parts[0] === 'token') {
         const claimSegs = parseSafeRtdbClaimPath(parts.slice(1).join('.'));
-        if (claimSegs) return makeClaimTerm(claimSegs);
+        if (claimSegs) {
+          const claimExpr = 'auth.token.' + claimSegs.join('.');
+          // Stepping `.token.<claim>` fails in standalone CEL when `auth == null` or claim is absent.
+          const guards = mergeGuards(base.guards, ['(auth != null)', `(${claimExpr} != null)`]);
+          return makeClaimTerm(claimSegs, undefined, guards);
+        }
       }
       return fail('Unsupported RTDB auth member: ' + label);
     }
@@ -223,6 +237,7 @@ export function lowerRtdbExpression(
         return fail('Wrong snapshot: ' + path + ' bound to ' + actual);
       }
     }
+    // Intentional: unlike strict `snapshot !== 'data'`, allows pre-write `root` and server/env bindings while blocking untrusted `newData`.
     if (trustedInput && rootIdent === 'input' && binding.kind === 'snapshot' && binding.snapshot === 'newData') {
       return fail(path + ' requires a trusted stored input bound to data');
     }
@@ -246,7 +261,8 @@ export function lowerRtdbExpression(
       if (remaining.length) {
         const nested = parseSafeRtdbClaimPath([...binding.segments, ...remaining].join('.'));
         if (!nested) return fail('Unsupported RTDB auth.token claim: ' + path);
-        return makeClaimTerm(nested);
+        const claimExpr = 'auth.token.' + nested.join('.');
+        return makeClaimTerm(nested, undefined, ['(auth != null)', `(${claimExpr} != null)`]);
       }
       return makeClaimTerm(binding.segments, binding.type);
     }
@@ -296,9 +312,15 @@ export function lowerRtdbExpression(
       return makeTerm('auth.uid', 'string', mergeGuards(term.guards, [AUTH_UID_PRESENT]), { pureWhenGuarded: true });
     }
     if (term.kind === 'authClaim' && kind === 'boolean' && term.claimType === 'boolean') {
-      return makeTerm(`(${term.text} == true)`, 'boolean', mergeGuards(term.guards, ['(auth != null)']), { pureWhenGuarded: true });
+      const isBool = `((${term.text} == true) || (${term.text} == false))`;
+      return makeTerm(
+        `(${term.text} == true)`,
+        'boolean',
+        mergeGuards(term.guards, ['(auth != null)', isBool]),
+        { pureWhenGuarded: true },
+      );
     }
-    if (term.kind === 'unknown' && term.snapshotNode && term.fallback !== 'emptyMap') {
+    if (term.kind === 'unknown' && term.snapshotNode && term.fallback !== 'alwaysMap') {
       const method = kind === 'number' ? '.isNumber()' : kind === 'string' ? '.isString()' : '.isBoolean()';
       const check = snapActive(term, term.snapshotNode + method);
       const text = kind === 'boolean' ? '(' + term.snapshotNode + '.val() == true)' : term.snapshotNode + '.val()';
@@ -383,7 +405,7 @@ export function lowerRtdbExpression(
     path: entry.path,
     allowedKeys: [...entry.allowed],
   }));
-  const enforcesDeletes = !hasDeleteBypassGuard(expr, isNewDataRoot);
+  const enforcesDeletes = !hasDeleteBypassGuard(expr, (p) => !rootEnv.has(p) && isNewDataRoot(p));
   const allowedOperations: RtdbRuleOperation[] = [];
   if (!usedNewData && !closedSchemas.length) allowedOperations.push('.read');
   allowedOperations.push('.write');

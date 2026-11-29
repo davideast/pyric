@@ -23,6 +23,7 @@ import {
   sameGuards,
   snapExists,
   snapHasChildren,
+  snapIsMap,
   withGuards,
   type LetEntry,
   type Polarity,
@@ -121,7 +122,7 @@ function emitMapGet(
   }
   if (!recv || (!isLitKey && !keyTerm) || (!isNullDef && !isEmptyMapDef)) throw new RecordedProblemError('');
   ctx.features.add('map.get');
-  const fallback: 'null' | 'emptyMap' = isEmptyMapDef ? 'emptyMap' : 'null';
+  const fallback: 'null' | 'absentEmptyMap' = isEmptyMapDef ? 'absentEmptyMap' : 'null';
   if (recv.kind === 'emptyMap') {
     if (isLitKey) {
       return isEmptyMapDef ? ctx.makeTerm('{}', 'emptyMap', recv.guards) : ctx.makeTerm('null', 'null', recv.guards);
@@ -132,7 +133,7 @@ function emitMapGet(
     return isEmptyMapDef ? ctx.makeTerm('{}', 'emptyMap', g) : ctx.makeTerm('null', 'null', g);
   }
   if (!recv.snapshotNode) return ctx.fail('RTDB .get() requires a map snapshot receiver');
-  const recvMapGuard = recv.fallback === 'emptyMap' ? [] : [snapHasChildren(recv)];
+  const recvMapGuard = recv.fallback === 'alwaysMap' ? [] : [snapIsMap(recv)];
   if (isLitKey) {
     const lit = keyNode.value as string;
     if (!isSafeRtdbChildKey(lit)) return ctx.fail('Unsupported RTDB .get() key: ' + JSON.stringify(lit));
@@ -149,10 +150,11 @@ function emitMapGet(
   if (!strKey) return ctx.fail('RTDB .get() dynamic key must be a string');
   const keyGuard = safeDynamicChildKeyGuard(strKey.text);
   const childExpr = `${recv.snapshotNode}.child(${strKey.text})`;
-  return ctx.makeTerm(childExpr + '.val()', 'unknown', mergeGuards(recv.guards, recvMapGuard, strKey.guards), {
+  // Keep `keyGuard` in `guards` (not `activeCond`) so traversal/invalid keys fail closed under both polarities.
+  return ctx.makeTerm(childExpr + '.val()', 'unknown', mergeGuards(recv.guards, recvMapGuard, strKey.guards, [keyGuard]), {
     snapshotNode: childExpr,
     fallback,
-    activeCond: combineAndDedup(recv.activeCond, keyGuard),
+    activeCond: recv.activeCond,
   });
 }
 
@@ -161,6 +163,7 @@ function buildConditionalSnapshot(
   condNode: Expression,
   snap: RtdbTerm,
   fallback: 'null' | 'emptyMap',
+  fallbackGuards: readonly string[],
   takeOnFalse: boolean,
   env: ReadonlyMap<string, LetEntry>,
 ): RtdbTerm {
@@ -179,14 +182,33 @@ function buildConditionalSnapshot(
     condTest = pureCond ? chosen.text : withGuards(chosen);
     condGuards = pureCond ? condPos.guards : [`(${withGuards(condPos)} || ${withGuards(condNeg)})`];
   }
-  const reqSnapGuards = isNullableSnap(snap) || snap.fallback === 'emptyMap'
+  const reqSnapGuards = isNullableSnap(snap) || snap.fallback === 'alwaysMap' || snap.fallback === 'absentEmptyMap'
     ? snap.guards
     : mergeGuards(snap.guards, [snapExists(snap)]);
   const unsubsumed = filterUnsubsumedGuards(reqSnapGuards, condTest);
   const branchGuards = unsubsumed.length ? [`(!${condTest} || ${guardPrefix(unsubsumed)})`] : [];
-  return ctx.makeTerm(snap.text, 'unknown', mergeGuards(condGuards, branchGuards), {
+  const altGuards = fallbackGuards.length ? [`(${condTest} || ${guardPrefix(fallbackGuards)})`] : [];
+  let resultFallback: 'null' | 'alwaysMap';
+  if (fallback === 'emptyMap') {
+    const provenMap = snap.fallback === 'alwaysMap' ||
+      (snap.snapshotNode !== undefined && filterUnsubsumedGuards([snapHasChildren(snap)], condTest).length === 0);
+    if (!provenMap) {
+      return ctx.fail('Unsupported RTDB ternary map fallback: condition must prove snapshot is a map');
+    }
+    resultFallback = 'alwaysMap';
+  } else {
+    if (snap.fallback === 'alwaysMap' || snap.fallback === 'absentEmptyMap') {
+      const provenPresent = snap.snapshotNode !== undefined &&
+        filterUnsubsumedGuards([snapHasChildren(snap)], condTest).length === 0;
+      if (!provenPresent) {
+        return ctx.fail('Unsupported RTDB ternary mixing empty-map fallback with null');
+      }
+    }
+    resultFallback = 'null';
+  }
+  return ctx.makeTerm(snap.text, 'unknown', mergeGuards(condGuards, branchGuards, altGuards), {
     snapshotNode: snap.snapshotNode,
-    fallback,
+    fallback: resultFallback,
     activeCond: combineAndDedup(condTest, snap.activeCond),
   });
 }
@@ -201,9 +223,10 @@ function emitSnapshotTernary(
   const yesFallback = yes.kind === 'null' ? 'null' : yes.kind === 'emptyMap' ? 'emptyMap' : undefined;
   const noFallback = no.kind === 'null' ? 'null' : no.kind === 'emptyMap' ? 'emptyMap' : undefined;
   if (yes.snapshotNode && noFallback) {
-    // Exact compact form for `x is map ? x : {}` on a nullable snapshot.
+    // Exact compact form for `x is map ? x : {}` on a nullable snapshot with unguarded `{}`.
     if (
       noFallback === 'emptyMap' &&
+      !no.guards.length &&
       !yes.typedLeaf &&
       node.condition.type === 'isExpr' &&
       node.condition.typeName === 'map' &&
@@ -213,14 +236,14 @@ function emitSnapshotTernary(
     ) {
       return ctx.makeTerm(yes.text, 'unknown', yes.guards, {
         snapshotNode: yes.snapshotNode,
-        fallback: 'emptyMap',
+        fallback: 'alwaysMap',
         activeCond: yes.activeCond,
       });
     }
-    return buildConditionalSnapshot(ctx, node.condition, yes, noFallback, false, env);
+    return buildConditionalSnapshot(ctx, node.condition, yes, noFallback, no.guards, false, env);
   }
   if (no.snapshotNode && yesFallback) {
-    return buildConditionalSnapshot(ctx, node.condition, no, yesFallback, true, env);
+    return buildConditionalSnapshot(ctx, node.condition, no, yesFallback, yes.guards, true, env);
   }
   return undefined;
 }
