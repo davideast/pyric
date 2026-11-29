@@ -1,7 +1,6 @@
 // Module-scope core primitives for hoisted standalone and shared policy runtimes.
 // Pure standard ECMAScript (zero Node dependencies, tree-shakeable with no side effects).
 export const boundedCoreRuntime = `const VAL_TAG = /*#__PURE__*/ Symbol('pyric.val');
-const FORBIDDEN_KEYS = /*#__PURE__*/ new Set(['__proto__', 'constructor', 'prototype']);
 class RuleError extends Error {}
 class ResourceLimitError extends Error {}
 function fail(m) { throw new RuleError(m); }
@@ -18,7 +17,7 @@ function checkKey(k) { if (k.length >= 9 && (k === '__proto__' || k === 'constru
 function ownData(obj, key) {
   if (typeof key === 'string') checkKey(key);
   const desc = Object.getOwnPropertyDescriptor(obj, key);
-  if (!desc || !('value' in desc)) fail('Missing own data value');
+  if (!desc || !Object.hasOwn(desc, 'value')) fail('Missing own data value');
   return desc.value;
 }
 function logicalImpl(determining, left, right) {

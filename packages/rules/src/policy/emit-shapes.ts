@@ -41,6 +41,12 @@ export class ShapeRegistry {
     return id;
   }
 
+  /** Look up an already-registered static record key sequence without mutating the registry. */
+  lookup(keys: readonly string[]): number | undefined {
+    if (keys.length < MIN_SHAPE_KEYS || keys.length > MAX_SHAPE_KEYS) return undefined;
+    return this.byKey.get(JSON.stringify(keys));
+  }
+
   get size(): number {
     return this.list.length;
   }
@@ -93,6 +99,12 @@ export function collectModuleShapes(checked: CheckedPolicyIR): ShapeRegistry {
   return registry;
 }
 
+const SHAPE_PARAMS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+function shapeParam(index: number): string {
+  return index < SHAPE_PARAMS.length ? SHAPE_PARAMS[index]! : `_${index - SHAPE_PARAMS.length}`;
+}
+
 /** Emit module-scope shape constructors, literal exporters, and compact registry init. */
 export function emitShapeDecls(
   registry: ShapeRegistry,
@@ -104,16 +116,19 @@ export function emitShapeDecls(
   if (registry.size === 0) return [];
   const lines: string[] = [];
   const ctors: string[] = [];
+  const directExp = expRef.length === 1 && !'svdn'.includes(expRef);
+  const eVar = directExp ? expRef : 'e';
+  const eInit = directExp ? '' : `e=${expRef},`;
   for (const shape of registry.shapes) {
     const { id, keys } = shape;
-    const params = keys.map((_, i) => `a${i}`).join(',');
-    const assigns = keys.map((k, i) => `${propAccess('this', k)}=a${i}`).join(';');
+    const params = keys.map((_, i) => shapeParam(i)).join(',');
+    const assigns = keys.map((k, i) => `${propAccess('this', k)}=${shapeParam(i)}`).join(';');
     const fields = keys
-      .map((k) => `${propLiteralKey(k)}:e(s,${propAccess('v', k)},n)`)
+      .map((k) => `${propLiteralKey(k)}:${eVar}(s,${propAccess('v', k)},n)`)
       .join(',');
     lines.push(
-      `function _S${id}(${params}){${assigns};}`,
-      `function _E${id}(s,v,d){const e=${expRef},n=d+1;return{${fields}};}`,
+      `function _S${id}(${params}){${assigns}}`,
+      `function _E${id}(s,v,d){const ${eInit}n=d+1;return{${fields}}}`,
       `_S${id}.prototype=${mkSpRef}(_E${id});`,
     );
     ctors.push(`_S${id}`);

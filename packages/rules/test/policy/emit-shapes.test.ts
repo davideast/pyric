@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ShapeRegistry } from '../../src/policy/emit-shapes.js';
 import {
   compileBoundedModule,
   compilePolicy,
@@ -297,7 +298,7 @@ describe('Compile-time static record shapes and fast boundary codec', () => {
     const rt = emitSharedRuntime();
     writeFileSync(join(tempDir, 'policy-runtime.mjs'), rt.moduleSource, 'utf8');
     const shCompiled = compileBoundedModule(src, { runtimeImport: './policy-runtime.mjs' });
-    expect(shCompiled.moduleSource).toContain('fM as _fmc');
+    expect(shCompiled.moduleSource).toContain('fM as T');
     const shMod = await loadMjs(shCompiled.moduleSource, 'small-fast-shared');
     expect(shMod.nested!(2, false)).toEqual({
       outer: { inner: 0, 'a-b': 'dash', '01': 'lead' },
@@ -305,5 +306,60 @@ describe('Compile-time static record shapes and fast boundary codec', () => {
       sum: 3,
       tail: 2,
     });
+  });
+
+  test('ShapeRegistry.lookup is read-only and Object.prototype.value cannot spoof accessors', async () => {
+    const reg = new ShapeRegistry();
+    const keys20 = Array.from({ length: 20 }, (_, i) => `k${i}`);
+    expect(reg.lookup(keys20)).toBeUndefined();
+    expect(reg.size).toBe(0);
+    const id = reg.register(keys20);
+    expect(id).toBe(0);
+    expect(reg.lookup(keys20)).toBe(0);
+    expect(reg.lookup([...keys20.slice(0, 19), 'other'])).toBeUndefined();
+    expect(reg.size).toBe(1);
+
+    const src = `
+      use extension bounded;
+      export function rt(x) { return x; }
+      export function shape(x) { return ${makeRecordLiteral({ val: 'x' })}; }
+    `;
+    const mod = await loadMjs(compileBoundedModule(src).moduleSource, 'proto-desc-val');
+    let fired = false;
+    const accObj = Object.defineProperty({}, 'a', {
+      get() { fired = true; return 1; },
+      enumerable: true,
+    });
+    const accShape = makeRecordObj({});
+    Object.defineProperty(accShape, 'val', {
+      get() { fired = true; return 2; },
+      enumerable: true,
+      configurable: true,
+    });
+    const accArr: unknown[] = [1];
+    Object.defineProperty(accArr, '0', {
+      get() { fired = true; return 3; },
+      enumerable: true,
+      configurable: true,
+    });
+    const accBytes = new Uint8Array([1, 2]);
+    Object.defineProperty(accBytes, 'extra', {
+      get() { fired = true; return 4; },
+      configurable: true,
+    });
+    Object.defineProperty(Object.prototype, 'value', {
+      value: 12345,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(() => mod.rt!(accObj)).toThrow('Missing own data value');
+      expect(() => mod.rt!(accShape)).toThrow('Missing own data value');
+      expect(() => mod.rt!(accArr)).toThrow('Missing own data value');
+      expect(() => mod.rt!(accBytes)).toThrow('Missing own data value');
+      expect(fired).toBe(false);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).value;
+    }
   });
 });

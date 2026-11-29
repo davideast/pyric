@@ -33,28 +33,31 @@ export interface EmitState {
   shapes?: ShapeRegistry;
 }
 
+// Compact collision-free aliases for shared-runtime named imports: uppercase A-Z
+// for the hottest operators, 2-char _*/$* for remaining helpers (disjoint from
+// locals v<n>, temps q/w/u/z/_t<n>, functions p<n>, shapes _S<n>/_E<n>/_sp, and globals).
 const SHARED_ALIASES: Readonly<Record<string, string>> = {
-  createBudget: '_rb', used: '_ru', tick: '_rt', read: '_rr', data: '_rd', exportVal: '_rx',
-  RuleError: '_rre', ResourceLimitError: '_rrl', valTag: '_rvt',
-  logical: '_rl', binary: '_rbi', neg: '_rn', not: '_rnt', choose: '_rc',
-  makeList: '_rml', makeRecord: '_rmr', bool: '_rbo', member: '_rm',
-  index: '_ri', indexAt: '_ria', slice: '_rsl', inOp: '_rin', isOp: '_ris',
-  method: '_rmt', ns: '_rns', conv: '_rcv', flt: '_rf', bytes: '_rby',
-  size: '_rsz', replaceAt: '_rra', range: '_rrg', locate: '_rlc', sorted: '_rso',
-  chain: '_rch', omit: '_rom', eq: '_req', traverse: '_rtv', fold: '_rfo',
-  append: '_rap', loopList: '_rll', kind: '_rk', fail: '_rfa', abs: '_rab', sign: '_rsg',
-  nsMath: '_rnm', nsTimestamp: '_rntm', nsDuration: '_rnd',
-  methodSize: '_rms', mapGet: '_rmg', mapKeys: '_rmk', mapValues: '_rmv',
-  mapDiff: '_rmd', mapDiffMethod: '_rmdm', bytesMethod: '_rbm', temporalMethod: '_rtm',
-  strMethod: '_rsm', strMatches: '_rsmh', strSplit: '_rssp', strReplace: '_rsrp',
-  listToSet: '_rlts', listMethod: '_rlm', collHas: '_rchs', setOp: '_rsop',
-  fTk: '_ft', fNb: '_fnb', fCb: '_fcb', fAn: '_fan', fOr: '_for',
-  fNt: '_fnt', fNg: '_fng', fAdd: '_fa', fSub: '_fs', fMul: '_fm',
-  fDiv: '_fd', fMod: '_fmo', fLt: '_flt', fLe: '_fle', fGt: '_fgt',
-  fGe: '_fge', fEq: '_feq', fNe: '_fne', fMem: '_fme', fIx: '_fix',
-  fIn: '_fin', fRec: '_frc', fMl: '_fml', fCf: '_fcf', fCi: '_fci',
-  fM1: '_fm1', fMnan: '_fmn', fMrnd: '_fmr', fMabs: '_fma', fMpow: '_fmp',
-  fExp: '_fe', fMkSp: '_fms', fRegSp: '_frs', fM: '_fmc',
+  fMem: 'A', fAdd: 'B', tick: 'C', fRec: 'D', fAn: 'E', fEq: 'F',
+  fSub: 'G', fMul: 'H', fGt: 'I', fNe: 'J', fNb: 'K', fOr: 'L',
+  fLt: 'M', fDiv: 'N', fMl: 'O', fIx: 'P', fLe: 'Q', fNt: 'R',
+  fGe: 'S', fM: 'T', fIn: 'U', fCf: 'V', fCi: 'W', fM1: 'X',
+  fExp: 'Y', chain: 'Z',
+  createBudget: '_a', used: '_b', read: '_c', data: '_d', exportVal: '_e',
+  RuleError: '_f', ResourceLimitError: '_g', valTag: '_h',
+  logical: '_i', binary: '_j', neg: '_k', not: '_l', choose: '_m',
+  makeList: '_n', makeRecord: '_o', bool: '_p', member: '_q',
+  index: '_r', indexAt: '_s', slice: '_t', inOp: '_u', isOp: '_v',
+  method: '_w', ns: '_x', conv: '_y', flt: '_z', bytes: '_A',
+  size: '_B', replaceAt: '_C', range: '_D', locate: '_E', sorted: '_F',
+  omit: '_G', eq: '_H', traverse: '_I', fold: '_J',
+  append: '_K', loopList: '_L', kind: '_M', fail: '_N', abs: '_O', sign: '_P',
+  nsMath: '_Q', nsTimestamp: '_R', nsDuration: '_S',
+  methodSize: '_T', mapGet: '_U', mapKeys: '_V', mapValues: '_W',
+  mapDiff: '_X', mapDiffMethod: '_Y', bytesMethod: '_Z', temporalMethod: '_0',
+  strMethod: '_1', strMatches: '_2', strSplit: '_3', strReplace: '_4',
+  listToSet: '_5', listMethod: '_6', collHas: '_7', setOp: '_8',
+  fTk: '_9', fCb: '$a', fNg: '$b', fMod: '$c', fMnan: '$d',
+  fMrnd: '$e', fMabs: '$f', fMpow: '$g', fMkSp: '$h', fRegSp: '$i',
 };
 
 const STATEFUL_HELPERS = new Set(['replaceAt', 'range', 'locate', 'sorted', 'chain', 'omit']);
@@ -89,23 +92,29 @@ export function buildSharedImport(specifier: string, used: ReadonlySet<string>):
   const names = [...used].sort();
   if (names.length === 0) return '';
   const items = names.map((name) => `${name} as ${SHARED_ALIASES[name]!}`);
-  return `import { ${items.join(', ')} } from ${JSON.stringify(specifier)};`;
+  return `import{${items.join(',')}} from ${JSON.stringify(specifier)};`;
 }
 
 function fastRef(sh: Set<string> | undefined, name: string): string {
   return sh ? useShared(sh, name) : name;
 }
 
+const SHORT_TEMPS = ['q', 'w', 'u', 'z'] as const;
+
+function tempName(depth: number): string {
+  return depth < SHORT_TEMPS.length ? SHORT_TEMPS[depth]! : '_t' + depth;
+}
+
 function allocTemp(state: EmitState, depth: number): string {
   if (depth + 1 > state.maxTemp) state.maxTemp = depth + 1;
-  return '_t' + depth;
+  return tempName(depth);
 }
 
 export function emitTempDecl(maxTemp: number, indent: string): string | undefined {
   if (maxTemp <= 0) return undefined;
   const names: string[] = [];
-  for (let i = 0; i < maxTemp; i++) names.push('_t' + i);
-  return `${indent}let ${names.join(', ')};`;
+  for (let i = 0; i < maxTemp; i++) names.push(tempName(i));
+  return `${indent}let ${names.join(indent ? ', ' : ',')};`;
 }
 
 function formatPropAssign(target: string, key: string, val: string): string {
@@ -285,7 +294,7 @@ export function emitExpr(
     case 'mapLiteral': {
       if (canEmitStaticRecord(e.entries)) {
         const keys = e.entries.map(({ key }) => staticMapKey(key)!);
-        const shapeId = state.shapes?.register(keys);
+        const shapeId = state.shapes?.lookup(keys);
         let allSafe = true;
         for (const { value } of e.entries) {
           if (analyzeExpr(value, types, state.fnSummaries).mayFail) allSafe = false;
