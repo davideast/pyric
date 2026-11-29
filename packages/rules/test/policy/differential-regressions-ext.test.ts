@@ -325,13 +325,16 @@ describe('10K differential fuzzer shrunk permanent regressions', () => {
     }
   });
 
-  test('Reg-A7: Firestore lowering rejects emitted double-negation `--` instead of returning uncompilable rules', () => {
+  test('Reg-A7: Firestore lowering parenthesizes double negation instead of emitting decrement `--`', () => {
     const src = 'transition t { require r { return input.tag in [(-(-(1.5)))]; } }';
     const pol = compilePolicy(src);
     const row = pol.firestore(defaultFirestoreBindings(), 'mixed')[0]!;
-    expect(row.predicate).toBeUndefined();
-    expect(row.reason).toContain('decrement (--)');
-    expect(prepareFirestoreSim(src).lowered).toBe(false);
+    expect(row.predicate).toBeDefined();
+    expect(row.predicate).not.toContain('--');
+    const sim = prepareFirestoreSim(src);
+    expect(sim.lowered).toBe(true);
+    expect(sim.simulate({ before: {}, after: {}, input: { tag: 1.5 } })).toBe('ALLOW');
+    expect(sim.simulate({ before: {}, after: {}, input: { tag: -1.5 } })).toBe('DENY');
   });
 
   test('Reg-A8: harness classifyError isolates unexpected JS host crashes and never masks them as parity', () => {
