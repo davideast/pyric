@@ -137,18 +137,35 @@ export function leafExprKey(node: RtdbExpressionTree): string | null {
   return printRtdbExpressionTree(node);
 }
 
+function dualEqualityKey(node: RtdbExpressionTree): string | null {
+  if (node.type !== 'binary') return null;
+  const dual =
+    node.operator === '==' ? '!=' :
+    node.operator === '!=' ? '==' :
+    node.operator === '===' ? '!==' :
+    node.operator === '!==' ? '===' :
+    null;
+  if (dual === null) return null;
+  return printRtdbExpressionTree({ type: 'binary', operator: dual, left: node.left, right: node.right });
+}
+
 /**
  * Record that `node` already evaluated to boolean `true` without throwing.
  * Safe for all RTDB expressions because evaluation is pure and deterministic.
  * In RTDB `!x` is `typeof x === 'boolean' ? !x : false`, so `!x === true`
- * proves `x === false` (boolean).
+ * proves `x === false` (boolean). Both `==`/`!=` and `===`/`!==` are strict
+ * value comparisons returning boolean or throwing identically on invalid ops.
  */
 export function recordExactTrue(env: FactEnv, node: RtdbExpressionTree): void {
   const key = leafExprKey(node);
   if (key !== null) env.seenTrue.add(key);
+  const dual = dualEqualityKey(node);
+  if (dual !== null) env.seenFalse.add(dual);
   if (node.type === 'unary' && node.operator === '!') {
     const innerKey = leafExprKey(node.argument);
     if (innerKey !== null) env.seenFalse.add(innerKey);
+    const innerDual = dualEqualityKey(node.argument);
+    if (innerDual !== null) env.seenTrue.add(innerDual);
   }
   if (isExistsImpliedCall(node) && node.type === 'call') {
     env.seenTrue.add(
@@ -165,6 +182,8 @@ export function recordExactTrue(env: FactEnv, node: RtdbExpressionTree): void {
 export function recordExactFalse(env: FactEnv, node: RtdbExpressionTree): void {
   const key = leafExprKey(node);
   if (key !== null) env.seenFalse.add(key);
+  const dual = dualEqualityKey(node);
+  if (dual !== null) env.seenTrue.add(dual);
 }
 
 export interface StaticSnapshotPath {
@@ -315,7 +334,7 @@ export function totalValSnapshotKey(node: RtdbExpressionTree): string | null {
   return null;
 }
 
-function finitePrimitiveLiteralType(node: RtdbExpressionTree): ScalarType | null {
+export function finitePrimitiveLiteralType(node: RtdbExpressionTree): ScalarType | null {
   if (node.type === 'string') return 'string';
   if (node.type === 'boolean') return 'boolean';
   if (node.type === 'number') return Number.isFinite(Number(node.raw)) ? 'number' : null;
@@ -353,7 +372,7 @@ export function makeCompactScalar(receiver: RtdbExpressionTree): RtdbExpressionT
   };
 }
 
-function knownValueType(node: RtdbExpressionTree, env: FactEnv): ScalarType | null {
+export function knownValueType(node: RtdbExpressionTree, env: FactEnv): ScalarType | null {
   const lit = finitePrimitiveLiteralType(node);
   if (lit !== null) return lit;
   const snap = totalValSnapshotKey(node);
