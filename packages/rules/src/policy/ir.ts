@@ -409,22 +409,99 @@ const ENTRY_RULES: Record<PolicyProgramKind, string> = {
   transition: 'PolicyFile',
 };
 
-const MAX_SOURCE_CHARS: Record<PolicyProgramKind, number> = {
-  module: 32768,
-  function: 8192,
-  transition: 8192,
+export const MAX_SOURCE_CHARS: Readonly<Record<PolicyProgramKind, number>> = {
+  module: 131072,
+  function: 16384,
+  transition: 32768,
 };
 
+const MAX_RAW_SOURCE_MULTIPLIER = 4;
+
+export interface ParsePolicyIROptions {
+  /** Optional cap on significant (comment-stripped, whitespace-collapsed) characters. */
+  maxSourceChars?: number;
+}
+
+/**
+ * Count significant policy characters in one linear O(n) pass: skips `//` and
+ * `/* ... *\/` comments outside string literals and collapses outside-string
+ * whitespace runs to a single separator so formatting and docs are not penalized.
+ */
+export function measureSignificantSourceChars(source: string): number {
+  let count = 0;
+  let prevSep = true;
+  let i = 0;
+  const n = source.length;
+  while (i < n) {
+    const ch = source.charCodeAt(i);
+    // Single- or double-quoted string literal (count verbatim).
+    if (ch === 34 || ch === 39) {
+      prevSep = false;
+      count++;
+      i++;
+      while (i < n) {
+        const c = source.charCodeAt(i);
+        count++;
+        i++;
+        if (c === 92 && i < n) {
+          count++;
+          i++;
+          continue;
+        }
+        if (c === ch) break;
+      }
+      continue;
+    }
+    // Line comment `// ...`
+    if (ch === 47 && i + 1 < n && source.charCodeAt(i + 1) === 47) {
+      i += 2;
+      while (i < n && source.charCodeAt(i) !== 10) i++;
+      if (!prevSep) { count++; prevSep = true; }
+      continue;
+    }
+    // Block comment `/* ... */`
+    if (ch === 47 && i + 1 < n && source.charCodeAt(i + 1) === 42) {
+      i += 2;
+      while (i + 1 < n && !(source.charCodeAt(i) === 42 && source.charCodeAt(i + 1) === 47)) i++;
+      i = i + 1 < n ? i + 2 : n;
+      if (!prevSep) { count++; prevSep = true; }
+      continue;
+    }
+    // ASCII whitespace or Unicode whitespace separator.
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 12 || ch === 11 || (ch > 127 && /\s/.test(source[i]!))) {
+      i++;
+      if (!prevSep) { count++; prevSep = true; }
+      continue;
+    }
+    count++;
+    prevSep = false;
+    i++;
+  }
+  return prevSep && count > 0 ? count - 1 : count;
+}
+
 /** Parse source text into the unified Policy IR. */
-export function parsePolicyIR(source: string, kind: PolicyProgramKind): IRProgram {
-  const maxChars = MAX_SOURCE_CHARS[kind];
-  if (source.length > maxChars) {
-    const label = kind === 'module' ? 'Module' : 'Source';
+export function parsePolicyIR(
+  source: string,
+  kind: PolicyProgramKind,
+  options?: ParsePolicyIROptions,
+): IRProgram {
+  const defaultMax = MAX_SOURCE_CHARS[kind];
+  const hardCeiling = defaultMax * MAX_RAW_SOURCE_MULTIPLIER;
+  const maxChars = options?.maxSourceChars ?? defaultMax;
+  if (!Number.isSafeInteger(maxChars) || maxChars < 1 || maxChars > hardCeiling) {
+    throw new Error(`Invalid maxSourceChars: expected integer between 1 and ${hardCeiling}`);
+  }
+  const label = kind === 'module' ? 'Module' : 'Source';
+  const rawLimit = Math.min(hardCeiling, maxChars * MAX_RAW_SOURCE_MULTIPLIER);
+  if (source.length > rawLimit) {
+    throw new Error(`${label} exceeds ${rawLimit} raw characters`);
+  }
+  if (source.length > maxChars && measureSignificantSourceChars(source) > maxChars) {
     throw new Error(`${label} exceeds ${maxChars} characters`);
   }
   const bounded = boundSourceNesting(source);
   if ('offset' in bounded || bounded.elided?.length) {
-    const label = kind === 'module' ? 'Module' : 'Source';
     throw new Error(`${label} exceeds parser nesting limit`);
   }
   const match = policyGrammar.match(source, ENTRY_RULES[kind]);
