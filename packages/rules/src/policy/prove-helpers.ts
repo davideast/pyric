@@ -49,12 +49,188 @@ function stripCommentsAndStrings(source: string): string {
 export function detectPolicyKind(source: string): PolicyProgramKind {
   const cleaned = stripCommentsAndStrings(source);
   if (/(^|[\s;])transition\s+[A-Za-z_][A-Za-z0-9_]*\s*\{/.test(cleaned)) return 'transition';
-  if (/use\s+extension\s+bounded\s*;/.test(cleaned) && /(^|[\s;])export\s+function\b/.test(cleaned)) {
-    return 'module';
-  }
-  const fnMatches = cleaned.match(/(^|[\s;])(export\s+)?function\s+[A-Za-z_]/g);
+  if (/(^|[\s;])export\s+function\b/.test(cleaned)) return 'module';
+  const fnMatches = cleaned.match(/(^|[\s;])function\s+[A-Za-z_]/g);
   if (fnMatches && fnMatches.length > 1) return 'module';
   return 'function';
+}
+
+/**
+ * Reject module or standalone function sources passed to `createPolicyGuard()`
+ * with a clear kind-mismatch diagnostic instead of an EOF grammar error.
+ */
+export function assertTransitionGuardSource(source: string): void {
+  const cleaned = stripCommentsAndStrings(source);
+  if (/(^|[\s;])transition\s+[A-Za-z_][A-Za-z0-9_]*\s*\{/.test(cleaned)) return;
+  if (/(^|[\s;])export\s+function\b/.test(cleaned)) {
+    throw new Error(
+      'createPolicyGuard() requires a transition policy, received a module policy; use compileBoundedModule() or interpretModule() instead',
+    );
+  }
+  const fnMatches = cleaned.match(/(^|[\s;])function\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/g);
+  if (fnMatches && fnMatches.length > 1) {
+    throw new Error(
+      'createPolicyGuard() requires a transition policy, received a module policy; use compileBoundedModule() or interpretModule() instead',
+    );
+  }
+  if (fnMatches && fnMatches.length === 1) {
+    throw new Error(
+      'createPolicyGuard() requires a transition policy, received a function policy; use compileFunction() instead',
+    );
+  }
+}
+
+/**
+ * Unify false-outcome deny reason formatting inside `createPolicyGuard()` so
+ * interpreter and standalone engines emit identical `reason` strings (including
+ * on scalar numeric `==` failures) without altering rich `trace` operands.
+ */
+export function normalizeGuardVerdict(verdict: Verdict, reqSources: ReadonlyMap<string, string>): Verdict {
+  if (verdict.ok || verdict.fatal || verdict.trace?.outcome !== 'false') return verdict;
+  const reqSource = reqSources.get(verdict.requirement);
+  if (reqSource === undefined) return verdict;
+  const canonical = 'Requirement failed: ' + reqSource;
+  return verdict.reason === canonical ? verdict : { ...verdict, reason: canonical };
+}
+
+export interface ExportFuzzCoverage {
+  cases: number;
+  ok: number;
+  evalError: number;
+  resourceLimit: number;
+  explicitFail: number;
+}
+
+export interface ProveFuzzCoverage {
+  allowCount?: number;
+  denyCount?: number;
+  boundaryErrorCount?: number;
+  exercisedRequirements?: string[];
+  unexercisedRequirements?: string[];
+  okCount?: number;
+  evalErrorCount: number;
+  resourceLimitCount: number;
+  explicitFailCount?: number;
+  fuzzedExports?: string[];
+  unfuzzedExports?: string[];
+  byExport?: Record<string, ExportFuzzCoverage>;
+  warnings: string[];
+}
+
+export function createTransitionCoverageTracker(allRequirements: readonly string[]) {
+  let cases = 0;
+  let allowCount = 0;
+  let denyCount = 0;
+  let evalErrorCount = 0;
+  let resourceLimitCount = 0;
+  let boundaryErrorCount = 0;
+  const exercised = new Set<string>();
+  return {
+    record(rawVerdict: Verdict | undefined, outcome: NormalizedOutcome): void {
+      cases++;
+      if (rawVerdict) {
+        if (rawVerdict.ok) {
+          allowCount++;
+        } else {
+          exercised.add(rawVerdict.requirement);
+          if (rawVerdict.fatal) resourceLimitCount++;
+          else if (rawVerdict.trace?.outcome === 'eval-error') evalErrorCount++;
+          else denyCount++;
+        }
+        return;
+      }
+      boundaryErrorCount++;
+      if (outcome.kind === 'resource-limit') resourceLimitCount++;
+      else if (outcome.kind === 'eval-error') evalErrorCount++;
+    },
+    finish(): ProveFuzzCoverage {
+      const exercisedRequirements = allRequirements.filter((r) => exercised.has(r));
+      const unexercisedRequirements = allRequirements.filter((r) => !exercised.has(r));
+      const warnings: string[] = [];
+      if (cases > 0 && allowCount === 0) {
+        warnings.push(
+          `No fuzz transition cases returned ALLOW (0/${cases}); supply scenarios or targeted inputs for positive-path coverage.`,
+        );
+      }
+      if (cases > 0 && unexercisedRequirements.length > 0) {
+        const preview = unexercisedRequirements.slice(0, 8).join(', ');
+        const suffix = unexercisedRequirements.length > 8 ? ` (+${unexercisedRequirements.length - 8} more)` : '';
+        warnings.push(
+          `Unexercised requirements during fuzzing (${unexercisedRequirements.length}/${allRequirements.length}): ${preview}${suffix}`,
+        );
+      }
+      return {
+        allowCount,
+        denyCount,
+        evalErrorCount,
+        resourceLimitCount,
+        boundaryErrorCount,
+        exercisedRequirements,
+        unexercisedRequirements,
+        warnings,
+      };
+    },
+  };
+}
+
+export function createFunctionCoverageTracker(targetExports: readonly string[]) {
+  let cases = 0;
+  let okCount = 0;
+  let evalErrorCount = 0;
+  let resourceLimitCount = 0;
+  let explicitFailCount = 0;
+  const counts = new Map<string, ExportFuzzCoverage>();
+  for (const name of targetExports) {
+    counts.set(name, { cases: 0, ok: 0, evalError: 0, resourceLimit: 0, explicitFail: 0 });
+  }
+  return {
+    record(fnName: string, outcome: NormalizedOutcome): void {
+      cases++;
+      let row = counts.get(fnName);
+      if (!row) {
+        row = { cases: 0, ok: 0, evalError: 0, resourceLimit: 0, explicitFail: 0 };
+        counts.set(fnName, row);
+      }
+      row.cases++;
+      if (outcome.kind === 'ok') { okCount++; row.ok++; }
+      else if (outcome.kind === 'resource-limit') { resourceLimitCount++; row.resourceLimit++; }
+      else if (outcome.kind === 'explicit-fail') { explicitFailCount++; row.explicitFail++; }
+      else { evalErrorCount++; row.evalError++; }
+    },
+    finish(): ProveFuzzCoverage {
+      const fuzzedExports: string[] = [];
+      const unfuzzedExports: string[] = [];
+      const byExport: Record<string, ExportFuzzCoverage> = {};
+      for (const [name, row] of counts) {
+        if (row.cases > 0) fuzzedExports.push(name);
+        else unfuzzedExports.push(name);
+        Object.defineProperty(byExport, name, { value: row, enumerable: true, writable: true, configurable: true });
+      }
+      const warnings: string[] = [];
+      if (cases > 0 && okCount === 0) {
+        warnings.push(
+          `No fuzz calls returned a value (0/${cases}); scalar generator may not satisfy expected input shapes.`,
+        );
+      }
+      if (cases > 0 && unfuzzedExports.length > 0) {
+        const preview = unfuzzedExports.slice(0, 8).join(', ');
+        const suffix = unfuzzedExports.length > 8 ? ` (+${unfuzzedExports.length - 8} more)` : '';
+        warnings.push(
+          `Unfuzzed exports (${unfuzzedExports.length}/${targetExports.length}); increase fuzz.cases: ${preview}${suffix}`,
+        );
+      }
+      return {
+        okCount,
+        evalErrorCount,
+        resourceLimitCount,
+        explicitFailCount,
+        fuzzedExports,
+        unfuzzedExports,
+        byExport,
+        warnings,
+      };
+    },
+  };
 }
 
 export type NormalizedOutcome =

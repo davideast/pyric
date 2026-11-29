@@ -17,20 +17,11 @@ import type { FirestoreBindings } from './firestore.js';
 import { parsePolicyIR, type PolicyProgramKind } from './ir.js';
 import { compileFunction, compilePolicy, type SnapshotBindings, type Transition, type Verdict } from './index.js';
 import {
-  createFirestoreEvaluator,
-  createRtdbEvaluator,
-  createStorageEvaluator,
-  detectPolicyKind,
-  generateStorageTransitionCase,
-  generateTransitionCase,
-  instantiateStandaloneModule,
-  mulberry32,
-  normalizeError,
-  normalizeVerdict,
-  outcomesEqual,
-  randomScalar,
-  type NormalizedOutcome,
-  type StorageSimMethod,
+  createFirestoreEvaluator, createFunctionCoverageTracker, createRtdbEvaluator,
+  createStorageEvaluator, createTransitionCoverageTracker, detectPolicyKind,
+  generateStorageTransitionCase, generateTransitionCase, instantiateStandaloneModule,
+  mulberry32, normalizeError, normalizeVerdict, outcomesEqual, randomScalar,
+  type NormalizedOutcome, type ProveFuzzCoverage, type StorageSimMethod,
 } from './prove-helpers.js';
 import {
   classifyVerdictOrThrow,
@@ -100,6 +91,7 @@ export interface ProveScenarioResult {
 
 export interface ProveDivergence {
   caseIndex: number;
+  functionName?: string;
   input: unknown;
   interpreter: unknown;
   standalone: unknown;
@@ -157,6 +149,7 @@ export interface PolicyProofReport {
     casesRun: number;
     passed: number;
     divergences: ProveDivergence[];
+    coverage?: ProveFuzzCoverage;
   };
 }
 
@@ -202,7 +195,7 @@ function summarizeRow(r: {
  */
 export function provePolicy(source: string, options: ProvePolicyOptions = {}): PolicyProofReport {
   const kind = options.kind ?? detectPolicyKind(source);
-  const expressionLimit = options.expressionLimit ?? 8192;
+  const expressionLimit = options.expressionLimit ?? (kind === 'module' ? 1000000 : 8192);
   const fuzzEnabled = options.fuzz?.enabled ?? true;
   const fuzzSeed = options.fuzz?.seed ?? 1337;
   const fuzzCases = Math.min(Math.max(0, options.fuzz?.cases ?? 64), 2000);
@@ -263,6 +256,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
   const splitAccumulators: SplitProofAccumulator[] = [];
   let fuzzRun = 0;
   let fuzzPassed = 0;
+  let fuzzCoverage: ProveFuzzCoverage | undefined;
   const nextRand = mulberry32(fuzzSeed);
 
   if (kind === 'transition') {
@@ -409,6 +403,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
     }
 
     if (fuzzEnabled && standaloneMod?.judge) {
+      const cov = createTransitionCoverageTracker([...checked.requirementNames]);
       for (let i = 0; i < fuzzCases; i++) {
         if (i > 0 && Date.now() > fuzzDeadline) break;
         const useStorageGen = Boolean(options.storage) && (!includeAdversarial || i % 4 !== 3);
@@ -418,6 +413,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
             )
           : generateTransitionCase(checked, nextRand, includeAdversarial);
         const run = runTransition(t, 'fuzz', i);
+        cov.record(run.rawInterp, run.interp);
         fuzzRun++;
         if (run.parityOk) fuzzPassed++;
         else if (divergences.length < 16) {
@@ -433,6 +429,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
           });
         }
       }
+      fuzzCoverage = cov.finish();
     }
   } else {
     const fnList = [...checked.functions.values()];
@@ -504,29 +501,35 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
       });
     }
 
-    if (fuzzEnabled && standaloneMod && defaultFnName) {
-      const targetFn = checked.functions.get(defaultFnName)!.fn;
+    const targetNames = kind === 'function' ? (fnList[0] ? [fnList[0].fn.name] : []) : [...checked.exports];
+    if (fuzzEnabled && standaloneMod && targetNames.length > 0) {
       // Avoid -0 on plain non-loop compileFunction (pinned legacy int semantics in for-of.test.ts:208).
       const skipNegZero = kind === 'function' && !checked.extensions.has('loops');
+      const cov = createFunctionCoverageTracker(targetNames);
       for (let i = 0; i < fuzzCases; i++) {
         if (i > 0 && Date.now() > fuzzDeadline) break;
+        const fnName = targetNames[i % targetNames.length]!;
+        const targetFn = checked.functions.get(fnName)!.fn;
         const args = targetFn.parameters.map(() => {
           let v = randomScalar(nextRand, includeAdversarial);
           if (skipNegZero && typeof v === 'number' && Object.is(v, -0)) v = 0;
           return v;
         });
-        const run = invokePair(defaultFnName, args);
+        const run = invokePair(fnName, args);
+        cov.record(fnName, run.interp);
         fuzzRun++;
         if (run.parityOk) fuzzPassed++;
         else if (divergences.length < 16) {
           divergences.push({
             caseIndex: i,
+            ...(kind === 'module' ? { functionName: fnName } : {}),
             input: toDiagnosticJsonValue(args),
             interpreter: toDiagnosticJsonValue(run.interp),
             standalone: toDiagnosticJsonValue(run.stand),
           });
         }
       }
+      fuzzCoverage = cov.finish();
     }
   }
 
@@ -565,7 +568,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
     ...(splitReport ? { split: splitReport } : {}),
     ...(hasTargetErrors ? { targetErrors } : {}),
     scenarios: { total: scenarioResults.length, passed: scenariosPassed, failed: scenariosFailed, results: scenarioResults },
-    fuzz: { enabled: fuzzEnabled, seed: fuzzSeed, casesRun: fuzzRun, passed: fuzzPassed, divergences },
+    fuzz: { enabled: fuzzEnabled, seed: fuzzSeed, casesRun: fuzzRun, passed: fuzzPassed, divergences, ...(fuzzCoverage ? { coverage: fuzzCoverage } : {}) },
   };
 }
 

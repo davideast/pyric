@@ -15,7 +15,12 @@ import type { FirestoreBindings } from './firestore.js';
 import {
   compilePolicy, evaluateCheckedTransition, type CompiledPolicy, type Transition, type Verdict,
 } from './index.js';
-import { instantiateStandaloneModule, type StorageSimMethod } from './prove-helpers.js';
+import {
+  assertTransitionGuardSource,
+  instantiateStandaloneModule,
+  normalizeGuardVerdict,
+  type StorageSimMethod,
+} from './prove-helpers.js';
 import type { RtdbBindings } from './rtdb.js';
 import {
   classifyVerdictOrThrow, createSplitTargetHarness, type PolicyTargetName,
@@ -326,7 +331,9 @@ export function createPolicyGuard<TContext = unknown>(
   const payloadTooLargeStatus = options.payloadTooLargeStatus ?? 413;
   const attachDigest = options.attachDigestHeader ?? false;
 
+  assertTransitionGuardSource(source);
   const compiled = compilePolicy(source, { expressionLimit });
+  const reqSources = new Map(compiled.ir.program.transition!.requirements.map((r) => [r.name, r.source]));
   const transitionName = compiled.ir.program.transition!.name;
   const hasDerive = Boolean(compiled.ir.program.transition?.derivation);
   const enforcement = options.enforcement ?? 'full';
@@ -402,12 +409,15 @@ export function createPolicyGuard<TContext = unknown>(
   const check = (transition: Transition): Verdict => {
     if (activeResidualHarness) {
       if (engine === 'standalone') return activeResidualHarness.judgeResidual(transition);
-      return evaluateCheckedTransition(compiled.ir, transition, activeResidualHarness.residualRequirementSet);
+      return normalizeGuardVerdict(
+        evaluateCheckedTransition(compiled.ir, transition, activeResidualHarness.residualRequirementSet),
+        reqSources,
+      );
     }
     if (cachedStandalone?.judge && engine === 'standalone') {
       return cachedStandalone.judge(transition) as Verdict;
     }
-    return compiled.judge(transition);
+    return normalizeGuardVerdict(compiled.judge(transition), reqSources);
   };
 
 function unwrapDerivedValue(value: unknown, depth = 0, st: { nodes: number } = { nodes: 0 }): unknown {
