@@ -136,6 +136,7 @@ function isNum(x) { return typeof x === 'number' || typeof x === 'bigint'; }
 function asDouble(x) { return typeof x === 'number' ? x : typeof x === 'bigint' ? Number(x) : undefined; }
 function isMap(x) {
   if (x === null || typeof x !== 'object' || Array.isArray(x)) return false;
+  if (x[_EXP] !== undefined) return true;
   const proto = Object.getPrototypeOf(x);
   return proto === null || proto === Object.prototype;
 }
@@ -221,9 +222,9 @@ function valsEq(st, a, b, mode) {
   const bNum = typeof b === 'number' || typeof b === 'bigint';
   if (aNum || bNum) return aNum && bNum && cmpNum(mode, a, b);
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
-  const at = a[VAL_TAG];
+  const at = Object.hasOwn(a, VAL_TAG) ? a[VAL_TAG] : 0;
   if (at >= 1 && at <= 4) return at === 4 ? a.equals(st, b) : a.equals(b);
-  const bt = b[VAL_TAG];
+  const bt = Object.hasOwn(b, VAL_TAG) ? b[VAL_TAG] : 0;
   if (bt >= 1 && bt <= 4) return bt === 4 ? b.equals(st, a) : b.equals(a);
   const entryMode = mode === 3 ? 3 : 1;
   if (Array.isArray(a) || Array.isArray(b)) {

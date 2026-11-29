@@ -28,6 +28,7 @@ import {
   useShared,
   type EmitState,
 } from './emit-expr.js';
+import { collectModuleShapes, emitShapeDecls, type ShapeRegistry } from './emit-shapes.js';
 import { emitTransitionExports, type TransitionCostRef } from './emit-transition.js';
 import { parsePolicyIR, type IRLetBinding } from './ir.js';
 
@@ -70,7 +71,7 @@ function validateOptions(options?: StandaloneModuleOptions): {
     if (
       typeof options.runtimeImport !== 'string' ||
       options.runtimeImport.trim().length === 0 ||
-      /[\0\r\n]/.test(options.runtimeImport)
+      /[\x00-\x1f\x7f]/.test(options.runtimeImport)
     ) {
       reject('Invalid runtimeImport module specifier');
     }
@@ -110,6 +111,7 @@ function emitFunction(
   checked: CheckedFunction,
   fnMap: ReadonlyMap<string, CheckedFunction>,
   fnSummaries: ReadonlyMap<string, ExprInfo>,
+  shapes: ShapeRegistry,
   forceExport: boolean,
   budget: number,
   shared?: Set<string>,
@@ -117,7 +119,7 @@ function emitFunction(
   const { id, fn, loop } = checked;
   const scope = new Map<string, string>();
   const types = new Map<string, ExprInfo>();
-  const state: EmitState = { fnMap, fnSummaries, nextId: 0, cost: 1, maxTemp: 0, shared };
+  const state: EmitState = { fnMap, fnSummaries, nextId: 0, cost: 1, maxTemp: 0, shared, shapes };
   const args = fn.parameters.map((param) => {
     const v = 'v' + state.nextId++;
     scope.set(param, v);
@@ -183,8 +185,9 @@ function emitFunction(
       const exp = useShared(shared, 'exportVal');
       const rd = useShared(shared, 'read');
       const dt = useShared(shared, 'data');
+      const budgetArgs = shapes.size > 0 ? `${budget},_sp` : `${budget}`;
       lines.push(
-        `function entry${id}(...args) { if(args.length !== ${args.length}) throw new Error("Invalid argument count"); const $ = ${mk}(${budget}); return ${exp}($, ${rd}(p${id}($, ...args.map(v => ${dt}($, v))))); }\nexport { entry${id} as ${fn.name} };`,
+        `function entry${id}(...args) { if(args.length !== ${args.length}) throw new Error("Invalid argument count"); const $ = ${mk}(${budgetArgs}); return ${exp}($, ${rd}(p${id}($, ...args.map(v => ${dt}($, v))))); }\nexport { entry${id} as ${fn.name} };`,
       );
     } else {
       lines.push(
@@ -208,9 +211,16 @@ export function emitStandaloneModule(
   const forceExport = checked.program.kind === 'function';
   const budget = checked.expressionLimit;
   const fnSummaries = summarizeFunctions(checked.functions);
+  const shapes = collectModuleShapes(checked);
+  if (shapes.size > 0) {
+    const expRef = shared ? useShared(shared, 'fExp') : '_exp';
+    const mkSpRef = shared ? useShared(shared, 'fMkSp') : '_mkSp';
+    const regSpRef = shared ? useShared(shared, 'fRegSp') : '_regSp';
+    bodyBlocks.push(emitShapeDecls(shapes, expRef, mkSpRef, regSpRef, shared !== undefined).join('\n'));
+  }
 
   for (const fn of checked.functions.values()) {
-    const emitted = emitFunction(fn, checked.functions, fnSummaries, forceExport, budget, shared);
+    const emitted = emitFunction(fn, checked.functions, fnSummaries, shapes, forceExport, budget, shared);
     bodyBlocks.push(...emitted.code);
     if (emitted.exportName) exports.push(emitted.exportName);
   }
@@ -232,6 +242,7 @@ export function emitStandaloneModule(
       cost: ref.cost,
       maxTemp: ref.maxTemp,
       shared,
+      shapes,
     });
     const syncRef = (ref: TransitionCostRef, st: EmitState) => {
       ref.nextId = st.nextId;
@@ -254,7 +265,10 @@ export function emitStandaloneModule(
           return out;
         },
         emitTempDecl: (costRef, indent) => emitTempDecl(costRef.maxTemp, indent),
-        createRuntime: (b) => (shared ? `${useShared(shared, 'createBudget')}(${b})` : `runtime(${b})`),
+        createRuntime: (b) =>
+          shared
+            ? `${useShared(shared, 'createBudget')}(${shapes.size > 0 ? `${b},_sp` : `${b}`})`
+            : `runtime(${b})`,
         tick: (amount) => (shared ? `${useShared(shared, 'tick')}($, ${amount})` : `$.tick(${amount})`),
         used: () => (shared ? `${useShared(shared, 'used')}($)` : '$.used()'),
         data: (expr) => (shared ? `${useShared(shared, 'data')}($, ${expr})` : `$.data(${expr})`),

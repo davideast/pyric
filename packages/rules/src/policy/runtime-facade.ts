@@ -7,18 +7,18 @@ import { FAST_RUNTIME_EXPORT_ENTRIES } from './runtime-fast.js';
 const CATCH_RULE = 'catch(e){if(e instanceof RuleError)return e;throw e;}';
 
 export const boundedRuntimeOps = `function opLogical(d,l,r){if(d instanceof RuleError)return d;try{return logicalImpl(d,l,r);}${CATCH_RULE}}
-function opBinary(s,o,a,b){if(o instanceof RuleError)return o;if(a instanceof RuleError)return a;if(b instanceof RuleError)return b;try{return binary(s,o,a,b);}${CATCH_RULE}}
-function opNeg(x){if(x instanceof RuleError)return x;try{return neg(x);}${CATCH_RULE}}
-function opNot(x){if(x instanceof RuleError)return x;return typeof x==='boolean'?!x:new RuleError('Expected a boolean');}
+function opBinary(s,o,a,b){return capSt3(binary,s,o,a,b);}
+function opNeg(x){return cap1(neg,x);}
+function opNot(x){return fNt(x);}
 function opChoose(c,y,n){if(c instanceof RuleError)return c;try{return bool(c)?y():n();}${CATCH_RULE}}
-function opMakeList(x){if(x instanceof RuleError)return x;try{return makeList(x);}${CATCH_RULE}}
-function opMakeRecord(p){if(p instanceof RuleError)return p;try{return makeRecord(p);}${CATCH_RULE}}
-function opBool(x){if(x instanceof RuleError)return x;return typeof x==='boolean'?x:new RuleError('Expected a boolean');}
-function opMember(x,k){if(x instanceof RuleError)return x;if(k instanceof RuleError)return k;try{return member(x,k);}${CATCH_RULE}}
-function opIndex(x,i){if(x instanceof RuleError)return x;if(i instanceof RuleError)return i;try{return index(x,i);}${CATCH_RULE}}
-function opIndexAt(i,x){if(i instanceof RuleError)return i;if(x instanceof RuleError)return x;try{return index(x,i);}${CATCH_RULE}}
+function opMakeList(x){return cap1(makeList,x);}
+function opMakeRecord(p){return cap1(makeRecord,p);}
+function opBool(x){return fCb(x);}
+function opMember(x,k){return cap2(member,x,k);}
+function opIndex(x,i){return cap2(index,x,i);}
+function opIndexAt(i,x){return i instanceof RuleError?i:cap2(index,x,i);}
 function opSlice(s,x,a,b){return capSt3(slice,s,x,a,b);}
-function opInOp(s,c,e){if(c instanceof RuleError)return c;if(e instanceof RuleError)return e;try{return inOp(s,c,e);}${CATCH_RULE}}
+function opInOp(s,c,e){return capSt2(inOp,s,c,e);}
 function opIsOp(v,t){if(v instanceof RuleError)return v;if(t instanceof RuleError)return t;return isOp(v,t);}
 function opConv(n,x){return cap2(conv,n,x);}
 function opFlt(n){return n;}
@@ -30,7 +30,7 @@ function opLocate(s,x,v){return capSt2(locate,s,x,v);}
 function opSorted(s,x){return capSt1(sorted,s,x);}
 function opChain(s,x,y){return capSt2(chain,s,x,y);}
 function opOmit(s,x,f){return capSt2(omit,s,x,f);}
-function opEq(s,a,b){if(a instanceof RuleError)return a;if(b instanceof RuleError)return b;try{return eq(s,a,b);}${CATCH_RULE}}
+function opEq(s,a,b){return capSt2(eq,s,a,b);}
 function opTraverse(s,o,x,p,b){if(o instanceof RuleError)return o;if(x instanceof RuleError)return x;if(p instanceof RuleError)return p;if(b instanceof RuleError)return b;try{return traverse(s,o,x,p,b);}${CATCH_RULE}}
 function opLoopList(x,b){return cap2(loopList,x,b);}
 function opKind(x){return cap1(kind,x);}
@@ -51,7 +51,7 @@ function opNs(sp,fn,a0,a1,a2,a3){
   const rest=[];for(let i=2;i<arguments.length;i++){const v=arguments[i];if(v instanceof RuleError)return v;rest.push(v);}
   try{return ns(sp,fn,...rest);}${CATCH_RULE}
 }
-function opMethodSize(o){if(o instanceof RuleError)return o;try{return methodSize(o);}${CATCH_RULE}}
+function opMethodSize(o){return cap1(methodSize,o);}
 function opMapGet(o,k,d){if(o instanceof RuleError)return o;if(k instanceof RuleError)return k;if(d instanceof RuleError)return d;try{return mapGet(o,k,d);}${CATCH_RULE}}
 function opMapKeys(s,o){return capSt1(mapKeys,s,o);}
 function opMapValues(s,o){return capSt1(mapValues,s,o);}
@@ -78,7 +78,7 @@ function opMethod(s,o,n,a0,a1){
 
 /** Lightweight hoisted Runtime class calling shared `op*` wrappers (for `emitSharedRuntime()`). */
 export const boundedRuntimeClass = `class Runtime{
-  constructor(b=1000000){this.b=b;this.r=b;this.i=0;}
+  constructor(b=1000000){this.b=b;this.r=b;this.i=0;this.s=undefined;}
   tick(n=1){if((this.r-=n)<0)limit('Evaluation budget exceeded');}
   used(){return this.b-this.r;}
   data(v,d=0){return data(this,v,d);}
@@ -127,7 +127,7 @@ function runtime(budget = 1000000) {
 
 /** Direct self-contained Runtime class omitting unused shared-only `op*` wrappers. */
 export const boundedRuntimeSelf = `class Runtime{
-  constructor(b=1000000){this.b=b;this.r=b;this.i=0;}
+  constructor(b=1000000){this.b=b;this.r=b;this.i=0;this.s=undefined;}
   tick(n=1){if((this.r-=n)<0)limit('Evaluation budget exceeded');}
   used(){return this.b-this.r;}
   data(v,d=0){return data(this,v,d);}
@@ -136,18 +136,18 @@ export const boundedRuntimeSelf = `class Runtime{
   fold(x,i,f,b){try{return fold(this,x,i,f,b);}${CATCH_RULE}}
   append(x,y,b){try{return append(this,x,y,b);}${CATCH_RULE}}
   logical(d,l,r){if(d instanceof RuleError)return d;try{return logicalImpl(d,l,r);}${CATCH_RULE}}
-  binary(o,a,b){if(o instanceof RuleError)return o;if(a instanceof RuleError)return a;if(b instanceof RuleError)return b;try{return binary(this,o,a,b);}${CATCH_RULE}}
-  neg(x){if(x instanceof RuleError)return x;try{return neg(x);}${CATCH_RULE}}
-  not(x){if(x instanceof RuleError)return x;return typeof x==='boolean'?!x:new RuleError('Expected a boolean');}
+  binary(o,a,b){return capSt3(binary,this,o,a,b);}
+  neg(x){return cap1(neg,x);}
+  not(x){return fNt(x);}
   choose(c,y,n){if(c instanceof RuleError)return c;try{return bool(c)?y():n();}${CATCH_RULE}}
-  makeList(x){if(x instanceof RuleError)return x;try{return makeList(x);}${CATCH_RULE}}
-  makeRecord(p){if(p instanceof RuleError)return p;try{return makeRecord(p);}${CATCH_RULE}}
-  bool(x){if(x instanceof RuleError)return x;return typeof x==='boolean'?x:new RuleError('Expected a boolean');}
-  member(x,k){if(x instanceof RuleError)return x;if(k instanceof RuleError)return k;try{return member(x,k);}${CATCH_RULE}}
-  index(x,i){if(x instanceof RuleError)return x;if(i instanceof RuleError)return i;try{return index(x,i);}${CATCH_RULE}}
-  indexAt(i,x){if(i instanceof RuleError)return i;if(x instanceof RuleError)return x;try{return index(x,i);}${CATCH_RULE}}
+  makeList(x){return cap1(makeList,x);}
+  makeRecord(p){return cap1(makeRecord,p);}
+  bool(x){return fCb(x);}
+  member(x,k){return cap2(member,x,k);}
+  index(x,i){return cap2(index,x,i);}
+  indexAt(i,x){return i instanceof RuleError?i:cap2(index,x,i);}
   slice(x,a,b){return capSt3(slice,this,x,a,b);}
-  inOp(c,e){if(c instanceof RuleError)return c;if(e instanceof RuleError)return e;try{return inOp(this,c,e);}${CATCH_RULE}}
+  inOp(c,e){return capSt2(inOp,this,c,e);}
   isOp(v,t){if(v instanceof RuleError)return v;if(t instanceof RuleError)return t;return isOp(v,t);}
   method(o,n,a0,a1){
     if(o instanceof RuleError)return o;if(n instanceof RuleError)return n;
@@ -179,7 +179,7 @@ export const boundedRuntimeSelf = `class Runtime{
   sorted(x){return capSt1(sorted,this,x);}
   chain(x,y){return capSt2(chain,this,x,y);}
   omit(x,f){return capSt2(omit,this,x,f);}
-  eq(a,b){if(a instanceof RuleError)return a;if(b instanceof RuleError)return b;try{return eq(this,a,b);}${CATCH_RULE}}
+  eq(a,b){return capSt2(eq,this,a,b);}
   traverse(o,x,p,b){if(o instanceof RuleError)return o;if(x instanceof RuleError)return x;if(p instanceof RuleError)return p;if(b instanceof RuleError)return b;try{return traverse(this,o,x,p,b);}${CATCH_RULE}}
   loopList(x,b){return cap2(loopList,x,b);}
   kind(x){return cap1(kind,x);}
