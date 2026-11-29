@@ -4,9 +4,22 @@ import { assembleRules } from '../grammar/FirestoreAssembler.js';
 import { parseToASTOrError, firestoreGrammar, firestoreSemantics } from '../grammar/FirestoreParser.js';
 import { parseRtdbExpressionTree } from '../rtdb/grammar/expression-tree.js';
 import type { FirestoreBindings } from './firestore.js';
-import { hasRequiredConjunct, type RtdbBindings } from './rtdb.js';
+import {
+  bindingUsesNewData,
+  hasRequiredConjunct,
+  verifyRtdbClosedSchema,
+  type RtdbBindings,
+  type RtdbClosedSchema,
+  type RtdbRuleOperation,
+} from './rtdb.js';
 
-interface RequirementRow { requirement: string; reason: string; predicate?: string; completeReason?: string }
+interface RequirementRow {
+  requirement: string;
+  reason: string;
+  predicate?: string;
+  completeReason?: string;
+  closedSchemas?: readonly RtdbClosedSchema[];
+}
 export interface FirestorePlacement {
   path: string;
   operation: 'create' | 'update' | 'delete';
@@ -116,20 +129,36 @@ export interface RealtimePlacement {
   path: string;
   bindings: RtdbBindings;
   mode?: 'complete' | 'mixed';
+  /** Target RTDB rule key (defaults to `'.validate'` for backwards compatibility). */
+  operation?: RtdbRuleOperation;
+  /** Optional explicit companion closed-schema (`$other: false`) constraints to verify. */
+  closedSchemas?: readonly RtdbClosedSchema[];
 }
 
 export function bindRealtime<R extends RequirementRow>(placement: RealtimePlacement, requirements: R[]) {
   const parts = placement.path.split('/').slice(1);
   if (!placement.path.startsWith('/') || !parts.length || parts.some(p => !p || /[.#\[\]]/.test(p)))
     throw new Error('Expected an absolute RTDB validation path');
+  const operation: RtdbRuleOperation = placement.operation ?? '.validate';
+  if (operation !== '.read' && operation !== '.write' && operation !== '.validate')
+    throw new Error('Expected RTDB placement operation .read, .write, or .validate');
+  if (operation === '.read' && Object.values(placement.bindings).some(bindingUsesNewData))
+    throw new Error('newData bindings are not allowed in .read RTDB placements');
   const residuals = requirements.filter(row => !row.predicate || row.completeReason);
   if (placement.mode !== 'mixed' && residuals.length)
     throw new Error(residuals.map(row => row.requirement + ': ' + (row.completeReason ?? row.reason)).join('\n'));
+  const closedSchemas: RtdbClosedSchema[] = [
+    ...(placement.closedSchemas ?? []),
+    ...requirements.flatMap(row => row.closedSchemas ?? []),
+  ];
   return {
-    path: placement.path, operation: '.validate', requirements,
+    path: placement.path,
+    operation,
+    requirements,
+    ...(closedSchemas.length ? { closedSchemas } : {}),
     verify(rules: { rules: unknown }) {
       let node: unknown = rules.rules;
-      for (const key of [...parts, '.validate']) {
+      for (const key of [...parts, operation]) {
         node = node && typeof node === 'object' && Object.hasOwn(node, key)
           ? (node as Record<string, unknown>)[key] : undefined;
       }
@@ -138,7 +167,11 @@ export function bindRealtime<R extends RequirementRow>(placement: RealtimePlacem
         if (!row.predicate) continue;
         const expected = parseRtdbExpressionTree(row.predicate);
         if (!actual || !actual.ok || !expected.ok || !hasRequiredConjunct(actual.tree, JSON.stringify(expected.tree)))
-          throw new Error('Missing .validate placement at ' + placement.path + ' for ' + row.requirement);
+          throw new Error('Missing ' + operation + ' placement at ' + placement.path + ' for ' + row.requirement);
+      }
+      for (const schema of closedSchemas) {
+        const problem = verifyRtdbClosedSchema(rules.rules, parts, schema);
+        if (problem) throw new Error(problem);
       }
     },
   };
