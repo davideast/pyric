@@ -103,9 +103,10 @@ function hasUnrepresentableRtdbValue(value: unknown, isRoot: boolean, depth = 0)
 
 function normalizeRtdbBinding(binding: RtdbBinding): RtdbSnapshotBinding | undefined {
   if (binding === 'data' || binding === 'newData') return { snapshot: binding };
-  if (!binding || typeof binding !== 'object') return undefined;
+  if (!binding || typeof binding !== 'object' || !('snapshot' in binding)) return undefined;
   if (binding.snapshot !== 'data' && binding.snapshot !== 'newData') return undefined;
   if (binding.parent !== undefined && typeof binding.parent !== 'boolean') return undefined;
+  if (binding.segments !== undefined || binding.nullable === true) return undefined;
   if (binding.path !== undefined) {
     if (typeof binding.path !== 'string' || !binding.path.length) return undefined;
     if (!binding.path.split('/').every((p) => RTDB_KEY_SEG.test(p))) return undefined;
