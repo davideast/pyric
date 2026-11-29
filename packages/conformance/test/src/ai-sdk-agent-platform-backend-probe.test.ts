@@ -12,6 +12,7 @@ import {
 } from '../../probes/ai/ai-sdk-agent-platform-backend.ts';
 
 const PROBE_ID = 'ai-sdk-agent-platform-backend';
+const STAGED_PROBE_IDS: readonly string[] = [];
 
 function createSimulatedVertexFetch(liveFlashStatus: 200 | 403): typeof fetch {
   const impl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -101,16 +102,16 @@ function createSimulatedVertexFetch(liveFlashStatus: 200 | 403): typeof fetch {
 }
 
 describe('AI live client SDK AgentPlatformBackend probe (sdk-probes)', () => {
-  test('registers staged AgentPlatformBackend sdk-probe with pendingRowLink and web-config requirement', async () => {
+  test('links captured AgentPlatformBackend sdk-probe to ai#backend-agent-platform without pendingRowLink', async () => {
     const loaded = await loadModularProbes('sdk-probes');
     const loadedIds = loaded.map((entry) => entry.id);
     expect(loadedIds).toContain(PROBE_ID);
 
     expect(agentPlatformProbe.rig).toBe('sdk-probes');
     expect(agentPlatformProbe.requires).toEqual(['web-config']);
-    expect(agentPlatformProbe.pendingRowLink).toBe(true);
-    expect(agentPlatformProbe.matrixRow).toBe('');
-    expect(agentPlatformProbe.rowIds).toEqual([]);
+    expect(agentPlatformProbe.pendingRowLink).toBeUndefined();
+    expect(agentPlatformProbe.matrixRow).toBe('ai#backend-agent-platform');
+    expect(agentPlatformProbe.rowIds).toEqual(['ai#backend-agent-platform']);
     expect(agentPlatformProbe.description.length).toBeGreaterThan(20);
 
     const unfilteredIds = new Set(
@@ -118,8 +119,9 @@ describe('AI live client SDK AgentPlatformBackend probe (sdk-probes)', () => {
         includeUncapturedStaged: false,
       }).map((entry) => entry.id),
     );
+    expect(unfilteredIds.has(PROBE_ID)).toBe(true);
 
-    expectStagedUntilCaptured([PROBE_ID], {
+    expectStagedUntilCaptured(STAGED_PROBE_IDS, {
       rig: 'sdk-probes',
       filterFlag: '--probe',
       filterValueFor: (name) => name,
@@ -138,7 +140,9 @@ describe('AI live client SDK AgentPlatformBackend probe (sdk-probes)', () => {
       probes: loaded,
       log: (line) => lines.push(line),
     });
-    expect(lines.some((line) => line.includes(PROBE_ID))).toBe(true);
+    expect(
+      lines.some((line) => line.includes(PROBE_ID) && !line.includes('[pendingRowLink]')),
+    ).toBe(true);
   });
 
   test('observes AgentPlatformBackend constructor, keying, normalization, and redacted error URLs across 200 and 403 wire outcomes', async () => {
