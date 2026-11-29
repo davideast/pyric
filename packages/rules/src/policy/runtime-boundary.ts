@@ -9,14 +9,16 @@
 export const boundedBoundaryRuntime = `const _frozenData = /*#__PURE__*/ new WeakMap();
 const _EXP = /*#__PURE__*/ Symbol('pyric.rec');
 const _BI = /*#__PURE__*/ Array.from({length:529},(_,i)=>BigInt(i-16));
-const _OP=Object.prototype,_ho=Object.hasOwn,_gpd=Object.getOwnPropertyDescriptor,_gpn=Object.getOwnPropertyNames,_gps=Object.getOwnPropertySymbols,_gpo=Object.getPrototypeOf,_dp=Object.defineProperty,_ie=Object.isExtensible;
+const _OP=Object.prototype,_ho=Object.hasOwn,_gpd=Object.getOwnPropertyDescriptor,_gpn=Object.getOwnPropertyNames,_gps=Object.getOwnPropertySymbols,_gpo=Object.getPrototypeOf,_dp=Object.defineProperty,_ie=Object.isExtensible,_rc=Reflect.construct;
 const _MV='Missing own data value',_NS='Expected plain data without symbols';
 const _DEF={__proto__:null,value:undefined,enumerable:true,writable:true,configurable:true};
+const _sb=[];
+function _nd(x){return !x||('writable' in _OP?!_ho(x,'value'):x.writable===undefined);}
+function _mkArg(n){const a=[];_DEF.value=null;try{for(let j=0;j<n;j++)_dp(a,j,_DEF);}finally{_DEF.value=undefined;}return a;}
 function _mkSp(ef){const p=Object.create(null);_dp(p,_EXP,{__proto__:null,value:ef});return Object.freeze(p);}
 function _regSp(ctors){const m=[];for(let i=0;i<ctors.length;i++){const c=ctors[i],ks=Object.keys(new c()),l=ks.length;(m[l]||(m[l]=[])).push([ks,c]);}return m;}
 const _MP = /*#__PURE__*/ _mkSp(_expMap);
-function _M(){}
-_M.prototype = _MP;
+const _M = /*#__PURE__*/ (()=>{function _M(){}_M.prototype=_MP;return Object.freeze(_M);})();
 let _modSp, _taLen, _lf = false, _lh = 0, _on = 0;
 function _inLim(){limit('Input depth or node bound exceeded');}
 function _num(v){
@@ -65,7 +67,7 @@ const len=(_taLen||(_taLen=_gpd(_gpo(Uint8Array.prototype),'byteLength').get)).c
 if(len>65536)limit('Bytes bound exceeded');
 if(_gps(v).length)fail(_NS);
 const ns=_gpn(v);
-for(let i=0;i<ns.length;i++){const x=_gpd(v,ns[i]);if(x&&!_ho(x,'value'))fail(_MV);}
+for(let i=0;i<ns.length;i++){const x=_gpd(v,ns[i]);if(x&&_nd(x))fail(_MV);}
 const cp=new Uint8Array(len);
 Uint8Array.prototype.set.call(cp,v);
 _lf=false;_lh=0;return new BytesVal(cp);
@@ -73,7 +75,7 @@ _lf=false;_lh=0;return new BytesVal(cp);
 if(Array.isArray(v)){
 if(p!==Array.prototype)fail('Expected plain list data');
 const ld=_gpd(v,'length');
-if(!ld||!_ho(ld,'value')||typeof ld.value!=='number'||!Number.isInteger(ld.value)||ld.value<0)fail(_MV);
+if(_nd(ld)||typeof ld.value!=='number'||!Number.isInteger(ld.value)||ld.value<0)fail(_MV);
 const len=ld.value;
 if(len>4096)limit('List bound exceeded');
 if(_gps(v).length)fail(_NS);
@@ -81,8 +83,8 @@ const ns=_gpn(v),r=new Array(len);
 let filled=0,af=true,seenLen=false,mh=-1;
 for(let i=0;i<ns.length;i++){
 const k=ns[i],x=_gpd(v,k);
-if(k==='length'){if(!x||!_ho(x,'value'))fail(_MV);if(typeof x.value==='number'&&x.value>4096)limit('List bound exceeded');if(x.value!==len)fail(_MV);if(x.configurable||x.writable)af=false;seenLen=true;continue;}
-if(!x||!_ho(x,'value'))fail(_MV);
+if(k==='length'){if(_nd(x))fail(_MV);if(typeof x.value==='number'&&x.value>4096)limit('List bound exceeded');if(x.value!==len)fail(_MV);if(x.configurable||x.writable)af=false;seenLen=true;continue;}
+if(_nd(x))fail(_MV);
 if(x.configurable||x.writable)af=false;
 const idx=k>>>0;
 if(idx<len&&String(idx)===k){r[idx]=x.value;filled++;}
@@ -98,34 +100,40 @@ const ns=_gpn(v),nl=ns.length,nd=d+1;
 const sh=st.s||_modSp;
 const hit=sh&&nl>=20?_matchSp(sh,ns,nl):undefined;
 if(hit!==undefined){
-const ks=hit[0],r=new hit[1]();
-let af=true,mh=-1;
-for(let i=0;i<nl;i++){
+const ks=hit[0],pl=_sb[nl]||(_sb[nl]=[]),a=pl.pop()||_mkArg(nl);
+let af=true,mh=-1,i=0,r;
+try{
+for(;i<nl;i++){
 const k=ks[i],x=_gpd(v,k);
-if(!x||!_ho(x,'value'))fail(_MV);
+if(_nd(x))fail(_MV);
 if(x.configurable||x.writable)af=false;
 if(!x.enumerable){
 const m=new _M();
-for(let j=0;j<i;j++)m[ks[j]]=r[ks[j]];
+for(let j=0;j<i;j++)m[ks[j]]=a[j];
 for(let j=i+1;j<nl;j++){
 const kj=ks[j],xj=_gpd(v,kj);
-if(!xj||!_ho(xj,'value'))fail(_MV);
+if(_nd(xj))fail(_MV);
 if(xj.configurable||xj.writable)af=false;
 if(!xj.enumerable)continue;
 m[kj]=data(st,xj.value,nd);
 if(!_lf)af=false;if(_lh>mh)mh=_lh;
 }
-const h=mh+1;_lf=af&&_tryCache(st,v,p,nl,m,sn,h);_lh=h;return m;
+r=m;break;
 }
 const val=x.value,vt=typeof val;
 if(val===null||vt!=='object'){
 if(++st.i>16384||nd>32)_inLim();
 if(mh<0)mh=0;
-r[k]=_prim(val,vt);
+a[i]=_prim(val,vt);
 }else{
-r[k]=data(st,val,nd);
+a[i]=data(st,val,nd);
 if(!_lf)af=false;if(_lh>mh)mh=_lh;
 }
+}
+if(r===undefined)r=_rc(hit[1],a);
+}finally{
+for(let j=0;j<i;j++)a[j]=null;
+if(pl.length<32)pl.push(a);
 }
 const h=mh+1;_lf=af&&_tryCache(st,v,p,nl,r,sn,h);_lh=h;return r;
 }
@@ -133,7 +141,7 @@ const r=new _M();
 let cnt=0,af=true,mh=-1;
 for(let i=0;i<nl;i++){
 const k=ns[i],x=_gpd(v,k);
-if(!x||!_ho(x,'value'))fail(_MV);
+if(_nd(x))fail(_MV);
 if(x.configurable||x.writable)af=false;
 if(!x.enumerable)continue;
 if(++cnt>4096)limit('Record size bound exceeded');

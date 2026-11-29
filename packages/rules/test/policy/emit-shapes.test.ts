@@ -361,5 +361,50 @@ describe('Compile-time static record shapes and fast boundary codec', () => {
     } finally {
       delete (Object.prototype as Record<string, unknown>).value;
     }
+
+    // Also guard against Object.prototype.writable getter/boolean + simultaneous .value,
+    // polluted Array.prototype[Symbol.iterator], re-entrant Proxy calls, and frozen fM.
+    let writableGetterFired = false;
+    Object.defineProperty(Object.prototype, 'writable', {
+      get() { writableGetterFired = true; return true; },
+      configurable: true,
+    });
+    Object.defineProperty(Object.prototype, 'value', {
+      value: 12345,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(() => mod.rt!(accObj)).toThrow('Missing own data value');
+      expect(() => mod.rt!(accShape)).toThrow('Missing own data value');
+      expect(writableGetterFired).toBe(false);
+      expect(fired).toBe(false);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).writable;
+      delete (Object.prototype as Record<string, unknown>).value;
+    }
+
+    // Re-entrant Proxy invoking mod.rt mid-shape must not corrupt outer pooled args.
+    const inner = makeRecordObj({ val: 999 });
+    const outerTarget = makeRecordObj({ val: 111 });
+    let reentered = false;
+    const outerProxy = new Proxy(outerTarget, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'val' && !reentered) {
+          reentered = true;
+          expect((mod.rt!(inner) as Record<string, unknown>).val).toBe(999);
+        }
+        return Reflect.getOwnPropertyDescriptor(t, prop);
+      },
+    });
+    expect((mod.rt!(outerProxy) as Record<string, unknown>).val).toBe(111);
+    expect(reentered).toBe(true);
+
+    // Exported fM constructor is frozen so prototype cannot be reassigned.
+    const rt = emitSharedRuntime();
+    const rtPath = join(tempDir, 'frozen-fm-runtime.mjs');
+    writeFileSync(rtPath, rt.moduleSource, 'utf8');
+    const rtMod = (await import(pathToFileURL(rtPath).href)) as { fM: unknown };
+    expect(Object.isFrozen(rtMod.fM)).toBe(true);
   });
 });
