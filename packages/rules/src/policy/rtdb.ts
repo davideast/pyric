@@ -9,6 +9,7 @@
 import type { Expression, FunctionDef } from '../grammar/FirestoreAST.js';
 import { parseRtdbExpressionTree, type RtdbExpressionTree } from '../rtdb/grammar/expression-tree.js';
 import { validateExpression as validateRtdbExpression } from '../rtdb/grammar/validator.js';
+import { isUninlinedRtdbFallbackExpr } from './expand-ir.js';
 import {
   appendStaticChild,
   buildSnapshotNodeExpr,
@@ -118,6 +119,13 @@ export function lowerRtdbExpression(
   options: LowerRtdbOptions = {},
   lets: readonly { name: string; value: Expression }[] = [],
 ): LowerRtdbResult {
+  if (lets.length === 0 && isUninlinedRtdbFallbackExpr(expr)) {
+    return {
+      inputs: [],
+      features: [],
+      problems: ['Requires un-inlined let bindings (eager expansion exceeded inlining budget)'],
+    };
+  }
   const maxLength = options.maxLength ?? DEFAULT_MAX_LENGTH;
   const defaultLeafType = options.defaultLeafType ?? 'any';
   const checkTiming = options.checkTiming ?? false;

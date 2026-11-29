@@ -24,6 +24,13 @@ export const DEFAULT_EXPANSION_NODE_LIMIT = 256;
 export const DEFAULT_EXPANSION_DEPTH_LIMIT = 40;
 export const DEFAULT_INLINE_CALL_DEPTH_LIMIT = 16;
 
+const uninlinedRtdbFallbackExprs = new WeakSet<Expression>();
+
+/** True when `expr` is an un-inlined RTDB condition fallback that requires `rtdbLets`. */
+export function isUninlinedRtdbFallbackExpr(expr: Expression): boolean {
+  return uninlinedRtdbFallbackExprs.has(expr);
+}
+
 export interface ExpandBudgetOptions {
   maxNodes?: number;
   maxDepth?: number;
@@ -48,6 +55,8 @@ export interface RequirementExpansionResult {
   readonly expansionNodeLimit: number;
   readonly expandedUnits: number | null;
   readonly budgetExceeded: boolean;
+  /** True when eager `let` substitution exceeded budget and RTDB-only un-inlined `rtdbLets` are returned. */
+  readonly uninlinedLets?: boolean;
   readonly problems: readonly string[];
   readonly helperBoundedOps: readonly BoundedOpCostDetail[];
 }
@@ -309,6 +318,70 @@ function countAllNodes(expr: IRExpr): number {
   return count;
 }
 
+function assertNoForbiddenMapKey(expr: Expression): void {
+  const forbidden = findForbiddenMapKey(expr);
+  if (forbidden) {
+    throw new ExpansionAbort(
+      forbidden === '<dynamic>'
+        ? 'Dynamic map literal key cannot be lowered safely'
+        : 'Forbidden map key cannot be lowered: ' + forbidden,
+      false,
+    );
+  }
+}
+
+function buildUninlinedRtdbFallback(
+  rule: IRRequirement,
+  checked: CheckedPolicyIR,
+  maxNodes: number,
+  maxDepth: number,
+  maxCallDepth: number,
+  helperBoundedOps: readonly BoundedOpCostDetail[],
+): RequirementExpansionResult {
+  const workBudget = maxNodes * 4;
+  const empty = new Map<string, Expression>();
+  const rs = makeInlineState(checked.functions, workBudget, maxDepth, maxCallDepth);
+  const rtdbLets = rule.lets.map((l) => ({
+    name: l.name,
+    value: inlinePureExpr(l.value as Expression, empty, rs, 0, 0),
+  }));
+  const rtdbCondition = inlinePureExpr(rule.condition as Expression, empty, rs, 0, 0);
+  const counter = { nodes: 0, maxNodes: workBudget, maxDepth };
+  let expandedUnits = 0;
+  for (const l of rtdbLets) {
+    assertNoForbiddenMapKey(l.value);
+    countTreeWithin(l.value, counter, 0);
+    expandedUnits += 1 + estimateIRExprUnits(l.value);
+  }
+  assertNoForbiddenMapKey(rtdbCondition);
+  countTreeWithin(rtdbCondition, counter, 0);
+  expandedUnits += estimateIRExprUnits(rtdbCondition);
+  // Distinct shallow clone marked so flat retry without `rtdbLets` always fails closed.
+  const fallbackExpr: Expression = { ...rtdbCondition };
+  uninlinedRtdbFallbackExprs.add(fallbackExpr);
+  return {
+    ok: true,
+    expr: fallbackExpr,
+    rtdbLets,
+    rtdbCondition,
+    expanded: true,
+    usesDerivedProjection: false,
+    projectedDerivePaths: [],
+    strictlyCoveredPaths: [],
+    inlinedHelpers: [...rs.inlinedHelpers],
+    inlinedLets: rule.lets.length,
+    helperUnits: rs.helperUnits,
+    deriveUnits: 0,
+    expandedNodes: counter.nodes,
+    expansionNodeLimit: maxNodes,
+    expandedUnits,
+    budgetExceeded: false,
+    uninlinedLets: true,
+    problems: [],
+    helperBoundedOps,
+  };
+}
+
 /** Expand a transition requirement's lets, acyclic helpers, and nested derive projections within budget. */
 export function expandRequirementForTarget(
   rule: IRRequirement,
@@ -453,13 +526,24 @@ export function expandRequirementForTarget(
     };
   } catch (err) {
     const budgetExceeded = err instanceof ExpansionAbort ? err.budgetExceeded : false;
+    // RTDB-only fallback (`targetUnitLimit === null` explicitly, never `undefined` or numeric limits):
+    // when eager `let` substitution blows up past node budget, retain un-inlined `rtdbLets` after
+    // bounded helper-only inlining and forbidden-key checks.
+    if (budgetExceeded && options.targetUnitLimit === null && !usesDerive && rule.lets.length > 0) {
+      try {
+        return buildUninlinedRtdbFallback(rule, checked, maxNodes, maxDepth, maxCallDepth, helperBoundedOps);
+      } catch (fallbackErr) {
+        err = fallbackErr;
+      }
+    }
+    const finalBudgetExceeded = err instanceof ExpansionAbort ? err.budgetExceeded : false;
     return {
       ok: false, expanded: rule.lets.length > 0 || state.hasInlined || usesDerive,
       usesDerivedProjection: false, projectedDerivePaths: [], strictlyCoveredPaths: [],
       inlinedHelpers: [...state.inlinedHelpers], inlinedLets: rule.lets.length,
       helperUnits: state.helperUnits, deriveUnits: 0,
       expandedNodes: state.nodes, expansionNodeLimit: maxNodes, expandedUnits: null,
-      budgetExceeded, helperBoundedOps,
+      budgetExceeded: finalBudgetExceeded, helperBoundedOps,
       problems: [err instanceof Error ? err.message : String(err)],
     };
   }
