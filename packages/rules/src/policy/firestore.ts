@@ -130,7 +130,8 @@ export function lowerFirestore(
   if (missing.size) problems.add('Missing binding: ' + [...missing].join(', '));
   const source = problems.size ? undefined : assembleExpression(predicate);
   if (source) {
-    // Check emitted syntax and structural compile limits before claiming any lowered predicate.
+    // Substitution or expression assembly (e.g. nested unary minus forming `--`)
+    // can violate syntax or compile limits; validate every emitted predicate.
     const check = parseToASTOrError(`rules_version = '2'; service cloud.firestore {
       match /databases/{db}/documents { match /items/{id} { allow update: if ${source}; } } }`);
     if (!check.ok) problems.add(check.error.message);
