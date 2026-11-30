@@ -30,6 +30,7 @@ import {
   startAfter,
   startAt,
   terminate,
+  where,
   wirePort,
   withDatabaseId,
   writeBatch,
@@ -478,6 +479,69 @@ describe('SharedWorker buildWorkerCtx multi-database IndexedDB and --persist dur
       query(collection(reportsDb, 'items'), orderBy('rank', 'asc'), startAt(snapA), endAt(snapC)),
     );
     expect(inclusive.docs.map((d) => d.id)).toEqual(['a', 'b', 'c']);
+
+    ctx.sandbox.dispose();
+  });
+
+  it('allows snapshot cursors whose ordered field stores a cross-database reference while still rejecting explicit cross-database query operands (#3490)', async () => {
+    const ctx = makeHostCtx();
+    setSandboxRules(ctx.sandbox, OPEN_RULES);
+    setSandboxRules(ctx.sandbox, OPEN_RULES, 'reports');
+    const defaultDb = createLoopbackClient(ctx);
+    const reportsDb = withDatabaseId(defaultDb, 'reports');
+
+    const foreignRef = doc(reportsDb, 'items/i2');
+    await setDoc(doc(defaultDb, 'docs/d1'), {
+      n: foreignRef,
+      nested: { ref: foreignRef },
+      flag: false,
+    });
+    const docSnap = await getDoc(doc(defaultDb, 'docs/d1'));
+
+    // Snapshot cursors accept stored cross-database references at top level and inside maps.
+    const ended = await getDocs(
+      query(collection(defaultDb, 'docs'), orderBy('n', 'asc'), endAt(docSnap)),
+    );
+    expect(ended.docs.map((d) => d.id)).toEqual(['d1']);
+
+    const nestedStarted = await getDocs(
+      query(collection(defaultDb, 'docs'), orderBy('nested', 'asc'), startAt(docSnap)),
+    );
+    expect(nestedStarted.docs.map((d) => d.id)).toEqual(['d1']);
+
+    const liveIds: string[][] = [];
+    const unsub = onSnapshot(
+      query(collection(defaultDb, 'docs'), orderBy('n', 'asc'), endAt(docSnap)),
+      (snap) => {
+        liveIds.push(snap.docs.map((d) => d.id));
+      },
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    unsub();
+    expect(liveIds).toEqual([['d1']]);
+
+    // The reverse direction (named-database doc storing a (default) reference) also succeeds.
+    const defaultRef = doc(defaultDb, 'items/i1');
+    await setDoc(doc(reportsDb, 'docs/r1'), { n: defaultRef });
+    const reportsSnap = await getDoc(doc(reportsDb, 'docs/r1'));
+    const reportsEnded = await getDocs(
+      query(collection(reportsDb, 'docs'), orderBy('n', 'asc'), endAt(reportsSnap)),
+    );
+    expect(reportsEnded.docs.map((d) => d.id)).toEqual(['r1']);
+
+    // Caller-supplied cross-database references in where() and value cursors still fail synchronously.
+    expect(() => query(collection(defaultDb, 'docs'), where('n', '==', foreignRef))).toThrow(
+      /different Firestore database/,
+    );
+    expect(() => query(collection(defaultDb, 'docs'), orderBy('n', 'asc'), endAt(foreignRef))).toThrow(
+      /different Firestore database/,
+    );
+    expect(() => query(collection(reportsDb, 'docs'), where('n', '==', defaultRef))).toThrow(
+      /different Firestore database/,
+    );
+    expect(() => query(collection(reportsDb, 'docs'), orderBy('n', 'asc'), endAt(defaultRef))).toThrow(
+      /different Firestore database/,
+    );
 
     ctx.sandbox.dispose();
   });

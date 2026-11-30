@@ -17,6 +17,8 @@ declare function tryRead(path: string, databaseId?: string): Promise<string>;
 declare function verifyNamedDbAndCacheParity(): Promise<{
   initialListenerEvents: number;
   cursorIds: string[];
+  crossRefCursorIds: string[];
+  explicitForeignRefError: string;
   cachedData: Record<string, unknown> | undefined;
 }>;
 
@@ -97,6 +99,8 @@ export default scenario(async (app) => {
       assert.deepEqual(await page.evaluate(() => verifyNamedDbAndCacheParity()), {
         initialListenerEvents: 1,
         cursorIds: ['c2'],
+        crossRefCursorIds: ['crossref'],
+        explicitForeignRefError: 'invalid-argument',
         cachedData: { tags: ['keep'], count: 5 },
       });
       assert.ok(!host.process.output.includes(RETIRED_WARNING), host.process.output);
@@ -142,6 +146,8 @@ export default scenario(async (app) => {
       assert.deepEqual(await page.evaluate(() => verifyNamedDbAndCacheParity()), {
         initialListenerEvents: 1,
         cursorIds: ['c2'],
+        crossRefCursorIds: ['crossref'],
+        explicitForeignRefError: 'invalid-argument',
         cachedData: { tags: ['keep'], count: 5 },
       });
       app.writeFile('reports.rules', originalDefaultRules);

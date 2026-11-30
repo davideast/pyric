@@ -70,7 +70,7 @@ function assertEncodedQueryOperand(
   encoded: unknown,
   allowNestedArrays: boolean,
   parentIsArray = false,
-  targetDatabaseId = '(default)',
+  targetDatabaseId: string | null = '(default)',
 ): void {
   if (
     encoded === null
@@ -131,7 +131,7 @@ function assertEncodedQueryOperand(
     throw invalidQueryArgument('Unsupported Firestore query value: bigint.');
   }
   const refDb = extractEncodedReferenceDatabaseId(record);
-  if (refDb !== undefined && refDb !== targetDatabaseId) {
+  if (refDb !== undefined && targetDatabaseId !== null && refDb !== targetDatabaseId) {
     throw invalidQueryArgument('Document reference belongs to a different Firestore database.');
   }
   for (const child of Object.values(record)) {
@@ -187,7 +187,12 @@ export function validateResolvedQueryConstraint(
       // while refusing to silently coerce `undefined` to `null` over JSON wire.
       return;
     }
-    assertEncodedQueryOperand(encodedValue, false, false, targetDatabaseId);
+    // Snapshot cursors (`fromSnapshot: true`) carry field values read from an
+    // existing document; matching `pyric/firestore` and upstream
+    // `newQueryBoundFromDocument`, stored references from another database are
+    // valid cursor bounds rather than rejected as caller-supplied operands.
+    const cursorTargetDatabaseId = constraint.fromSnapshot === true ? null : targetDatabaseId;
+    assertEncodedQueryOperand(encodedValue, false, false, cursorTargetDatabaseId);
     if (constraint.fromSnapshot !== true && explicitOrderFields[index] === '__name__') {
       if (typeof encodedValue !== 'string') {
         throw invalidQueryArgument('Expected a string for a document ID cursor value.');

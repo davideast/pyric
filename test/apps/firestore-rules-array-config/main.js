@@ -3,6 +3,7 @@ import {
   arrayRemove,
   collection,
   doc,
+  endAt,
   getDoc,
   getDocFromCache,
   getDocs,
@@ -13,6 +14,7 @@ import {
   query,
   setDoc,
   startAfter,
+  where,
 } from "firebase/firestore";
 
 const appOptions = { apiKey: "demo", appId: "demo", projectId: "demo-array-config" };
@@ -69,6 +71,20 @@ window.verifyNamedDbAndCacheParity = async () => {
     );
     const cursorIds = pageSnap.docs.map((d) => d.id);
 
+    const foreignRef = doc(freshReports, "open/target");
+    await setDoc(doc(freshDefault, "open/crossref"), { n: foreignRef });
+    const crossRefSnap = await getDoc(doc(freshDefault, "open/crossref"));
+    const crossRefPage = await getDocs(
+      query(collection(freshDefault, "open"), orderBy("n", "asc"), endAt(crossRefSnap)),
+    );
+    const crossRefCursorIds = crossRefPage.docs.map((d) => d.id);
+    let explicitForeignRefError = "allowed";
+    try {
+      query(collection(freshDefault, "open"), where("n", "==", foreignRef));
+    } catch (error) {
+      explicitForeignRefError = error?.code ?? "error";
+    }
+
     await setDoc(doc(freshDefault, "open/transform"), {
       tags: ["keep", "drop"],
       count: 3,
@@ -83,6 +99,8 @@ window.verifyNamedDbAndCacheParity = async () => {
     return {
       initialListenerEvents: watched.length,
       cursorIds,
+      crossRefCursorIds,
+      explicitForeignRefError,
       cachedData: cachedSnap.data(),
     };
   } finally {
