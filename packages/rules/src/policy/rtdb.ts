@@ -299,9 +299,10 @@ export function lowerRtdbExpression(
     const built = buildSnapshotNodeExpr(binding.snapshot, binding.parentDepth, [...binding.segments, ...remaining], pathVars);
     const activeCond = combineActiveConds(built.activeConds);
     // Strict missing-vs-null rule: dotted bindings default non-root unless explicitly `nullable: true`.
-    const isRootBinding = Boolean(exact) && (!path.includes('.') || binding.nullable === true);
+    const explicitNullable = Boolean(exact) && binding.nullable === true;
+    const isRootBinding = Boolean(exact) && (!path.includes('.') || explicitNullable);
     const hint = binding.type ?? defaultLeafType;
-    if (hint === 'number' || hint === 'string' || hint === 'boolean') {
+    if (!explicitNullable && (hint === 'number' || hint === 'string' || hint === 'boolean')) {
       const method = hint === 'number' ? '.isNumber()' : hint === 'string' ? '.isString()' : '.isBoolean()';
       const check = activeCond ? `(${activeCond} && ${built.nodeExpr}${method})` : built.nodeExpr + method;
       const text = hint === 'boolean' ? '(' + built.nodeExpr + '.val() == true)' : built.nodeExpr + '.val()';
@@ -312,6 +313,7 @@ export function lowerRtdbExpression(
         isRootBinding,
         activeCond,
         typedLeaf: true,
+        preTypeGuards: built.guards,
         pureWhenGuarded: true,
       });
     }
@@ -351,6 +353,7 @@ export function lowerRtdbExpression(
         fallback: term.fallback,
         activeCond: term.activeCond,
         typedLeaf: true,
+        preTypeGuards: term.preTypeGuards ?? term.guards,
         pureWhenGuarded: true,
       });
     }
