@@ -3504,8 +3504,8 @@ const probes: Probe[] = [
         microtask: { auth: microAuth, idToken: microIdToken },
         macrotask: { auth: macroAuth, idToken: macroIdToken },
         final: { auth: finalAuth, idToken: finalIdToken },
-        authFires,
-        idTokenFires,
+        authFires: describeAuthFireSequence(authFires),
+        idTokenFires: describeAuthFireSequence(idTokenFires),
         sameInitialCount: finalAuth === finalIdToken,
       };
     },
