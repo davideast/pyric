@@ -5,7 +5,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { deleteApp, getApps, initializeApp } from '../../src/app/index.js';
-import { bindAppRegistrySandbox } from '../../src/app/internal.js';
+import { bindAppRegistrySandbox, resetAppRegistryForTests } from '../../src/app/internal.js';
 import { defaultAvatarMint } from '../../src/auth/sandbox/default-avatar.js';
 import { createSandboxRoot } from '../../src/sandbox/internal/root.js';
 import {
@@ -46,11 +46,14 @@ function makeStagedUser(uid: string, email: string): User {
 }
 
 describe('in-page host AuthFlowResolver fallback (#1802)', () => {
-  const sandbox = createSandboxRoot();
-  bindAppRegistrySandbox(sandbox);
-  const hostAuth = getAuth(sandbox);
+  let sandbox!: ReturnType<typeof createSandboxRoot>;
+  let hostAuth!: ReturnType<typeof getAuth>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    await resetAppRegistryForTests();
+    sandbox = createSandboxRoot();
+    bindAppRegistrySandbox(sandbox);
+    hostAuth = getAuth(sandbox);
     authSandbox.clearUsers(hostAuth);
     authSandbox.setAuthFlowResolver(hostAuth, null);
     authSandbox.setAvatarMint(hostAuth, defaultAvatarMint);
@@ -62,6 +65,8 @@ describe('in-page host AuthFlowResolver fallback (#1802)', () => {
     for (const app of [...getApps()]) {
       await deleteApp(app);
     }
+    await resetAppRegistryForTests();
+    sandbox.dispose();
   });
 
   it('signs in getAuth(app) through the resolver installed on getAuth(sandbox) and inherits avatarMint', async () => {

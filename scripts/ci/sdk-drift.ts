@@ -231,11 +231,20 @@ function resolvedVersions(): Partial<SdkVersions> {
   return resolved;
 }
 
+/** Environment passed to each SDK drift test command so tests know unlocked drift is active. */
+export function driftStepEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return { ...baseEnv, PYRIC_SDK_DRIFT: '1' };
+}
+
 /** Runs a command with its output streamed through and captured. */
 function runCaptured(command: string[]): Promise<{ exitCode: number; output: string }> {
   return new Promise((done) => {
     const [bin, ...args] = command;
-    const child = spawn(bin ?? '', args, { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(bin ?? '', args, {
+      cwd: REPO_ROOT,
+      env: driftStepEnv(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let output = '';
     child.stdout.on('data', (chunk: Buffer) => { process.stdout.write(chunk); output += chunk.toString(); });
     child.stderr.on('data', (chunk: Buffer) => { process.stderr.write(chunk); output += chunk.toString(); });

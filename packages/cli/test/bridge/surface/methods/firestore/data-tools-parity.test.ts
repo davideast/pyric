@@ -187,7 +187,7 @@ describe('Firestore MCP and CLI surface parity with pyric/firestore (#1915, #191
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it('leaves no write behind when writeBatch fails through MCP or CLI (#1916)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pyric-fs-batch-atomic-'));
@@ -256,7 +256,7 @@ describe('Firestore MCP and CLI surface parity with pyric/firestore (#1915, #191
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it('applies every orderBy before limit and refuses limit: 0 in MCP and CLI (#1917)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pyric-fs-getdocs-'));

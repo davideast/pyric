@@ -17,6 +17,11 @@ import { resolvedAdminVersion, resolvedFirebaseVersion } from '../../src/package
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(HERE, '..', '..', '..', '..');
 const SCRIPT_PATH = 'packages/conformance/src/check-observation-versions.ts';
+const IS_SDK_DRIFT = process.env.PYRIC_SDK_DRIFT === '1';
+const PINNED_TRANSITION_VERSIONS = {
+  fbSdkVersion: '13.4.0',
+  adminSdkVersion: '14.5.1',
+} as const;
 
 function fakeObservation(
   name: string,
@@ -36,10 +41,10 @@ function fakeObservation(
 
 describe('checkObservationVersionProblems', () => {
   test('strict mode (default) flags pending-recapture observations as mismatches', () => {
-    const installedFb = resolvedFirebaseVersion();
-    const installedAdmin = resolvedAdminVersion();
-    expect(installedFb).toBe('13.4.0');
-    expect(installedAdmin).toBe('14.5.1');
+    if (!IS_SDK_DRIFT) {
+      expect(resolvedFirebaseVersion()).toBe('13.4.0');
+      expect(resolvedAdminVersion()).toBe('14.5.1');
+    }
     expect(PENDING_RECAPTURE_TRANSITIONS.fbSdkVersion).toEqual({
       from: '12.19.0',
       to: '13.4.0',
@@ -53,7 +58,11 @@ describe('checkObservationVersionProblems', () => {
     const adminObs = fakeObservation('admin-sample', 'auth-admin', {
       adminSdkVersion: '13.10.0',
     });
-    expect(checkObservationVersionProblems([fbObs, adminObs])).toEqual({
+    expect(
+      checkObservationVersionProblems([fbObs, adminObs], {
+        resolvedVersions: PINNED_TRANSITION_VERSIONS,
+      }),
+    ).toEqual({
       missing: [],
       mismatched: [
         {
@@ -83,6 +92,7 @@ describe('checkObservationVersionProblems', () => {
     expect(
       checkObservationVersionProblems([pendingClient, pendingAdmin, currentCrashlytics], {
         allowPendingRecapture: true,
+        resolvedVersions: PINNED_TRANSITION_VERSIONS,
       }),
     ).toEqual({
       missing: [],
@@ -117,7 +127,7 @@ describe('checkObservationVersionProblems', () => {
 
     const result = checkObservationVersionProblems(
       [arbitraryStaleFb, arbitraryStaleAdmin, missingField, driftedCrashlytics],
-      { allowPendingRecapture: true },
+      { allowPendingRecapture: true, resolvedVersions: PINNED_TRANSITION_VERSIONS },
     );
     expect(result.missing).toEqual(['auth/auth-missing.json (missing SDK version field)']);
     expect(result.mismatched).toEqual([
@@ -141,8 +151,8 @@ describe('checkObservationVersionProblems', () => {
   });
 
   test('report formats pending recapture counts in default mode and fails with exact mismatch counts in strict mode', () => {
-    const installedFb = resolvedFirebaseVersion();
-    const installedAdmin = resolvedAdminVersion();
+    const installedFb = PINNED_TRANSITION_VERSIONS.fbSdkVersion;
+    const installedAdmin = PINNED_TRANSITION_VERSIONS.adminSdkVersion;
     const fixture: Observation[] = [
       fakeObservation('ai-pending', 'ai', { fbSdkVersion: '12.19.0' }),
       fakeObservation('dual-pending', 'app-check', {
@@ -159,6 +169,7 @@ describe('checkObservationVersionProblems', () => {
 
     const defaultReport: ObservationVersionReport = buildObservationVersionReport(fixture, {
       allowPendingRecapture: true,
+      resolvedVersions: PINNED_TRANSITION_VERSIONS,
     });
     expect(defaultReport.exitCode).toBe(0);
     expect(defaultReport.stderr).toEqual([]);
@@ -176,6 +187,7 @@ describe('checkObservationVersionProblems', () => {
 
     const strictReport: ObservationVersionReport = buildObservationVersionReport(fixture, {
       allowPendingRecapture: false,
+      resolvedVersions: PINNED_TRANSITION_VERSIONS,
     });
     expect(strictReport.exitCode).toBe(1);
     expect(strictReport.stdout.join('\n')).not.toContain('Pending oracle-recapture.yml:');
@@ -217,7 +229,7 @@ describe('checkObservationVersionProblems', () => {
   });
 
   test('report exits 1 on missing fields and unexpected mismatches and caps printed detail lines at 20', () => {
-    const installedFb = resolvedFirebaseVersion();
+    const installedFb = PINNED_TRANSITION_VERSIONS.fbSdkVersion;
     const fixture: Observation[] = [
       fakeObservation('missing-version', 'auth', {}),
       fakeObservation('pending-client', 'ai', { fbSdkVersion: '12.19.0' }),
@@ -230,7 +242,10 @@ describe('checkObservationVersionProblems', () => {
       );
     }
 
-    const report = buildObservationVersionReport(fixture, { allowPendingRecapture: true });
+    const report = buildObservationVersionReport(fixture, {
+      allowPendingRecapture: true,
+      resolvedVersions: PINNED_TRANSITION_VERSIONS,
+    });
     expect(report.exitCode).toBe(1);
     expect(report.stderr).toContain('\n[FAIL] 1 observation(s) missing an SDK version field:');
     expect(report.stderr).toContain('  - auth/missing-version.json (missing SDK version field)');
@@ -245,6 +260,27 @@ describe('checkObservationVersionProblems', () => {
     );
   });
 
+  test('resolvedVersions override drives both version checks and report headers independently of node_modules', () => {
+    const fixture: Observation[] = [
+      fakeObservation('fn-sample', 'functions', { functionsSdkVersion: '7.2.5' }),
+    ];
+    const report = buildObservationVersionReport(fixture, {
+      allowPendingRecapture: true,
+      resolvedVersions: { functionsSdkVersion: '7.4.0' },
+    });
+    expect(report.exitCode).toBe(1);
+    expect(report.stdout).toContain(
+      'Resolved firebase-functions (node_modules/firebase-functions/package.json): 7.4.0',
+    );
+    expect(report.result.mismatched).toEqual([
+      {
+        file: 'functions/fn-sample.json [functionsSdkVersion]',
+        got: '7.2.5',
+        want: '7.4.0',
+      },
+    ]);
+  });
+
   test('CLI on committed observations enforces structural invariants regardless of recapture progress', () => {
     const observations = loadObservations();
     expect(observations.length).toBeGreaterThan(0);
@@ -253,7 +289,9 @@ describe('checkObservationVersionProblems', () => {
       allowPendingRecapture: true,
     });
     expect(nonStrictCheck.missing).toEqual([]);
-    expect(nonStrictCheck.mismatched).toEqual([]);
+    if (!IS_SDK_DRIFT) {
+      expect(nonStrictCheck.mismatched).toEqual([]);
+    }
 
     const pending = nonStrictCheck.pendingRecapture ?? [];
     const expectedPendingByKey = new Map<string, number>();
@@ -266,8 +304,8 @@ describe('checkObservationVersionProblems', () => {
     const defaultRun = Bun.spawnSync(['bun', 'run', SCRIPT_PATH], { cwd: REPO_ROOT });
     const defaultStdout = defaultRun.stdout.toString();
     const defaultStderr = defaultRun.stderr.toString();
-    expect(defaultRun.exitCode).toBe(0);
-    expect(defaultStderr).toBe('');
+    const expectedDefaultExit = nonStrictCheck.mismatched.length === 0 ? 0 : 1;
+    expect(defaultRun.exitCode).toBe(expectedDefaultExit);
     expect(defaultStdout).toContain('# Oracle observation version guard');
     expect(defaultStdout).toContain(
       `Resolved firebase (node_modules/firebase/package.json): ${resolvedFirebaseVersion()}`,
@@ -291,15 +329,22 @@ describe('checkObservationVersionProblems', () => {
     }
 
     expect(reportedPendingByKey).toEqual(expectedPendingByKey);
-    if (pending.length > 0) {
-      expect(defaultStdout).toContain(
-        '[OK] All non-pending observations match installed SDK versions (recapture pending on main).',
-      );
+    if (nonStrictCheck.mismatched.length === 0) {
+      expect(defaultStderr).toBe('');
+      if (pending.length > 0) {
+        expect(defaultStdout).toContain(
+          '[OK] All non-pending observations match installed SDK versions (recapture pending on main).',
+        );
+      } else {
+        expect(defaultStdout).toContain(
+          '[OK] Every observation matches its installed Firebase SDK version.',
+        );
+        expect(defaultStdout).not.toContain('Pending oracle-recapture.yml:');
+      }
     } else {
-      expect(defaultStdout).toContain(
-        '[OK] Every observation matches its installed Firebase SDK version.',
+      expect(defaultStderr).toContain(
+        `[FAIL] ${nonStrictCheck.mismatched.length} observation SDK version mismatch(es):`,
       );
-      expect(defaultStdout).not.toContain('Pending oracle-recapture.yml:');
     }
 
     const strictRun = Bun.spawnSync(['bun', 'run', SCRIPT_PATH, '--strict'], { cwd: REPO_ROOT });
@@ -308,10 +353,11 @@ describe('checkObservationVersionProblems', () => {
     expect(strictStdout).toContain(`Observations checked: ${observations.length}`);
     expect(strictStdout).not.toContain('Pending oracle-recapture.yml:');
 
-    if (pending.length > 0) {
+    const strictMismatchCount = nonStrictCheck.mismatched.length + pending.length;
+    if (strictMismatchCount > 0) {
       expect(strictRun.exitCode).toBe(1);
       expect(strictStderr).toContain(
-        `[FAIL] ${pending.length} observation SDK version mismatch(es):`,
+        `[FAIL] ${strictMismatchCount} observation SDK version mismatch(es):`,
       );
     } else {
       expect(strictRun.exitCode).toBe(0);
