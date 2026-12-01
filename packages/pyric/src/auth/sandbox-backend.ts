@@ -2334,14 +2334,16 @@ export class SandboxBackend {
     const state: NonNullable<AuthState> = { uid: user.uid, token: rulesTokenClaims(minted.result) };
     const hasTenant = tenantId !== null;
     if (hasTenant) state.tenant = tenantId;
-    this.emitAuthEvent('sign_in', {
-      path: user.uid,
-      auth: state,
-      after: { uid: user.uid, isAnonymous: user.isAnonymous, email: user.email },
-      // `session: 'connection'` marks a per-connection (detached) session so
-      // observability can tell it from a global sign-in.
-      detail: { providerId: signInProvider, session: 'connection' },
-    });
+    if (authenticates) {
+      this.emitAuthEvent('sign_in', {
+        path: user.uid,
+        auth: state,
+        after: { uid: user.uid, isAnonymous: user.isAnonymous, email: user.email },
+        // `session: 'connection'` marks a per-connection (detached) session so
+        // observability can tell it from a global sign-in.
+        detail: { providerId: signInProvider, session: 'connection' },
+      });
+    }
     return { user, state };
   }
 

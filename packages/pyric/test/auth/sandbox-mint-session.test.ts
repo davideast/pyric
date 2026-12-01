@@ -131,4 +131,42 @@ describe('sandbox.mintSession — no global session change', () => {
     expect(result.claims.plan).toBe('pro');
     expect(result.signInProvider).toBe('password');
   });
+
+  it('emits sign_in on real authentication but not on subsequent restore or remint', async () => {
+    const sandbox = await makeSandbox();
+    const auth = getAuth(sandbox);
+    const signInCount = () =>
+      sandbox.history().filter(
+        (e) => e.kind === 'service_mutation' && e.service === 'auth' && e.op === 'sign_in',
+      ).length;
+
+    const created = authSandbox.mintSession(auth, {
+      kind: 'createPassword',
+      email: 'alice@example.com',
+      password: 'password123',
+    });
+    expect(signInCount()).toBe(1);
+
+    // Restoring or reminting an already-authenticated session (e.g. reload or
+    // server-side ID token verification) must not flood the activity stream.
+    authSandbox.mintSession(auth, {
+      kind: 'uid',
+      uid: created.user.uid,
+      restore: {},
+    });
+    authSandbox.mintSession(auth, {
+      kind: 'uid',
+      uid: created.user.uid,
+      from: created.user,
+    });
+    expect(signInCount()).toBe(1);
+
+    // An explicit provider/password sign-in still records a new sign_in event.
+    authSandbox.mintSession(auth, {
+      kind: 'password',
+      email: 'alice@example.com',
+      password: 'password123',
+    });
+    expect(signInCount()).toBe(2);
+  });
 });
