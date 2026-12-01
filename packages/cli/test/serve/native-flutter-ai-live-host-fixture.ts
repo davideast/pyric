@@ -182,6 +182,7 @@ const SCRIPTED_AI_ENGINE: AiEngineConfigWire = {
     },
     { match: 'FLUTTER_AI_APPCHECK_STREAM_STD', respond: { chunks: ['Standard ', 'stream ', 'verified.'] } },
     { match: 'FLUTTER_AI_APPCHECK_STREAM_LIM', respond: { chunks: ['Limited ', 'stream ', 'verified.'] } },
+    { match: 'FLUTTER_AI_EMU_STREAM_CHUNKS', respond: { chunks: ['Emulator ', 'stream ', 'ready.'] } },
   ],
 };
 
@@ -210,8 +211,10 @@ function makeInMemoryHostedPersistence() {
 
 interface ObservedFlutterAiTraffic {
   aiOpMethods: string[];
+  aiOpModels: string[];
   aiSubCount: number;
   aiUnsubCount: number;
+  ipv6Connections: number;
   attachedAppCheckTokens: Array<{ method: string; token: string | null }>;
 }
 
@@ -241,8 +244,10 @@ export async function startLiveFlutterAiHost() {
   let baseOrigin = 'http://127.0.0.1:0';
   const traffic: ObservedFlutterAiTraffic = {
     aiOpMethods: [],
+    aiOpModels: [],
     aiSubCount: 0,
     aiUnsubCount: 0,
+    ipv6Connections: 0,
     attachedAppCheckTokens: [],
   };
 
@@ -278,6 +283,9 @@ export async function startLiveFlutterAiHost() {
         const method = opRecord.method;
         if (typeof method === 'string' && method.startsWith('ai.')) {
           traffic.aiOpMethods.push(method);
+          if (typeof opRecord.model === 'string') {
+            traffic.aiOpModels.push(opRecord.model);
+          }
           recordAiAppCheckClaim(traffic, method, opRecord.appCheck);
         }
       } else if (inbound.type === 'worker-sub') {
@@ -319,14 +327,60 @@ export async function startLiveFlutterAiHost() {
   baseOrigin = `http://127.0.0.1:${port}`;
   const bridgeUrl = `ws://127.0.0.1:${port}/__pyric/sandbox`;
 
+  const ipv6Server = createServer((_req, res) => {
+    res.writeHead(404).end();
+  });
+  ipv6Server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  ipv6Server.on('upgrade', (req, socket, head) => {
+    if (req.url === '/__pyric/sandbox') {
+      traffic.ipv6Connections += 1;
+      wss.handleUpgrade(req, socket, head, (ws) => attachPeer(bridge, ws, false));
+      return;
+    }
+    socket.destroy();
+  });
+
+  let ipv6BridgeUrl: string | null = null;
+  let ipv6Bound = false;
+  try {
+    await new Promise<void>((resolveListen, rejectListen) => {
+      const onError = (err: NodeJS.ErrnoException) => {
+        ipv6Server.off('listening', onListening);
+        rejectListen(err);
+      };
+      const onListening = () => {
+        ipv6Server.off('error', onError);
+        resolveListen();
+      };
+      ipv6Server.once('error', onError);
+      ipv6Server.once('listening', onListening);
+      ipv6Server.listen(0, '::1');
+    });
+    const ipv6Port = (ipv6Server.address() as AddressInfo).port;
+    ipv6BridgeUrl = `ws://[::1]:${ipv6Port}/__pyric/sandbox`;
+    ipv6Bound = true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code !== 'EADDRNOTAVAIL' && code !== 'EAFNOSUPPORT' && code !== 'EACCES') {
+      throw err;
+    }
+  }
+
   return {
     bridgeUrl,
+    ipv6BridgeUrl,
     traffic,
     async close() {
       for (const client of wss.clients) client.terminate();
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolveWss) => wss.close(() => resolveWss()));
       server.close();
+      if (ipv6Bound) {
+        ipv6Server.close();
+      }
       unregisterPeer();
       await hostedRuntime.close();
     },

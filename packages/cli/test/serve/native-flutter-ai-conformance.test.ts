@@ -281,6 +281,58 @@ describe('native Flutter AI Logic live-host conformance', () => {
       expect(countRes.ok).toBe(true);
       const countVal = countRes.value as { totalTokens?: number };
       expect(countVal.totalTokens).toBeGreaterThan(0);
+
+      const vertexCountRes = await sendOp({
+        method: 'ai.countTokens',
+        model: 'publishers/google/models/gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'Count vertex prompt' }] }] },
+        appCheck: { token: mintedVal.token },
+      });
+      expect(vertexCountRes.ok).toBe(true);
+      expect((vertexCountRes.value as { totalTokens?: number }).totalTokens).toBeGreaterThan(0);
+
+      if (host.ipv6BridgeUrl !== null) {
+        const ipv6Socket = new WebSocket(host.ipv6BridgeUrl);
+        try {
+          await once(ipv6Socket, 'open');
+          const ipv6Ack = once(ipv6Socket, 'message');
+          ipv6Socket.send(
+            JSON.stringify({
+              type: 'attach',
+              protocol: 1,
+              clientSessionId: 'flutter-ai-wire-ipv6-smoke',
+              clientInfo: { platform: 'flutter' },
+            } satisfies BridgeMessage),
+          );
+          await ipv6Ack;
+
+          const ipv6ReplyPromise = new Promise<WorkerResFrame>((resolveReply) => {
+            ipv6Socket.on('message', (raw) => {
+              const frame = JSON.parse(String(raw)) as BridgeMessage;
+              if (frame.type === 'worker-res' && frame.id === 'fl-ai-ipv6-1') {
+                resolveReply(frame);
+              }
+            });
+          });
+          ipv6Socket.send(
+            JSON.stringify({
+              type: 'worker-op',
+              id: 'fl-ai-ipv6-1',
+              op: {
+                method: 'ai.countTokens',
+                model: 'models/gemini-2.5-flash',
+                request: { contents: [{ role: 'user', parts: [{ text: 'IPv6 bridge check' }] }] },
+                appCheck: { token: mintedVal.token },
+              },
+            } as BridgeMessage),
+          );
+          const ipv6Reply = await ipv6ReplyPromise;
+          expect(ipv6Reply.ok).toBe(true);
+          expect(host.traffic.ipv6Connections).toBeGreaterThanOrEqual(1);
+        } finally {
+          ipv6Socket.terminate();
+        }
+      }
     } finally {
       socket.terminate();
       await deleteApp(adminApp);
@@ -316,6 +368,9 @@ describe('native Flutter AI Logic live-host conformance', () => {
           childEnv.PATH = localBin;
         }
         childEnv.PYRIC_LIVE_BRIDGE_URL = host.bridgeUrl;
+        if (host.ipv6BridgeUrl !== null) {
+          childEnv.PYRIC_LIVE_IPV6_BRIDGE_URL = host.ipv6BridgeUrl;
+        }
         childEnv.PYRIC_LIVE_PROJECT_ID = PROJECT_ID;
 
         const packageConfigPath = join(FLUTTER_CLIENT_DIR, '.dart_tool/package_config.json');
@@ -342,6 +397,7 @@ describe('native Flutter AI Logic live-host conformance', () => {
             '--machine',
             'test/live_host/ai_live_host_test.dart',
             'test/live_host/ai_errors_and_app_check_live_host_test.dart',
+            'test/live_host/ai_instance_and_emulator_live_host_test.dart',
           ],
           { cwd: FLUTTER_CLIENT_DIR, env: childEnv, stdout: 'pipe', stderr: 'pipe' },
         );
@@ -365,12 +421,17 @@ describe('native Flutter AI Logic live-host conformance', () => {
         const summary = summarizeFlutterMachineOutput(stdout);
         expect(summary.failed, combined).toBe(0);
         expect(summary.skipped, combined).toBe(0);
-        expect(summary.passed, combined).toBeGreaterThanOrEqual(11);
+        expect(summary.passed, combined).toBeGreaterThanOrEqual(14);
 
         expect(host.traffic.aiOpMethods).toContain('ai.generateContent');
         expect(host.traffic.aiOpMethods).toContain('ai.countTokens');
-        expect(host.traffic.aiSubCount).toBeGreaterThanOrEqual(11);
+        expect(host.traffic.aiOpModels).toContain('models/gemini-2.5-flash');
+        expect(host.traffic.aiOpModels).toContain('publishers/google/models/gemini-2.5-flash');
+        expect(host.traffic.aiSubCount).toBeGreaterThanOrEqual(12);
         expect(host.traffic.aiUnsubCount).toBeGreaterThanOrEqual(4);
+        if (host.ipv6BridgeUrl !== null) {
+          expect(host.traffic.ipv6Connections).toBeGreaterThanOrEqual(2);
+        }
 
         const nullClaims = host.traffic.attachedAppCheckTokens.filter(
           (entry) => entry.token === null,

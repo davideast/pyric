@@ -182,36 +182,30 @@ void main() {
     test('validates useAIEmulator host and port boundaries', () async {
       final ai = FirebaseAI.googleAI(bridgeClient: bridgeClient);
 
-      await expectLater(
-        ai.useAIEmulator('', 5174),
-        throwsA(
-          isA<FirebaseAIException>().having(
-            (err) => err.code,
-            'code',
-            equals('invalid-argument'),
+      for (final invalid in <(String, int)>[
+        ('', 5174),
+        ('   ', 5174),
+        ('bad host', 5174),
+        ('127.0.0.1/path', 5174),
+        ('[::1', 5174),
+        ('::1]', 5174),
+        ('127.0.0.1', 0),
+        ('127.0.0.1', -1),
+        ('127.0.0.1', 65536),
+        ('127.0.0.1', 70000),
+      ]) {
+        await expectLater(
+          ai.useAIEmulator(invalid.$1, invalid.$2),
+          throwsA(
+            isA<FirebaseAIException>().having(
+              (err) => err.code,
+              'code',
+              equals('invalid-argument'),
+            ),
           ),
-        ),
-      );
-      await expectLater(
-        ai.useAIEmulator('127.0.0.1', 0),
-        throwsA(
-          isA<FirebaseAIException>().having(
-            (err) => err.code,
-            'code',
-            equals('invalid-argument'),
-          ),
-        ),
-      );
-      await expectLater(
-        ai.useAIEmulator('127.0.0.1', 70000),
-        throwsA(
-          isA<FirebaseAIException>().having(
-            (err) => err.code,
-            'code',
-            equals('invalid-argument'),
-          ),
-        ),
-      );
+        );
+      }
+      expect(bridgeClient.isDisposed, isFalse);
     });
   });
 }

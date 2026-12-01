@@ -228,15 +228,31 @@ final class FirebaseAI {
 
   /// Connects this [FirebaseAI] instance to `ws://<host>:<port>/__pyric/sandbox`.
   Future<void> useAIEmulator(String host, int port) async {
-    if (host.trim().isEmpty || port <= 0 || port > 65535) {
+    final trimmedHost = host.trim();
+    final hasInvalidHostSyntax =
+        trimmedHost.isEmpty ||
+        trimmedHost.contains(RegExp(r'[\s/?#]')) ||
+        (trimmedHost.startsWith('[') && !trimmedHost.endsWith(']')) ||
+        (!trimmedHost.startsWith('[') && trimmedHost.endsWith(']'));
+    if (hasInvalidHostSyntax || port <= 0 || port > 65535) {
       throw FirebaseAIException(
         'Invalid AI bridge endpoint: $host:$port',
         code: 'invalid-argument',
       );
     }
-    final normalizedHost =
-        host.contains(':') && !host.startsWith('[') ? '[$host]' : host;
-    final endpoint = Uri.parse('ws://$normalizedHost:$port/__pyric/sandbox');
+    var normalizedHost = trimmedHost;
+    if (trimmedHost.contains(':') && !trimmedHost.startsWith('[')) {
+      normalizedHost = '[$trimmedHost]';
+    }
+    final Uri endpoint;
+    try {
+      endpoint = Uri.parse('ws://$normalizedHost:$port/__pyric/sandbox');
+    } on FormatException {
+      throw FirebaseAIException(
+        'Invalid AI bridge endpoint: $host:$port',
+        code: 'invalid-argument',
+      );
+    }
     final nextClient = PyricBridgeClient(
       uri: endpoint,
       headers: <String, dynamic>{'Host': '$normalizedHost:$port'},
