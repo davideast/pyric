@@ -286,11 +286,18 @@ function decodeSnapshotValue(value: unknown): unknown {
   return out;
 }
 
+export interface WorkerRtdbInstancesMeta {
+  defaultInstance?: string;
+  projectId?: string;
+  named: string[];
+}
+
 export interface WorkerSandboxSnapshot extends SandboxSnapshot {
   firestoreDeclared?: string[];
   firestoreDatabases?: Record<string, Record<string, Record<string, unknown>>>;
   firestoreDatabaseRules?: Record<string, string>;
   firestoreLocked?: string[];
+  rtdbInstances?: WorkerRtdbInstancesMeta;
 }
 
 /**
@@ -327,6 +334,26 @@ export async function getSnapshot(db: ClientDb): Promise<WorkerSandboxSnapshot> 
   }
   if (Array.isArray(raw.firestoreLocked) && raw.firestoreLocked.length > 0) {
     out.firestoreLocked = [...raw.firestoreLocked];
+  }
+  if (raw.rtdbInstances !== undefined && raw.rtdbInstances !== null && typeof raw.rtdbInstances === 'object') {
+    const named = Array.isArray(raw.rtdbInstances.named)
+      ? raw.rtdbInstances.named.filter((name): name is string => typeof name === 'string' && name.length > 0)
+      : [];
+    const defaultInstance =
+      typeof raw.rtdbInstances.defaultInstance === 'string' && raw.rtdbInstances.defaultInstance.length > 0
+        ? raw.rtdbInstances.defaultInstance
+        : undefined;
+    const projectId =
+      typeof raw.rtdbInstances.projectId === 'string' && raw.rtdbInstances.projectId.length > 0
+        ? raw.rtdbInstances.projectId
+        : undefined;
+    if (defaultInstance !== undefined || named.length > 0) {
+      out.rtdbInstances = {
+        ...(defaultInstance !== undefined ? { defaultInstance } : {}),
+        ...(projectId !== undefined ? { projectId } : {}),
+        named,
+      };
+    }
   }
   return out;
 }

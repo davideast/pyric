@@ -185,13 +185,17 @@ export interface WorkerLivePlane {
     databaseId?: string,
   ): Promise<{ path: string; phantom?: boolean }[]>;
   /** RTDB browse: read the full worker-backed RTDB tree with the admin lens. */
-  readRtdbState(): Promise<unknown>;
+  readRtdbState(instance?: string): Promise<unknown>;
   /** RTDB browse: replace a node with the admin lens. */
-  setRtdbValue(path: string, value: unknown): Promise<void>;
+  setRtdbValue(path: string, value: unknown, instance?: string): Promise<void>;
   /** RTDB browse: shallow-update a node with the admin lens. */
-  updateRtdbValue(path: string, values: Record<string, unknown>): Promise<void>;
+  updateRtdbValue(
+    path: string,
+    values: Record<string, unknown>,
+    instance?: string,
+  ): Promise<void>;
   /** RTDB browse: delete a node with the admin lens. */
-  deleteRtdbValue(path: string): Promise<void>;
+  deleteRtdbValue(path: string, instance?: string): Promise<void>;
   /** RTDB viewer: live value subscription at a path with the admin lens --
    *  `next` fires with the subtree's plain JSON value on subscribe and after
    *  every write. Returns the unsubscribe. */
@@ -199,6 +203,7 @@ export interface WorkerLivePlane {
     path: string,
     next: (value: unknown) => void,
     error?: (err: unknown) => void,
+    instance?: string,
   ): () => void;
   /**
    * F2 data browse: the worker client's modular Firestore fns as an injectable
@@ -523,12 +528,12 @@ export function connectWorkerLive(
           phantom,
         }),
       ),
-    readRtdbState: () => workerAdminReadRtdbState(db),
-    setRtdbValue: (path, value) => workerAdminSetRtdbValue(db, path, value),
-    updateRtdbValue: (path, values) => workerAdminUpdateRtdbValue(db, path, values),
-    deleteRtdbValue: (path) => workerAdminDeleteRtdbValue(db, path),
-    subscribeRtdbValue: (path, next, error) =>
-      workerAdminSubscribeRtdbValue(db, path, next, error),
+    readRtdbState: (instance) => workerAdminReadRtdbState(db, instance),
+    setRtdbValue: (path, value, instance) => workerAdminSetRtdbValue(db, path, value, instance),
+    updateRtdbValue: (path, values, instance) => workerAdminUpdateRtdbValue(db, path, values, instance),
+    deleteRtdbValue: (path, instance) => workerAdminDeleteRtdbValue(db, path, instance),
+    subscribeRtdbValue: (path, next, error, instance) =>
+      workerAdminSubscribeRtdbValue(db, path, next, error, instance),
     // The worker client's modular fns, cast to the in-process FirestoreApi
     // signatures (`@pyric/ui` is typed against `pyric/firestore`; the worker
     // handles + snapshots are runtime-compatible at the grid's surface).

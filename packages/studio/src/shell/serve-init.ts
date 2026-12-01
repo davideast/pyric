@@ -18,6 +18,7 @@ import { useSyncExternalStore } from 'react';
  *  `@pyric/cli`' `InitPayload` (kept structural; no runtime import). */
 export interface ServeInitDatabaseInstances {
   defaultInstance?: string;
+  projectId?: string;
   rules?: Record<string, unknown | null>;
 }
 

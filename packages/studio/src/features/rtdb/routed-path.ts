@@ -33,17 +33,36 @@ export function rtdbPathForLocation(location: {
   return normalizeRtdbPath(location.rest.join('/'));
 }
 
-/** The routed target that focuses a database path. */
-export function routeForRtdbPath(path: string): {
+/** The active named RTDB instance in `?instance=`, or `undefined` when omitted/empty. */
+export function rtdbInstanceForLocation(location: {
+  readonly tab: string;
+  readonly query?: Readonly<Record<string, string | undefined>>;
+}): string | undefined {
+  if (location.tab !== RTDB_TAB) return undefined;
+  const raw = location.query?.instance;
+  if (raw === undefined || raw === '') return undefined;
+  return raw;
+}
+
+/** The routed target that focuses a database path (and optional named instance). */
+export function routeForRtdbPath(
+  path: string,
+  instance?: string,
+): {
   tab: string;
   rest: string[];
+  query?: Record<string, string | undefined>;
 } {
-  return { tab: RTDB_TAB, rest: rtdbPathSegments(path) };
+  const base = { tab: RTDB_TAB, rest: rtdbPathSegments(path) };
+  if (instance === undefined || instance === '') return base;
+  return { ...base, query: { instance } };
 }
 
 /**
- * Two-way bind the focused database path to the URL. The snapshot is a plain
- * string, so `useSyncExternalStore` needs no memoized reference.
+ * Two-way bind the focused database path to the URL, preserving active query
+ * state (such as `?instance=<name>`) while navigating within the RTDB viewer.
+ * The snapshot is a plain string, so `useSyncExternalStore` needs no memoized
+ * reference.
  */
 export function useRoutedRtdbPath(): readonly [string, (path: string) => void] {
   const path = useSyncExternalStore(
@@ -53,8 +72,50 @@ export function useRoutedRtdbPath(): readonly [string, (path: string) => void] {
   );
 
   const navigate = useCallback((next: string) => {
-    pushPath(routeForRtdbPath(next));
+    const loc = currentPath();
+    const nextQuery: Record<string, string | undefined> =
+      loc.tab === RTDB_TAB ? { ...loc.query } : {};
+    const instance = rtdbInstanceForLocation(loc);
+    if (instance === undefined) delete nextQuery.instance;
+    else nextQuery.instance = instance;
+    const hasQuery = Object.values(nextQuery).some((v) => v !== undefined && v !== '');
+    const target = routeForRtdbPath(next);
+    pushPath(hasQuery ? { ...target, query: nextQuery } : target);
   }, []);
 
   return [path, navigate] as const;
+}
+
+/**
+ * Two-way bind the active sandbox RTDB instance (`?instance=<name>`, omitted
+ * for the default instance) to the URL. Switching instances resets the routed
+ * path to `/`, matching Firestore's `?database=` selector.
+ */
+export function useRoutedRtdbInstance(): readonly [
+  string | undefined,
+  (instance: string | undefined) => void,
+] {
+  const instance = useSyncExternalStore(
+    subscribeToLocation,
+    () => rtdbInstanceForLocation(currentPath()),
+    () => undefined,
+  );
+
+  const setInstance = useCallback((next: string | undefined) => {
+    const normalized = next === undefined || next === '' ? undefined : next;
+    const loc = currentPath();
+    const current = rtdbInstanceForLocation(loc);
+    if (loc.tab === RTDB_TAB && current === normalized) return;
+    const nextQuery: Record<string, string | undefined> =
+      loc.tab === RTDB_TAB ? { ...loc.query } : {};
+    if (normalized === undefined) {
+      delete nextQuery.instance;
+    } else {
+      nextQuery.instance = normalized;
+    }
+    const hasQuery = Object.values(nextQuery).some((v) => v !== undefined && v !== '');
+    pushPath(hasQuery ? { tab: RTDB_TAB, query: nextQuery } : { tab: RTDB_TAB });
+  }, []);
+
+  return [instance, setInstance] as const;
 }
