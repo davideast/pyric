@@ -61,6 +61,9 @@ export function setWorkerInstanceOffline(handle: WorkerInstanceScopeRef, offline
     for (const [k, v] of scope.serverPriorities) {
       scope.frozenPriorities.set(k, v);
     }
+    scope.wireEpoch += 1;
+    scope.lastDisconnectEpoch = scope.wireEpoch;
+    scope.authoritativePaths.clear();
     scope.offline = true;
     rebuildWorkerOverlay(scope);
     return;

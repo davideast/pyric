@@ -1,0 +1,14 @@
+{
+  "description": "A served client invalidates its authoritative server mirror on goOffline so a warm runTransaction after onDisconnectRemove and reconnect reads null from the host instead of stale pre-disconnect data.",
+  "sequence": {
+    "seed": 665999,
+    "instances": 2,
+    "initialRules": [0, 0],
+    "steps": [
+      { "op": "set", "db": 1, "path": "items/a", "value": 53 },
+      { "op": "onDisconnectRemove", "db": 1, "path": "items/a" },
+      { "op": "reconnect", "db": 1 },
+      { "op": "transaction", "db": 1, "path": "items/a", "script": "contend", "applyLocally": false }
+    ]
+  }
+}

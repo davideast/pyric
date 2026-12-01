@@ -1,0 +1,16 @@
+{
+  "description": "In-page sandbox child_changed listeners reconcile against post-reconnect query rows even when offline onDisconnect operations remove and recreate the same child key without firing an intermediate child_changed event.",
+  "sequence": {
+    "seed": 666855,
+    "instances": 2,
+    "initialRules": [0, 0],
+    "steps": [
+      { "op": "signInAnonymously" },
+      { "op": "listen", "db": 0, "id": 1, "path": "", "event": "child_changed", "query": { "orderBy": "value", "startAt": { "value": "b" } } },
+      { "op": "onDisconnectRemove", "db": 0, "path": "users/bob" },
+      { "op": "update", "db": 0, "path": "users/bob", "values": { "b": "x", "t/2": { "$ts": true }, "a/2": 64 } },
+      { "op": "onDisconnectUpdate", "db": 0, "path": "users/alice/name", "values": { "c": "y" } },
+      { "op": "reconnect", "db": 0 }
+    ]
+  }
+}

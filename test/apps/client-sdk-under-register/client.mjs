@@ -3,7 +3,7 @@
 // `<name> {"ok":true,...}` or `<name> {"ok":false,"code":...}`. It deletes its
 // app at the end and then exits on its own, with no process.exit.
 import { initializeApp, deleteApp } from "firebase/app";
-import { getDatabase, ref, set, get, onValue, onDisconnect, runTransaction } from "firebase/database";
+import { getDatabase, ref, set, get, onValue, onDisconnect, goOffline, goOnline, runTransaction } from "firebase/database";
 import { getFirestore, doc, setDoc, getDoc, collection, query, limit, onSnapshot, serverTimestamp, deleteField, increment, Timestamp, getAggregateFromServer, count, sum, average } from "firebase/firestore";
 import { getAuth, createUserWithEmailAndPassword, signOut } from "firebase/auth";
 import { getStorage, ref as storageRef, uploadString, uploadBytesResumable, getBytes, getMetadata, getDownloadURL, deleteObject } from "firebase/storage";
@@ -55,6 +55,33 @@ await outcome("database.set", () => set(ref(db, "server/client"), "from client s
 await outcome("database.get", async () => (await get(ref(db, "server/fromAdmin"))).val());
 await outcome("database.connected", () =>
   new Promise((resolve) => onValue(ref(db, ".info/connected"), (snap) => resolve(snap.val()), { onlyOnce: true })));
+await outcome("database.reconnectAfterOnDisconnectRemoveTxn", async () => {
+  const itemRef = ref(db, "server/reconnectTxn/a");
+  await set(itemRef, 53);
+  await onDisconnect(itemRef).remove();
+  goOffline(db);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  goOnline(db);
+  let contended = false;
+  const seen = [];
+  const result = await runTransaction(
+    itemRef,
+    (current) => {
+      seen.push(current);
+      if (!contended && current !== null) {
+        contended = true;
+        void set(itemRef, 100).catch(() => undefined);
+      }
+      return typeof current === "number" ? current + 1 : 1;
+    },
+    { applyLocally: false },
+  );
+  return {
+    committed: result.committed,
+    value: result.snapshot.val(),
+    sawStaleValue: seen.some((value) => value !== null),
+  };
+});
 await outcome("firestore.setDoc", () => setDoc(doc(getFirestore(app), "server/client"), { from: "client sdk" }));
 await outcome("firestore.getDoc", async () => (await getDoc(doc(getFirestore(app), "server/fromAdmin"))).data() ?? null);
 function encodeAggregate(data) {

@@ -180,7 +180,7 @@ function reconcileServerSetOnScope(
   sinceEpoch: number,
 ): void {
   const canonical = normalizeRtdbPath(path);
-  if (wasRefreshedByWireSince(scope, canonical, sinceEpoch)) {
+  if (sinceEpoch < scope.lastDisconnectEpoch || wasRefreshedByWireSince(scope, canonical, sinceEpoch)) {
     return;
   }
   const refreshedDescendants = snapshotRefreshedDescendants(scope, canonical, sinceEpoch);
@@ -219,7 +219,7 @@ function reconcileServerPriorityOnScope(
   sinceEpoch: number,
 ): void {
   const canonical = normalizeRtdbPath(path);
-  if (wasRefreshedByWireSince(scope, canonical, sinceEpoch)) {
+  if (sinceEpoch < scope.lastDisconnectEpoch || wasRefreshedByWireSince(scope, canonical, sinceEpoch)) {
     return;
   }
   if (!hasAuthoritativeCoverage(scope, canonical)) {

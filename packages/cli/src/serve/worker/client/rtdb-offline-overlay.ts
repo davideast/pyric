@@ -56,6 +56,7 @@ export interface WorkerOnlineInFlightEntry {
 export interface WorkerOfflineScope {
   offline: boolean;
   wireEpoch: number;
+  lastDisconnectEpoch: number;
   serverTree: OverlayJson;
   frozenTree: OverlayJson;
   overlayTree: OverlayJson;
@@ -97,6 +98,7 @@ export function scopeForWorker(handle: WorkerInstanceScopeRef): WorkerOfflineSco
     existing = {
       offline: false,
       wireEpoch: 0,
+      lastDisconnectEpoch: 0,
       serverTree: null,
       frozenTree: null,
       overlayTree: null,
