@@ -234,7 +234,10 @@ describe('functions-callable on the Vite plane', () => {
     expect(frames.filter((frame) => frame.kind === 'data').length).toBe(4);
 
     await waitFor(
-      async () => logs.some((line) => line.includes('function  pyricCallableStream <- callable 200')),
+      async () =>
+        logs.some((line) =>
+          line.includes('function  [pyric-functions-callable-oracle] pyricCallableStream <- callable 200'),
+        ),
       5_000,
       logs,
     );
