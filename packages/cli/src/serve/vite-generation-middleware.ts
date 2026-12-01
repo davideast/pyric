@@ -8,6 +8,7 @@ import type { SandboxSession } from './sandbox-session.js';
 import type { RemoteAccessOptions } from './guard-policy.js';
 import {
   isAuthenticatedRemoteHtmlRequest,
+  isForwardedRemoteHostRequest,
   resolveHtmlCookieScheme,
 } from './remote-access-config.js';
 import {
@@ -39,7 +40,6 @@ export function attachViteHtmlSessionBootstrap(
 ): void {
   server.middlewares.use((req: IncomingMessage & { originalUrl?: string }, res: ServerResponse, next: () => void) => {
     const boundHost = typeof server.config?.server?.host === 'string' ? server.config.server.host : 'localhost';
-    const canBootstrap = canBootstrapHtmlSession(req, boundHost);
     const token = getSessionToken();
     const remoteState = getRemoteAccess?.();
     let fallbackHosts: string[] = [];
@@ -47,6 +47,12 @@ export function attachViteHtmlSessionBootstrap(
       fallbackHosts = server.config.server.allowedHosts;
     }
     const effectiveAllowedHosts = remoteState?.allowedHosts ?? fallbackHosts;
+    const forwardedRemote = isForwardedRemoteHostRequest(req, {
+      boundHost,
+      allowedHosts: effectiveAllowedHosts,
+      remoteAccess: remoteState?.remoteAccess,
+    });
+    const canBootstrap = !forwardedRemote && canBootstrapHtmlSession(req, boundHost);
     const authenticatedRemote =
       !canBootstrap &&
       isAuthenticatedRemoteHtmlRequest(req, {
@@ -72,7 +78,7 @@ export function attachViteHtmlSessionBootstrap(
         appendSetCookieHeader(res, formatSessionCookie(token), { effectiveScheme });
       }
     }
-    const remoteClient = isRemoteClientRequest(req);
+    const remoteClient = forwardedRemote || isRemoteClientRequest(req);
     viteHtmlPeerStorage.run({ localPeer: isBootstrapped, remoteClient }, next);
   });
 }

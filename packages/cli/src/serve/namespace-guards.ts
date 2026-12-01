@@ -17,6 +17,7 @@ import {
   isAllowedOriginOnPorts,
   isLocalPeer,
 } from './loopback-guard.js';
+import { isForwardedRemoteHostRequest } from './remote-access-config.js';
 
 export interface NamespaceGuardOptions {
   boundHost?: string;
@@ -212,6 +213,15 @@ export function guardSdkRequest(
 export function canBootstrapSdkSession(req: IncomingMessage, opts: NamespaceGuardOptions): boolean {
   if (!isLocalPeer(req)) return false;
   const boundHost = opts.boundHost ?? 'localhost';
+  if (
+    isForwardedRemoteHostRequest(req, {
+      boundHost,
+      allowedHosts: resolveNamespaceAllowedHosts(opts),
+      remoteAccess: opts.remoteAccess,
+    })
+  ) {
+    return false;
+  }
   if (!isAllowedHost(getHeader(req, 'host'), boundHost)) return false;
   const originHeader = getHeader(req, 'origin');
   const ports = extraAppPortsForRequest(req, opts);
