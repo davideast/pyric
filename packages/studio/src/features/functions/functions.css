@@ -26,11 +26,6 @@
   margin-bottom: 0;
 }
 
-.functions__eyebrow-icon {
-  vertical-align: -2px;
-  margin-right: 5px;
-}
-
 .functions__header-controls {
   display: flex;
   align-items: center;
