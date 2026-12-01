@@ -24,7 +24,6 @@ import {
   type KeyboardEvent,
 } from 'react';
 import type { SandboxEvent } from 'pyric/sandbox';
-import { IconFunctions } from '../../shell/icons.js';
 import { useLiveHost } from '../../shell/live-status.js';
 import { useServeInit } from '../../shell/serve-init.js';
 import { useStudioEvents } from '../../shell/studio-events.js';
@@ -299,10 +298,7 @@ export function FunctionsSurface({
     >
       <header className="functions__header">
         <div className="studio-surface__intro functions__intro">
-          <p className="studio-surface__eyebrow">
-            <IconFunctions size={14} className="functions__eyebrow-icon" />
-            Functions
-          </p>
+          <p className="studio-surface__eyebrow">Functions</p>
           <h1 id="functions-title" className="studio-surface__title">
             Cloud Functions
           </h1>

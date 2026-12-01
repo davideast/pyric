@@ -234,6 +234,11 @@ describe('FunctionsSurface', () => {
       expect(view.container.querySelectorAll('[data-functions-trigger]').length).toBe(9);
     });
 
+    // Eyebrow matches other Studio surfaces (plain label, no decorative icon)
+    const eyebrow = view.container.querySelector('.studio-surface__eyebrow');
+    expect(eyebrow?.textContent?.trim()).toBe('Functions');
+    expect(eyebrow?.querySelector('svg')).toBeNull();
+
     // Endpoint URLs, patterns, and region badges
     expect(view.container.textContent).toContain('http://localhost:3473/demo-app/us-central1/apiHandler');
     expect(view.container.textContent).toContain('http://localhost:3473/demo-app/us-east1/computeScore');
