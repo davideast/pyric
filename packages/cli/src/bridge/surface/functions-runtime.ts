@@ -20,8 +20,12 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getClock } from 'pyric/sandbox';
 import { buildChildEnv, registerModuleUrl } from '../../cli/sandbox-runner.js';
-import { discoverFunctionsProject } from '../../functions/project.js';
-import type { UnsupportedOnValueCreated } from '../../functions/rtdb/discovery.js';
+import {
+  codebasesOfFunctionsProject,
+  discoverFunctionsProject,
+  type FunctionsCodebaseProject,
+} from '../../functions/project.js';
+import type { UnsupportedFunctionsTrigger } from '../../functions/unsupported.js';
 import { buildFunctionsChildEnv, resolveChildDatabaseHost } from '../../functions/spawn.js';
 import { resolveProjectAndDefaultInstance } from './database-instance-project.js';
 import {
@@ -43,7 +47,7 @@ export interface FunctionsDiscovery {
   /** Where this project's Functions source was looked for. */
   lookedAt: string;
   triggers: DiscoveredFunctionsTrigger[];
-  unsupported: UnsupportedOnValueCreated[];
+  unsupported: UnsupportedFunctionsTrigger[];
 }
 
 export type IsolatedFireOutcome =
@@ -83,6 +87,7 @@ function resolveRunnerModulePath(): string {
 
 function buildIsolatedEnv(options: {
   entry: string;
+  sourceDir?: string;
   projectId: string;
   defaultInstance: string;
   databaseHost: string;
@@ -112,6 +117,7 @@ function buildIsolatedEnv(options: {
   const childEnv = buildFunctionsChildEnv({
     baseEnv: activatedBase,
     entry: options.entry,
+    ...(options.sourceDir === undefined ? {} : { sourceDir: options.sourceDir }),
     instance: options.defaultInstance,
     location: DEFAULT_LOCATION,
     databaseHost: options.databaseHost,
@@ -124,8 +130,11 @@ function buildIsolatedEnv(options: {
   return childEnv;
 }
 
-function toDiscoveredTrigger(descriptor: SerializedListedTrigger): DiscoveredFunctionsTrigger {
-  return {
+function toDiscoveredTrigger(
+  descriptor: SerializedListedTrigger,
+  codebase?: string,
+): DiscoveredFunctionsTrigger {
+  const trigger: DiscoveredFunctionsTrigger = {
     ...descriptor,
     callable: () => {
       throw new Error(
@@ -133,35 +142,34 @@ function toDiscoveredTrigger(descriptor: SerializedListedTrigger): DiscoveredFun
       );
     },
   };
+  if (codebase !== undefined) {
+    trigger.codebase = codebase;
+  }
+  return trigger;
 }
 
-/** Discover the supported and unsupported triggers one project's Functions source defines. */
-export async function discoverFunctionsTriggers(
-  projectDir: string,
+async function discoverCodebaseTriggers(
+  codebaseProject: FunctionsCodebaseProject,
   options: {
+    projectId: string;
+    defaultInstance: string;
+    databaseHost: string;
     functionsHost?: SurfaceContext['functionsHost'];
-    defaultInstance?: string;
-  } = {},
-): Promise<FunctionsDiscovery> {
-  const lookedAt = `${projectDir}/firebase.json`;
-  const project = discoverFunctionsProject(projectDir);
-  if (project === null) return { lookedAt, triggers: [], unsupported: [] };
-
-  const resolved = await resolveProjectAndDefaultInstance(projectDir);
-  const projectId = resolved.projectId;
-  const defaultInstance = options.defaultInstance ?? resolved.defaultInstance;
-  const databaseHost = resolveChildDatabaseHost();
+    labelCodebase: boolean;
+  },
+): Promise<{ triggers: DiscoveredFunctionsTrigger[]; unsupported: UnsupportedFunctionsTrigger[] }> {
   const env = buildIsolatedEnv({
-    entry: project.entry,
-    projectId,
-    defaultInstance,
-    databaseHost,
+    entry: codebaseProject.entry,
+    sourceDir: codebaseProject.sourceDir,
+    projectId: options.projectId,
+    defaultInstance: options.defaultInstance,
+    databaseHost: options.databaseHost,
     functionsHost: options.functionsHost,
   });
 
   const runnerPath = resolveRunnerModulePath();
   const child = spawn('node', [runnerPath], {
-    cwd: project.sourceDir,
+    cwd: codebaseProject.sourceDir,
     env,
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   });
@@ -172,7 +180,7 @@ export async function discoverFunctionsTriggers(
     stderr = `${stderr}${chunk}`.slice(-8_192);
   });
 
-  return await new Promise<FunctionsDiscovery>((resolvePromise, rejectPromise) => {
+  return await new Promise((resolvePromise, rejectPromise) => {
     let settled = false;
     const bootTimer = setTimeout(() => {
       if (settled) return;
@@ -188,10 +196,12 @@ export async function discoverFunctionsTriggers(
       if (reply.type === 'discovered') {
         settled = true;
         clearTimeout(bootTimer);
+        const cbLabel = options.labelCodebase ? codebaseProject.codebase : undefined;
         resolvePromise({
-          lookedAt,
-          triggers: reply.triggers.map(toDiscoveredTrigger),
-          unsupported: reply.unsupported,
+          triggers: reply.triggers.map((item) => toDiscoveredTrigger(item, cbLabel)),
+          unsupported: reply.unsupported.map((item) =>
+            cbLabel === undefined ? item : { ...item, codebase: cbLabel },
+          ),
         });
       } else if (reply.type === 'fatal') {
         settled = true;
@@ -222,10 +232,260 @@ export async function discoverFunctionsTriggers(
 
     const request: FunctionsRunnerRequest = {
       type: 'discover',
-      entry: project.entry,
-      projectId,
-      defaultInstance,
-      databaseHost,
+      entry: codebaseProject.entry,
+      projectId: options.projectId,
+      defaultInstance: options.defaultInstance,
+      databaseHost: options.databaseHost,
+    };
+    child.send(request satisfies FunctionsParentToChild);
+  });
+}
+
+/** Discover the supported and unsupported triggers one project's Functions source(s) define. */
+export async function discoverFunctionsTriggers(
+  projectDir: string,
+  options: {
+    functionsHost?: SurfaceContext['functionsHost'];
+    defaultInstance?: string;
+  } = {},
+): Promise<FunctionsDiscovery> {
+  const lookedAt = `${projectDir}/firebase.json`;
+  const project = discoverFunctionsProject(projectDir);
+  if (project === null) return { lookedAt, triggers: [], unsupported: [] };
+
+  const resolved = await resolveProjectAndDefaultInstance(projectDir);
+  const projectId = resolved.projectId;
+  const defaultInstance = options.defaultInstance ?? resolved.defaultInstance;
+  const databaseHost = resolveChildDatabaseHost();
+  const codebases = codebasesOfFunctionsProject(project);
+  const labelCodebase = project.codebases !== undefined;
+
+  const perCodebase = await Promise.all(
+    codebases.map((cb) =>
+      discoverCodebaseTriggers(cb, {
+        projectId,
+        defaultInstance,
+        databaseHost,
+        functionsHost: options.functionsHost,
+        labelCodebase,
+      }),
+    ),
+  );
+
+  const triggers: DiscoveredFunctionsTrigger[] = [];
+  const unsupported: UnsupportedFunctionsTrigger[] = [];
+  for (const part of perCodebase) {
+    triggers.push(...part.triggers);
+    unsupported.push(...part.unsupported);
+  }
+  return { lookedAt, triggers, unsupported };
+}
+
+async function fireCodebaseTriggerIsolated(
+  ctx: SurfaceContext,
+  codebaseProject: FunctionsCodebaseProject,
+  envContext: {
+    projectId: string;
+    defaultInstance: string;
+    databaseHost: string;
+    activeHost: SurfaceContext['functionsHost'];
+  },
+  input: {
+    triggerName: string;
+    path: string;
+    ref: string;
+    value: unknown;
+    timeoutMs: number;
+    signal?: AbortSignal;
+    onFiring(trigger: SerializedTriggerDescriptor, params: Record<string, string>): void;
+  },
+  toAbortError: () => Error,
+): Promise<IsolatedFireOutcome> {
+  const env = buildIsolatedEnv({
+    entry: codebaseProject.entry,
+    sourceDir: codebaseProject.sourceDir,
+    projectId: envContext.projectId,
+    defaultInstance: envContext.defaultInstance,
+    databaseHost: envContext.databaseHost,
+    functionsHost: envContext.activeHost,
+  });
+
+  const runnerPath = resolveRunnerModulePath();
+  const child = spawn('node', [runnerPath], {
+    cwd: codebaseProject.sourceDir,
+    env,
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  });
+
+  let stderr = '';
+  child.stderr?.setEncoding('utf8');
+  child.stderr?.on('data', (chunk: string) => {
+    stderr = `${stderr}${chunk}`.slice(-8_192);
+  });
+
+  const childClosed = new Promise<void>((resolveClosed) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolveClosed();
+      return;
+    }
+    child.once('close', () => resolveClosed());
+  });
+
+  const waitForChildClose = async (boundMs = 1_000): Promise<void> => {
+    await Promise.race([
+      childClosed,
+      new Promise<void>((resolveBound) => {
+        const timer = setTimeout(resolveBound, boundMs);
+        timer.unref();
+      }),
+    ]);
+  };
+
+  return await new Promise<IsolatedFireOutcome>((resolvePromise, rejectPromise) => {
+    let settled = false;
+    let firingTrigger: SerializedTriggerDescriptor | null = null;
+    let firingParams: Record<string, string> | null = null;
+    let startedAt = 0;
+    let startedMonotonic = 0;
+    let executionTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const bootTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanupTimers();
+      child.kill('SIGKILL');
+      void waitForChildClose(500).finally(() => {
+        rejectPromise(new Error(`Functions child failed to start within ${BOOT_DEADLINE_MS}ms`));
+      });
+    }, BOOT_DEADLINE_MS);
+    bootTimer.unref();
+
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanupTimers();
+      child.kill('SIGKILL');
+      void waitForChildClose(500).finally(() => {
+        rejectPromise(toAbortError());
+      });
+    };
+
+    const cleanupTimers = (): void => {
+      clearTimeout(bootTimer);
+      if (executionTimer !== undefined) clearTimeout(executionTimer);
+      if (input.signal !== undefined) {
+        input.signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    if (input.signal !== undefined) {
+      if (input.signal.aborted) {
+        onAbort();
+        return;
+      }
+      input.signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    child.on('message', (raw: unknown) => {
+      if (settled || typeof raw !== 'object' || raw === null) return;
+      const reply = raw as FunctionsRunnerReply;
+
+      if (reply.type === 'not-found') {
+        settled = true;
+        cleanupTimers();
+        void waitForChildClose(500).finally(() => resolvePromise({ kind: 'not-found' }));
+        return;
+      }
+      if (reply.type === 'mismatch') {
+        settled = true;
+        cleanupTimers();
+        void waitForChildClose(500).finally(() =>
+          resolvePromise({ kind: 'mismatch', trigger: reply.trigger }),
+        );
+        return;
+      }
+      if (reply.type === 'firing') {
+        clearTimeout(bootTimer);
+        firingTrigger = reply.trigger;
+        firingParams = reply.params;
+        input.onFiring(reply.trigger, reply.params);
+        startedAt = getClock(ctx.sandbox).now();
+        startedMonotonic = performance.now();
+        executionTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanupTimers();
+          const durationMs = performance.now() - startedMonotonic;
+          child.kill('SIGKILL');
+          void waitForChildClose(500).finally(() =>
+            resolvePromise({
+              kind: 'timed-out',
+              trigger: reply.trigger,
+              params: reply.params,
+              startedAt,
+              durationMs,
+            }),
+          );
+        }, input.timeoutMs);
+        return;
+      }
+      if (reply.type === 'executed') {
+        settled = true;
+        cleanupTimers();
+        const durationMs = performance.now() - startedMonotonic;
+        const outcome: IsolatedFireOutcome = {
+          kind: 'executed',
+          trigger: firingTrigger!,
+          params: firingParams!,
+          startedAt,
+          durationMs,
+          status: reply.status,
+          event: reply.event,
+        };
+        if (reply.status === 'fulfilled') {
+          outcome.result = reply.result;
+        } else {
+          outcome.errorMessage = reply.errorMessage ?? 'Trigger threw an unknown error';
+        }
+        void waitForChildClose(1_000).finally(() => resolvePromise(outcome));
+        return;
+      }
+      if (reply.type === 'fatal') {
+        settled = true;
+        cleanupTimers();
+        void waitForChildClose(500).finally(() => rejectPromise(new Error(reply.message)));
+      }
+    });
+
+    child.once('error', (err) => {
+      if (settled) return;
+      settled = true;
+      cleanupTimers();
+      rejectPromise(err);
+    });
+
+    child.once('close', (code) => {
+      if (settled) return;
+      settled = true;
+      cleanupTimers();
+      const detail = stderr.trim();
+      const suffix = detail ? `\n${detail}` : '';
+      rejectPromise(new Error(`Functions child exited unexpectedly (code ${code ?? 1})${suffix}`));
+    });
+
+    const eventTime = new Date(getClock(ctx.sandbox).now()).toISOString();
+    const request: FunctionsRunnerRequest = {
+      type: 'fire',
+      entry: codebaseProject.entry,
+      projectId: envContext.projectId,
+      defaultInstance: envContext.defaultInstance,
+      databaseHost: envContext.databaseHost,
+      triggerName: input.triggerName,
+      path: input.path,
+      ref: input.ref,
+      value: input.value,
+      eventId: randomUUID(),
+      eventTime,
     };
     child.send(request satisfies FunctionsParentToChild);
   });
@@ -266,198 +526,28 @@ export async function fireFunctionsTriggerIsolated(
     ephemeralHost = await startEphemeralFunctionsHost(ctx.sandbox, { projectId, defaultInstance });
     activeHost = ephemeralHost;
   }
-  if (input.signal?.aborted) {
-    await ephemeralHost?.close();
-    throw toAbortError();
-  }
-  const env = buildIsolatedEnv({
-    entry: project.entry,
-    projectId,
-    defaultInstance,
-    databaseHost,
-    functionsHost: activeHost,
-  });
-
-  const runnerPath = resolveRunnerModulePath();
-  const child = spawn('node', [runnerPath], {
-    cwd: project.sourceDir,
-    env,
-    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-  });
-
-  let stderr = '';
-  child.stderr?.setEncoding('utf8');
-  child.stderr?.on('data', (chunk: string) => {
-    stderr = `${stderr}${chunk}`.slice(-8_192);
-  });
-
-  const childClosed = new Promise<void>((resolveClosed) => {
-    if (child.exitCode !== null || child.signalCode !== null) {
-      resolveClosed();
-      return;
+  try {
+    if (input.signal?.aborted) {
+      throw toAbortError();
     }
-    child.once('close', () => resolveClosed());
-  });
-
-  const waitForTeardown = async (boundMs = 1_000): Promise<void> => {
-    await Promise.race([
-      childClosed,
-      new Promise<void>((resolveBound) => {
-        const timer = setTimeout(resolveBound, boundMs);
-        timer.unref();
-      }),
-    ]);
-    await ephemeralHost?.close();
-  };
-
-  return await new Promise<IsolatedFireOutcome>((resolvePromise, rejectPromise) => {
-    let settled = false;
-    let firingTrigger: SerializedTriggerDescriptor | null = null;
-    let firingParams: Record<string, string> | null = null;
-    let startedAt = 0;
-    let startedMonotonic = 0;
-    let executionTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const bootTimer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanupTimers();
-      child.kill('SIGKILL');
-      void waitForTeardown(500).finally(() => {
-        rejectPromise(new Error(`Functions child failed to start within ${BOOT_DEADLINE_MS}ms`));
-      });
-    }, BOOT_DEADLINE_MS);
-    bootTimer.unref();
-
-    const onAbort = (): void => {
-      if (settled) return;
-      settled = true;
-      cleanupTimers();
-      child.kill('SIGKILL');
-      void waitForTeardown(500).finally(() => {
-        rejectPromise(toAbortError());
-      });
-    };
-
-    const cleanupTimers = (): void => {
-      clearTimeout(bootTimer);
-      if (executionTimer !== undefined) clearTimeout(executionTimer);
-      if (input.signal !== undefined) {
-        input.signal.removeEventListener('abort', onAbort);
+    const codebases = codebasesOfFunctionsProject(project);
+    for (const cb of codebases) {
+      if (input.signal?.aborted) {
+        throw toAbortError();
       }
-    };
-
-    if (input.signal !== undefined) {
-      if (input.signal.aborted) {
-        onAbort();
-        return;
-      }
-      input.signal.addEventListener('abort', onAbort, { once: true });
-    }
-
-    child.on('message', (raw: unknown) => {
-      if (settled || typeof raw !== 'object' || raw === null) return;
-      const reply = raw as FunctionsRunnerReply;
-
-      if (reply.type === 'not-found') {
-        settled = true;
-        cleanupTimers();
-        void waitForTeardown(500).finally(() => resolvePromise({ kind: 'not-found' }));
-        return;
-      }
-      if (reply.type === 'mismatch') {
-        settled = true;
-        cleanupTimers();
-        void waitForTeardown(500).finally(() =>
-          resolvePromise({ kind: 'mismatch', trigger: reply.trigger }),
-        );
-        return;
-      }
-      if (reply.type === 'firing') {
-        clearTimeout(bootTimer);
-        firingTrigger = reply.trigger;
-        firingParams = reply.params;
-        input.onFiring(reply.trigger, reply.params);
-        startedAt = getClock(ctx.sandbox).now();
-        startedMonotonic = performance.now();
-        executionTimer = setTimeout(() => {
-          if (settled) return;
-          settled = true;
-          cleanupTimers();
-          const durationMs = performance.now() - startedMonotonic;
-          child.kill('SIGKILL');
-          void waitForTeardown(500).finally(() =>
-            resolvePromise({
-              kind: 'timed-out',
-              trigger: reply.trigger,
-              params: reply.params,
-              startedAt,
-              durationMs,
-            }),
-          );
-        }, input.timeoutMs);
-        return;
-      }
-      if (reply.type === 'executed') {
-        settled = true;
-        cleanupTimers();
-        const durationMs = performance.now() - startedMonotonic;
-        const outcome: IsolatedFireOutcome = {
-          kind: 'executed',
-          trigger: firingTrigger!,
-          params: firingParams!,
-          startedAt,
-          durationMs,
-          status: reply.status,
-          event: reply.event,
-        };
-        if (reply.status === 'fulfilled') {
-          outcome.result = reply.result;
-        } else {
-          outcome.errorMessage = reply.errorMessage ?? 'Trigger threw an unknown error';
-        }
-        void waitForTeardown(1_000).finally(() => resolvePromise(outcome));
-        return;
-      }
-      if (reply.type === 'fatal') {
-        settled = true;
-        cleanupTimers();
-        void waitForTeardown(500).finally(() => rejectPromise(new Error(reply.message)));
-      }
-    });
-
-    child.once('error', (err) => {
-      if (settled) return;
-      settled = true;
-      cleanupTimers();
-      void (ephemeralHost?.close() ?? Promise.resolve()).finally(() => rejectPromise(err));
-    });
-
-    child.once('close', (code) => {
-      if (settled) return;
-      settled = true;
-      cleanupTimers();
-      const detail = stderr.trim();
-      const suffix = detail ? `\n${detail}` : '';
-      void (ephemeralHost?.close() ?? Promise.resolve()).finally(() =>
-        rejectPromise(new Error(`Functions child exited unexpectedly (code ${code ?? 1})${suffix}`)),
+      const outcome = await fireCodebaseTriggerIsolated(
+        ctx,
+        cb,
+        { projectId, defaultInstance, databaseHost, activeHost },
+        input,
+        toAbortError,
       );
-    });
-
-    const eventTime = new Date(getClock(ctx.sandbox).now()).toISOString();
-    const request: FunctionsRunnerRequest = {
-      type: 'fire',
-      entry: project.entry,
-      projectId,
-      defaultInstance,
-      databaseHost,
-      triggerName: input.triggerName,
-      path: input.path,
-      ref: input.ref,
-      value: input.value,
-      eventId: randomUUID(),
-      eventTime,
-    };
-    child.send(request satisfies FunctionsParentToChild);
-  });
+      if (outcome.kind !== 'not-found') {
+        return outcome;
+      }
+    }
+    return { kind: 'not-found' };
+  } finally {
+    await ephemeralHost?.close();
+  }
 }

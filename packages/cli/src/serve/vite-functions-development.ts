@@ -1,7 +1,10 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { ViteDevServer } from 'vite';
-import type { FunctionsProject } from '../functions/project.js';
+import {
+  codebasesOfFunctionsProject,
+  type FunctionsProject,
+} from '../functions/project.js';
 import {
   createFunctionsDevelopmentRuntime,
   createInProcessFunctionsPeerReadiness,
@@ -92,8 +95,9 @@ function reportEvent(
     return;
   }
   const childEvent = event.event;
+  const codebaseTag = childEvent.codebase !== undefined ? `[${childEvent.codebase}] ` : '';
   if (childEvent.type === 'uncaught-error') {
-    logger.error(`  \u2716 [pyric] ${uncaughtErrorLine(childEvent.error)}`);
+    logger.error(`  \u2716 [pyric] ${codebaseTag}${uncaughtErrorLine(childEvent.error)}`);
     return;
   }
   if (childEvent.type === 'execution') {
@@ -102,15 +106,15 @@ function reportEvent(
       .join(', ');
     const suffix = params ? ` (${params})` : '';
     if (childEvent.status === 'fulfilled') {
-      logger.info(`  \u2714 [pyric] function ${childEvent.exportName} \u2190 /${childEvent.ref}${suffix}`);
+      logger.info(`  \u2714 [pyric] function ${codebaseTag}${childEvent.exportName} \u2190 /${childEvent.ref}${suffix}`);
     } else {
       logger.error(
-        `  \u2716 [pyric] function ${childEvent.exportName} \u2190 /${childEvent.ref}${suffix}: ${childEvent.error.message}`,
+        `  \u2716 [pyric] function ${codebaseTag}${childEvent.exportName} \u2190 /${childEvent.ref}${suffix}: ${childEvent.error.message}`,
       );
     }
   } else {
     logger.error(
-      `  \u2716 [pyric] functions delivery for ${childEvent.exportName}: ${childEvent.error.message}`,
+      `  \u2716 [pyric] functions delivery for ${codebaseTag}${childEvent.exportName}: ${childEvent.error.message}`,
     );
   }
 }
@@ -154,8 +158,14 @@ function reportResult(
     const suffix = ready.triggerCount === 1 ? '' : 's';
     if (mode === 'reload') {
       logger.info(`  \u21bb [pyric] functions reloaded (${ready.triggerCount} trigger${suffix})`);
+    } else if (ready.codebases !== undefined && ready.codebases.length > 1) {
+      for (const cb of ready.codebases) {
+        logger.info(`  \u2714 [pyric] ${functionsTriggersLine(cb.triggerCount, path.relative(cwd, cb.entry), cb.codebase)}`);
+      }
     } else {
-      logger.info(`  \u2714 [pyric] ${functionsTriggersLine(ready.triggerCount, path.relative(cwd, project.entry))}`);
+      logger.info(
+        `  \u2714 [pyric] ${functionsTriggersLine(ready.triggerCount, path.relative(cwd, project.entry), project.codebase)}`,
+      );
     }
   }
   if (ready.http) {
@@ -164,8 +174,9 @@ function reportResult(
     for (const warning of warnPrivateInvokers(ready.http)) logger.warn(`  \u26a0 [pyric] ${warning}`);
   }
   for (const unsupported of ready.unsupportedTriggers) {
+    const cbSuffix = unsupported.codebase !== undefined ? ` [${unsupported.codebase}]` : '';
     logger.warn(
-      `  \u26a0 [pyric] functions export ${unsupported.exportName} uses unsupported trigger ` +
+      `  \u26a0 [pyric] functions export ${unsupported.exportName}${cbSuffix} uses unsupported trigger ` +
         `${unsupported.eventType}; it will not run.`,
     );
   }
@@ -271,6 +282,8 @@ export function attachViteFunctionsDevelopment(
     const runtimeOptions: Parameters<typeof createFunctionsDevelopmentRuntime>[0] = {
       sourceDir: project.sourceDir,
       entry: project.entry,
+      ...(project.codebase === undefined ? {} : { codebase: project.codebase }),
+      ...(project.codebases === undefined ? {} : { codebases: project.codebases }),
       baseEnv: options.baseEnv,
       serveUrl: url,
       registerUrl: options.registerUrl,
@@ -317,11 +330,18 @@ export function attachViteFunctionsDevelopment(
     startFunctions();
   };
 
+  const watchedSourceDirs = [
+    ...new Set(codebasesOfFunctionsProject(project).map((cb) => path.resolve(cb.sourceDir))),
+  ];
+
   const onFunctionsFsEvent = (file: string): void => {
     const resolved = path.resolve(file);
-    const rel = path.relative(project.sourceDir, resolved);
-    if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return;
-    if (rel.split(path.sep).includes('node_modules')) return;
+    const inWatchedSource = watchedSourceDirs.some((sourceDir) => {
+      const rel = path.relative(sourceDir, resolved);
+      if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+      return !rel.split(path.sep).includes('node_modules');
+    });
+    if (!inWatchedSource) return;
     if (reloadDebounce) clearTimeout(reloadDebounce);
     reloadDebounce = setTimeout(() => {
       if (!runtime || closed) return;
@@ -345,13 +365,15 @@ export function attachViteFunctionsDevelopment(
 
   if ((httpServer as unknown as { listening?: boolean }).listening) onListening();
   else httpServer.once('listening', onListening);
-  let sourceWatch: FunctionsSourceWatch | null = null;
+  const sourceWatches: FunctionsSourceWatch[] = [];
   if (options.watch !== false) {
-    watcher.add(project.sourceDir);
+    for (const sourceDir of watchedSourceDirs) {
+      watcher.add(sourceDir);
+      sourceWatches.push(watchFunctionsSourceDirectory(sourceDir, onFunctionsFsEvent));
+    }
     watcher.on('change', onFunctionsFsEvent);
     watcher.on('add', onFunctionsFsEvent);
     watcher.on('unlink', onFunctionsFsEvent);
-    sourceWatch = watchFunctionsSourceDirectory(project.sourceDir, onFunctionsFsEvent);
   }
 
   return {
@@ -365,8 +387,9 @@ export function attachViteFunctionsDevelopment(
         reconnectQueued = false;
         if (reloadDebounce) clearTimeout(reloadDebounce);
         httpServer.removeListener('listening', onListening);
-        sourceWatch?.close();
-        sourceWatch = null;
+        for (const watchHandle of sourceWatches.splice(0)) {
+          watchHandle.close();
+        }
         if (options.watch !== false) {
           watcher.off('change', onFunctionsFsEvent);
           watcher.off('add', onFunctionsFsEvent);
