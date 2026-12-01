@@ -479,9 +479,8 @@ export async function observeAgentPlatformBackend(
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: ['web-config'],
-  pendingRowLink: true,
-  matrixRow: '',
-  rowIds: [],
+  matrixRow: 'ai#backend-agent-platform',
+  rowIds: ['ai#backend-agent-platform'],
   description:
     'Live firebase/ai AgentPlatformBackend(location?) constructor defaults, BackendType.AGENT_PLATFORM handle keying per (FirebaseApp, location), invalid backend error guard, model resource normalization (short, models/-prefixed, custom publisher, tunedModels), and firebasevertexai.googleapis.com locations/<location>/... request URL and fetch-error decoration.',
   async observe() {
