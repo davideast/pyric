@@ -31,6 +31,8 @@ export interface SerializedTriggerDescriptor {
 export interface SerializedListedTrigger {
   exportName: string;
   eventType: string;
+  /** Owning codebase when discovered in a multi-codebase or named-codebase project. */
+  codebase?: string;
   reference?: string;
   instance?: string;
   document?: string;

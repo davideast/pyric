@@ -347,3 +347,109 @@ describe('functionsTriggersLine', () => {
     );
   });
 });
+
+describe('Vite multi-codebase Functions support', () => {
+  it('forwards codebases to runtimeFactory, watches every codebase sourceDir, and logs codebase tags', async () => {
+    const apiDir = path.resolve('/project/functions-api');
+    const workersDir = path.resolve('/project/functions-workers');
+    const codebases = [
+      { codebase: 'api', sourceDir: apiDir, entry: path.join(apiDir, 'index.js') },
+      { codebase: 'workers', sourceDir: workersDir, entry: path.join(workersDir, 'index.js') },
+    ] as const;
+
+    const httpServer = new FakeHttpServer();
+    const watcher = new FakeWatcher();
+    const info: string[] = [];
+    const warnings: string[] = [];
+    const errors: string[] = [];
+    let runtimeOptions: FunctionsDevelopmentRuntimeOptions | undefined;
+    let reloads = 0;
+
+    const attachment = attachViteFunctionsDevelopment({
+      cwd: '/project',
+      project: {
+        sourceDir: apiDir,
+        entry: path.join(apiDir, 'index.js'),
+        codebase: 'api',
+        codebases,
+      },
+      projectId: 'demo-project',
+      host: 'localhost',
+      httpServer: httpServer as unknown as Server,
+      middlewares: { use: () => undefined },
+      isAllowedRequest: () => true,
+      allowsAppOrigin: () => true,
+      watcher: watcher as unknown as ViteDevServer['watcher'],
+      logger: {
+        info: (message) => info.push(message),
+        warn: (message) => warnings.push(message),
+        error: (message) => errors.push(message),
+      } as unknown as ViteDevServer['config']['logger'],
+      bridge: { sandboxConnected: () => true, onSandboxPeerConnected: () => () => {} } as unknown as BridgeMount,
+      baseEnv: {},
+      registerUrl: 'file:///register.js',
+      runtimeFactory: (options) => {
+        runtimeOptions = options;
+        return {
+          async start() {
+            return {
+              kind: 'ready',
+              ready: {
+                triggerCount: 3,
+                unsupportedTriggers: [
+                  { exportName: 'legacyTask', eventType: 'custom.unsupported', codebase: 'workers' },
+                ],
+                codebases: [
+                  { codebase: 'api', entry: path.join(apiDir, 'index.js'), triggerCount: 1 },
+                  { codebase: 'workers', entry: path.join(workersDir, 'index.js'), triggerCount: 2 },
+                ],
+              },
+            };
+          },
+          async reload() {
+            reloads += 1;
+            return { kind: 'ready', ready: { triggerCount: 3, unsupportedTriggers: [] } };
+          },
+          async close() {},
+        };
+      },
+    });
+
+    try {
+      expect(watcher.added).toEqual([apiDir, workersDir]);
+      httpServer.listening = true;
+      httpServer.emit('listening');
+      await Promise.resolve();
+
+      expect(runtimeOptions?.codebase).toBe('api');
+      expect(runtimeOptions?.codebases).toEqual(codebases);
+      expect(info.some((line) => line.includes('[api] 1 trigger from functions-api/index.js'))).toBe(true);
+      expect(info.some((line) => line.includes('[workers] 2 triggers from functions-workers/index.js'))).toBe(true);
+      expect(warnings.some((line) => line.includes('legacyTask [workers]'))).toBe(true);
+
+      // Edits inside codebase 2 trigger reload, while node_modules inside codebase 2 is ignored.
+      watcher.emit('change', path.join(workersDir, 'node_modules/pkg/index.js'));
+      await Bun.sleep(350);
+      expect(reloads).toBe(0);
+
+      watcher.emit('change', path.join(workersDir, 'index.js'));
+      await Bun.sleep(350);
+      expect(reloads).toBe(1);
+
+      runtimeOptions?.onEvent?.({
+        type: 'child-event',
+        event: {
+          type: 'execution',
+          codebase: 'workers',
+          exportName: 'onOrderCreated',
+          ref: 'orders/1',
+          params: { orderId: '1' },
+          status: 'fulfilled',
+        },
+      });
+      expect(info.some((line) => line.includes('[workers] onOrderCreated'))).toBe(true);
+    } finally {
+      await attachment.close();
+    }
+  });
+});
