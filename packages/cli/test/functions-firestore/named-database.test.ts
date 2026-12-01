@@ -10,6 +10,7 @@ import {
   getFirestore as getClientFirestore,
   setDoc,
 } from 'pyric/firestore';
+import { declareFirestoreDatabase, getDatabaseEnv } from 'pyric/firestore/internal';
 import type { WriteSandboxEvent } from 'pyric/sandbox';
 import { emitSandboxEvent } from 'pyric/sandbox/internal';
 import { buildChildEnv, registerModuleUrl } from '../../src/cli/sandbox-runner.js';
@@ -414,6 +415,105 @@ describe('Firestore v2 named database scoping', () => {
         afterExists: false,
       });
       expect((await adminObserverDb.doc('audit/default-2').get()).exists).toBe(false);
+    } finally {
+      expect(await localChild.stop()).toBe(0);
+      if (child === localChild) child = undefined;
+    }
+  }, 20_000);
+
+  test('routes real named-database client and Admin writes without synthetic detail.databaseId', async () => {
+    if (runtime === undefined || observer === undefined || hostCtx === undefined) {
+      throw new Error('expected live HostedRuntime and HostCtx');
+    }
+
+    declareFirestoreDatabase(hostCtx.sandbox, 'analytics');
+    getDatabaseEnv(hostCtx.sandbox, 'analytics').deployRules(NAMED_DB_RULES);
+
+    const adminObserverDb = pyricAdminFirestore.getAdminFirestore(observer);
+    const analyticsAdminDb = pyricAdminFirestore.getAdminFirestore(observer, 'analytics');
+    const charlieAnalyticsDb = getClientFirestore(
+      hostCtx.sandbox.withAuth({ uid: 'uid-charlie' }),
+      'analytics',
+    );
+    const defaultAdminDb = pyricAdminFirestore.getAdminFirestore(observer);
+
+    // Pre-existing write in analytics exercises seedTimestampsFromHistory with top-level event.database.
+    await setDoc(pyricDoc(charlieAnalyticsDb, 'events/ev-seeded'), { metric: 'preexisting' });
+
+    const localChild = spawnFunctionsChild({
+      cwd: join(fixtureDir, 'functions'),
+      entry: join(fixtureDir, 'functions/index.js'),
+      childModuleUrl: pathToFileURL(childModule),
+      env: buildChildEnv(process.env, {
+        serveUrl: runtime.handle.url,
+        registerUrl: registerModuleUrl(),
+        beaconToken: runtime.beaconToken,
+        instanceId: runtime.instanceId,
+        sessionToken: runtime.sessionToken,
+      }),
+      instance: 'demo-project-default-rtdb',
+      projectId: 'demo-project',
+      location: 'us-central1',
+    });
+    child = localChild;
+
+    try {
+      expect(await localChild.ready).toEqual({
+        triggerCount: 3,
+        unsupportedTriggers: [],
+      });
+
+      const baselineDefaultAudits = (await adminObserverDb.collection('audit').get()).docs.filter(
+        (snap) => snap.id.startsWith('default-'),
+      ).length;
+
+      // 1. Real client write to declared named database 'analytics' (stamps top-level event.database).
+      await setDoc(pyricDoc(charlieAnalyticsDb, 'events/ev-real-ana-1'), { metric: 'purchase' });
+      await waitForCondition(
+        async () => (await adminObserverDb.doc('audit/analytics-created-ev-real-ana-1').get()).exists,
+      );
+      expect(
+        (await adminObserverDb.doc('audit/analytics-created-ev-real-ana-1').get()).data(),
+      ).toEqual({
+        database: 'analytics',
+        namespace: 'ns-analytics',
+        location: 'europe-west1',
+        source: '//firestore.googleapis.com/projects/demo-project/databases/analytics',
+        authType: 'unknown',
+        authId: 'uid-charlie',
+        metric: 'purchase',
+      });
+
+      // 2. Real remote Admin SDK write + delete to named database 'analytics'.
+      await analyticsAdminDb.doc('events/ev-real-ana-admin').set({ metric: 'admin-write' });
+      await waitForCondition(
+        async () =>
+          (await adminObserverDb.doc('audit/analytics-created-ev-real-ana-admin').get()).exists,
+      );
+      expect(
+        (await adminObserverDb.doc('audit/analytics-created-ev-real-ana-admin').get()).data(),
+      ).toMatchObject({
+        database: 'analytics',
+        authType: 'service_account',
+        authId: null,
+        metric: 'admin-write',
+      });
+
+      // Confirm zero cross-database leakage into (default) triggers from named-DB writes.
+      const defaultAuditsAfterNamedWrites = (
+        await adminObserverDb.collection('audit').get()
+      ).docs.filter((snap) => snap.id.startsWith('default-')).length;
+      expect(defaultAuditsAfterNamedWrites).toBe(baselineDefaultAudits);
+
+      // 3. Real write to (default) must NOT fire analytics triggers.
+      await defaultAdminDb.doc('events/ev-real-default-only').set({ metric: 'default-only' });
+      await waitForCondition(async () => {
+        const docs = (await adminObserverDb.collection('audit').get()).docs;
+        return docs.some((d) => d.id.startsWith('default-') && d.data().eventId === 'ev-real-default-only');
+      });
+      expect(
+        (await adminObserverDb.doc('audit/analytics-created-ev-real-default-only').get()).exists,
+      ).toBe(false);
     } finally {
       expect(await localChild.stop()).toBe(0);
       if (child === localChild) child = undefined;
