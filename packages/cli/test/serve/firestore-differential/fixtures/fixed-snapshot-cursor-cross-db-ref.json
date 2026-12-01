@@ -1,0 +1,51 @@
+{
+  "sequence": {
+    "seed": 668252,
+    "initialRules": 2,
+    "steps": [
+      {
+        "op": "setDoc",
+        "db": 0,
+        "path": "metrics/m1",
+        "data": {
+          "$map": [
+            ["n", { "$ref": { "path": "items/i2", "db": 2 } }],
+            ["tags", false],
+            [
+              "meta",
+              {
+                "$map": [
+                  ["note", "gamma"],
+                  ["count", 2],
+                  ["stamped", { "$ts": [1650000000, 0] }]
+                ]
+              }
+            ],
+            ["fields", { "$geo": [-12.5, 139.6917] }],
+            ["label", "pinned"],
+            ["flag", false]
+          ]
+        },
+        "mode": { "kind": "replace" }
+      },
+      {
+        "op": "listenQuery",
+        "db": 0,
+        "id": 4,
+        "query": {
+          "source": { "kind": "collection", "path": "metrics" },
+          "filter": {
+            "kind": "and",
+            "filters": [
+              { "kind": "where", "field": "n", "op": ">=", "value": 3 },
+              { "kind": "where", "field": "flag", "op": "==", "value": false }
+            ]
+          },
+          "orderBy": [{ "field": "n", "dir": "asc" }],
+          "endAt": { "mode": "docSnap", "path": "metrics/m1" },
+          "limitToLast": 3
+        }
+      }
+    ]
+  }
+}

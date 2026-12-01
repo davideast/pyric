@@ -42,6 +42,7 @@ import {
 } from 'pyric/firestore';
 import { readWireSnapshotData } from 'pyric/firestore/internal';
 import { assertEncodedDocValueDepth, decodeDocValue, type DocValueEncoding } from 'pyric/firestore/internal/value-codec';
+import { Reference as RulesReference } from 'pyric/rules/internal';
 import { FirebaseError } from 'pyric/app';
 import type { AuthLens, AuthState, EventProvenance } from 'pyric/sandbox';
 import { stringifyClaimJson } from 'pyric/sandbox/internal';
@@ -110,9 +111,21 @@ function constructTarget(
 
 function resolveConstraint(constraint: QueryConstraintDescriptor, db: Firestore): ReturnType<typeof pyricWhere> {
   const references = { create: (path: string) => pyricDoc(db, path) };
-  const decodeCursorValues = (values: readonly unknown[], encoding?: DocValueEncoding): unknown[] => {
+  // Snapshot cursors (`fromSnapshot: true`) may carry stored references from
+  // another database; preserve their `databaseId` as `RulesReference` values
+  // (matching `cursorValuesFromSnapshot` in the in-process sandbox) rather than
+  // rewriting them onto the query's `db` handle.
+  const snapshotCursorReferences = {
+    create: (path: string, databaseId?: string) => new RulesReference(path, databaseId),
+  };
+  const decodeCursorValues = (
+    values: readonly unknown[],
+    encoding: DocValueEncoding | undefined,
+    fromSnapshot?: boolean,
+  ): unknown[] => {
+    const decoder = fromSnapshot === true ? snapshotCursorReferences : references;
     for (const value of values) assertEncodedDocValueDepth(value);
-    return values.map(value => decodeDocValue(value, references, encoding));
+    return values.map(value => decodeDocValue(value, decoder, encoding));
   };
   switch (constraint.kind) {
     case 'where': {
@@ -149,22 +162,22 @@ function resolveConstraint(constraint: QueryConstraintDescriptor, db: Firestore)
     // Cursor values rehydrate for the same reason as `where` values —
     // `startAfter(<timestamp>)` must position against real Timestamps.
     case 'startAt': {
-      const c = pyricStartAt(...decodeCursorValues(constraint.values, constraint.valueEncoding));
+      const c = pyricStartAt(...decodeCursorValues(constraint.values, constraint.valueEncoding, constraint.fromSnapshot));
       if (constraint.fromSnapshot) (c as { _fromSnapshot?: boolean })._fromSnapshot = true;
       return c;
     }
     case 'startAfter': {
-      const c = pyricStartAfter(...decodeCursorValues(constraint.values, constraint.valueEncoding));
+      const c = pyricStartAfter(...decodeCursorValues(constraint.values, constraint.valueEncoding, constraint.fromSnapshot));
       if (constraint.fromSnapshot) (c as { _fromSnapshot?: boolean })._fromSnapshot = true;
       return c;
     }
     case 'endAt': {
-      const c = pyricEndAt(...decodeCursorValues(constraint.values, constraint.valueEncoding));
+      const c = pyricEndAt(...decodeCursorValues(constraint.values, constraint.valueEncoding, constraint.fromSnapshot));
       if (constraint.fromSnapshot) (c as { _fromSnapshot?: boolean })._fromSnapshot = true;
       return c;
     }
     case 'endBefore': {
-      const c = pyricEndBefore(...decodeCursorValues(constraint.values, constraint.valueEncoding));
+      const c = pyricEndBefore(...decodeCursorValues(constraint.values, constraint.valueEncoding, constraint.fromSnapshot));
       if (constraint.fromSnapshot) (c as { _fromSnapshot?: boolean })._fromSnapshot = true;
       return c;
     }

@@ -35,13 +35,15 @@ const INEQUALITY_OPS = new Set(['<', '<=', '>', '>=', '!=', 'not-in']);
 
 class OfflineQueryReference {
   readonly path: string;
-  constructor(path: string) {
+  readonly databaseId?: string;
+  constructor(path: string, databaseId?: string) {
     this.path = path;
+    this.databaseId = databaseId;
   }
 }
 
 export const OFFLINE_REF_DECODER: ReferenceDecoder = {
-  create: (path: string) => new OfflineQueryReference(path),
+  create: (path: string, databaseId?: string) => new OfflineQueryReference(path, databaseId),
 };
 
 function canonicalFieldKey(item: {
