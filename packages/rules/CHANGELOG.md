@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.1
+
+### Added
+
+- Opt-in `@pyric/rules/experimental/policy` subpath export for experimental policy compilation, lowering, and proof utilities without changing default Firestore, Storage, or RTDB rules entrypoints (#3493).
+- Bound Firestore rules `{database}` captures to the active database ID for named-database evaluation (`b7ee0c065`).
+
+### Changed
+
+- Migrated package manifest and internal Zod schemas to `zod ^4.6.6` with explicit string key schemas on `z.record` (`be1967ac3`, `9e4cc8825`).
+
+### Fixed
+
+- Guarded against empty-repeat regex DoS, excessive RE2 nesting, and alternation stack overflow (`3d73f4d78`).
+- Formatted Cloud Storage lookup-path floats with Java `Double.toString` parity (`74cf98534`).
+- Absorbed unknown `RulesValue` method calls cleanly and rejected v1 collection-group matches (`6ed771b1e`).
+- Threw `RtdbRuleRuntimeError` on non-boolean `!` operands and hardened RTDB `$` wildcard bindings (`0d1eed053`).
+- Evaluated `SEC-3` lint checks under null auth and aligned Storage/module lint diagnostics (`93d7642c1`).
+- Kept generated game win checks within the 1,000-expression compile budget (`a8c125091`).
+
 ## 0.1.0
 
 First standalone release of `@pyric/rules`: in-process parsing, linting, simulation, and test assertions for Firestore, Cloud Storage, and Realtime Database Security Rules, with no emulator and no network calls (#1521). Requires Node 22 or later and bundles for browsers from its root entry, depending only on `ohm-js` and `zod` (#2594, #2600). `pyric/rules` remains a permanent re-export of `@pyric/rules` (#2594).

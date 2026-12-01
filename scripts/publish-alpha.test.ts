@@ -265,10 +265,12 @@ describe('@pyric/rules standalone release path (--package rules, #1521)', () => 
   }, 15_000);
 
   test('pack-packages.sh --package rules writes a single-package manifest and pinPyricPackages fails closed on missing packages', async () => {
+    const rulesVersion = (JSON.parse(readFileSync(join(root, 'packages/rules/package.json'), 'utf8')) as { version: string }).version;
+    const rulesTarball = `pyric-rules-${rulesVersion}.tgz`;
     const out = tracker.create('rules-pack-out');
     const packed = runPack(tracker, out, { npm: NPM_PACK_STUB }, ['--package', 'rules']);
     expect(packed.status).toBe(0);
-    expect(readdirSync(out).sort()).toEqual(['manifest.json', 'pyric-rules-0.1.0.tgz']);
+    expect(readdirSync(out).sort()).toEqual(['manifest.json', rulesTarball]);
     const resolved = tarballsIn(root, out);
     expect([...resolved.keys()]).toEqual(['@pyric/rules']);
 
@@ -285,7 +287,7 @@ describe('@pyric/rules standalone release path (--package rules, #1521)', () => 
     const previousTmpRoot = process.env.PYRIC_TEST_TMP_ROOT;
     process.env.PYRIC_TEST_TMP_ROOT = tmpRoot;
     try {
-      await expect(checkRulesTarball(join(out, 'pyric-rules-0.1.0.tgz'))).rejects.toThrow();
+      await expect(checkRulesTarball(join(out, rulesTarball))).rejects.toThrow();
       expect(readdirSync(tmpRoot)).toEqual([]);
     } finally {
       if (previousTmpRoot === undefined) delete process.env.PYRIC_TEST_TMP_ROOT;
