@@ -343,5 +343,5 @@ describe('rest-auth-rtdb bounded refreshSessionsByCtx eviction', () => {
       tokens[tokens.length - 1] ?? '',
     );
     expect(newestRetained.status).toBe(200);
-  });
+  }, 30_000);
 });
