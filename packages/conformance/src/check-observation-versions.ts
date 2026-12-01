@@ -49,9 +49,17 @@ export const PENDING_RECAPTURE_TRANSITIONS: Readonly<
   adminSdkVersion: { from: '13.10.0', to: '14.5.1' },
 };
 
+export type ResolvedObservationVersions = Partial<
+  Record<
+    'fbSdkVersion' | 'adminSdkVersion' | 'functionsSdkVersion' | 'androidBomVersion' | 'iosSdkVersion',
+    string
+  >
+>;
+
 export interface ObservationVersionCheckOptions {
   allowPendingRecapture?: boolean;
   transitions?: Readonly<Partial<Record<string, PendingRecaptureTransition>>>;
+  resolvedVersions?: ResolvedObservationVersions;
 }
 
 interface PendingRecaptureEntry {
@@ -80,14 +88,15 @@ export function checkObservationVersionProblems(
 ): ObservationVersionCheckResult {
   const allowPending = options?.allowPendingRecapture === true;
   const transitions = options?.transitions ?? PENDING_RECAPTURE_TRANSITIONS;
-  const resolved = resolvedFirebaseVersion();
+  const overrides = options?.resolvedVersions;
+  const resolved = overrides?.fbSdkVersion ?? resolvedFirebaseVersion();
   // `admin-*` observations are captured against `firebase-admin` (the admin SDK),
   // not the firebase JS SDK, and are versioned by `adminSdkVersion`. They vouch
   // for admin behavior, so they must track the installed firebase-admin version.
-  const resolvedAdmin = resolvedAdminVersion();
-  const resolvedFunctions = resolvedFunctionsVersion();
-  const resolvedAndroidBom = resolvedAndroidBomVersion();
-  const resolvedIos = resolvedIosSdkVersion();
+  const resolvedAdmin = overrides?.adminSdkVersion ?? resolvedAdminVersion();
+  const resolvedFunctions = overrides?.functionsSdkVersion ?? resolvedFunctionsVersion();
+  const resolvedAndroidBom = overrides?.androidBomVersion ?? resolvedAndroidBomVersion();
+  const resolvedIos = overrides?.iosSdkVersion ?? resolvedIosSdkVersion();
 
   const missing: string[] = [];
   const mismatched: Array<{ file: string; got: string; want: string }> = [];
@@ -158,11 +167,12 @@ export function buildObservationVersionReport(
   observations: readonly Observation[] = loadObservations(),
   options?: ObservationVersionCheckOptions,
 ): ObservationVersionReport {
-  const resolved = resolvedFirebaseVersion();
-  const resolvedAdmin = resolvedAdminVersion();
-  const resolvedFunctions = resolvedFunctionsVersion();
-  const resolvedAndroidBom = resolvedAndroidBomVersion();
-  const resolvedIos = resolvedIosSdkVersion();
+  const overrides = options?.resolvedVersions;
+  const resolved = overrides?.fbSdkVersion ?? resolvedFirebaseVersion();
+  const resolvedAdmin = overrides?.adminSdkVersion ?? resolvedAdminVersion();
+  const resolvedFunctions = overrides?.functionsSdkVersion ?? resolvedFunctionsVersion();
+  const resolvedAndroidBom = overrides?.androidBomVersion ?? resolvedAndroidBomVersion();
+  const resolvedIos = overrides?.iosSdkVersion ?? resolvedIosSdkVersion();
   const result = checkObservationVersionProblems(observations, options);
   const pendingRecapture = result.pendingRecapture ?? [];
 

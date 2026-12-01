@@ -1,4 +1,4 @@
-import { afterEach, describe, it } from 'bun:test';
+import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { initializeSandbox } from 'pyric/sandbox';
 import { setRules } from 'pyric/sandbox/firestore';
 import { deleteApp, FirebaseError, getApps, initializeApp } from '../../../src/app/index.js';
@@ -24,9 +24,13 @@ import {
 } from '../../../../conformance/probes/firestore/firestore-anonymous-listener-auth-transition.ts';
 import { expectReplay, load } from './support.ts';
 
+beforeEach(async () => {
+  await resetAppRegistryForTests();
+});
+
 afterEach(async () => {
   await Promise.all(getApps().map((app) => deleteApp(app).catch(() => undefined)));
-  resetAppRegistryForTests();
+  await resetAppRegistryForTests();
 });
 
 function errorCodeOf(err: unknown): string {

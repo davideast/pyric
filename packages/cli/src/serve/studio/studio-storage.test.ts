@@ -355,11 +355,17 @@ describe('createStudioRoutes', () => {
 
     const refBranch = await fork(baseState);
     restoreLimit = setInlineStorageLimitForTesting(16);
-    await saveBranch(dir, 'media', refBranch, { base: 'live' });
+    try {
+      await saveBranch(dir, 'media', refBranch, { base: 'live' });
+    } finally {
+      restoreLimit();
+      restoreLimit = undefined;
+    }
     discard(refBranch);
 
     // Also create a second branch whose storage.json is corrupted so we verify isolation.
     const brokenSandbox = initializeSandbox();
+    getAdminStorageSandbox(brokenSandbox, { dbName: 'pyric-studio-corrupt-storage' });
     const brokenBranch = await fork(await captureFullState(brokenSandbox));
     brokenSandbox.dispose();
     await saveBranch(dir, 'corrupt', brokenBranch, { base: 'live' });

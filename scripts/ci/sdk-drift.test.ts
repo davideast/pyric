@@ -13,6 +13,7 @@ import {
   ISSUE_LABEL,
   blamedPackages,
   declaredRanges,
+  driftStepEnv,
   failingTests,
   fileIssues,
   issueTitle,
@@ -409,5 +410,13 @@ describe('GitHub issue GraphQL -> REST fallback and fileIssues', () => {
         'pyric fails against firebase-admin 14.5.1',
       ]);
     });
+  });
+
+  test('driftStepEnv sets PYRIC_SDK_DRIFT=1 without mutating caller env', () => {
+    const base: NodeJS.ProcessEnv = { PATH: '/usr/bin' };
+    const env = driftStepEnv(base);
+    expect(env.PYRIC_SDK_DRIFT).toBe('1');
+    expect(env.PATH).toBe('/usr/bin');
+    expect(base.PYRIC_SDK_DRIFT).toBeUndefined();
   });
 });
