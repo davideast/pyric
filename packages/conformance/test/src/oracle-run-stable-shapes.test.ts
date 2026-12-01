@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'bun:test';
 import { referenceStringShape } from '../../src/capture/rtdb-climb/probe-runtime.ts';
 import {
@@ -71,6 +74,34 @@ describe('oracle-run-stable-shapes (Auth)', () => {
     const shape2 = describeAuthFireSequence(run2);
     expect(shape2).toEqual(shape1);
     expect(shape1.map((entry) => entry.userSlot)).toEqual([null, 1, null, 1, 2]);
+  });
+
+  test('normalizes signed-out initial fires across 0ms/1ms jitter and keeps auth-row-40 free of raw ts arrays', () => {
+    const zeroMs: Array<{ uid: string | null; ts: number }> = [{ uid: null, ts: 0 }];
+    const oneMs: Array<{ uid: string | null; ts: number }> = [{ uid: null, ts: 1 }];
+    expect(describeAuthFireSequence(zeroMs)).toEqual(
+      describeAuthFireSequence(oneMs),
+    );
+    expect(describeAuthFireSequence(oneMs)).toEqual([
+      { userSlot: null, uidLength: null, uidMatchesPattern: false },
+    ]);
+
+    const runTsPath = join(
+      dirname(fileURLToPath(import.meta.url)),
+      '..',
+      '..',
+      'src',
+      'run.ts',
+    );
+    const source = readFileSync(runTsPath, 'utf8');
+    const marker = "name: 'auth-row-40-onidtokenchanged-matches-onauthstatechanged-initial-fire'";
+    const startIdx = source.indexOf(marker);
+    expect(startIdx).toBeGreaterThan(-1);
+    const nextProbeIdx = source.indexOf("name: 'auth-row-10-onauthstatechanged-one-per-transition'", startIdx);
+    expect(nextProbeIdx).toBeGreaterThan(startIdx);
+    const block = source.slice(startIdx, nextProbeIdx);
+    expect(block).toContain('authFires: describeAuthFireSequence(authFires)');
+    expect(block).toContain('idTokenFires: describeAuthFireSequence(idTokenFires)');
   });
 
   test('tracks shared user slots across multi-subscriber and fenced Auth fire sequences', () => {
