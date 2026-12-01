@@ -61,6 +61,14 @@ Uri? resolveLiveAiBridgeUri() {
   return null;
 }
 
+Uri? resolveLiveAiIpv6BridgeUri() {
+  final raw = Platform.environment['PYRIC_LIVE_IPV6_BRIDGE_URL']?.trim() ?? '';
+  if (raw.isNotEmpty) {
+    return Uri.parse(raw);
+  }
+  return null;
+}
+
 String resolveLiveAiProjectId() {
   final raw = Platform.environment['PYRIC_LIVE_PROJECT_ID']?.trim() ?? '';
   if (raw.isNotEmpty) {
@@ -426,6 +434,12 @@ Map<String, dynamic> scriptedAiEngineWire() {
         'match': 'FLUTTER_AI_APPCHECK_STREAM_LIM',
         'respond': <String, dynamic>{
           'chunks': <String>['Limited ', 'stream ', 'verified.'],
+        },
+      },
+      <String, dynamic>{
+        'match': 'FLUTTER_AI_EMU_STREAM_CHUNKS',
+        'respond': <String, dynamic>{
+          'chunks': <String>['Emulator ', 'stream ', 'ready.'],
         },
       },
     ],
