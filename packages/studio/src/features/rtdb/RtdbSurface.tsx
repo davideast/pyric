@@ -46,8 +46,13 @@ import {
 import { useSandboxInstanceId } from '../../shell/studio-saved-states.js';
 import { useSandboxWorkerLive } from '../../shell/use-sandbox-worker-gate.js';
 import { instanceSlug } from '../../shell/instance-slug.js';
+import {
+  isDefaultRtdbInstanceName,
+  useStudioRtdbInstances,
+  type StudioRtdbInstanceEntry,
+} from '../../shell/rtdb-instances.js';
 import type { WorkerLivePlane } from '../../clients/worker-live.js';
-import { useRoutedRtdbPath } from './routed-path.js';
+import { useRoutedRtdbInstance, useRoutedRtdbPath } from './routed-path.js';
 import './rtdb.css';
 
 const LIVE_RTDB_COPY =
@@ -202,24 +207,89 @@ function RtdbPending() {
   );
 }
 
-function LiveRtdbViewer({ live }: { live: WorkerLivePlane }) {
+export function LiveRtdbViewer({ live }: { live: WorkerLivePlane }) {
   // The sandbox instance identity for the root crumb — the SAME slug the
   // session surface renders, so "which database is this" matches everywhere.
   const slug = instanceSlug(useSandboxInstanceId());
+  const defaultFallbackLabel = slug ? `${slug}-sandbox` : 'sandbox';
+  const catalog = useStudioRtdbInstances(live, defaultFallbackLabel);
+  const [rawSelectedInstance, setSelectedInstance] = useRoutedRtdbInstance();
+  const activeInstance = isDefaultRtdbInstanceName(
+    rawSelectedInstance,
+    catalog.defaultInstance,
+    catalog.projectId,
+  )
+    ? undefined
+    : rawSelectedInstance;
+
+  const displayInstances = useMemo<readonly StudioRtdbInstanceEntry[]>(() => {
+    if (
+      activeInstance === undefined ||
+      catalog.instances.some((item) => item.selector === activeInstance)
+    ) {
+      return catalog.instances;
+    }
+    return [
+      ...catalog.instances,
+      { id: activeInstance, label: activeInstance, selector: activeInstance, isDefault: false },
+    ];
+  }, [catalog.instances, activeInstance]);
+
+  const showInstanceBar = displayInstances.length > 1;
+  const rootLabel =
+    activeInstance ??
+    (showInstanceBar ? catalog.defaultInstance ?? defaultFallbackLabel : defaultFallbackLabel);
 
   // The viewer's backend: the live plane's admin RTDB ops (M3), memoized so
-  // the tree's subscription effect keys on the plane, not on each render.
+  // the tree's subscription effect keys on the plane and active instance, not
+  // on each render.
   const api = useMemo<RtdbApi>(
     () => ({
-      set: (p, value) => live.setRtdbValue(p, value),
-      remove: (p) => live.deleteRtdbValue(p),
-      subscribeValue: (p, next, error) => live.subscribeRtdbValue(p, next, error),
+      set: (p, value) => live.setRtdbValue(p, value, activeInstance),
+      remove: (p) => live.deleteRtdbValue(p, activeInstance),
+      subscribeValue: (p, next, error) =>
+        live.subscribeRtdbValue(p, next, error, activeInstance),
     }),
-    [live],
+    [live, activeInstance],
   );
 
   return (
-    <RoutedRtdbViewer api={api} instanceLabel={slug ? `${slug}-sandbox` : 'sandbox'} />
+    <div className="grid gap-3" data-pyric-ui="rtdb-sandbox">
+      {showInstanceBar ? (
+        <div
+          className="rtdb__instances"
+          data-rtdb-instance-bar=""
+          role="tablist"
+          aria-label="Sandbox RTDB instances"
+        >
+          {displayInstances.map((item) => {
+            const active = item.selector === activeInstance;
+            const className = active
+              ? 'rtdb__instance-pill rtdb__instance-pill--active'
+              : 'rtdb__instance-pill';
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-rtdb-instance={item.id}
+                className={className}
+                onClick={() => setSelectedInstance(item.selector)}
+              >
+                <span className="rtdb__instance-name">{item.label}</span>
+                {item.isDefault ? <span className="rtdb__instance-badge">default</span> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      <RoutedRtdbViewer
+        key={activeInstance === undefined ? 'default:' : `named:${activeInstance}`}
+        api={api}
+        instanceLabel={rootLabel}
+      />
+    </div>
   );
 }
 

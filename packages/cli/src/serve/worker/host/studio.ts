@@ -7,7 +7,7 @@
  * Routed here by the host dispatcher. Never imports the dispatcher.
  */
 
-import type { Sandbox, SandboxSnapshot } from 'pyric/sandbox';
+import type { SandboxSnapshot } from 'pyric/sandbox';
 import {
   getDatabaseEnv,
   isFirestoreDatabaseLockedByDefault,
@@ -15,9 +15,17 @@ import {
 } from 'pyric/firestore/internal';
 import { Path as RulesPath } from 'pyric/rules/internal';
 import { resetHostSandbox } from './rules.js';
+import { hostDatabaseInstances } from './rtdb-instance-catalog.js';
 
 import type { OpMessage } from '../protocol.js';
-import { type HostCtx, type PortLike, ok, fail, bestEffortFlush } from '../host-context.js';
+import {
+  type HostCtx,
+  type PortLike,
+  bestEffortFlush,
+  fail,
+  hostProjectId,
+  ok,
+} from '../host-context.js';
 import { restoreFirestoreSubscriptions } from './subscriptions.js';
 
 /**
@@ -73,14 +81,22 @@ function encodeSnapshotValue(value: unknown): unknown {
   return value;
 }
 
+interface EncodedHostRtdbInstances {
+  defaultInstance?: string;
+  projectId?: string;
+  named: string[];
+}
+
 interface EncodedHostSandboxSnapshot extends SandboxSnapshot {
   firestoreDeclared?: string[];
   firestoreDatabases?: Record<string, Record<string, Record<string, unknown>>>;
   firestoreDatabaseRules?: Record<string, string>;
   firestoreLocked?: string[];
+  rtdbInstances?: EncodedHostRtdbInstances;
 }
 
-function encodeSandboxSnapshot(raw: SandboxSnapshot, sandbox: Sandbox): EncodedHostSandboxSnapshot {
+function encodeSandboxSnapshot(raw: SandboxSnapshot, ctx: HostCtx): EncodedHostSandboxSnapshot {
+  const { sandbox } = ctx;
   const firestore: Record<string, Record<string, unknown>> = {};
   for (const [docPath, docData] of Object.entries(raw.firestore)) {
     firestore[docPath] = encodeSnapshotValue(docData) as Record<string, unknown>;
@@ -122,6 +138,18 @@ function encodeSandboxSnapshot(raw: SandboxSnapshot, sandbox: Sandbox): EncodedH
       out.firestoreLocked = firestoreLocked;
     }
   }
+
+  const rtdbCatalog = hostDatabaseInstances(ctx).known();
+  const projectId = hostProjectId(ctx);
+  if (rtdbCatalog.defaultInstance !== undefined || rtdbCatalog.named.length > 0) {
+    out.rtdbInstances = {
+      ...(rtdbCatalog.defaultInstance !== undefined
+        ? { defaultInstance: rtdbCatalog.defaultInstance }
+        : {}),
+      ...(projectId !== undefined && projectId.length > 0 ? { projectId } : {}),
+      named: [...rtdbCatalog.named],
+    };
+  }
   return out;
 }
 
@@ -144,7 +172,7 @@ export async function handleStudioOp(
     case 'getSnapshot': {
       // Export the current sandbox snapshot (Pyric Studio rules re-run): Studio
       // forks it locally to test edited rules / re-issue as the user on a branch.
-      ok(port, msg.id, encodeSandboxSnapshot(ctx.sandbox.snapshot(), ctx.sandbox));
+      ok(port, msg.id, encodeSandboxSnapshot(ctx.sandbox.snapshot(), ctx));
       break;
     }
 
