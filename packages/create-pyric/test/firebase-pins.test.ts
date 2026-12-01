@@ -107,6 +107,22 @@ describe('scaffold Firebase pins', () => {
     expect(functions.dependencies?.['firebase-admin']).toBe(FIREBASE_ADMIN_PIN);
   });
 
+  test('chat functions engines.node satisfies installed firebase-admin engines.node', () => {
+    const functions = readManifest('chat/functions/package.json');
+    const functionsNode = functions.engines?.node;
+    expect(functionsNode).toMatch(/^\d+$/);
+
+    const conformanceRequire = createRequire(
+      new URL('../../conformance/src/package-version.ts', import.meta.url),
+    );
+    const adminManifest = conformanceRequire('firebase-admin/package.json') as {
+      engines?: { node?: string };
+    };
+    const adminNodeRange = adminManifest.engines?.node;
+    expect(typeof adminNodeRange).toBe('string');
+    expect(Bun.semver.satisfies(`${functionsNode}.0.0`, adminNodeRange!)).toBe(true);
+  });
+
   test('the firebase pin supports the limited-use App Check tokens the chat template asks for', () => {
     // Found first, so renaming the file or the option fails here instead of skipping the check.
     expect(readTemplate(CHAT_FIREBASE_APP)).toMatch(/useLimitedUseAppCheckTokens:\s*true/);
