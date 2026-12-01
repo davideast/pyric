@@ -51,14 +51,15 @@ export function emitNullEq(
       : `(auth != null && (${other.text} != null))`;
     return makeTerm(text, 'boolean', g, { pureWhenGuarded: true });
   }
-  if (other.snapshotNode && !other.typedLeaf) {
+  if (other.snapshotNode) {
+    const snapGuards = mergeGuards(nullGuards, other.typedLeaf ? (other.preTypeGuards ?? other.guards) : other.guards);
     if (effectivePol === 'neg') {
-      return makeTerm(snapExists(other), 'boolean', g, { pureWhenGuarded: isNullableSnap(other) });
+      return makeTerm(snapExists(other), 'boolean', snapGuards, { pureWhenGuarded: isNullableSnap(other) });
     }
     if (!isNullableSnap(other)) {
       fail('Null equality on child snapshot cannot distinguish missing key from null');
     }
-    return makeTerm(snapAbsent(other), 'boolean', g, { pureWhenGuarded: true });
+    return makeTerm(snapAbsent(other), 'boolean', snapGuards, { pureWhenGuarded: true });
   }
   if (other.kind === 'stringList') fail('Unsupported RTDB equality between null and listLiteral');
   return makeTerm(

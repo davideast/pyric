@@ -3,6 +3,7 @@
 // and coordinates with `derive-project.ts` under explicit node, depth,
 // call-depth, and target expression-unit limits.
 import type { Expression } from '../grammar/FirestoreAST.js';
+import { addParenthesizedGroup, parenthesizedGroups } from '../grammar/paren-groups.js';
 import type { CheckedFunction, CheckedPolicyIR } from './check.js';
 import {
   buildDeriveExpansionPlan as buildDerivePlanWithInliner,
@@ -176,6 +177,18 @@ function makeInlineState(
   };
 }
 
+function preserveParenGroups(orig: Expression, next: Expression, cloneIfShared = false): Expression {
+  const groups = parenthesizedGroups(orig);
+  if (groups === 0 || next === orig) return next;
+  const target = cloneIfShared ? { ...next } : next;
+  if (cloneIfShared) {
+    const existing = parenthesizedGroups(next);
+    for (let i = 0; i < existing; i++) addParenthesizedGroup(target);
+  }
+  for (let i = 0; i < groups; i++) addParenthesizedGroup(target);
+  return target;
+}
+
 function inlinePureExpr(
   expr: Expression,
   env: ReadonlyMap<string, Expression>,
@@ -183,6 +196,17 @@ function inlinePureExpr(
   depth: number,
   callDepth: number,
 ): Expression {
+  const { node, shared } = inlinePureExprRaw(expr, env, state, depth, callDepth);
+  return preserveParenGroups(expr, node, shared);
+}
+
+function inlinePureExprRaw(
+  expr: Expression,
+  env: ReadonlyMap<string, Expression>,
+  state: InlineState,
+  depth: number,
+  callDepth: number,
+): { node: Expression; shared: boolean } {
   if (++state.nodes > state.maxNodes) {
     throw new ExpansionAbort(`Expanded expression exceeds ${state.maxNodes}-node inlining budget`, true);
   }
@@ -191,79 +215,103 @@ function inlinePureExpr(
   }
   switch (expr.type) {
     case 'literal':
-      return expr;
+      return { node: expr, shared: true };
     case 'identifier': {
       const bound = env.get(expr.name);
-      if (!bound) return expr;
+      if (!bound) return { node: expr, shared: true };
       state.nodes = countTreeWithin(bound, { nodes: state.nodes - 1, maxNodes: state.maxNodes, maxDepth: state.maxDepth }, depth);
-      return bound;
+      return { node: bound, shared: true };
     }
     case 'memberAccess':
-      return { ...expr, object: inlinePureExpr(expr.object, env, state, depth + 1, callDepth) };
+      return { node: { ...expr, object: inlinePureExpr(expr.object, env, state, depth + 1, callDepth) }, shared: false };
     case 'methodCall':
       return {
-        ...expr,
-        object: inlinePureExpr(expr.object, env, state, depth + 1, callDepth),
-        args: expr.args.map((a) => inlinePureExpr(a, env, state, depth + 1, callDepth)),
+        node: {
+          ...expr,
+          object: inlinePureExpr(expr.object, env, state, depth + 1, callDepth),
+          args: expr.args.map((a) => inlinePureExpr(a, env, state, depth + 1, callDepth)),
+        },
+        shared: false,
       };
     case 'bracketAccess':
       return {
-        ...expr,
-        object: inlinePureExpr(expr.object, env, state, depth + 1, callDepth),
-        index: inlinePureExpr(expr.index, env, state, depth + 1, callDepth),
+        node: {
+          ...expr,
+          object: inlinePureExpr(expr.object, env, state, depth + 1, callDepth),
+          index: inlinePureExpr(expr.index, env, state, depth + 1, callDepth),
+        },
+        shared: false,
       };
     case 'sliceAccess':
       return {
-        ...expr,
-        object: inlinePureExpr(expr.object, env, state, depth + 1, callDepth),
-        start: inlinePureExpr(expr.start, env, state, depth + 1, callDepth),
-        end: inlinePureExpr(expr.end, env, state, depth + 1, callDepth),
+        node: {
+          ...expr,
+          object: inlinePureExpr(expr.object, env, state, depth + 1, callDepth),
+          start: inlinePureExpr(expr.start, env, state, depth + 1, callDepth),
+          end: inlinePureExpr(expr.end, env, state, depth + 1, callDepth),
+        },
+        shared: false,
       };
     case 'binaryOp':
       return {
-        ...expr,
-        left: inlinePureExpr(expr.left, env, state, depth + 1, callDepth),
-        right: inlinePureExpr(expr.right, env, state, depth + 1, callDepth),
+        node: {
+          ...expr,
+          left: inlinePureExpr(expr.left, env, state, depth + 1, callDepth),
+          right: inlinePureExpr(expr.right, env, state, depth + 1, callDepth),
+        },
+        shared: false,
       };
     case 'unaryOp':
-      return { ...expr, operand: inlinePureExpr(expr.operand, env, state, depth + 1, callDepth) };
+      return { node: { ...expr, operand: inlinePureExpr(expr.operand, env, state, depth + 1, callDepth) }, shared: false };
     case 'ternary':
       return {
-        ...expr,
-        condition: inlinePureExpr(expr.condition, env, state, depth + 1, callDepth),
-        consequent: inlinePureExpr(expr.consequent, env, state, depth + 1, callDepth),
-        alternate: inlinePureExpr(expr.alternate, env, state, depth + 1, callDepth),
+        node: {
+          ...expr,
+          condition: inlinePureExpr(expr.condition, env, state, depth + 1, callDepth),
+          consequent: inlinePureExpr(expr.consequent, env, state, depth + 1, callDepth),
+          alternate: inlinePureExpr(expr.alternate, env, state, depth + 1, callDepth),
+        },
+        shared: false,
       };
     case 'inExpr':
       return {
-        ...expr,
-        element: inlinePureExpr(expr.element, env, state, depth + 1, callDepth),
-        collection: inlinePureExpr(expr.collection, env, state, depth + 1, callDepth),
+        node: {
+          ...expr,
+          element: inlinePureExpr(expr.element, env, state, depth + 1, callDepth),
+          collection: inlinePureExpr(expr.collection, env, state, depth + 1, callDepth),
+        },
+        shared: false,
       };
     case 'isExpr':
-      return { ...expr, value: inlinePureExpr(expr.value, env, state, depth + 1, callDepth) };
+      return { node: { ...expr, value: inlinePureExpr(expr.value, env, state, depth + 1, callDepth) }, shared: false };
     case 'listLiteral':
-      return { ...expr, elements: expr.elements.map((el) => inlinePureExpr(el, env, state, depth + 1, callDepth)) };
+      return { node: { ...expr, elements: expr.elements.map((el) => inlinePureExpr(el, env, state, depth + 1, callDepth)) }, shared: false };
     case 'mapLiteral':
       return {
-        ...expr,
-        // Never substitute into map keys: policy IR treats unquoted identifier keys as static property names.
-        entries: expr.entries.map((en) => ({
-          key: en.key,
-          value: inlinePureExpr(en.value, env, state, depth + 1, callDepth),
-        })),
+        node: {
+          ...expr,
+          // Never substitute into map keys: policy IR treats unquoted identifier keys as static property names.
+          entries: expr.entries.map((en) => ({
+            key: en.key,
+            value: inlinePureExpr(en.value, env, state, depth + 1, callDepth),
+          })),
+        },
+        shared: false,
       };
     case 'pathLiteral':
       return {
-        ...expr,
-        segments: expr.segments.map((seg) =>
-          typeof seg === 'string' ? seg : inlinePureExpr(seg, env, state, depth + 1, callDepth),
-        ),
+        node: {
+          ...expr,
+          segments: expr.segments.map((seg) =>
+            typeof seg === 'string' ? seg : inlinePureExpr(seg, env, state, depth + 1, callDepth),
+          ),
+        },
+        shared: false,
       };
     case 'functionCall': {
       const callee = state.inlineCalls ? state.functions.get(expr.name) : undefined;
       if (!callee) {
-        return { ...expr, args: expr.args.map((a) => inlinePureExpr(a, env, state, depth + 1, callDepth)) };
+        return { node: { ...expr, args: expr.args.map((a) => inlinePureExpr(a, env, state, depth + 1, callDepth)) }, shared: false };
       }
       if (state.active.has(expr.name)) {
         throw new ExpansionAbort('Recursive helper call cannot be inlined: ' + expr.name, false);
@@ -285,7 +333,7 @@ function inlinePureExpr(
         state.helperUnits += Math.max(0, estimateIRExprUnits(body) - beforeUnits);
         state.inlinedHelpers.add(expr.name);
         state.hasInlined = true;
-        return body;
+        return { node: body, shared: true };
       } finally {
         state.active.delete(expr.name);
       }

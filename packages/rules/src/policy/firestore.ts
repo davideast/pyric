@@ -1,7 +1,7 @@
 // Opt-in target. Bind policy reads to Firestore data, then emit an ordinary
 // Rules expression. Placement and the accuracy of each projection belong to the caller.
 import { assembleExpression, assembleFunction } from '../grammar/FirestoreAssembler.js';
-import { addParenthesizedGroup } from '../grammar/paren-groups.js';
+import { addParenthesizedGroup, parenthesizedGroups } from '../grammar/paren-groups.js';
 import { compileLimitViolations } from '../grammar/compile-limits.js';
 import { sourceSizeViolation } from '../grammar/source-compile-limits.js';
 import { RULES_BUILTIN_FUNCTIONS } from '../grammar/builtin-functions.js';
@@ -137,7 +137,11 @@ export function lowerFirestore(
   }
   const predicate = lower(expr);
   if (missing.size) problems.add('Missing binding: ' + [...missing].join(', '));
-  const source = problems.size ? undefined : assembleExpression(predicate);
+  const rawSource = problems.size ? undefined : assembleExpression(predicate);
+  // Wrap top-level `||` and `?:` so callers composing row predicates with `&&` preserve precedence.
+  const source = rawSource && (predicate.type === 'ternary' || (predicate.type === 'binaryOp' && predicate.op === '||'))
+    ? `(${rawSource})`
+    : rawSource;
   if (source) {
     // Substitution or expression assembly (e.g. nested unary minus forming `--`)
     // can violate syntax or compile limits; validate every emitted predicate.
@@ -158,11 +162,12 @@ export function emitFirestoreModule(name: string, rows: { requirement: string; p
     if (!predicate) throw new Error(requirement + ': missing Firestore predicate');
     const match = firestoreGrammar.match(predicate, 'Expr');
     if (match.failed()) throw new Error(requirement + ': ' + match.message);
-    walkExpr(firestoreSemantics(match).toAST(), expr => {
+    const ast = firestoreSemantics(match).toAST() as Expression;
+    walkExpr(ast, expr => {
       if (expr.type === 'identifier' && expr.name !== 'resource' && expr.name !== 'request')
         throw new Error(requirement + ': ' + expr.name + ' is not in scope in a zero-argument Firestore module helper');
     });
-    return rows.length === 1 ? predicate : '(' + predicate + ')';
+    return rows.length === 1 || parenthesizedGroups(ast) > 0 ? predicate : '(' + predicate + ')';
   });
   const fn = `function ${name}() {\n  return ${predicates.join('\n    && ')};\n}`;
   return moduleSource(fn, name + '()', rows.map(row => row.requirement).join(', '));

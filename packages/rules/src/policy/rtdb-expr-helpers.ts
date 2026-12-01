@@ -39,6 +39,8 @@ export interface RtdbTerm {
   /** Pure boolean guard evaluated before touching `snapshotNode`; when false, term evaluates to `fallback`. */
   readonly activeCond?: string;
   readonly typedLeaf?: boolean;
+  /** Snapshot path/key-safety guards prior to attaching a scalar `.isNumber()/.isString()/.isBoolean()` leaf guard. */
+  readonly preTypeGuards?: readonly string[];
   readonly pureWhenGuarded?: boolean;
   readonly numVal?: number;
   readonly stringList?: readonly string[];

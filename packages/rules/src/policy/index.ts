@@ -533,6 +533,10 @@ export {
   type RtdbBinding, type RtdbBindings, type RtdbSnapshotBinding, type LowerRtdbOptions, type LowerRtdbResult,
 } from './rtdb.js';
 export {
+  compileProjections, lowerFirestore, emitFirestoreModule, emitPureFunctionModule,
+  type FirestoreBindings,
+} from './firestore.js';
+export {
   compileStorageProjections, lowerStorage, emitStorageModule, composeStorage,
   type StorageBindings, type StoragePlacement, type StorageTemplate, type StorageLoweringResult,
 } from './storage.js';

@@ -3,7 +3,7 @@
 // Storage Rules v2 expressions, and verifies syntax, compile limits, and RE2
 // regex validity via @pyric/rules's Storage parser.
 import { assembleExpression, assembleRules } from '../grammar/FirestoreAssembler.js';
-import { addParenthesizedGroup } from '../grammar/paren-groups.js';
+import { addParenthesizedGroup, parenthesizedGroups } from '../grammar/paren-groups.js';
 import { RULES_BUILTIN_FUNCTIONS } from '../grammar/builtin-functions.js';
 import { exprContains, walkExpr } from '../grammar/function-scopes.js';
 import { firestoreGrammar, firestoreSemantics, parseExpression, parseToASTOrError } from '../grammar/FirestoreParser.js';
@@ -138,10 +138,18 @@ export function compileStorageProjections(bindings: StorageBindings): Map<string
   return result;
 }
 
+function isStoredStorageResource(expr: Expression): boolean {
+  return field(expr) === 'resource';
+}
+
+function isIncomingStorageResource(expr: Expression): boolean {
+  return field(expr) === 'request.resource';
+}
+
 function storageOrigin(expr: Expression): string {
   if (expr.type === 'literal') return 'constant';
   if (expr.type === 'methodCall' && expr.object.type === 'identifier' && expr.object.name === 'firestore') {
-    return 'before';
+    return 'firestore';
   }
   const name = field(expr);
   if (name === 'resource' || name?.startsWith('resource.')) return 'before';
@@ -240,7 +248,8 @@ export function lowerStorage(
           problems.add(name + ' requires ' + expected + ', bound to ' + actual);
         }
         if (projectedField && expected === 'input') {
-          if (actual !== 'constant' && actual !== 'auth' && actual !== 'context' && actual !== 'before') {
+          const trustedFirestore = actual === 'firestore' && !exprContains(value, isIncomingStorageResource);
+          if (actual !== 'constant' && actual !== 'auth' && actual !== 'context' && actual !== 'before' && !trustedFirestore) {
             problems.add(name + ' requires a trusted Storage input, auth value, or constant');
           }
         }
@@ -356,7 +365,11 @@ export function lowerStorage(
 
   const predicate = lower(expr, true);
   if (missing.size) problems.add('Missing binding: ' + [...missing].join(', '));
-  const source = problems.size ? undefined : assembleExpression(predicate);
+  const rawSource = problems.size ? undefined : assembleExpression(predicate);
+  // Wrap top-level `||` and `?:` so callers composing row predicates with `&&` preserve precedence.
+  const source = rawSource && (predicate.type === 'ternary' || (predicate.type === 'binaryOp' && predicate.op === '||'))
+    ? `(${rawSource})`
+    : rawSource;
   if (source) {
     const wrapped = [
       "rules_version = '2';",
@@ -396,12 +409,13 @@ export function emitStorageModule(name: string, rows: readonly { requirement: st
     if (!predicate) throw new Error(requirement + ': missing Storage predicate');
     const match = firestoreGrammar.match(predicate, 'Expr');
     if (match.failed()) throw new Error(requirement + ': ' + match.message);
-    walkExpr(firestoreSemantics(match).toAST(), (expr) => {
+    const ast = firestoreSemantics(match).toAST() as Expression;
+    walkExpr(ast, (expr) => {
       if (expr.type === 'identifier' && expr.name !== 'resource' && expr.name !== 'request' && expr.name !== 'firestore') {
         throw new Error(requirement + ': ' + expr.name + ' is not in scope in a zero-argument Storage module helper');
       }
     });
-    return rows.length === 1 ? predicate : '(' + predicate + ')';
+    return rows.length === 1 || parenthesizedGroups(ast) > 0 ? predicate : '(' + predicate + ')';
   });
   const fn = `function ${name}() {\n  return ${predicates.join('\n    && ')};\n}`;
   const source = `rules_version = '2+modules';\n\nexport ${fn}\n`;
@@ -517,9 +531,15 @@ export function composeStorage<R extends { requirement: string; reason: string; 
         diagnostics.push(...residual.map((row) => key + ' ' + row.requirement + ': ' + (row.completeReason ?? row.reason)));
         continue;
       }
+      const predicates = requirements.map((row) => {
+        const match = firestoreGrammar.match(row.predicate!, 'Expr');
+        if (match.failed()) throw new Error(match.message);
+        return firestoreSemantics(match).toAST() as Expression;
+      });
       if (NO_REQUEST_RESOURCE_OPS.has(operation)) {
         const usesIncoming = requirements.some((row) =>
-          Object.values(row.origins ?? {}).includes('after'));
+          Object.values(row.origins ?? {}).includes('after'))
+          || predicates.some((pred) => exprContains(pred, isIncomingStorageResource));
         if (usesIncoming) {
           diagnostics.push(key + ': request.resource is unset on Storage ' + operation + ' requests');
           continue;
@@ -527,17 +547,13 @@ export function composeStorage<R extends { requirement: string; reason: string; 
       }
       if (NO_STORED_RESOURCE_OPS.has(operation)) {
         const usesStored = requirements.some((row) =>
-          Object.values(row.origins ?? {}).includes('before'));
+          Object.values(row.origins ?? {}).includes('before'))
+          || predicates.some((pred) => exprContains(pred, isStoredStorageResource));
         if (usesStored) {
           diagnostics.push(key + ': resource is unset on Storage ' + operation + ' requests');
           continue;
         }
       }
-      const predicates = requirements.map((row) => {
-        const match = firestoreGrammar.match(row.predicate!, 'Expr');
-        if (match.failed()) throw new Error(match.message);
-        return firestoreSemantics(match).toAST() as Expression;
-      });
       const condition = predicates.reduce((left, right) => ({ type: 'binaryOp', op: '&&', left, right }));
       allow.condition = replaceConjunct(allow.condition, template.slot, condition);
       report.push({ path, operation, requirements });
