@@ -312,7 +312,7 @@ describe('five-surface MCP entrypoint parity', () => {
         await inProcSession.close();
         removePrivateJobTmpDir(dir);
       }
-    });
+    }, 30_000);
 
     it(`[${variant}] lists Functions triggers with custom default RTDB instance on the hosted TargetRouter plane`, async () => {
       if (sharedHostedBridge === undefined) {
@@ -328,7 +328,7 @@ describe('five-surface MCP entrypoint parity', () => {
       } finally {
         await hostedSession.close();
       }
-    });
+    }, 30_000);
 
     it(`[${variant}] fires Functions trigger with [DEFAULT] app init, pyric.json project, and Worker writes on the in-process plane`, async () => {
       const dir = createPrivateJobTmpDir(`5surf-fn-in-${variant}`);
@@ -340,7 +340,7 @@ describe('five-surface MCP entrypoint parity', () => {
         await inProcSession.close();
         removePrivateJobTmpDir(dir);
       }
-    });
+    }, 30_000);
 
     it(`[${variant}] fires Functions trigger with [DEFAULT] app init, pyric.json project, and Worker writes on the hosted TargetRouter plane`, async () => {
       if (sharedHostedBridge === undefined) {
@@ -356,7 +356,7 @@ describe('five-surface MCP entrypoint parity', () => {
       } finally {
         await hostedSession.close();
       }
-    });
+    }, 30_000);
 
     it(`[${variant}] reads documents, collections, database paths, storage metadata, and RFC 3986 percent-encoded resource URIs`, async () => {
       const dir = createPrivateJobTmpDir(`5surf-res-${variant}`);

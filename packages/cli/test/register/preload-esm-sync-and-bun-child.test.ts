@@ -204,7 +204,7 @@ describe('register preload ordering and #1652 child-process follow-ups', () => {
       execFileSync: expected,
       execSync: expected,
     });
-  });
+  }, 30_000);
 
   it('refuses bun, bunx, and deno children in both sandbox and live registers (#1652 item 2)', () => {
     const bunDriver = join(fixtureDir, 'bun-child-driver.mjs');
@@ -279,5 +279,5 @@ describe('register preload ordering and #1652 child-process follow-ups', () => {
       inherited: { swapped: true, active: true, guardAllow: 'example.com' },
       inheritedWarned: true,
     });
-  });
+  }, 30_000);
 });

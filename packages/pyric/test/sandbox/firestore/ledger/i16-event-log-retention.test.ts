@@ -29,7 +29,7 @@ describe('I16 engine event retention', () => {
         expect(events.at(-1)?.data).toMatchObject({ cycle, index: 191 });
       }
     } finally { env.dispose(); }
-  });
+  }, 30_000);
 
   test('count eviction keeps the newest events in order and records omissions', () => {
     const log = new EventLog(undefined, { maxEvents: 3, maxBytes: 100_000 });

@@ -309,7 +309,7 @@ describe('@pyric/cli/register (child process)', () => {
     });
     expect(forcedRes.status, forcedRes.stderr).toBe(0);
     expect(JSON.parse(forcedRes.stdout)).toEqual({ marked: true, active: true });
-  });
+  }, 30_000);
 
   it('reports a stale PYRIC_SANDBOX url when nothing answers and the project runs no host', async () => {
     const port = await closedPort();

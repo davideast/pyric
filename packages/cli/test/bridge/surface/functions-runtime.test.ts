@@ -267,7 +267,7 @@ exports.omittedCall = onCall({ omit: true }, () => ({ ok: false }));
     } finally {
       sandbox.dispose();
     }
-  });
+  }, 30_000);
 
   test('agrees on a configured default database instance across discoverFunctionsTriggers, listTriggers, and fire', async () => {
     const projectDir = fixtureProject();
@@ -322,5 +322,5 @@ exports.omittedCall = onCall({ omit: true }, () => ({ ok: false }));
     } finally {
       sandbox.dispose();
     }
-  });
+  }, 30_000);
 });

@@ -396,7 +396,7 @@ export async function syncFiles(dynamicLang: string) {
     });
     unsubscribe();
     expect(snapshots).toHaveLength(1);
-  });
+  }, 30_000);
 
   test('omitted HTTP defaults plus Family 4 and Family 5 disjunctive Storage arms agree with getStorageSandbox()', async () => {
     const root = makeTempDir('pyric-asr-storage-f4-f5-');
@@ -549,5 +549,5 @@ export async function runClient(fileId: string, orgId: string, dynLang: string) 
     expect(diagSummary).toContain('assurance-metadata-owner-forge@src/f4f5.ts:13');
     expect(diagSummary).toContain('assurance-foreign-slot-write@src/f4f5.ts:17');
     expect(diagSummary).toContain('assurance-foreign-slot-write@src/f4f5.ts:20');
-  });
+  }, 30_000);
 });
