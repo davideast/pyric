@@ -304,6 +304,7 @@ export function createSiteTreeHandler(
     const isStudioHtml = studioRequest && contentType.includes('text/html');
     const canBootstrap =
       isStudioHtml &&
+      !isRemoteRequest &&
       canBootstrapHtmlSession(req, effectiveBoundHost, appPorts?.forRequest(req));
     if (requiresToken && !authenticated && !canBootstrap) {
       res.writeHead(401, { 'content-type': 'text/plain' }).end('Unauthorized: invalid session capability token');

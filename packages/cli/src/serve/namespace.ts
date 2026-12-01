@@ -280,7 +280,11 @@ export function createPyricNamespace(opts: NamespaceOptions): PyricNamespaceHand
     }
     const isStateRequest = state !== undefined && url.pathname === '/__pyric/state';
     if (isStateRequest) {
-      if (!guardRoute(req, res, url, 'namespace')) return true;
+      const decision = evaluateNamespaceSurface(req, guardOpts, 'namespace', url);
+      if (!decision.ok) {
+        writeGuardRejection(res, decision, { nextPath: `${url.pathname}${url.search}` });
+        return true;
+      }
       const isRead = req.method === 'GET';
       const conflictsWithHost = hostOwnsState && !isRead;
       if (conflictsWithHost) {
@@ -294,7 +298,7 @@ export function createPyricNamespace(opts: NamespaceOptions): PyricNamespaceHand
         return true;
       }
       return handleState(state, stateWriterLock, req, res, url, {
-        isRemoteRequest: isRemoteClientRequest(req),
+        isRemoteRequest: decision.isRemoteRequest,
       }).then(() => true);
     }
     const rateCaptures = opts.rateCaptures;

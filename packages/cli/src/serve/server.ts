@@ -40,6 +40,7 @@ import {
 import { isRemoteClientRequest } from './project-key.js';
 import {
   isAuthenticatedRemoteHtmlRequest,
+  isForwardedRemoteHostRequest,
   resolveHtmlCookieScheme,
 } from './remote-access-config.js';
 import {
@@ -421,7 +422,12 @@ async function handleRequest(
 
   if (type.startsWith('text/html')) {
     const boundHost = opts.host ?? 'localhost';
-    const canBootstrap = canBootstrapHtmlSession(req, boundHost);
+    const forwardedRemote = isForwardedRemoteHostRequest(req, {
+      boundHost,
+      allowedHosts: serverAllowedHosts,
+      remoteAccess: opts.remoteAccess,
+    });
+    const canBootstrap = !forwardedRemote && canBootstrapHtmlSession(req, boundHost);
     const authenticatedRemote =
       !canBootstrap &&
       isAuthenticatedRemoteHtmlRequest(req, {
@@ -437,7 +443,7 @@ async function handleRequest(
     }
     if (opts.transformHtml) {
       const { readFile } = await import('node:fs/promises');
-      const remoteClient = isRemoteClientRequest(req);
+      const remoteClient = forwardedRemote || isRemoteClientRequest(req);
       const html = opts.transformHtml(await readFile(file, 'utf8'), {
         localPeer: hasLocalOrAuthedSession,
         remoteClient,

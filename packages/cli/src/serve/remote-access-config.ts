@@ -10,9 +10,9 @@ import {
   parseTrustProxySetting,
   type RemoteAccessOptions,
 } from './guard-policy.js';
+import { resolveRequestHostContext } from './forwarded-proxy.js';
 import {
   getHeader,
-  isAllowedHost,
   isAllowedSessionToken,
 } from './loopback-guard.js';
 import { parseAllowedHostsStrict } from './host-pattern.js';
@@ -162,6 +162,33 @@ export function resolveRemoteAccessConfig(
 }
 
 /**
+ * True when `remoteAccess` is configured and resolving `Host` + trusted
+ * `X-Forwarded-Host` classifies the request as remote (or rejects a disallowed
+ * host, failing closed so HTML never bootstraps a local session or leaks the
+ * raw workspace `projectKey`).
+ */
+export function isForwardedRemoteHostRequest(
+  req: IncomingMessage,
+  opts: {
+    boundHost: string;
+    allowedHosts: readonly string[];
+    remoteAccess?: RemoteAccessOptions;
+  },
+): boolean {
+  if (opts.remoteAccess === undefined) return false;
+  const allowPeers = parseAllowPeersSetting(opts.remoteAccess.allowPeers);
+  const trustProxy = parseTrustProxySetting(opts.remoteAccess.trustProxy);
+  const hostCtx = resolveRequestHostContext(req, {
+    boundHost: opts.boundHost,
+    allowedHosts: opts.allowedHosts,
+    allowPeers,
+    trustProxy,
+    remoteAccessEnabled: true,
+  });
+  return !hostCtx.ok || hostCtx.isRemoteHost;
+}
+
+/**
  * True when an incoming HTML document request from a non-loopback peer or
  * allowed remote host already carries a valid per-boot session capability
  * token and passes peer, host, and fetch-site checks. Never true without a
@@ -180,7 +207,15 @@ export function isAuthenticatedRemoteHtmlRequest(
   if (opts.sessionToken === undefined || opts.sessionToken.length === 0) return false;
   const allowPeers = parseAllowPeersSetting(opts.remoteAccess.allowPeers);
   if (!isAdmittedPeer(req, { allowPeers })) return false;
-  if (!isAllowedHost(req.headers.host, opts.boundHost, opts.allowedHosts)) return false;
+  const trustProxy = parseTrustProxySetting(opts.remoteAccess.trustProxy);
+  const hostCtx = resolveRequestHostContext(req, {
+    boundHost: opts.boundHost,
+    allowedHosts: opts.allowedHosts,
+    allowPeers,
+    trustProxy,
+    remoteAccessEnabled: true,
+  });
+  if (!hostCtx.ok) return false;
   const secFetchSite = getHeader(req, 'sec-fetch-site')?.trim().toLowerCase();
   const secFetchMode = getHeader(req, 'sec-fetch-mode')?.trim().toLowerCase();
   if (
