@@ -99,6 +99,13 @@ interface RawCoalescedWrite {
 const hubsByCtx = new WeakMap<HostCtx, WriteStreamHub>();
 
 function eventDatabaseOf(event: WriteSandboxEvent): string {
+  const direct = event as { readonly database?: unknown; readonly databaseId?: unknown };
+  if (typeof direct.database === 'string' && direct.database.length > 0) {
+    return direct.database;
+  }
+  if (typeof direct.databaseId === 'string' && direct.databaseId.length > 0) {
+    return direct.databaseId;
+  }
   const detail = event.detail as
     | { readonly databaseId?: unknown; readonly database?: unknown }
     | undefined;
