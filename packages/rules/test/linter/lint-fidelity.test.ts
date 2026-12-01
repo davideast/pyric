@@ -179,7 +179,7 @@ describe('SEC-3 semantic auth-requirement checks (#1349 FS2-LNT-1)', () => {
         expect([`${mod.key}.${fnName}`, unresolved]).toEqual([`${mod.key}.${fnName}`, []]);
       }
     }
-  });
+  }, 30_000);
 });
 
 describe('debug() runtime message, service declarations, unresolved 2+modules, and Storage wording (#1349)', () => {

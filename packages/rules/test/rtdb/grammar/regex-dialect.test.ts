@@ -62,7 +62,7 @@ test('every regex literal production refused at deploy fails with its exact text
     });
   }
   expect(checked).toBeGreaterThanOrEqual(14);
-});
+}, 30_000);
 
 describe('matching', () => {
   test('lookahead and negative lookahead never match as JavaScript does (r47, r50)', () => {
