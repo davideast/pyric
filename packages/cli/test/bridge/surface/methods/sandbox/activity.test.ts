@@ -67,6 +67,7 @@ const EXHAUSTIVE_EVENT_SERVICES: Record<EventService, true> = {
   ai: true,
   functions: true,
   crashlytics: true,
+  app_check: true,
 };
 
 const surface = renderSurface('sdk-service');

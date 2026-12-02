@@ -365,7 +365,9 @@ export {
 export {
   appCheckProjectNumber,
   checkAppCheckToken,
+  clearConsumedAppCheckTokens,
   consumeAppCheckToken,
+  listConsumedAppCheckTokens,
   MAX_CONSUMED_TOKEN_ID_LENGTH,
   mintAppCheckToken,
   signAppCheckToken,
@@ -376,6 +378,19 @@ export {
   type ConsumedAppCheckSnapshot,
   type MintedAppCheckToken,
 } from './app-check-token.js';
+export {
+  MAX_APP_CHECK_TOKEN_RECORDS,
+  clearAppCheckTokenRecords,
+  emitAppCheckEvent,
+  extractAppCheckTokenClaimsMeta,
+  isRawJwtLike,
+  listAppCheckTokenRecords,
+  recordAppCheckTokenMint,
+  type AppCheckTokenIssuer,
+  type AppCheckTokenRecord,
+  type DecodedAppCheckTokenMeta,
+  type ListAppCheckTokenOptions,
+} from './app-check-observability.js';
 // The JWT codec and sandbox signer every sandbox token kind shares.
 export {
   base64url,

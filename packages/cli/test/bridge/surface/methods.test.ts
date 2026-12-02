@@ -51,6 +51,7 @@ describe('the loaded record set', () => {
       'messaging',
       'functions',
       'crashlytics',
+      'app_check',
       'rules',
       'sandbox',
       'assurance',

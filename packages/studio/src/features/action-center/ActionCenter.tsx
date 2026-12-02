@@ -39,6 +39,8 @@ function serviceColor(service: DigestItem['service']): string {
       return 'text-info';
     case 'crashlytics':
       return 'text-warning';
+    case 'app_check':
+      return 'text-info';
   }
 }
 

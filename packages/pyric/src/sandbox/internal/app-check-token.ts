@@ -16,6 +16,11 @@
  */
 import type { Sandbox } from '../types/service.js';
 import {
+  clearAppCheckTokenRecords,
+  emitAppCheckEvent,
+  isRawJwtLike,
+} from './app-check-observability.js';
+import {
   base64url,
   checkSandboxJwt,
   SANDBOX_JWT_KID,
@@ -141,6 +146,8 @@ export function isConsumedAppCheckSnapshot(value: unknown): value is ConsumedApp
 
 interface ConsumedAppCheckStore {
   consume(tokenId: string): { alreadyConsumed: boolean };
+  list(): string[];
+  clear(tokenId?: string): { clearedCount: number };
 }
 
 const CONSUMED_BY_SANDBOX = Symbol.for('pyric.sandbox.appCheck.consumedBySandbox');
@@ -192,6 +199,7 @@ function createConsumedStore(sandbox: Sandbox): ConsumedAppCheckStore {
       reset: (): void => {
         const hadTokens = tokens.size > 0;
         tokens.clear();
+        clearAppCheckTokenRecords(sandbox);
         if (hadTokens) {
           notify();
         }
@@ -214,7 +222,43 @@ function createConsumedStore(sandbox: Sandbox): ConsumedAppCheckStore {
       }
       return { alreadyConsumed };
     },
+    list(): string[] {
+      return [...tokens];
+    },
+    clear(tokenId?: string): { clearedCount: number } {
+      if (tokenId !== undefined) {
+        const deleted = tokens.delete(tokenId);
+        if (deleted) notify();
+        return { clearedCount: deleted ? 1 : 0 };
+      }
+      const clearedCount = tokens.size;
+      if (clearedCount > 0) {
+        tokens.clear();
+        notify();
+      }
+      return { clearedCount };
+    },
   };
+}
+
+function existingConsumedStore(sandbox: Sandbox): ConsumedAppCheckStore | undefined {
+  const globalStores = globalThis as GlobalConsumedStores;
+  return globalStores[CONSUMED_BY_SANDBOX]?.get(sandbox as object);
+}
+
+function getOrCreateConsumedStore(sandbox: Sandbox): ConsumedAppCheckStore {
+  const globalStores = globalThis as GlobalConsumedStores;
+  if (globalStores[CONSUMED_BY_SANDBOX] === undefined) {
+    globalStores[CONSUMED_BY_SANDBOX] = new WeakMap();
+  }
+  const bySandbox = globalStores[CONSUMED_BY_SANDBOX];
+  const key = sandbox as object;
+  let store = bySandbox.get(key);
+  if (store === undefined) {
+    store = createConsumedStore(sandbox);
+    bySandbox.set(key, store);
+  }
+  return store;
 }
 
 /**
@@ -228,16 +272,47 @@ export function consumeAppCheckToken(sandbox: Sandbox, tokenId: string): { alrea
       `App Check tokenId must be a non-empty string of at most ${MAX_CONSUMED_TOKEN_ID_LENGTH} characters.`,
     );
   }
-  const globalStores = globalThis as GlobalConsumedStores;
-  if (globalStores[CONSUMED_BY_SANDBOX] === undefined) {
-    globalStores[CONSUMED_BY_SANDBOX] = new WeakMap();
+  const outcome = getOrCreateConsumedStore(sandbox).consume(tokenId);
+  const safeTarget = isRawJwtLike(tokenId) ? undefined : tokenId;
+  emitAppCheckEvent(
+    sandbox,
+    outcome.alreadyConsumed ? 'token_replay_rejected' : 'token_consumed',
+    safeTarget,
+    { alreadyConsumed: outcome.alreadyConsumed },
+  );
+  return outcome;
+}
+
+/** Read-only snapshot of consumed limited-use App Check token identifiers on `sandbox`. */
+export function listConsumedAppCheckTokens(sandbox: Sandbox): string[] {
+  const store = existingConsumedStore(sandbox);
+  return store === undefined ? [] : store.list();
+}
+
+/**
+ * Clear one consumed token identifier (`tokenId`) or all consumed token
+ * identifiers (`tokenId === undefined`), notifying persistence subscribers and
+ * emitting `consumed_tokens_cleared` when entries were removed.
+ */
+export function clearConsumedAppCheckTokens(
+  sandbox: Sandbox,
+  tokenId?: string,
+): { clearedCount: number } {
+  if (tokenId !== undefined && !isValidConsumedTokenId(tokenId)) {
+    throw new RangeError(
+      `App Check tokenId must be a non-empty string of at most ${MAX_CONSUMED_TOKEN_ID_LENGTH} characters.`,
+    );
   }
-  const bySandbox = globalStores[CONSUMED_BY_SANDBOX];
-  const key = sandbox as object;
-  let store = bySandbox.get(key);
-  if (store === undefined) {
-    store = createConsumedStore(sandbox);
-    bySandbox.set(key, store);
+  const store = existingConsumedStore(sandbox);
+  if (store === undefined) return { clearedCount: 0 };
+  const result = store.clear(tokenId);
+  if (result.clearedCount > 0) {
+    const safeTarget =
+      tokenId !== undefined && !isRawJwtLike(tokenId) ? tokenId : undefined;
+    emitAppCheckEvent(sandbox, 'consumed_tokens_cleared', safeTarget, {
+      clearedCount: result.clearedCount,
+      scope: tokenId !== undefined ? 'single' : 'all',
+    });
   }
-  return store.consume(tokenId);
+  return result;
 }

@@ -1,7 +1,10 @@
 import {
   consumeAppCheckToken,
+  emitAppCheckEvent,
+  extractAppCheckTokenClaimsMeta,
   getClock,
   mintAppCheckToken,
+  recordAppCheckTokenMint,
   type MintedAppCheckToken,
 } from 'pyric/sandbox/internal';
 import {
@@ -90,11 +93,31 @@ export async function handleAppCheckOp(
     const nowMillis = getClock(ctx.sandbox).now();
 
     if (appCheckMsg.method === 'appCheck.getLimitedUseToken') {
+      const jti = randomUuid();
       const minted = await mintAppCheckToken(
-        { appId, projectId, jti: randomUuid() },
+        { appId, projectId, jti },
         LIMITED_USE_TTL_SECONDS,
         nowMillis,
       );
+      const iat = Math.floor(nowMillis / 1000);
+      const exp = Math.floor(minted.expireTimeMillis / 1000);
+      recordAppCheckTokenMint(ctx.sandbox, {
+        appId,
+        projectId,
+        jti,
+        limitedUse: true,
+        iat,
+        exp,
+        issuedBy: 'worker',
+      });
+      emitAppCheckEvent(ctx.sandbox, 'limited_use_token_minted', appId, {
+        projectId,
+        jti,
+        limitedUse: true,
+        iat,
+        exp,
+        issuedBy: 'worker',
+      });
       ok(port, appCheckMsg.id, {
         token: minted.token,
         expireTimeMillis: minted.expireTimeMillis,
@@ -117,6 +140,27 @@ export async function handleAppCheckOp(
     }
 
     const minted = await mintAppCheckToken({ appId, projectId }, APP_CHECK_TTL_SECONDS, nowMillis);
+    const decoded = extractAppCheckTokenClaimsMeta(minted.token);
+    const jti = decoded.jti ?? 'unknown';
+    const iat = decoded.iat ?? Math.floor(nowMillis / 1000);
+    const exp = decoded.exp ?? Math.floor(minted.expireTimeMillis / 1000);
+    recordAppCheckTokenMint(ctx.sandbox, {
+      appId,
+      projectId,
+      jti,
+      limitedUse: false,
+      iat,
+      exp,
+      issuedBy: 'worker',
+    });
+    emitAppCheckEvent(ctx.sandbox, 'token_minted', appId, {
+      projectId,
+      jti,
+      limitedUse: false,
+      iat,
+      exp,
+      issuedBy: 'worker',
+    });
     cache.set(cacheKey, minted);
     ok(port, appCheckMsg.id, {
       token: minted.token,

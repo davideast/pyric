@@ -5,8 +5,11 @@ import { isRemoteSandbox } from 'pyric/sandbox';
 import {
   checkAppCheckToken,
   consumeAppCheckToken,
+  emitAppCheckEvent,
+  extractAppCheckTokenClaimsMeta,
   getClock,
   mintAppCheckToken,
+  recordAppCheckTokenMint,
   type AppCheckIdentity,
   type AppCheckTokenClaims,
 } from 'pyric/sandbox/internal';
@@ -126,6 +129,26 @@ export class AppCheck {
     }
     const nowMillis = await this.#sandboxNowMillis();
     const minted = await mintAppCheckToken(identity, Math.round(requestedTtlMillis / 1000), nowMillis);
+    const limitedUse = options?.limitedUse === true;
+    const decoded = extractAppCheckTokenClaimsMeta(minted.token);
+    const jti = decoded.jti ?? identity.jti ?? 'unknown';
+    const iat = decoded.iat ?? Math.floor(nowMillis / 1000);
+    const exp = decoded.exp ?? Math.floor(minted.expireTimeMillis / 1000);
+    recordAppCheckTokenMint(this.#app.sandbox, {
+      appId,
+      projectId,
+      jti,
+      limitedUse,
+      iat,
+      exp,
+      issuedBy: 'admin',
+    });
+    emitAppCheckEvent(
+      this.#app.sandbox,
+      limitedUse ? 'limited_use_token_minted' : 'token_minted',
+      appId,
+      { projectId, jti, limitedUse, iat, exp, issuedBy: 'admin' },
+    );
     return { token: minted.token, ttlMillis: Math.floor(requestedTtlMillis) };
   }
 
@@ -145,27 +168,53 @@ export class AppCheck {
     appCheckToken: string,
     options: VerifyAppCheckTokenOptions | undefined,
   ): Promise<VerifyAppCheckTokenResponse> {
-    const projectId = this.#projectId();
-    const check = await checkAppCheckToken(appCheckToken);
-    if (!check.ok && check.reason === 'malformed') {
-      throw new FirebaseAppCheckError('invalid-argument', MESSAGES.decode);
+    let projectId: string | undefined;
+    const decodedHint = extractAppCheckTokenClaimsMeta(appCheckToken);
+    try {
+      projectId = this.#projectId();
+      const check = await checkAppCheckToken(appCheckToken);
+      if (!check.ok && check.reason === 'malformed') {
+        throw new FirebaseAppCheckError('invalid-argument', MESSAGES.decode);
+      }
+      verifyContent(check.header, check.claims, projectId);
+      const isFirebaseToken = !check.ok && check.reason === 'kid';
+      if (isFirebaseToken) {
+        const verified = await verifyFirebaseToken(appCheckToken, projectId);
+        emitAppCheckEvent(this.#app.sandbox, 'token_verified', verified.appId, {
+          projectId,
+          ...(typeof verified.token.jti === 'string' ? { jti: verified.token.jti } : {}),
+          consume: options?.consume === true,
+        });
+        return this.#recordConsume(verified, appCheckToken, options);
+      }
+      if (!check.ok) throw new FirebaseAppCheckError('invalid-argument', MESSAGES.signature);
+      const nowMillis = await this.#sandboxNowMillis();
+      verifyNotBefore(check.claims.nbf, nowMillis);
+      verifyExpiry(check.claims.exp, nowMillis);
+      const claims = check.claims as AppCheckTokenClaims;
+      const result: VerifyAppCheckTokenResponse = {
+        appId: claims.sub,
+        token: { ...claims, app_id: claims.sub },
+      };
+      emitAppCheckEvent(this.#app.sandbox, 'token_verified', result.appId, {
+        projectId,
+        ...(typeof claims.jti === 'string' ? { jti: claims.jti } : {}),
+        consume: options?.consume === true,
+      });
+      return this.#recordConsume(result, appCheckToken, options);
+    } catch (error) {
+      const code =
+        error instanceof FirebaseAppCheckError
+          ? error.code
+          : error instanceof Error
+            ? error.name
+            : 'unknown-error';
+      emitAppCheckEvent(this.#app.sandbox, 'token_rejected', decodedHint.sub, {
+        ...(projectId !== undefined ? { projectId } : {}),
+        reason: code,
+      });
+      throw error;
     }
-    verifyContent(check.header, check.claims, projectId);
-    const isFirebaseToken = !check.ok && check.reason === 'kid';
-    if (isFirebaseToken) {
-      const verified = await verifyFirebaseToken(appCheckToken, projectId);
-      return this.#recordConsume(verified, appCheckToken, options);
-    }
-    if (!check.ok) throw new FirebaseAppCheckError('invalid-argument', MESSAGES.signature);
-    const nowMillis = await this.#sandboxNowMillis();
-    verifyNotBefore(check.claims.nbf, nowMillis);
-    verifyExpiry(check.claims.exp, nowMillis);
-    const claims = check.claims as AppCheckTokenClaims;
-    const result: VerifyAppCheckTokenResponse = {
-      appId: claims.sub,
-      token: { ...claims, app_id: claims.sub },
-    };
-    return this.#recordConsume(result, appCheckToken, options);
   }
 
   async #recordConsume(

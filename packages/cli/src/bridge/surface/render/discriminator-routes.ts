@@ -17,7 +17,7 @@ import {
   STORAGE_ROUTES,
 } from './discriminator-data-routes.js';
 import { SANDBOX_STATE_ROUTES } from './discriminator-sandbox-state-routes.js';
-import { CRASHLYTICS_ROUTES } from './discriminator-telemetry-routes.js';
+import { APP_CHECK_ROUTES, CRASHLYTICS_ROUTES } from './discriminator-telemetry-routes.js';
 import type { Args, DiscriminatorRoute, DiscriminatorTool } from './discriminator-route-shapes.js';
 import {
   assign,
@@ -36,6 +36,7 @@ import {
   inspectFirestoreStructureSchema,
   judgeAuthorizationRiskSchema,
   manageAiLogicSchema,
+  manageAppCheckSchema,
   manageAppSessionSchema,
   manageAuthUsersSchema,
   manageCrashlyticsSchema,
@@ -150,6 +151,12 @@ export const DISCRIMINATOR_TOOLS: readonly DiscriminatorTool[] = [
     description:
       'List apps with local Crashlytics telemetry, inspect recorded reports, unsent queues, breadcrumbs, attributes, and logs, or clear per-app buffers (256-entry caps, zero egress).',
     parameters: manageCrashlyticsSchema,
+  },
+  {
+    name: 'manage_app_check',
+    description:
+      'Inspect metadata-only local App Check token counts, minted records (256-entry cap, no raw JWTs), and consumed limited-use token IDs, or clear consumed IDs.',
+    parameters: manageAppCheckSchema,
   },
 ];
 
@@ -512,4 +519,5 @@ export const DISCRIMINATOR_ROUTES: readonly DiscriminatorRoute[] = [
   ...FUNCTIONS_ROUTES,
   ...AI_LOGIC_ROUTES,
   ...CRASHLYTICS_ROUTES,
+  ...APP_CHECK_ROUTES,
 ];

@@ -71,7 +71,7 @@ export type DigestActor =
 export interface DigestItem {
   /** Stable grouping id: `service|bucket|verb|actor`. Good as a React key. */
   id: string;
-  service: 'firestore' | 'auth' | 'storage' | 'rtdb' | 'messaging' | 'crashlytics';
+  service: 'firestore' | 'auth' | 'storage' | 'rtdb' | 'messaging' | 'crashlytics' | 'app_check';
   verb: DigestVerb;
   /**
    * The human-facing target the activity touched: a Firestore collection
@@ -186,6 +186,17 @@ function serviceVerb(service: string, op: string): DigestVerb {
         return 'updated';
     }
   }
+  if (service === 'app_check') {
+    switch (op) {
+      case 'token_minted':
+      case 'limited_use_token_minted':
+        return 'added';
+      case 'consumed_tokens_cleared':
+        return 'cleared';
+      default:
+        return 'updated';
+    }
+  }
   // rtdb
   switch (op) {
     case 'set':
@@ -221,7 +232,7 @@ function bucketFor(service: string, path: string | undefined): string {
     const idx = path.lastIndexOf('/');
     return idx === -1 ? '' : `${path.slice(0, idx)}/`;
   }
-  if (service === 'crashlytics') {
+  if (service === 'crashlytics' || service === 'app_check') {
     return path;
   }
   // rtdb / fallback: parent path.
@@ -453,6 +464,13 @@ export function phraseDigest(item: DigestItem): string {
     const where = item.bucket ? ` for ${item.bucket}` : '';
     if (item.verb === 'cleared') return `crashlytics cleared${where}`;
     const noun = plural('crashlytics event', `${n} crashlytics events`);
+    return `${noun} ${item.verb}${where}`;
+  }
+
+  if (item.service === 'app_check') {
+    const where = item.bucket ? ` for ${item.bucket}` : '';
+    if (item.verb === 'cleared') return `App Check consumed tokens cleared${where}`;
+    const noun = plural('App Check event', `${n} App Check events`);
     return `${noun} ${item.verb}${where}`;
   }
 

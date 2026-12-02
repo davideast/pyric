@@ -39,6 +39,23 @@ const SERVICE_COMMAND_REGISTRY = createServiceCommandRegistry(SERVICE_COMMANDS);
 const SERVICES: ReadonlySet<string> = new Set(SERVICE_COMMANDS.map(({ path }) => path[0]));
 
 /**
+ * Resolve a CLI service command prefix to its canonical registry key, accepting
+ * hyphenated aliases (e.g. `app-check` -> `app_check`, `ai-logic` -> `ai_logic`).
+ */
+export function resolveServiceCommandPrefix(
+  subcommand: string | null | undefined,
+  knownServices: ReadonlySet<string> = SERVICES,
+): string | null {
+  if (!subcommand) return null;
+  if (knownServices.has(subcommand)) return subcommand;
+  if (subcommand.includes('-')) {
+    const normalized = subcommand.replaceAll('-', '_');
+    if (knownServices.has(normalized)) return normalized;
+  }
+  return null;
+}
+
+/**
  * Dispatch the `pyric <service> <artifact> <operation>` command family, and the
  * `pyric <tool> <method>` commands derived from the method records.
  *
@@ -49,8 +66,8 @@ const SERVICES: ReadonlySet<string> = new Set(SERVICE_COMMANDS.map(({ path }) =>
  * is the dev server with an explicit command.
  */
 export async function dispatchServiceCommand(parsed: ParsedArgs): Promise<number | null> {
-  const service = parsed.subcommand;
-  if (!service || !SERVICES.has(service)) return null;
+  const service = resolveServiceCommandPrefix(parsed.subcommand);
+  if (service === null) return null;
 
   // Longest path first, so a three-word route is never shadowed by a
   // two-word one that shares its first two words.
@@ -61,6 +78,7 @@ export async function dispatchServiceCommand(parsed: ParsedArgs): Promise<number
   if (!command) return null;
   return await command.run({
     ...parsed,
+    subcommand: service,
     positional: parsed.positional.slice(command.path.length - 1),
   });
 }

@@ -188,6 +188,18 @@ const ROUTES: Readonly<Record<string, CanonicalRoute>> = {
     toMethodArgs: (args) => pick(args, ['appId', 'all', 'scope']),
   },
 
+  // App Check: metadata-only token inspection and consumed-token clearing.
+  get_app_check_status: { key: 'app_check.status' },
+  list_app_check_tokens: {
+    key: 'app_check.tokens',
+    toMethodArgs: (args) => pick(args, ['appId', 'includeExpired', 'limit']),
+  },
+  list_app_check_consumed: { key: 'app_check.consumed' },
+  clear_app_check_consumed: {
+    key: 'app_check.clearConsumed',
+    toMethodArgs: (args) => pick(args, ['tokenId', 'all']),
+  },
+
   // Functions: discover RTDB triggers, run one on a synthetic event, and read
   // back the runs that fired.
   list_functions_triggers: { key: 'functions.listTriggers' },
