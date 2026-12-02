@@ -272,6 +272,83 @@ describe('native Flutter AI Logic live-host conformance', () => {
       const streamErrRecord = (streamLocationSnaps[0] as { __error?: { aiEnvelope?: RelayedAiEnvelope } }).__error;
       expect(streamErrRecord?.aiEnvelope?.error?.details?.[0]?.reason).toBe('USER_LOCATION_NOT_SUPPORTED');
 
+      const orderedStreamSnaps = await collectStreamSnaps({
+        target: { service: 'ai', op: 'streamGenerateContent' },
+        model: 'models/gemini-2.5-flash',
+        request: {
+          contents: [{ role: 'user', parts: [{ text: 'Run FLUTTER_AI_STREAM_CHUNKS' }] }],
+        },
+        appCheck: { token: mintedVal.token },
+      });
+      expect(orderedStreamSnaps).toHaveLength(4);
+      const streamedChunkTexts = orderedStreamSnaps.slice(0, 3).map((snap) => {
+        const record = snap as {
+          chunk?: { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+        };
+        return record.chunk?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+      });
+      expect(streamedChunkTexts).toEqual(['Stream ', 'chunk ', 'complete!']);
+      expect((orderedStreamSnaps[3] as { done?: boolean }).done).toBe(true);
+
+      const promptBlockRes = await sendOp({
+        method: 'ai.generateContent',
+        model: 'models/gemini-2.5-flash',
+        request: {
+          contents: [{ role: 'user', parts: [{ text: 'Run FLUTTER_AI_CHAT_BLOCK_PROMPT_FEEDBACK' }] }],
+        },
+        appCheck: { token: mintedVal.token },
+      });
+      expect(promptBlockRes.ok).toBe(true);
+      const promptBlockEnvelope = promptBlockRes.value as {
+        promptFeedback?: { blockReason?: string };
+        candidates?: unknown[];
+      };
+      expect(promptBlockEnvelope.promptFeedback?.blockReason).toBe('PROHIBITED_CONTENT');
+      expect(promptBlockEnvelope.candidates).toBeUndefined();
+
+      seq += 1;
+      const cancelSubId = `fl-ai-sub-${seq}`;
+      const cancelledSubSnaps: unknown[] = [];
+      const firstCancelSnap = new Promise<void>((resolveFirst) => {
+        snapWaiters.set(cancelSubId, (snapFrame) => {
+          cancelledSubSnaps.push(snapFrame.value);
+          if (cancelledSubSnaps.length === 1) {
+            socket.send(
+              JSON.stringify({ type: 'worker-unsub', subId: cancelSubId } as BridgeMessage),
+            );
+            snapWaiters.delete(cancelSubId);
+            resolveFirst();
+          }
+        });
+      });
+      socket.send(
+        JSON.stringify({
+          type: 'worker-sub',
+          subId: cancelSubId,
+          sub: {
+            target: { service: 'ai', op: 'streamGenerateContent' },
+            model: 'models/gemini-2.5-flash',
+            request: {
+              contents: [{ role: 'user', parts: [{ text: 'Run FLUTTER_AI_CONCURRENT_CANCEL_A' }] }],
+            },
+            appCheck: { token: mintedVal.token },
+          },
+        } as BridgeMessage),
+      );
+      const parallelSnapsPromise = collectStreamSnaps({
+        target: { service: 'ai', op: 'streamGenerateContent' },
+        model: 'models/gemini-2.5-flash',
+        request: {
+          contents: [{ role: 'user', parts: [{ text: 'Run FLUTTER_AI_CONCURRENT_COMPLETE_B' }] }],
+        },
+        appCheck: { token: mintedVal.token },
+      });
+      await firstCancelSnap;
+      const parallelSnaps = await parallelSnapsPromise;
+      expect(parallelSnaps).toHaveLength(4);
+      expect((parallelSnaps[3] as { done?: boolean }).done).toBe(true);
+      expect(host.traffic.aiUnsubCount).toBeGreaterThanOrEqual(1);
+
       const countRes = await sendOp({
         method: 'ai.countTokens',
         model: 'models/gemini-2.5-flash',
@@ -398,6 +475,7 @@ describe('native Flutter AI Logic live-host conformance', () => {
             'test/live_host/ai_live_host_test.dart',
             'test/live_host/ai_errors_and_app_check_live_host_test.dart',
             'test/live_host/ai_instance_and_emulator_live_host_test.dart',
+            'test/live_host/ai_streaming_and_chat_live_host_test.dart',
           ],
           { cwd: FLUTTER_CLIENT_DIR, env: childEnv, stdout: 'pipe', stderr: 'pipe' },
         );
@@ -421,14 +499,49 @@ describe('native Flutter AI Logic live-host conformance', () => {
         const summary = summarizeFlutterMachineOutput(stdout);
         expect(summary.failed, combined).toBe(0);
         expect(summary.skipped, combined).toBe(0);
-        expect(summary.passed, combined).toBeGreaterThanOrEqual(14);
+        expect(summary.passed, combined).toBeGreaterThanOrEqual(18);
 
         expect(host.traffic.aiOpMethods).toContain('ai.generateContent');
         expect(host.traffic.aiOpMethods).toContain('ai.countTokens');
         expect(host.traffic.aiOpModels).toContain('models/gemini-2.5-flash');
         expect(host.traffic.aiOpModels).toContain('publishers/google/models/gemini-2.5-flash');
-        expect(host.traffic.aiSubCount).toBeGreaterThanOrEqual(12);
-        expect(host.traffic.aiUnsubCount).toBeGreaterThanOrEqual(4);
+        expect(host.traffic.aiSubCount).toBeGreaterThanOrEqual(24);
+        expect(host.traffic.aiUnsubCount).toBeGreaterThanOrEqual(10);
+
+        const reqs = host.traffic.aiRequests;
+        expect(
+          reqs.some((entry) => entry.lastUserText.includes('FLUTTER_AI_CHAT_UNLISTENED')),
+        ).toBe(false);
+        expect(
+          reqs.some((entry) => entry.lastUserText.includes('FLUTTER_AI_CHAT_PIPE_CANCEL_QUEUED')),
+        ).toBe(false);
+
+        const earlierUnaryIdx = reqs.findIndex((entry) =>
+          entry.lastUserText.includes('FLUTTER_AI_CHAT_EARLIER_UNARY'),
+        );
+        const deferredStreamIdx = reqs.findIndex((entry) =>
+          entry.lastUserText.includes('FLUTTER_AI_CHAT_DEFERRED_STREAM'),
+        );
+        expect(earlierUnaryIdx).toBeGreaterThanOrEqual(0);
+        expect(deferredStreamIdx).toBeGreaterThan(earlierUnaryIdx);
+        expect(reqs[earlierUnaryIdx]?.contentsLength).toBe(5);
+        expect(reqs[deferredStreamIdx]?.contentsLength).toBe(7);
+
+        const pipe1 = reqs.find((entry) => entry.lastUserText.includes('FLUTTER_AI_CHAT_PIPE_1'));
+        const pipe2 = reqs.find((entry) => entry.lastUserText.includes('FLUTTER_AI_CHAT_PIPE_2'));
+        const pipe3 = reqs.find((entry) => entry.lastUserText.includes('FLUTTER_AI_CHAT_PIPE_3'));
+        expect(pipe1?.contentsLength).toBe(1);
+        expect(pipe2?.contentsLength).toBe(3);
+        expect(pipe3?.contentsLength).toBe(5);
+
+        const cancelRecovery = reqs.find((entry) =>
+          entry.lastUserText.includes('FLUTTER_AI_CHAT_RECOVERY_AFTER_CANCEL'),
+        );
+        const errRecovery = reqs.find((entry) =>
+          entry.lastUserText.includes('FLUTTER_AI_CHAT_RECOVERY_AFTER_ERR'),
+        );
+        expect(cancelRecovery?.contentsLength).toBe(3);
+        expect(errRecovery?.contentsLength).toBe(5);
         if (host.ipv6BridgeUrl !== null) {
           expect(host.traffic.ipv6Connections).toBeGreaterThanOrEqual(2);
         }

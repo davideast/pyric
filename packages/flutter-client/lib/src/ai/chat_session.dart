@@ -238,7 +238,11 @@ final class ChatSession {
       return pending;
     }
 
+    // Forward asynchronously emitted inner stream events synchronously so a
+    // consumer cancel() or pause() on a chunk detaches innerSub before a
+    // trailing onDone can commit a cancelled turn to _history.
     controller = StreamController<GenerateContentResponse>(
+      sync: true,
       onListen: () {
         final previousTurn = _turnQueue;
         awaitedPreviousTurn = previousTurn;

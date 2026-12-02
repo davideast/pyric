@@ -183,6 +183,44 @@ const SCRIPTED_AI_ENGINE: AiEngineConfigWire = {
     { match: 'FLUTTER_AI_APPCHECK_STREAM_STD', respond: { chunks: ['Standard ', 'stream ', 'verified.'] } },
     { match: 'FLUTTER_AI_APPCHECK_STREAM_LIM', respond: { chunks: ['Limited ', 'stream ', 'verified.'] } },
     { match: 'FLUTTER_AI_EMU_STREAM_CHUNKS', respond: { chunks: ['Emulator ', 'stream ', 'ready.'] } },
+    { match: 'FLUTTER_AI_CHAT_AFTER_UNLISTENED', respond: { text: 'Active turn after unlistened.' } },
+    { match: 'FLUTTER_AI_CHAT_EARLIER_UNARY', respond: { text: 'Unary ran before deferred stream.' } },
+    { match: 'FLUTTER_AI_CHAT_DEFERRED_STREAM', respond: { chunks: ['Deferred ', 'stream ', 'second.'] } },
+    { match: 'FLUTTER_AI_CHAT_PIPE_1', respond: { chunks: ['Pipe ', 'one ', 'done.'] } },
+    { match: 'FLUTTER_AI_CHAT_PIPE_2', respond: { text: 'Pipe two unary.' } },
+    { match: 'FLUTTER_AI_CHAT_PIPE_3', respond: { chunks: ['Pipe ', 'three ', 'done.'] } },
+    { match: 'FLUTTER_AI_CHAT_BASE_TURN', respond: { text: 'Baseline turn committed.' } },
+    { match: 'FLUTTER_AI_CHAT_MID_CANCEL_FIRST', respond: { chunks: ['First-A ', 'First-B ', 'First-C'] } },
+    { match: 'FLUTTER_AI_CHAT_MID_CANCEL_SINGLE', respond: { chunks: ['Single-Only'] } },
+    { match: 'FLUTTER_AI_CHAT_MID_CANCEL_BREAK', respond: { chunks: ['Break-A ', 'Break-B ', 'Break-C'] } },
+    { match: 'FLUTTER_AI_CHAT_MID_CANCEL_PIPE', respond: { chunks: ['PipeCancel-1 ', 'PipeCancel-2 ', 'PipeCancel-3'] } },
+    { match: 'FLUTTER_AI_CHAT_RECOVERY_AFTER_CANCEL', respond: { text: 'Recovered after cancel.' } },
+    {
+      match: 'FLUTTER_AI_CHAT_STREAM_ERR_QUOTA',
+      respond: { error: { code: 429, message: 'Chat stream quota exhausted.', status: 'RESOURCE_EXHAUSTED' } },
+    },
+    { match: 'FLUTTER_AI_CHAT_RECOVERY_AFTER_ERR', respond: { text: 'Recovered after error.' } },
+    { match: 'FLUTTER_AI_CHAT_AGGREGATE_CHUNKS', respond: { chunks: ['Agg ', 'part ', 'one.'] } },
+    {
+      match: 'FLUTTER_AI_CHAT_BLOCK_SAFETY',
+      respond: { candidates: [{ index: 0, finishReason: 'SAFETY', finishMessage: 'Unary chat blocked.' }] },
+    },
+    {
+      match: 'FLUTTER_AI_CHAT_STREAM_BLOCK_SAFETY',
+      respond: { candidates: [{ index: 0, finishReason: 'SAFETY', finishMessage: 'Stream chat safety block.' }] },
+    },
+    {
+      match: 'FLUTTER_AI_CHAT_STREAM_BLOCK_RECITATION',
+      respond: { candidates: [{ index: 0, finishReason: 'RECITATION', finishMessage: 'Stream chat recitation block.' }] },
+    },
+    {
+      match: 'FLUTTER_AI_CHAT_BLOCK_PROMPT_FEEDBACK',
+      respond: { promptFeedback: { blockReason: 'PROHIBITED_CONTENT', safetyRatings: [] } },
+    },
+    { match: 'FLUTTER_AI_CHAT_AFTER_BLOCKS', respond: { text: 'Clean turn after blocks.' } },
+    { match: 'FLUTTER_AI_CONCURRENT_PAUSE_A', respond: { chunks: ['PauseA-1 ', 'PauseA-2 ', 'PauseA-3'] } },
+    { match: 'FLUTTER_AI_CONCURRENT_FLOW_B', respond: { chunks: ['FlowB-1 ', 'FlowB-2 ', 'FlowB-3'] } },
+    { match: 'FLUTTER_AI_CONCURRENT_REUSE_C', respond: { chunks: ['Reuse ', 'clean!'] } },
   ],
 };
 
@@ -209,6 +247,12 @@ function makeInMemoryHostedPersistence() {
   };
 }
 
+interface ObservedAiWireRequest {
+  method: string;
+  lastUserText: string;
+  contentsLength: number;
+}
+
 interface ObservedFlutterAiTraffic {
   aiOpMethods: string[];
   aiOpModels: string[];
@@ -216,6 +260,34 @@ interface ObservedFlutterAiTraffic {
   aiUnsubCount: number;
   ipv6Connections: number;
   attachedAppCheckTokens: Array<{ method: string; token: string | null }>;
+  aiRequests: ObservedAiWireRequest[];
+}
+
+function recordObservedAiRequest(
+  traffic: ObservedFlutterAiTraffic,
+  method: string,
+  rawRequest: unknown,
+): void {
+  if (rawRequest === null || typeof rawRequest !== 'object') return;
+  const reqRecord = rawRequest as { contents?: unknown };
+  if (!Array.isArray(reqRecord.contents)) return;
+  const contents = reqRecord.contents as Array<{ role?: unknown; parts?: Array<{ text?: unknown }> }>;
+  let lastText = '';
+  for (let i = contents.length - 1; i >= 0; i -= 1) {
+    const turn = contents[i];
+    if (turn === undefined || turn === null) continue;
+    const role = typeof turn.role === 'string' ? turn.role.toLowerCase() : 'user';
+    if (role !== 'user') continue;
+    const parts = Array.isArray(turn.parts) ? turn.parts : [];
+    const joined = parts
+      .map((part) => (typeof part?.text === 'string' ? part.text : ''))
+      .join('');
+    if (joined.length > 0) {
+      lastText = joined;
+      break;
+    }
+  }
+  traffic.aiRequests.push({ method, lastUserText: lastText, contentsLength: contents.length });
 }
 
 function recordAiAppCheckClaim(
@@ -249,6 +321,7 @@ export async function startLiveFlutterAiHost() {
     aiUnsubCount: 0,
     ipv6Connections: 0,
     attachedAppCheckTokens: [],
+    aiRequests: [],
   };
 
   const initPayload: InitPayload = {
@@ -287,6 +360,7 @@ export async function startLiveFlutterAiHost() {
             traffic.aiOpModels.push(opRecord.model);
           }
           recordAiAppCheckClaim(traffic, method, opRecord.appCheck);
+          recordObservedAiRequest(traffic, method, opRecord.request);
         }
       } else if (inbound.type === 'worker-sub') {
         const subRecord = inbound.sub as Record<string, unknown>;
@@ -294,6 +368,7 @@ export async function startLiveFlutterAiHost() {
         if (target !== undefined && target !== null && target.service === 'ai') {
           traffic.aiSubCount += 1;
           recordAiAppCheckClaim(traffic, 'ai.streamGenerateContent', subRecord.appCheck);
+          recordObservedAiRequest(traffic, 'ai.streamGenerateContent', subRecord.request);
         }
       } else if (inbound.type === 'worker-unsub') {
         traffic.aiUnsubCount += 1;
