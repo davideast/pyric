@@ -62,7 +62,7 @@ import type { NodeUnobservedLists } from 'pyric/sandbox/internal';
 
 export { adminUnobservedLine } from './admin-tree.js';
 export { pinInheritedVariables } from './child-process-guard.js';
-export { REGISTER_OBSERVER_URL, REGISTER_ROW_URLS } from './live-row.js';
+export { REGISTER_OBSERVER_URL, REGISTER_ROW_URLS, REGISTER_TELEMETRY_NOOP_URLS } from './live-row.js';
 export { ADMIN_ROW_LOADS, ADMIN_ROW_URLS, adminRowOfUrl, type AdminRowName } from './admin-row.js';
 export { reachLiveHost, type LiveHostReach } from './live-host-reach.js';
 export { liveProjectId } from '../serve/live-project.js';
@@ -426,11 +426,14 @@ export interface SuppliedRowsActivation {
    * later, with `firebase-admin` in `passThrough`.
    */
   readonly adminRows?: boolean;
+  /** Whether telemetry specifiers not in `passThrough` resolve to zero-egress local no-op modules. */
+  readonly telemetryNoop?: boolean;
 }
 
 interface PreparedSuppliedRows {
   readonly registerHooks: (hooks: { resolve: Resolve; load: Load }) => void;
   readonly adminRows: boolean;
+  readonly telemetryNoop: boolean;
   readonly passThrough: ReturnType<typeof passThroughSet>;
   readonly allowedUrls: Set<string>;
   readonly adminTree: AdminTree;
@@ -456,6 +459,7 @@ function prepareSuppliedRowsActivation(input: SuppliedRowsActivation): PreparedS
     );
   }
   const adminRows = input.adminRows === true;
+  const telemetryNoop = input.telemetryNoop === true;
   const passThrough = passThroughSet(
     input.passThrough ?? adminPassesWithRows(recordedPassThrough(process.env), adminRows),
   );
@@ -469,11 +473,11 @@ function prepareSuppliedRowsActivation(input: SuppliedRowsActivation): PreparedS
   const adminUnobserved = createAdminUnobserved((line) => void process.stderr.write(line), changed);
   const send = liveHostSender(() => forwarder?.reconnected());
   forwarder = createUnobservedForwarder({ read: () => unobservedFields(adminUnobserved), send });
-  return { registerHooks, adminRows, passThrough, allowedUrls, adminTree, adminUnobserved };
+  return { registerHooks, adminRows, telemetryNoop, passThrough, allowedUrls, adminTree, adminUnobserved };
 }
 
 function finishSuppliedRowsActivation(installed: InstalledLiveRegister, prepared: PreparedSuppliedRows): void {
-  const rows = registerRows(prepared.passThrough, prepared.adminRows);
+  const rows = registerRows(prepared.passThrough, prepared.adminRows, prepared.telemetryNoop);
   rows.open(installed.rows);
   // Children and workers open the rows for this process's project and its checked firebase, wherever they start.
   pinInheritedVariables({

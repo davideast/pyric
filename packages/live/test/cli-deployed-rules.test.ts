@@ -112,6 +112,7 @@ describe('parseLiveHostArgs --deployed-rules', () => {
       kind: 'start',
       allowRemotePeers: false,
       deployedRules: false,
+      telemetry: 'noop',
       passThrough: [],
       hostArgv: ['--port', '3473'],
     });
@@ -121,6 +122,7 @@ describe('parseLiveHostArgs --deployed-rules', () => {
       kind: 'start',
       allowRemotePeers: false,
       deployedRules: true,
+      telemetry: 'noop',
       passThrough: ['firebase/functions'],
       hostArgv: ['--no-open'],
     });
@@ -130,6 +132,7 @@ describe('parseLiveHostArgs --deployed-rules', () => {
       kind: 'start',
       allowRemotePeers: false,
       deployedRules: false,
+      telemetry: 'noop',
       passThrough: [],
       hostArgv: ['--', 'node', 'app.js', '--deployed-rules'],
     });

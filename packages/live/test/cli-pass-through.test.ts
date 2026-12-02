@@ -36,6 +36,7 @@ describe('parseLiveHostArgs', () => {
       kind: 'start',
       allowRemotePeers: false,
       deployedRules: false,
+      telemetry: 'noop',
       passThrough: [],
       hostArgv: ['--port', '4000', '--host', '127.0.0.1', '--project', 'acme-live', '--no-open'],
     });
@@ -55,6 +56,7 @@ describe('parseLiveHostArgs', () => {
       kind: 'start',
       allowRemotePeers: true,
       deployedRules: false,
+      telemetry: 'noop',
       passThrough: ['firebase/functions', 'firebase/remote-config'],
       hostArgv: ['--port', '3474'],
     });
@@ -69,6 +71,7 @@ describe('parseLiveHostArgs', () => {
       kind: 'start',
       allowRemotePeers: false,
       deployedRules: false,
+      telemetry: 'noop',
       passThrough: ['firebase/functions', 'firebase/analytics', 'firebase/remote-config'],
       hostArgv: ['--no-open'],
     });
@@ -78,6 +81,7 @@ describe('parseLiveHostArgs', () => {
       kind: 'start',
       allowRemotePeers: false,
       deployedRules: false,
+      telemetry: 'noop',
       passThrough: [...PASS_THROUGH_CANDIDATES],
       hostArgv: [],
     });
@@ -100,6 +104,7 @@ describe('parseLiveHostArgs', () => {
       kind: 'start',
       allowRemotePeers: false,
       deployedRules: false,
+      telemetry: 'noop',
       passThrough: ['firebase/functions'],
       hostArgv: ['--', 'node', 'server.js', '--help'],
     });

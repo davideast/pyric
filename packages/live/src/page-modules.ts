@@ -20,6 +20,10 @@ import {
 } from '@pyric/cli/vite/internal/supplied-rows';
 import { LIVE_ROWS } from './rows.js';
 export { liveWriteRefusal } from './refusal.js';
+import {
+  crashlyticsNoopModuleSource,
+  telemetrySpecifierOfModuleId,
+} from './crashlytics-noop.js';
 import { observerModuleSource, rowModuleSource, type RowImports } from './row-source.js';
 
 /** The live row a module id serves, or undefined for any other id. */
@@ -80,6 +84,10 @@ export function withObserverProject(source: string, projectId: string): string {
  */
 export function liveModuleSource(id: string, senderFile: string, projectId?: string): string | null {
   if (id === OBSERVER_MODULE_ID) return observerModuleSource(`/@fs${senderFile}`, observerImports(projectId ?? hostProjectId));
+  const telemetrySpecifier = telemetrySpecifierOfModuleId(id);
+  if (telemetrySpecifier !== undefined) {
+    return crashlyticsNoopModuleSource(telemetrySpecifier, servedFile('crashlytics-noop'));
+  }
   const specifier = rowOf(id);
   return specifier === undefined ? null : rowModuleSource(specifier, PAGE_IMPORTS);
 }

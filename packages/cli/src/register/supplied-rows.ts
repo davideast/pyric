@@ -27,7 +27,7 @@
  */
 import { passesAdminThrough, type PassThroughSpecifier, type SuppliedRowsRefusal } from '../serve/vite-supplied-rows.js';
 import type { ServedFirebaseSpecifier } from '../serve/firebase-module-swap.js';
-import { REGISTER_ROW_URLS, isRegisterLiveModule } from './live-row.js';
+import { REGISTER_ROW_URLS, REGISTER_TELEMETRY_NOOP_URLS, isRegisterLiveModule } from './live-row.js';
 import { ADMIN_ROW_URLS, adminRowOf, unservedAdminService } from './admin-row.js';
 import { packageNameOf, pathInPackageOf } from './package-identity.js';
 import { isImportCondition } from './swap-or-stop.js';
@@ -53,6 +53,8 @@ export interface RegisterRows {
   readonly passThrough: ReadonlySet<PassThroughSpecifier>;
   /** Whether the passed-through Admin SDK's loads go to the Admin rows (`admin-row.ts`). */
   readonly adminRows: boolean;
+  /** Whether telemetry specifiers not in `passThrough` resolve to zero-egress local no-op modules. */
+  readonly telemetryNoop: boolean;
   /** The installed `@pyric/live`, or null while the rows are shut. */
   package(): RegisterRowPackage | null;
   open(found: RegisterRowPackage): void;
@@ -68,11 +70,16 @@ function shutRefusal(specifier: string): Error {
  * Shut live rows, with the specifiers that pass through once they open.
  * `adminRows` opens the Admin rows, as `@pyric/live/register` does on Node 23 or later.
  */
-export function registerRows(passThrough: ReadonlySet<PassThroughSpecifier> = new Set(), adminRows = false): RegisterRows {
+export function registerRows(
+  passThrough: ReadonlySet<PassThroughSpecifier> = new Set(),
+  adminRows = false,
+  telemetryNoop = false,
+): RegisterRows {
   let found: RegisterRowPackage | null = null;
   return {
     passThrough,
     adminRows,
+    telemetryNoop,
     package: () => found,
     open(next) {
       found = next;
@@ -139,6 +146,10 @@ export function registerRowsResolution(rows: RegisterRows, request: RegisterRows
   if (isPassThrough) return { kind: 'pass-through' };
   const isAdminPassThrough = ADMIN_IMPORT.test(specifier) && passesAdminThrough(rows.passThrough);
   if (isAdminPassThrough) return { kind: 'admin-pass-through' };
+  if (rows.telemetryNoop) {
+    const noopUrl = REGISTER_TELEMETRY_NOOP_URLS.get(specifier as ServedFirebaseSpecifier);
+    if (noopUrl !== undefined) return { kind: 'module', url: noopUrl };
+  }
   if (url === undefined) return { kind: 'refused', error: found.refusal(specifier, 'node') };
   return isOwnRowImport(url, request) ? { kind: 'installed-sdk', projectUrl: found.projectUrl } : { kind: 'module', url };
 }

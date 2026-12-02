@@ -46,14 +46,26 @@ import {
   type PyricOptions,
   type SuppliedRowsPlane,
 } from '@pyric/cli/vite/internal/supplied-rows';
-import { serveHostProject, withObserverProject } from './page-modules.js';
-import { canPassThrough, liveRefusal, passThroughOption, refusedImportsLine, withPassThroughHint } from './refusal.js';
+import { liveModuleSource, serveHostProject, withObserverProject } from './page-modules.js';
+import {
+  canPassThrough,
+  isTelemetrySpecifier,
+  liveRefusal,
+  passThroughOption,
+  refusedImportsLine,
+  telemetryOption,
+  telemetrySilencedLine,
+  withPassThroughHint,
+  type LiveTelemetryMode,
+} from './refusal.js';
+import { telemetryNoopModuleId, telemetrySpecifierOfModuleId } from './crashlytics-noop.js';
 import { liveStartLine, passThroughLines } from './start-line.js';
 import { liveStartRefusal } from './start-checks.js';
 
 type PyricPlugin = ReturnType<typeof pyricWithSuppliedRows>;
 type ConfigResolvedHook = Extract<PyricPlugin['configResolved'], (...args: never[]) => unknown>;
 type ConfigureServerHook = Extract<PyricPlugin['configureServer'], (...args: never[]) => unknown>;
+type ResolveIdHook = Extract<PyricPlugin['resolveId'], (...args: never[]) => unknown>;
 type LoadHook = Extract<PyricPlugin['load'], (...args: never[]) => unknown>;
 type ResolvedConfig = Parameters<ConfigResolvedHook>[0];
 type DevServer = Parameters<ConfigureServerHook>[0];
@@ -75,6 +87,12 @@ export type PyricLiveOptions = Omit<PyricOptions, 'hosted' | 'swapInBuild' | 'se
    * off (`false`) by default; zero credentials are stored.
    */
   deployedRules?: boolean;
+  /**
+   * How live mode handles telemetry modules (`firebase/crashlytics` and its
+   * framework adapters) not listed in `passThrough`. Defaults to `'noop'`
+   * (safe local zero-egress no-op). Set `'refuse'` to throw `PYRIC_LIVE_REFUSED`.
+   */
+  telemetry?: LiveTelemetryMode;
 };
 
 /** Writes one line to the dev server's terminal. */
@@ -99,9 +117,18 @@ function pageRefusal(log: () => LogLine | undefined): (specifier: string, plane:
 }
 
 /** The start line, then one line for each import that passes through, and the deployed-rules note when opted in. */
-function startLines(projectId: string, passThrough: readonly string[], deployedRules: boolean): string {
+function startLines(
+  projectId: string,
+  passThrough: readonly string[],
+  deployedRules: boolean,
+  telemetry: LiveTelemetryMode,
+): string {
   const passing = passThroughLines(ENTRY, passThrough, livePassThroughLine);
   const lines = [liveStartLine(ENTRY, projectId), ...passing];
+  const silenced = telemetrySilencedLine(telemetry, passThrough);
+  if (silenced !== null) {
+    lines.push(`${ENTRY}: ${silenced}`);
+  }
   if (deployedRules) {
     lines.push(
       `${ENTRY}: deployed Security Rules inspection enabled (read-only via local CLI/ADC login; no credentials stored).`,
@@ -125,6 +152,7 @@ export function pyricLive(options: PyricLiveOptions = {}): PyricPlugin {
   const {
     passThrough: listed,
     deployedRules: rawDeployedRules,
+    telemetry: rawTelemetry,
     serviceWorker: _ignoredServiceWorker,
     ...pyricOptions
   } = options as PyricLiveOptions & { serviceWorker?: unknown };
@@ -133,12 +161,15 @@ export function pyricLive(options: PyricLiveOptions = {}): PyricPlugin {
     throw new Error(`${ENTRY}: deployedRules must be a boolean.`);
   }
   const deployedRules = rawDeployedRules === true;
+  const telemetry = telemetryOption(ENTRY, rawTelemetry);
   const passThrough = passThroughOption(ENTRY, listed);
+  const passThroughLookup = new Set(passThrough);
   let logError: LogLine | undefined;
   const refusal = pageRefusal(() => logError);
   const hosted = pyricWithSuppliedRows({ ...pyricOptions, hosted: true }, { refusal, liveRoot: LIVE_ROOT, passThrough });
   const configResolved = hosted.configResolved as ConfigResolvedHook | undefined;
   const configureServer = hosted.configureServer as ConfigureServerHook | undefined;
+  const resolveId = hosted.resolveId as ResolveIdHook | undefined;
   const load = hosted.load as LoadHook | undefined;
   let projectId = '';
   return {
@@ -152,7 +183,31 @@ export function pyricLive(options: PyricLiveOptions = {}): PyricPlugin {
       logError = (line) => resolved.logger.error(line, { timestamp: true });
       await configResolved?.call(this as never, resolved);
     },
+    async resolveId(this: unknown, source: string, importer?: string, resolveOptions?: { ssr?: boolean }) {
+      const env =
+        typeof this === 'object' && this !== null && 'environment' in this
+          ? (this as { environment?: { name?: string; config?: { consumer?: string } } }).environment
+          : undefined;
+      const isServer =
+        resolveOptions?.ssr === true ||
+        env?.config?.consumer === 'server' ||
+        (env?.config?.consumer === undefined && env?.name === 'ssr');
+      if (
+        !isServer &&
+        telemetry === 'noop' &&
+        isTelemetrySpecifier(source) &&
+        !passThroughLookup.has(source)
+      ) {
+        return telemetryNoopModuleId(source);
+      }
+      return (
+        resolveId as ((this: unknown, source: string, importer?: string, opts?: unknown) => unknown) | undefined
+      )?.call(this, source, importer, resolveOptions);
+    },
     async load(this: unknown, id: string, ...rest: unknown[]) {
+      if (telemetry === 'noop' && telemetrySpecifierOfModuleId(id) !== undefined) {
+        return liveModuleSource(id, '', projectId || undefined);
+      }
       const source = await (load as ((this: unknown, id: string, ...args: unknown[]) => unknown) | undefined)?.call(
         this,
         id,
@@ -170,7 +225,7 @@ export function pyricLive(options: PyricLiveOptions = {}): PyricPlugin {
       } else {
         await configureServer?.call(this as never, server);
       }
-      server.config.logger.info(startLines(projectId, passThrough, deployedRules));
+      server.config.logger.info(startLines(projectId, passThrough, deployedRules, telemetry));
     },
   } as PyricPlugin;
 }

@@ -115,7 +115,51 @@ export function adminRowsNodeProblem(nodeVersion: string | undefined = nodeVersi
 }
 
 /** What live mode serves of the Admin SDK in a Node process: the services its Admin rows observe. */
-const ADMIN_SERVED = `Live mode serves only firebase-admin's app, Firestore, Auth, Realtime Database and Storage to a Node process, and observes their calls.`;
+const ADMIN_SERVED = `Live mode serves only firebase-admin's app, Firestore, Auth, Realtime Database, Storage, App Check and Cloud Messaging to a Node process, and observes their calls.`;
+
+/** Environment variable propagating `@pyric/live`'s telemetry handling (`noop` | `refuse`). */
+export const LIVE_TELEMETRY_VARIABLE = 'PYRIC_LIVE_TELEMETRY';
+
+/** How `@pyric/live` handles telemetry specifiers not explicitly listed in `passThrough`. */
+export type LiveTelemetryMode = 'noop' | 'refuse';
+
+/**
+ * Telemetry SDK specifiers defaulted to local zero-egress no-op modules under
+ * `@pyric/live` (unless explicitly listed in `passThrough` or run with
+ * `telemetry: 'refuse'`).
+ */
+export const TELEMETRY_SPECIFIERS: readonly string[] = [
+  'firebase/crashlytics',
+  'firebase/crashlytics/angular',
+  'firebase/crashlytics/next-navigation',
+  'firebase/crashlytics/react',
+  'firebase/crashlytics/react-router',
+];
+
+const TELEMETRY_SPECIFIER_SET: ReadonlySet<string> = new Set(TELEMETRY_SPECIFIERS);
+
+/** Whether `specifier` is a telemetry module controlled by the `telemetry` option. */
+export function isTelemetrySpecifier(specifier: string): boolean {
+  return TELEMETRY_SPECIFIER_SET.has(specifier);
+}
+
+/** Validate and default the `telemetry` option (`'noop'` when omitted). */
+export function telemetryOption(entry: string, value: unknown): LiveTelemetryMode {
+  if (value === undefined || value === '') return 'noop';
+  if (value === 'noop' || value === 'refuse') return value;
+  throw new Error(`${entry}: telemetry must be 'noop' or 'refuse' (got ${JSON.stringify(value)}).`);
+}
+
+/** Concise startup line noting that telemetry is silenced locally, or null when passed through. */
+export function telemetrySilencedLine(
+  telemetry: LiveTelemetryMode,
+  passThrough: readonly string[],
+): string | null {
+  if (telemetry !== 'noop') return null;
+  const passed = new Set(passThrough);
+  if (TELEMETRY_SPECIFIERS.every((specifier) => passed.has(specifier))) return null;
+  return 'Telemetry silenced locally (no egress): firebase/crashlytics';
+}
 
 function refused(message: string): Error & { readonly code: string } {
   return Object.assign(new Error(message), { code: LIVE_REFUSED });
