@@ -142,7 +142,11 @@ export default scenario(async (app) => {
   await app.step('the dev server serves the App Check bridge, not the sandbox mirror', async () => {
     const main = await (await fetch(`${host.url}/main.js`)).text();
     assert.match(main, /app-ai-passthrough-app-check/, main.split('\n').slice(0, 4).join('\n'));
-    const mirror = pageRequests.filter((url) => /\/pyric\/(?:dist|src)\/app-check\/|\/__pyric\/sdk\/app-check\.js/.test(url));
+    // `app-check/events.js` is the leaf event-vocabulary record imported by `service-event-records.js`
+    // for every service; it contains no App Check mirror runtime code.
+    const mirror = pageRequests.filter((url) =>
+      /\/pyric\/(?:dist|src)\/app-check\/(?!events\.(?:js|ts)(?:[?#]|$))|\/__pyric\/sdk\/app-check\.js/.test(url),
+    );
     assert.deepEqual(mirror, [], `the page loaded Pyric's App Check mirror: ${mirror.join(', ')}`);
   });
 

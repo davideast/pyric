@@ -1,12 +1,20 @@
-// Every `pyric mcp` session serves the same ten service tools whether started
-// before or after a Node host and whether started inside or outside the
+// Every `pyric mcp` session serves the same ratified service tools whether
+// started before or after a Node host and whether started inside or outside the
 // project directory. Every tool result carries `_pyric.{projectDir, isProject,
 // target}`, and `initialize.instructions` names the project directory and
 // target (warning when no project markers were found).
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { scenario, sleep, type App } from '../driver.ts';
+
+const RELEASE_CONTRACT = fileURLToPath(
+  new URL('../../../scripts/fixtures/cli-release-contract.json', import.meta.url),
+);
+const EXPECTED_MCP_TOOLS = [
+  ...(JSON.parse(readFileSync(RELEASE_CONTRACT, 'utf8')) as { mcpTools: string[] }).mcpTools,
+].sort();
 
 interface ProbeOutput {
   started: boolean;
@@ -61,7 +69,7 @@ export default scenario(async (app) => {
   const beforeOutside = await app.step('pyric mcp started outside before host names its non-project directory', async () => {
     const result = await runProbe(app, outsideBefore, []);
     assert.equal(result.started, true);
-    assert.equal(result.tools?.length, 10);
+    assert.deepEqual(result.tools, EXPECTED_MCP_TOOLS);
     assert.equal(result.body?._pyric?.target, 'in-process');
     assert.equal(result.body?._pyric?.projectDir, realOutsideBefore);
     assert.equal(result.body?._pyric?.isProject, false);
@@ -82,7 +90,7 @@ export default scenario(async (app) => {
     return proc;
   });
 
-  await app.step('the pre-host session follows the Node host with the same 10 tools', async () => {
+  await app.step('the pre-host session follows the Node host with the same service tools', async () => {
     await sleep(1_200);
     writeFileSync(triggerFile, 'go\n', 'utf8');
     await earlySession.waitForLog(/^probe \{/m, { timeoutMs: 30_000 });
@@ -97,7 +105,7 @@ export default scenario(async (app) => {
     await earlySession.stop();
   });
 
-  await app.step('after-host sessions keep identical 10 tools in project, outside, and with --project-dir', async () => {
+  await app.step('after-host sessions keep identical service tools in project, outside, and with --project-dir', async () => {
     const afterInProject = await runProbe(app, app.dir, []);
     assert.deepEqual(afterInProject.tools, beforeOutside.tools);
     assert.deepEqual(afterInProject.body?.data?.value, { n: 1 });
