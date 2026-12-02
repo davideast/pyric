@@ -350,7 +350,7 @@
     },
     "packages/rules": {
       "name": "@pyric/rules",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "dependencies": {
         "ohm-js": "^17.1.0",
         "zod": "^4.6.6",
