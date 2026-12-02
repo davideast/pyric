@@ -68,6 +68,9 @@
     "auth updateUser",
     "auth useAppSession",
     "auth whoami",
+    "crashlytics clear",
+    "crashlytics inspect",
+    "crashlytics list",
     "database crawl",
     "database extractIndexes",
     "database get",
@@ -214,6 +217,7 @@
     "ai_logic",
     "assurance",
     "auth",
+    "crashlytics",
     "database",
     "firestore",
     "functions",
@@ -268,6 +272,11 @@
       "updateUser",
       "useAppSession",
       "whoami"
+    ],
+    "crashlytics": [
+      "clear",
+      "inspect",
+      "list"
     ],
     "database": [
       "crawl",

@@ -116,8 +116,8 @@ describe('ratified @pyric/cli release contract', () => {
     for (const removed of contract.removedExports) expect(actual).not.toContain(removed);
   });
 
-  it('pins the ratified exactly-ten-tool MCP inventory and every method it carries', () => {
-    expect(contract.mcpTools).toHaveLength(10);
+  it('pins the ratified eleven-tool MCP inventory and every method it carries', () => {
+    expect(contract.mcpTools).toHaveLength(11);
     expect([...DEFAULT_MCP_TOOL_NAMES].sort()).toEqual([...contract.mcpTools].sort());
     const actualMethods: Record<string, string[]> = {};
     for (const tool of TOOLS) {

@@ -33,6 +33,10 @@
         "destination": "/functions/index.html"
       },
       {
+        "regex": "^/crashlytics(/[^.\\\\]*)?/?$",
+        "destination": "/crashlytics/index.html"
+      },
+      {
         "regex": "^/traffic(/[^.\\\\]*)?/?$",
         "destination": "/traffic/index.html"
       },
@@ -98,6 +102,15 @@
       },
       {
         "source": "/functions/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/crashlytics/**",
         "headers": [
           {
             "key": "Cache-Control",
