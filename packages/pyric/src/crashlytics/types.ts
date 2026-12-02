@@ -199,3 +199,31 @@ export interface CrashlyticsSnapshot {
   nextSequence: number;
   apps: Array<[string, CrashlyticsAppState]>;
 }
+
+/** Scope selector for clearing Crashlytics data from an app store. */
+export type CrashlyticsClearScope = 'reports' | 'logs' | 'all';
+
+/** Result returned by `CrashlyticsBroker.clearApp` and `clearAll`. */
+export interface CrashlyticsClearResult {
+  appIds: string[];
+  clearedReports: number;
+  clearedUnsentReports: number;
+  clearedLogs: number;
+}
+
+/** Lightweight per-app summary returned by `CrashlyticsBroker.listApps`. */
+export interface CrashlyticsAppSummary {
+  appId: string;
+  appVersion: string | null;
+  region: string | null;
+  collectionEnabled: boolean;
+  userId: string | null;
+  customKeyCount: number;
+  reportCount: number;
+  fatalCount: number;
+  unsentCount: number;
+  logCount: number;
+  latestReportAtMs: number | null;
+  reportsCap: number;
+  logsCap: number;
+}

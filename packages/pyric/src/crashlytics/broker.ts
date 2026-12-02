@@ -5,11 +5,22 @@
  */
 import { getClock } from '../sandbox/clock.js';
 import type { Sandbox } from '../sandbox/types/service.js';
+import { emitCrashlyticsEvent } from './broker-events.js';
+import {
+  clearAllMutableApps,
+  clearMutableAppState,
+  createEmptyAppState,
+  summarizeCrashlyticsApp,
+  type MutableAppCrashlyticsState,
+} from './broker-summary.js';
 import { isCrashlyticsSnapshot } from './persistence.js';
 import type {
   CrashlyticsAppState,
+  CrashlyticsAppSummary,
   CrashlyticsBreadcrumb,
   CrashlyticsCheckForUnsentReportsResult,
+  CrashlyticsClearResult,
+  CrashlyticsClearScope,
   CrashlyticsDeleteUnsentReportsResult,
   CrashlyticsFlushResult,
   CrashlyticsLogEntry,
@@ -28,32 +39,6 @@ import type {
 export const DEFAULT_CRASHLYTICS_APP_ID = 'default';
 export const MAX_CRASHLYTICS_LOGS = 256;
 export const MAX_CRASHLYTICS_REPORTS = 256;
-
-interface MutableAppCrashlyticsState {
-  collectionEnabled: boolean;
-  userId: string | null;
-  customKeys: Record<string, string | number | boolean>;
-  appVersion: string | null;
-  region: string | null;
-  didCrashOnPreviousExecution: boolean;
-  logs: CrashlyticsLogEntry[];
-  reports: CrashlyticsReport[];
-  unsentReports: CrashlyticsReport[];
-}
-
-function createEmptyAppState(): MutableAppCrashlyticsState {
-  return {
-    collectionEnabled: true,
-    userId: null,
-    customKeys: {},
-    appVersion: null,
-    region: null,
-    didCrashOnPreviousExecution: false,
-    logs: [],
-    reports: [],
-    unsentReports: [],
-  };
-}
 
 function resolveAppKey(appId: string | undefined): string {
   if (typeof appId === 'string' && appId.trim().length > 0) {
@@ -160,10 +145,12 @@ export { isCrashlyticsSnapshot } from './persistence.js';
 export class CrashlyticsBroker {
   private readonly apps = new Map<string, MutableAppCrashlyticsState>();
   private readonly listeners = new Set<() => void>();
+  private readonly sandbox?: Sandbox;
   private readonly now: () => number;
   private nextSequence = 1;
 
   constructor(options: { sandbox?: Sandbox; now?: () => number } = {}) {
+    this.sandbox = options.sandbox;
     if (options.now !== undefined) {
       this.now = options.now;
     } else if (options.sandbox !== undefined) {
@@ -198,7 +185,7 @@ export class CrashlyticsBroker {
   }
 
   log(input: CrashlyticsLogInput): CrashlyticsLogResult {
-    const { state } = this.stateFor(input.appId);
+    const { key, state } = this.stateFor(input.appId);
     let timestampMs = this.now();
     if (typeof input.timestampMs === 'number' && Number.isFinite(input.timestampMs)) {
       timestampMs = input.timestampMs;
@@ -212,6 +199,7 @@ export class CrashlyticsBroker {
     }
     pushRing(state.logs, entry, MAX_CRASHLYTICS_LOGS);
     this.notify();
+    emitCrashlyticsEvent(this.sandbox, 'log_recorded', key, { message: input.message });
     return { logged: true, logCount: state.logs.length };
   }
 
@@ -316,12 +304,19 @@ export class CrashlyticsBroker {
 
     if (queueAsUnsent) {
       pushRing(state.unsentReports, report, MAX_CRASHLYTICS_REPORTS);
-      this.notify();
-      return { reportId, queued: true, flushed: false };
+    } else {
+      pushRing(state.reports, report, MAX_CRASHLYTICS_REPORTS);
     }
-
-    pushRing(state.reports, report, MAX_CRASHLYTICS_REPORTS);
     this.notify();
+    emitCrashlyticsEvent(this.sandbox, 'error_recorded', key, {
+      reportId,
+      name: resolvedName,
+      message: input.message,
+      fatal: isFatal,
+      sdkPlatform,
+      appVersion: resolvedAppVersion,
+      deferred: queueAsUnsent,
+    });
     return { reportId, queued: true, flushed: false };
   }
 
@@ -340,14 +335,16 @@ export class CrashlyticsBroker {
     }
     if (flushedCount > 0) {
       this.notify();
+      emitCrashlyticsEvent(this.sandbox, 'reports_flushed', key, { flushedCount });
     }
     return { flushedCount };
   }
 
   setUserId(appId: string | undefined, userId: string): null {
-    const { state } = this.stateFor(appId);
+    const { key, state } = this.stateFor(appId);
     state.userId = userId;
     this.notify();
+    emitCrashlyticsEvent(this.sandbox, 'user_id_set', key, { userId });
     return null;
   }
 
@@ -355,19 +352,20 @@ export class CrashlyticsBroker {
     appId: string | undefined,
     keys: Record<string, PlainCrashlyticsValue>,
   ): null {
-    const { state } = this.stateFor(appId);
-    for (const [key, value] of Object.entries(keys)) {
+    const { key, state } = this.stateFor(appId);
+    for (const [k, value] of Object.entries(keys)) {
       if (value === null) {
-        delete state.customKeys[key];
+        delete state.customKeys[k];
       } else if (
         typeof value === 'string' ||
         typeof value === 'boolean' ||
         (typeof value === 'number' && Number.isFinite(value))
       ) {
-        state.customKeys[key] = value;
+        state.customKeys[k] = value;
       }
     }
     this.notify();
+    emitCrashlyticsEvent(this.sandbox, 'custom_keys_set', key, { keys: Object.keys(keys) });
     return null;
   }
 
@@ -375,13 +373,16 @@ export class CrashlyticsBroker {
     appId: string | undefined,
     enabled: boolean | null,
   ): CrashlyticsSetCollectionEnabledResult {
-    const { state } = this.stateFor(appId);
+    const { key, state } = this.stateFor(appId);
     if (enabled === null) {
       state.collectionEnabled = true;
     } else {
       state.collectionEnabled = enabled;
     }
     this.notify();
+    emitCrashlyticsEvent(this.sandbox, 'collection_enabled_changed', key, {
+      enabled: state.collectionEnabled,
+    });
     return { enabled: state.collectionEnabled };
   }
 
@@ -408,6 +409,7 @@ export class CrashlyticsBroker {
     }
     if (pending.length > 0) {
       this.notify();
+      emitCrashlyticsEvent(this.sandbox, 'unsent_reports_sent', key, { sentCount: pending.length });
     }
     return { sentCount: pending.length };
   }
@@ -422,8 +424,59 @@ export class CrashlyticsBroker {
     state.unsentReports.length = 0;
     if (deletedCount > 0) {
       this.notify();
+      emitCrashlyticsEvent(this.sandbox, 'unsent_reports_deleted', key, { deletedCount });
     }
     return { deletedCount };
+  }
+
+  listApps(): CrashlyticsAppSummary[] {
+    const summaries: CrashlyticsAppSummary[] = [];
+    for (const [key, state] of this.apps.entries()) {
+      summaries.push(
+        summarizeCrashlyticsApp(key, state, MAX_CRASHLYTICS_REPORTS, MAX_CRASHLYTICS_LOGS),
+      );
+    }
+    summaries.sort((left, right) => left.appId.localeCompare(right.appId));
+    return summaries;
+  }
+
+  clearApp(appId?: string, scope: CrashlyticsClearScope = 'all'): CrashlyticsClearResult {
+    const key = resolveAppKey(appId);
+    const state = this.apps.get(key);
+    if (state === undefined) {
+      return { appIds: [], clearedReports: 0, clearedUnsentReports: 0, clearedLogs: 0 };
+    }
+    const outcome = clearMutableAppState(state, scope);
+    if (outcome.shouldRemoveEntry) {
+      this.apps.delete(key);
+    }
+    if (!outcome.changed) {
+      return { appIds: [], clearedReports: 0, clearedUnsentReports: 0, clearedLogs: 0 };
+    }
+    this.notify();
+    emitCrashlyticsEvent(this.sandbox, 'app_cleared', key, {
+      scope,
+      clearedReports: outcome.clearedReports,
+      clearedUnsentReports: outcome.clearedUnsentReports,
+      clearedLogs: outcome.clearedLogs,
+    });
+    return {
+      appIds: [key],
+      clearedReports: outcome.clearedReports,
+      clearedUnsentReports: outcome.clearedUnsentReports,
+      clearedLogs: outcome.clearedLogs,
+    };
+  }
+
+  clearAll(scope: CrashlyticsClearScope = 'all'): CrashlyticsClearResult {
+    const { result, events } = clearAllMutableApps(this.apps, scope);
+    if (result.appIds.length > 0) {
+      this.notify();
+      for (const entry of events) {
+        emitCrashlyticsEvent(this.sandbox, 'app_cleared', entry.key, entry.detail);
+      }
+    }
+    return result;
   }
 
   getState(appId?: string): CrashlyticsAppState {

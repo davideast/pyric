@@ -26,7 +26,7 @@ In-page browser scripts interact with Pyric's public modular subpaths:
 | `pyric/database` | `getDatabase`, `ref`, `child`, `get`, `set`, `update`, `remove`, `push`, `onValue`, `serverTimestamp` | Modular Web-SDK Realtime Database mirror (routes to local RtdbBackend tree) |
 | `pyric/sandbox/database` | `setRules`, `setData`, `getActiveRules`, `snapshotState` | Service-specific rules and fixture controls for Realtime Database |
 | `pyric/functions` | `getFunctions`, `httpsCallable`, `httpsCallableFromURL`, `connectFunctionsEmulator` | Modular Web-SDK Callable Functions client mirror |
-| `pyric/crashlytics` | `getCrashlytics`, `log`, `recordError`, `setCustomKey`, `setUserId` | Local Crashlytics telemetry broker (plus React/Next/Router/Angular adapters) |
+| `pyric/crashlytics` | `getCrashlytics`, `log`, `recordError`, `flush`, `breadcrumbs` | Local Crashlytics telemetry broker (plus React/Next/Router/Angular adapters) |
 
 > [!IMPORTANT]
 > Always import from public modular paths (`pyric/sandbox`, `pyric/firestore`, `pyric/sandbox/firestore`, `pyric/storage`, `pyric/auth`, `pyric/messaging`, `pyric/ai`, `pyric/ai/scripting`, `pyric/database`, and `pyric/sandbox/database`). Do not import from internal paths in application code. Note that both `pyric/storage` and `pyric/database` export `ref`, so alias your imports (`import { ref as rtdbRef } from 'pyric/database'`) to prevent symbol collisions.
