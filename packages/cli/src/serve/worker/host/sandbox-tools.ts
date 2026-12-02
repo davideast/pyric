@@ -1,0 +1,66 @@
+/**
+ * Executes browser-safe dotted `<tool>.<method>` surface records inside the
+ * SharedWorker / HostedRuntime `handleTool` seam so Studio reuses the exact
+ * same validated handlers as CLI and MCP without widening the frozen worker
+ * `op` dispatch table (`dispatch-table.test.ts`).
+ */
+import { callMethod } from '../../../bridge/surface/method-call.js';
+import {
+  stampRecord,
+  type SandboxMethod,
+  type SandboxMethodRecord,
+} from '../../../bridge/surface/method-types.js';
+import { createSandboxSurfaceContext } from '../../../bridge/surface/sandbox-context.js';
+import type { OperationResult, SurfaceContext } from '../../../bridge/surface/types.js';
+import crashlyticsClear from '../../../bridge/surface/methods/crashlytics/clear.js';
+import crashlyticsInspect from '../../../bridge/surface/methods/crashlytics/inspect.js';
+import crashlyticsList from '../../../bridge/surface/methods/crashlytics/list.js';
+import type { HostCtx } from '../host-context.js';
+import { hostDatabaseInstances } from './rtdb-instance-catalog.js';
+
+const ENTRIES: ReadonlyArray<readonly [string, string, SandboxMethodRecord]> = [
+  ['crashlytics', 'list', crashlyticsList],
+  ['crashlytics', 'inspect', crashlyticsInspect],
+  ['crashlytics', 'clear', crashlyticsClear],
+];
+
+const WORKER_SURFACE_METHODS: ReadonlyMap<string, SandboxMethod> = new Map(
+  ENTRIES.map(([owner, name, record]) => {
+    const stamped = stampRecord(owner, name, record);
+    return [stamped.key, stamped] as const;
+  }),
+);
+
+async function flushAfterSurfaceWrite(ctx: HostCtx, name: string): Promise<void> {
+  if (ctx.flushPersistence !== undefined) {
+    return ctx.flushPersistence();
+  }
+  try {
+    await ctx.sandbox.flush?.();
+  } catch (error) {
+    console.warn(`[pyric worker] persistence flush after ${name} failed:`, error);
+  }
+}
+
+/**
+ * Run a registered worker surface method if `name` matches one; returns `null`
+ * to fall through to `buildSandboxDispatcher`.
+ */
+export async function dispatchWorkerSurfaceMethod(
+  ctx: HostCtx,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<OperationResult | null> {
+  const method = WORKER_SURFACE_METHODS.get(name);
+  if (method === undefined) {
+    return null;
+  }
+  const surfaceCtx = createSandboxSurfaceContext(ctx.sandbox, async () =>
+    hostDatabaseInstances(ctx),
+  );
+  const result = await callMethod(method, args, surfaceCtx as SurfaceContext, false);
+  if (result.ok && method.effect !== 'read') {
+    await flushAfterSurfaceWrite(ctx, name);
+  }
+  return result;
+}

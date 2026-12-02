@@ -177,6 +177,17 @@ const ROUTES: Readonly<Record<string, CanonicalRoute>> = {
     toMethodArgs: (args) => pick(args, ['since']),
   },
 
+  // Crashlytics: local telemetry inspection and per-app buffer clearing.
+  list_crashlytics_apps: { key: 'crashlytics.list' },
+  inspect_crashlytics_app: {
+    key: 'crashlytics.inspect',
+    toMethodArgs: (args) => pick(args, ['appId', 'fatalOnly', 'limit', 'includeLogs']),
+  },
+  clear_crashlytics_app: {
+    key: 'crashlytics.clear',
+    toMethodArgs: (args) => pick(args, ['appId', 'all', 'scope']),
+  },
+
   // Functions: discover RTDB triggers, run one on a synthetic event, and read
   // back the runs that fired.
   list_functions_triggers: { key: 'functions.listTriggers' },

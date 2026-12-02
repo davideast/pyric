@@ -71,7 +71,7 @@ export type DigestActor =
 export interface DigestItem {
   /** Stable grouping id: `service|bucket|verb|actor`. Good as a React key. */
   id: string;
-  service: 'firestore' | 'auth' | 'storage' | 'rtdb' | 'messaging';
+  service: 'firestore' | 'auth' | 'storage' | 'rtdb' | 'messaging' | 'crashlytics';
   verb: DigestVerb;
   /**
    * The human-facing target the activity touched: a Firestore collection
@@ -173,6 +173,19 @@ function serviceVerb(service: string, op: string): DigestVerb {
         return 'changed';
     }
   }
+  if (service === 'crashlytics') {
+    switch (op) {
+      case 'error_recorded':
+      case 'log_recorded':
+        return 'added';
+      case 'app_cleared':
+        return 'cleared';
+      case 'unsent_reports_deleted':
+        return 'deleted';
+      default:
+        return 'updated';
+    }
+  }
   // rtdb
   switch (op) {
     case 'set':
@@ -207,6 +220,9 @@ function bucketFor(service: string, path: string | undefined): string {
   if (service === 'storage') {
     const idx = path.lastIndexOf('/');
     return idx === -1 ? '' : `${path.slice(0, idx)}/`;
+  }
+  if (service === 'crashlytics') {
+    return path;
   }
   // rtdb / fallback: parent path.
   const segs = path.split('/').filter(Boolean);
@@ -283,13 +299,7 @@ export function toMutation(event: SandboxEvent): Mutation | null {
     // AI broker ops (generate_content, count_tokens, …) and Functions trigger
     // runs don't mutate backend state; they are Traffic's domain, not the
     // activity digest's.
-    if (
-      event.service === 'ai' ||
-      event.service === 'functions' ||
-      event.service === 'crashlytics'
-    ) {
-      return null;
-    }
+    if (event.service === 'ai' || event.service === 'functions') return null;
     const target =
       event.path ?? (event.service === 'auth' ? 'session' : '');
     return {
@@ -437,6 +447,13 @@ export function phraseDigest(item: DigestItem): string {
     const where = item.bucket ? ` to ${item.bucket}` : '';
     const verb = item.verb === 'deleted' ? 'removed' : item.verb;
     return `${noun} ${verb}${where}`;
+  }
+
+  if (item.service === 'crashlytics') {
+    const where = item.bucket ? ` for ${item.bucket}` : '';
+    if (item.verb === 'cleared') return `crashlytics cleared${where}`;
+    const noun = plural('crashlytics event', `${n} crashlytics events`);
+    return `${noun} ${item.verb}${where}`;
   }
 
   // rtdb / fallback

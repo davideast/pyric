@@ -27,6 +27,7 @@ describe('TOOLS', () => {
       'auth',
       'messaging',
       'functions',
+      'crashlytics',
       'rules',
       'sandbox',
       'assurance',

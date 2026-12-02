@@ -19,7 +19,6 @@ import {
   guardContext,
   launchScenarioBrowser,
   scenario,
-  sessionHeaders,
   type App,
   type ExpectedCrash,
 } from '../driver.ts';
@@ -219,119 +218,67 @@ interface BrokerReport {
 }
 
 interface BrokerState {
+  appId: string | null;
   appVersion: string | null;
   region: string | null;
   logs: Array<{ message: string; attributes?: Record<string, unknown> }>;
   reports: BrokerReport[];
+  unsentReports: BrokerReport[];
+  totalReportCount: number;
+  totalUnsentCount: number;
+  totalLogCount: number;
 }
 
-function resolveBridgeWsUrl(hostUrl: string, bridgeUrl: string): string {
-  if (bridgeUrl.startsWith('ws://') || bridgeUrl.startsWith('wss://')) {
-    return bridgeUrl;
+interface CliEnvelope<T> {
+  ok: boolean;
+  summary: string;
+  data: T;
+}
+
+function parseCliJson<T>(output: string): CliEnvelope<T> {
+  const start = output.indexOf('{');
+  if (start === -1) {
+    throw new Error(`Missing JSON payload in CLI output:\n${output}`);
   }
-  const base = new URL(hostUrl);
-  base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
-  return new URL(bridgeUrl, base).toString();
-}
-
-async function readHostedCrashlyticsState(
-  app: App,
-  hostUrl: string,
-  appId: string,
-): Promise<BrokerState> {
-  const initRes = await fetch(`${hostUrl}/__pyric/init.json`, {
-    headers: sessionHeaders(app, hostUrl),
-  });
-  assert.equal(initRes.status, 200);
-  const initPayload = (await initRes.json()) as {
-    bridgeUrl?: string;
-    instanceId?: string;
-  };
-  assert.equal(typeof initPayload.bridgeUrl, 'string');
-  const wsUrl = resolveBridgeWsUrl(hostUrl, initPayload.bridgeUrl ?? '/__pyric/sandbox');
-
-  const socket = new WebSocket(wsUrl);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      socket.addEventListener('open', () => resolve(), { once: true });
-      socket.addEventListener(
-        'error',
-        () => reject(new Error(`failed to open bridge socket ${wsUrl}`)),
-        { once: true },
-      );
-    });
-
-    const statePromise = new Promise<BrokerState>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        reject(new Error('timed out waiting for crashlytics.getState over HostedRuntime'));
-      }, 10_000);
-
-      socket.addEventListener('message', (event) => {
-        const frame = JSON.parse(String(event.data)) as {
-          type?: string;
-          error?: { message?: string } | string;
-          message?: {
-            t?: string;
-            id?: string;
-            ok?: boolean;
-            value?: BrokerState;
-            error?: { message?: string };
-          };
-        };
-        if (frame.type === 'attach-ack') {
-          socket.send(
-            JSON.stringify({
-              type: 'worker-message',
-              message: {
-                t: 'op',
-                id: 'inspect-crashlytics-state',
-                method: 'crashlytics.getState',
-                appId,
-              },
-            }),
-          );
-          return;
-        }
-        if (frame.type === 'attach-error' || frame.type === 'error') {
-          clearTimeout(timeout);
-          reject(new Error(`HostedRuntime attach error: ${JSON.stringify(frame)}`));
-          return;
-        }
-        if (
-          frame.type === 'worker-message-result' &&
-          frame.message?.t === 'res' &&
-          frame.message.id === 'inspect-crashlytics-state'
-        ) {
-          clearTimeout(timeout);
-          if (frame.message.ok && frame.message.value !== undefined) {
-            resolve(frame.message.value);
-          } else {
-            reject(
-              new Error(
-                `crashlytics.getState failed: ${frame.message.error?.message ?? 'unknown error'}`,
-              ),
-            );
-          }
-        }
-      });
-    });
-
-    const attachFrame: Record<string, unknown> = {
-      type: 'attach',
-      protocol: 1,
-      capabilities: ['pyric/firestore-values/1'],
-      transport: 'worker-port',
-      clientInfo: { platform: 'node' },
-    };
-    if (typeof initPayload.instanceId === 'string') {
-      attachFrame.hostInstanceId = initPayload.instanceId;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < output.length; i += 1) {
+    const ch = output[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
     }
-    socket.send(JSON.stringify(attachFrame));
-
-    return await statePromise;
-  } finally {
-    socket.close();
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return JSON.parse(output.slice(start, i + 1)) as CliEnvelope<T>;
+      }
+    }
   }
+  throw new Error(`Unterminated JSON payload in CLI output:\n${output}`);
+}
+
+async function runCrashlyticsCli<T>(app: App, args: string[]): Promise<CliEnvelope<T>> {
+  const result = await app.pyric(['crashlytics', ...args, '--json']);
+  assert.equal(
+    result.code,
+    0,
+    `pyric crashlytics ${args.join(' ')} failed (${result.code}):\n${result.output}`,
+  );
+  const parsed = parseCliJson<T>(result.output);
+  assert.equal(parsed.ok, true, `expected ok: true, got:\n${result.output}`);
+  return parsed;
 }
 
 async function openReadyPage(app: App, page: Page, url: string): Promise<void> {
@@ -402,8 +349,24 @@ export default scenario(async (app) => {
       assert.deepEqual(unhandled, { flushed: true });
     });
 
-    await app.step('inspect CrashlyticsBroker state over the local HostedRuntime bridge', async () => {
-      const state = await readHostedCrashlyticsState(app, host.url, APP_ID);
+    await app.step('inspect Crashlytics state through pyric crashlytics list and inspect', async () => {
+      const listed = await runCrashlyticsCli<{
+        apps: Array<{
+          appId: string;
+          reportCount: number;
+          fatalCount: number;
+          logCount: number;
+        }>;
+      }>(app, ['list']);
+      assert.equal(listed.data.apps.length, 1);
+      assert.equal(listed.data.apps[0]?.appId, APP_ID);
+      assert.equal(listed.data.apps[0]?.reportCount, 4);
+      assert.equal(listed.data.apps[0]?.fatalCount, 2);
+      assert.equal(listed.data.apps[0]?.logCount, 5);
+
+      const inspected = await runCrashlyticsCli<BrokerState>(app, ['inspect', '--appId', APP_ID]);
+      const state = inspected.data;
+      assert.equal(state.appId, APP_ID);
       assert.equal(state.appVersion, '13.4.0-web-e2e');
       assert.equal(state.region, 'europe-west1');
 
@@ -478,6 +441,26 @@ export default scenario(async (app) => {
         promiseCrash.breadcrumbs.map((crumb) => crumb.message),
         ['before-unhandled-rejection'],
       );
+    });
+
+    await app.step('clear Crashlytics state through pyric crashlytics clear and verify zero leaked data', async () => {
+      const cleared = await runCrashlyticsCli<{
+        appIds: string[];
+        clearedReports: number;
+        clearedUnsentReports: number;
+        clearedLogs: number;
+      }>(app, ['clear', '--appId', APP_ID]);
+      assert.deepEqual(cleared.data.appIds, [APP_ID]);
+      assert.equal(cleared.data.clearedReports, 4);
+      assert.equal(cleared.data.clearedUnsentReports, 0);
+      assert.equal(cleared.data.clearedLogs, 5);
+
+      const afterClear = await runCrashlyticsCli<BrokerState>(app, ['inspect', '--appId', APP_ID]);
+      assert.equal(afterClear.data.reports.length, 0);
+      assert.equal(afterClear.data.unsentReports.length, 0);
+      assert.equal(afterClear.data.logs.length, 0);
+      assert.equal(afterClear.data.appVersion, '13.4.0-web-e2e');
+      assert.equal(afterClear.data.region, 'europe-west1');
     });
 
     await app.step('assert zero outbound requests to clienttelemetry.googleapis.com or any off-machine host', () => {

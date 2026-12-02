@@ -50,6 +50,7 @@ describe('the loaded record set', () => {
       'auth',
       'messaging',
       'functions',
+      'crashlytics',
       'rules',
       'sandbox',
       'assurance',

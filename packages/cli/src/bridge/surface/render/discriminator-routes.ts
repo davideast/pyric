@@ -17,6 +17,7 @@ import {
   STORAGE_ROUTES,
 } from './discriminator-data-routes.js';
 import { SANDBOX_STATE_ROUTES } from './discriminator-sandbox-state-routes.js';
+import { CRASHLYTICS_ROUTES } from './discriminator-telemetry-routes.js';
 import type { Args, DiscriminatorRoute, DiscriminatorTool } from './discriminator-route-shapes.js';
 import {
   assign,
@@ -37,6 +38,7 @@ import {
   manageAiLogicSchema,
   manageAppSessionSchema,
   manageAuthUsersSchema,
+  manageCrashlyticsSchema,
   manageFunctionsSchema,
   manageMessagingSchema,
   manageStorageFilesSchema,
@@ -142,6 +144,12 @@ export const DISCRIMINATOR_TOOLS: readonly DiscriminatorTool[] = [
     description:
       "Register a scripted response on AI Logic's local answer engine, clear or list what is queued, or read the resolved engine's mode, model, upstream, and whether a key is configured. Never sends a prompt anywhere, and never returns the key itself.",
     parameters: manageAiLogicSchema,
+  },
+  {
+    name: 'manage_crashlytics',
+    description:
+      'List apps with local Crashlytics telemetry, inspect recorded reports, unsent queues, breadcrumbs, attributes, and logs, or clear per-app buffers (256-entry caps, zero egress).',
+    parameters: manageCrashlyticsSchema,
   },
 ];
 
@@ -503,4 +511,5 @@ export const DISCRIMINATOR_ROUTES: readonly DiscriminatorRoute[] = [
   ...SANDBOX_STATE_ROUTES,
   ...FUNCTIONS_ROUTES,
   ...AI_LOGIC_ROUTES,
+  ...CRASHLYTICS_ROUTES,
 ];

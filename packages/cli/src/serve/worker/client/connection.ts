@@ -14,6 +14,7 @@ import {
   rpc,
   rpcWithTimeout,
   rawRpc,
+  stampIssuer,
   openSnapshotSubscription,
   closeSubscription,
 } from './core.js';
@@ -171,7 +172,22 @@ export async function callTool(
   /** Keep this MCP caller's ordering and admission separate from other callers. */
   clientSessionId?: string,
 ): Promise<{ ok: boolean; summary: string; data?: unknown }> {
-  return (await rpc(db.port, { t: 'tool', id: nextId(), name, args, clientSessionId, actAs })) as {
+  // Dotted `<tool>.<method>` calls originate from in-page Studio surfaces (not
+  // the underscore MCP bridge relay), so carry Studio's declared issuer when
+  // `setOpIssuer('studio')` is active without relabeling relayed MCP tool calls.
+  const studioIssuer =
+    clientSessionId === undefined && name.includes('.')
+      ? (stampIssuer({ t: 'op' }) as { issuer?: 'studio' }).issuer
+      : undefined;
+  return (await rpc(db.port, {
+    t: 'tool',
+    id: nextId(),
+    name,
+    args,
+    clientSessionId,
+    actAs,
+    ...(studioIssuer !== undefined ? { issuer: studioIssuer } : {}),
+  })) as {
     ok: boolean;
     summary: string;
     data?: unknown;
