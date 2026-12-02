@@ -17,9 +17,9 @@ import {
   type CrashlyticsReport,
 } from './crashlytics-client.js';
 import {
+  FILTER_BAR_THRESHOLD,
   formatClearSummary,
   groupReportsBySignature,
-  hasDuplicateReports,
   keyLogEntries,
   matchesLogQuery,
   matchesReportQuery,
@@ -30,8 +30,6 @@ import type {
   CrashlyticsSubView,
 } from './CrashlyticsChrome.js';
 
-export type CrashlyticsOrderMode = 'flat' | 'grouped';
-
 const NOOP_SUBSCRIBE = () => () => {};
 
 function routedAppFromLocation(): string | undefined {
@@ -41,7 +39,7 @@ function routedAppFromLocation(): string | undefined {
   return raw !== undefined && raw.length > 0 ? raw : undefined;
 }
 
-export function useRoutedCrashlyticsApp(): readonly [
+function useRoutedCrashlyticsApp(): readonly [
   string | undefined,
   (appId: string | undefined) => void,
 ] {
@@ -87,7 +85,6 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
   const [refreshing, setRefreshing] = useState(false);
   const [subView, setSubView] = useState<CrashlyticsSubView>('reports');
   const [severity, setSeverity] = useState<CrashlyticsSeverityFilter>('all');
-  const [orderMode, setOrderMode] = useState<CrashlyticsOrderMode>('flat');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [clearOpen, setClearOpen] = useState(false);
@@ -154,6 +151,9 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
 
   useEffect(() => {
     setClearOpen(false);
+    setSubView('reports');
+    setSeverity('all');
+    setSearchQuery('');
     setExpandedIds(new Set());
     void refresh();
   }, [refresh, routedApp]);
@@ -168,6 +168,10 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
       }
     });
   }, [live.feed, refresh]);
+
+  const hasUnsent = (detail?.totalUnsentCount ?? 0) > 0;
+  const activeSubView: CrashlyticsSubView =
+    subView === 'unsent' && !hasUnsent ? 'reports' : subView;
 
   const unknownRoutedApp =
     !loading &&
@@ -195,6 +199,15 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     [detail],
   );
 
+  const allGroupedReports = useMemo(
+    () => groupReportsBySignature(reportsNewest),
+    [reportsNewest],
+  );
+  const allGroupedUnsent = useMemo(
+    () => groupReportsBySignature(unsentNewest),
+    [unsentNewest],
+  );
+
   const filterReports = useCallback(
     (items: readonly CrashlyticsReport[]) =>
       items.filter((report) => {
@@ -204,38 +217,27 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     [severity, searchQuery],
   );
 
-  const filteredReports = useMemo(
-    () => filterReports(reportsNewest),
-    [filterReports, reportsNewest],
-  );
-  const filteredUnsent = useMemo(
-    () => filterReports(unsentNewest),
-    [filterReports, unsentNewest],
-  );
+  const groupedActiveReports = useMemo<GroupedCrashlyticsReport[]>(() => {
+    const source = activeSubView === 'unsent' ? unsentNewest : reportsNewest;
+    return groupReportsBySignature(filterReports(source));
+  }, [activeSubView, filterReports, reportsNewest, unsentNewest]);
+
   const filteredLogs = useMemo(
     () => logsNewest.filter(({ entry }) => matchesLogQuery(entry, searchQuery)),
     [logsNewest, searchQuery],
   );
 
-  const activeReportList = subView === 'reports' ? filteredReports : filteredUnsent;
-  const duplicatesPresent = useMemo(
-    () => subView !== 'logs' && hasDuplicateReports(activeReportList),
-    [subView, activeReportList],
-  );
-  const effectiveOrderMode: CrashlyticsOrderMode = duplicatesPresent ? orderMode : 'flat';
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 || (activeSubView !== 'logs' && severity === 'fatal');
 
-  const groupedActiveReports = useMemo<GroupedCrashlyticsReport[]>(() => {
-    if (effectiveOrderMode === 'grouped') {
-      return groupReportsBySignature(activeReportList);
-    }
-    return activeReportList.map((report) => ({
-      key: report.reportId,
-      report,
-      count: 1,
-      firstTimestampMs: report.timestampMs,
-      latestTimestampMs: report.timestampMs,
-    }));
-  }, [activeReportList, effectiveOrderMode]);
+  const activeUnfilteredCount =
+    activeSubView === 'logs'
+      ? logsNewest.length
+      : activeSubView === 'unsent'
+        ? allGroupedUnsent.length
+        : allGroupedReports.length;
+
+  const showFilters = activeUnfilteredCount > FILTER_BAR_THRESHOLD || hasActiveFilters;
 
   const setRowOpen = useCallback((id: string, isOpen: boolean) => {
     setExpandedIds((prev) => {
@@ -253,8 +255,6 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
   const hasAnyTelemetry =
     detail !== null &&
     (detail.totalReportCount > 0 || detail.totalUnsentCount > 0 || detail.totalLogCount > 0);
-  const hasActiveFilters =
-    searchQuery.trim().length > 0 || (subView !== 'logs' && severity === 'fatal');
 
   const handleConfirmClear = useCallback(async () => {
     if (!activeAppId || clearing) return;
@@ -294,15 +294,14 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     loading,
     refreshing,
     refresh,
-    subView,
+    subView: activeSubView,
     setSubView,
+    hasUnsent,
     severity,
     setSeverity,
-    effectiveOrderMode,
-    setOrderMode,
-    duplicatesPresent,
     searchQuery,
     setSearchQuery,
+    showFilters,
     expandedIds,
     setRowOpen,
     clearOpen,
@@ -314,8 +313,6 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     unknownRoutedApp,
     activeAppId,
     customKeys,
-    filteredReports,
-    filteredUnsent,
     filteredLogs,
     groupedActiveReports,
     fatalCount,

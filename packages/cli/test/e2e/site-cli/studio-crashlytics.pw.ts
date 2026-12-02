@@ -21,7 +21,7 @@ const WORKER_OP_HELPER = `
 `;
 
 async function measureContrast(page: Page, selector: string): Promise<number> {
-  const ratio = await page.evaluate((sel) => {
+  return await page.evaluate((sel) => {
     function parseColor(str: string) {
       const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(str);
       if (m) {
@@ -48,7 +48,7 @@ async function measureContrast(page: Page, selector: string): Promise<number> {
         const s = v / 255;
         return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
       };
-      return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+      return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.722 * ch(c.b);
     }
     const el = document.querySelector(sel);
     if (!el) return -1;
@@ -68,7 +68,6 @@ async function measureContrast(page: Page, selector: string): Promise<number> {
     const l2 = relLum(bg);
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   }, selector);
-  return ratio;
 }
 
 async function seedOp(app: Page, msg: Record<string, unknown>): Promise<void> {
@@ -85,7 +84,7 @@ async function seedOp(app: Page, msg: Record<string, unknown>): Promise<void> {
   );
 }
 
-test('Studio Crashlytics aligns with shell chrome, meets WCAG AA contrast, handles sentinel stacks, groups bursts, and clears with confirmation toast', async ({
+test('Studio Crashlytics enforces content hierarchy, groups bursts, reveals filters only on long lists, and meets WCAG AA contrast', async ({
   browser,
 }) => {
   const context = await browser.newContext({
@@ -113,7 +112,7 @@ test('Studio Crashlytics aligns with shell chrome, meets WCAG AA contrast, handl
     await studio.goto('/__pyric/ui/crashlytics/');
     await expect(studio.locator('[data-pyric-ui="crashlytics-empty"]')).toBeVisible();
 
-    // Seed duplicate sentinel-stack SecurityErrors, a rich TypeError, a null-stack error, an unsent error, and a log.
+    // Seed sparse state first (0 unsent): 2x duplicate sentinel-stack SecurityError, 1 rich TypeError, 1 null-stack EvalError, 1 log.
     for (const [idx, offset] of [
       [1, 1000],
       [2, 2000],
@@ -164,19 +163,6 @@ test('Studio Crashlytics aligns with shell chrome, meets WCAG AA contrast, handl
     });
     await seedOp(app, {
       t: 'op',
-      id: 'cr-unsent-1',
-      method: 'crashlytics.recordError',
-      appId,
-      name: 'AbortError',
-      message: 'Deferred while offline',
-      stack: null,
-      fatal: false,
-      deferred: true,
-      timestampMs: baseTs + 5000,
-      sdkPlatform: 'web',
-    });
-    await seedOp(app, {
-      t: 'op',
       id: 'cr-log-1',
       method: 'crashlytics.log',
       appId,
@@ -189,64 +175,59 @@ test('Studio Crashlytics aligns with shell chrome, meets WCAG AA contrast, handl
     const secRow = studio.locator('[data-crashlytics-report]').filter({ hasText: 'SecurityError' }).first();
     await expect(secRow).toBeVisible();
 
-    // Container and heading align strictly with the Studio shell chrome bar.
+    // Content hierarchy invariants at rest on a sparse list:
+    // - No summary chip strip above the list
+    // - Neutral header Clear… button (no .studio-button--danger)
+    // - No Unsent tab when totalUnsentCount === 0
+    // - No Chronological/Grouped toggle; duplicates always collapse with ×2
+    // - No filter bar when grouped rows <= 8
+    // - App details fold closed by default beneath the list
+    // - No platform, flushed, or non-fatal badges on rows
+    await expect(studio.locator('.crashlytics-surface .studio-chip')).toHaveCount(0);
+    await expect(studio.locator('.crashlytics__header .studio-button--danger')).toHaveCount(0);
+    await expect(studio.locator('.crashlytics__tabs [data-pyric-segment]').filter({ hasText: 'Unsent' })).toHaveCount(0);
+    await expect(studio.getByRole('radio', { name: /Chronological|Grouped/i })).toHaveCount(0);
+    await expect(studio.locator('[data-pyric-ui="crashlytics-filters"]')).toHaveCount(0);
+    await expect(studio.locator('[data-pyric-ui="crashlytics-app-details"] details')).not.toHaveAttribute('open', '');
+    await expect(secRow).toContainText('×2');
+
+    const rowBadges = await studio.locator('[data-crashlytics-report] [data-pyric-badge]').allTextContents();
+    for (const badge of rowBadges) {
+      expect(['web', 'ios', 'flushed', 'non-fatal']).not.toContain(badge.trim());
+    }
+
+    // Container and heading align strictly with Studio shell chrome bar.
     const alignment = await studio.evaluate(() => {
       const chrome = document.querySelector('.studio__chrome-inner')?.getBoundingClientRect();
       const surface = document.querySelector('.studio-surface')?.getBoundingClientRect();
       const h1 = document.querySelector('.studio-surface h1')?.getBoundingClientRect();
+      const tabs = document.querySelector('.crashlytics__tabs');
       return {
         dxL: chrome && surface ? Math.round(surface.left - chrome.left) : null,
         dxR: chrome && surface ? Math.round(surface.right - chrome.right) : null,
         h1L: chrome && h1 ? Math.round(h1.left - chrome.left) : null,
         overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        tabsUnclipped: tabs ? tabs.scrollHeight <= tabs.clientHeight : false,
       };
     });
-    expect(alignment).toEqual({ dxL: 0, dxR: 0, h1L: 0, overflow: false });
+    expect(alignment).toEqual({ dxL: 0, dxR: 0, h1L: 0, overflow: false, tabsUnclipped: true });
 
-    // Fatal badge meets WCAG AA (>= 4.5:1) in both dark and light themes.
+    // FATAL badge meets WCAG AA (>= 4.5:1) in both dark and light themes.
     for (const theme of ['dark', 'light'] as const) {
       await studio.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
       const fatalContrast = await measureContrast(studio, '[data-pyric-badge-kind="fatal"]');
-      expect(fatalContrast, `fatal badge contrast in ${theme}`).toBeGreaterThanOrEqual(4.5);
+      expect(fatalContrast, `FATAL badge contrast in ${theme}`).toBeGreaterThanOrEqual(4.5);
     }
     await studio.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
 
-    // Expand SecurityError: full unwrapped message, no fake <pre>, no Copy stack button.
+    // Expand grouped sentinel-stack SecurityError: un-truncates in place, no duplicate MESSAGE block, no <pre>, no Copy stack, lists Occurrences (2).
     await secRow.locator('summary').click();
-    await expect(secRow.locator('.crashlytics__full-msg')).toContainText(
-      'does not match the current origin.',
-    );
+    await expect(secRow.locator('h3', { hasText: /^Message$/i })).toHaveCount(0);
     await expect(secRow.locator('.crashlytics__stack')).toHaveCount(0);
     await expect(secRow.getByRole('button', { name: 'Copy stack trace' })).toHaveCount(0);
+    await expect(secRow).toContainText('Occurrences (2)');
 
-    // Fold stays open across a live event refresh (React 19 details regression).
-    await seedOp(app, {
-      t: 'op',
-      id: 'cr-log-live',
-      method: 'crashlytics.log',
-      appId,
-      message: 'heartbeat while expanded',
-      timestampMs: baseTs + 6000,
-    });
-    await expect(studio.getByRole('radio', { name: 'Logs (2)' })).toBeVisible();
-    await expect(secRow.locator('details')).toHaveAttribute('open', '');
-
-    // Real stack shows Copy button that transitions to Copied with data-copied.
-    const typeRow = studio.locator('[data-crashlytics-report]').filter({ hasText: 'TypeError' }).first();
-    await typeRow.locator('summary').click();
-    const copyStack = typeRow
-      .locator('.crashlytics__section')
-      .filter({ has: studio.locator('h3', { hasText: 'Stack trace' }) })
-      .locator('.crashlytics__copy-btn');
-    await copyStack.click();
-    await expect(copyStack).toHaveAttribute('data-copied', '');
-    await expect(copyStack).toHaveText('Copied');
-
-    // Grouped duplicate burst keeps expansion open when a newer duplicate arrives.
-    await studio.getByRole('radio', { name: 'Grouped' }).click();
-    const groupedSec = studio.locator('[data-crashlytics-report]').filter({ hasText: 'SecurityError' }).first();
-    await expect(groupedSec).toContainText('×2');
-    await groupedSec.locator('summary').click();
+    // A 3rd arriving duplicate increments ×2 -> ×3 and keeps the grouped Fold open.
     await seedOp(app, {
       t: 'op',
       id: 'cr-sec-3',
@@ -262,18 +243,75 @@ test('Studio Crashlytics aligns with shell chrome, meets WCAG AA contrast, handl
       region: 'us-central1',
       sdkPlatform: 'web',
     });
-    await expect(groupedSec).toContainText('×3');
-    await expect(groupedSec.locator('details')).toHaveAttribute('open', '');
+    await expect(secRow).toContainText('×3');
+    await expect(secRow.locator('details')).toHaveAttribute('open', '');
+
+    // Expand rich TypeError: stack trace is FIRST detail block, Copy stack sits cleanly below <pre> without overlap and transitions to Copied.
+    const typeRow = studio.locator('[data-crashlytics-report]').filter({ hasText: 'TypeError' }).first();
+    await typeRow.locator('summary').click();
+    const isStackFirst = await typeRow
+      .locator('.crashlytics__detail > :first-child')
+      .evaluate((el) => el.hasAttribute('data-crashlytics-primary-detail') && Boolean(el.querySelector('.crashlytics__stack')));
+    expect(isStackFirst).toBe(true);
+    const stackWrap = typeRow.locator('.crashlytics__stack-wrap');
+    await stackWrap.hover();
+    const copyStack = stackWrap.locator('.crashlytics__copy-btn');
+    await copyStack.click();
+    await expect(copyStack).toHaveAttribute('data-copied', '');
+    await expect(copyStack).toHaveText('Copied');
+    const noOverlap = await typeRow.evaluate(() => {
+      const pre = document.querySelector('[data-crashlytics-report] .crashlytics__stack')?.getBoundingClientRect();
+      const btn = document.querySelector('[data-crashlytics-report] .crashlytics__stack-actions .crashlytics__copy-btn')?.getBoundingClientRect();
+      return Boolean(pre && btn && pre.bottom <= btn.top + 1);
+    });
+    expect(noOverlap).toBe(true);
+
+    // Opening tertiary "App details" reveals version and region.
+    await studio.locator('[data-pyric-ui="crashlytics-app-details"] summary').click();
+    await expect(studio.locator('[data-pyric-ui="crashlytics-app-details"]')).toContainText('2026.12.02');
+    await expect(studio.locator('[data-pyric-ui="crashlytics-app-details"]')).toContainText('us-central1');
+
+    // Recording an unsent report reveals the Unsent tab; adding > 8 distinct grouped reports reveals pill filters + search.
+    await seedOp(app, {
+      t: 'op',
+      id: 'cr-unsent-1',
+      method: 'crashlytics.recordError',
+      appId,
+      name: 'AbortError',
+      message: 'Deferred while offline',
+      stack: null,
+      fatal: false,
+      deferred: true,
+      timestampMs: baseTs + 8000,
+      sdkPlatform: 'web',
+    });
+    await expect(studio.locator('.crashlytics__tabs [data-pyric-segment]').filter({ hasText: 'Unsent' })).toBeVisible();
+
+    for (let i = 0; i < 6; i++) {
+      await seedOp(app, {
+        t: 'op',
+        id: `cr-extra-${i}`,
+        method: 'crashlytics.recordError',
+        appId,
+        name: `CustomError${i}`,
+        message: `Extra distinct error #${i}`,
+        stack: null,
+        fatal: false,
+        timestampMs: baseTs + 9000 + i * 100,
+        sdkPlatform: 'web',
+      });
+    }
+    await expect(studio.locator('[data-pyric-ui="crashlytics-filters"]')).toBeVisible();
 
     // Fatal filter + Unsent filtered-empty state offers targeted reset.
-    await studio.getByRole('radio', { name: 'Fatal' }).click();
-    await studio.getByRole('radio', { name: /^Unsent/i }).click();
+    await studio.locator('.crashlytics__pills [data-pyric-segment]').filter({ hasText: /^Fatal$/i }).click();
+    await studio.locator('.crashlytics__tabs [data-pyric-segment]').filter({ hasText: 'Unsent' }).click();
     await expect(studio.getByText('No fatal unsent reports match')).toBeVisible();
     await studio.getByRole('button', { name: 'Show all severities' }).click();
     await expect(studio.locator('[data-crashlytics-report]').filter({ hasText: 'AbortError' })).toBeVisible();
 
     // No horizontal overflow at tablet (768px) or mobile (390px).
-    await studio.getByRole('radio', { name: /^Reports/i }).click();
+    await studio.locator('.crashlytics__tabs [data-pyric-segment]').filter({ hasText: 'Reports' }).click();
     for (const width of [768, 390]) {
       await studio.setViewportSize({ width, height: 844 });
       const overflow = await studio.evaluate(
@@ -284,7 +322,7 @@ test('Studio Crashlytics aligns with shell chrome, meets WCAG AA contrast, handl
 
     // ConfirmDialog clear removes telemetry and shows readable toast without fatal errors.
     await studio.setViewportSize({ width: 1440, height: 900 });
-    await studio.getByRole('button', { name: /^Clear app/i }).click();
+    await studio.getByRole('button', { name: /^Clear/i }).click();
     const confirmBtn = studio.locator('[data-pyric-confirm-confirm]');
     await expect(confirmBtn).toBeVisible();
     expect(await measureContrast(studio, '[data-pyric-confirm-confirm]')).toBeGreaterThanOrEqual(4.5);

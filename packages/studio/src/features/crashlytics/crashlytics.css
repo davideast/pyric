@@ -1,11 +1,11 @@
 /**
- * Pyric Studio Crashlytics surface chrome, summary chips, segmented controls,
- * and toolbar styling. Row and detail panel styles live in
- * `crashlytics-detail.css`.
+ * Pyric Studio Crashlytics surface chrome, Traffic-aligned underline tabs,
+ * pill filters, conditional notices, and collapsed App details section.
+ * Row and opened-report styles live in `crashlytics-detail.css`.
  *
- * Strictly token-based (zero raw hex colors; typography uses `--fs-*`, spacing
- * uses `--space-*`, letter-spacing uses `--tracking-micro`). Avoids pairing
- * `--deny-ink` with `--deny-tint`.
+ * Strictly token-based (zero raw color literals). Violet marks eyebrow,
+ * active tab underline, and focus rings; amber marks buffer capacity; red
+ * belongs strictly to FATAL rows and load-error alerts.
  */
 
 .crashlytics-surface {
@@ -19,12 +19,6 @@
 .crashlytics-surface .studio-surface__copy,
 .crashlytics-surface .studio-chip:not(.studio-chip--warn) {
   color: var(--crashlytics-secondary);
-}
-
-.crashlytics-surface .studio-chip strong,
-.crashlytics-surface .studio-chip code {
-  color: var(--ink);
-  font-weight: 600;
 }
 
 .crashlytics__header {
@@ -55,7 +49,202 @@
   outline-offset: 2px;
 }
 
-/* ── State cards & alert banner ─────────────────────────────────────────── */
+/* ── Secondary nav: app selector + Traffic-style underline tabs ─────────── */
+.crashlytics__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.crashlytics__apps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.crashlytics__apps [data-pyric-segment] {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 2px 0;
+  color: var(--crashlytics-secondary);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crashlytics__apps [data-pyric-segment]:hover {
+  color: var(--ink);
+}
+
+.crashlytics__apps [data-pyric-segment][data-pyric-active] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.crashlytics__app-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crashlytics__tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.crashlytics__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.crashlytics__tabs [data-pyric-segment] {
+  appearance: none;
+  position: relative;
+  border: none;
+  background: none;
+  padding: 4px 6px;
+  color: var(--crashlytics-secondary);
+  font: inherit;
+  font-size: var(--fs-label);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.crashlytics__tabs [data-pyric-segment]:first-child {
+  padding-left: 2px;
+}
+
+.crashlytics__tabs [data-pyric-segment]:hover {
+  color: var(--ink);
+}
+
+.crashlytics-surface .crashlytics__tabs [data-pyric-segment]:focus-visible {
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.crashlytics__tabs [data-pyric-segment][data-pyric-active] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.crashlytics__tabs [data-pyric-segment][data-pyric-active]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 2px;
+  background: var(--accent);
+}
+
+/* ── Conditional exception notices (neutral for disabled, amber for cap) ── */
+.crashlytics__notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.crashlytics__notice {
+  margin: 0;
+  color: var(--crashlytics-secondary);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+
+.crashlytics__notice--cap {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--update-modified-ink) 40%, var(--line));
+  border-radius: 7px;
+  background: var(--update-modified-bg);
+  color: var(--update-modified-ink);
+}
+
+/* ── Filter row (Traffic pill style; shown only when list is long) ──────── */
+.crashlytics__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.crashlytics__pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.crashlytics__pills [data-pyric-segment] {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--crashlytics-secondary);
+  font: inherit;
+  font-size: var(--fs-caption);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.crashlytics__pills [data-pyric-segment]:hover {
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
+.crashlytics__pills [data-pyric-segment][data-pyric-active] {
+  border-color: var(--line-2);
+  background: var(--elevated);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.crashlytics__search {
+  min-width: 220px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-label);
+}
+
+.crashlytics__search::placeholder {
+  color: var(--crashlytics-secondary);
+}
+
+/* ── Primary report/log stream container (matching Traffic __log) ───────── */
+.crashlytics__stream {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* ── State cards & load-error alert ─────────────────────────────────────── */
 .crashlytics__state-card {
   display: flex;
   flex-direction: column;
@@ -147,56 +336,61 @@
   overflow-wrap: anywhere;
 }
 
-/* ── Summary chips & custom keys strip ──────────────────────────────────── */
-.crashlytics__summary-bar {
-  display: flex;
-  flex-wrap: wrap;
+/* ── Tertiary App details fold (closed at rest, below the stream) ───────── */
+.crashlytics__app-details {
+  padding-top: var(--space-1);
+}
+
+.crashlytics__details-fold {
+  display: block;
+}
+
+.crashlytics__details-toggle {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-2);
+  padding: var(--space-1) 0;
+  color: var(--crashlytics-secondary);
+  font-size: var(--fs-label);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.crashlytics__details-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.crashlytics__details-toggle:hover {
+  color: var(--ink);
+}
+
+.crashlytics__details-fold [data-pyric-fold-chevron] {
+  order: 2;
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.crashlytics__details-fold[open] > .crashlytics__details-toggle {
+  color: var(--ink);
+}
+
+.crashlytics__details-fold[open] > .crashlytics__details-toggle [data-pyric-fold-chevron] {
+  transform: rotate(45deg);
+}
+
+.crashlytics__details-body {
+  margin-top: var(--space-2);
 }
 
 .crashlytics__num {
   font-variant-numeric: tabular-nums;
-}
-
-.crashlytics-surface .studio-chip.crashlytics__chip--cap {
-  background: var(--update-modified-bg);
-  border-color: color-mix(in srgb, var(--update-modified-ink) 45%, var(--line));
-  color: var(--update-modified-ink);
-}
-
-.crashlytics-surface .studio-chip.crashlytics__chip--cap strong {
-  color: var(--update-modified-ink);
-}
-
-.crashlytics-surface .studio-chip.crashlytics__chip--cap .studio-chip__dot {
-  background: var(--update-modified-ink);
-}
-
-.crashlytics__cap-banner {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--update-modified-ink) 40%, var(--line));
-  border-radius: 7px;
-  background: var(--update-modified-bg);
-  color: var(--update-modified-ink);
-  font-size: var(--fs-label);
-  line-height: 1.45;
-}
-
-.crashlytics__keys {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--fs-caption);
-}
-
-.crashlytics__keys-label {
-  color: var(--crashlytics-secondary);
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  letter-spacing: var(--tracking-micro);
-  text-transform: uppercase;
 }
 
 .crashlytics__attr-token {
@@ -210,144 +404,10 @@
   overflow-wrap: anywhere;
 }
 
-/* ── Headless SegmentedControl ──────────────────────────────────────────── */
-.crashlytics__app-bar {
-  display: flex;
-  min-width: 0;
-}
-
-.crashlytics__segmented {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  max-width: 100%;
-}
-
-.crashlytics__segmented--apps {
-  background: var(--panel);
-}
-
-.crashlytics__segmented [data-pyric-segment] {
-  appearance: none;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--crashlytics-secondary);
-  font: inherit;
-  font-size: var(--fs-label);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.25;
-  padding: 5px var(--space-3);
-  cursor: pointer;
-  white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.crashlytics__segmented [data-pyric-segment]:hover {
-  color: var(--ink);
-}
-
-.crashlytics__segmented [data-pyric-segment][data-pyric-active] {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  background: var(--elevated);
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.crashlytics__segmented [data-pyric-segment][data-pyric-active][data-pyric-segment-tone='error'] {
-  border-color: color-mix(in srgb, var(--diff-remove) 50%, var(--line));
-  background: var(--diff-remove-bg);
-  color: var(--diff-remove);
-}
-
-.crashlytics__app-option {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-  max-width: 100%;
-}
-
-.crashlytics__app-name {
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.crashlytics__app-meta {
-  color: var(--crashlytics-secondary);
-  font-size: var(--fs-caption);
-  font-weight: 400;
-}
-
-/* ── Panel & toolbar ────────────────────────────────────────────────────── */
-.crashlytics__panel {
-  padding: 0;
-  overflow: hidden;
-}
-
-.crashlytics__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
-
-.crashlytics__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.crashlytics__search {
-  min-width: 200px;
-  max-width: 100%;
-  min-height: 30px;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--bg);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-label);
-}
-
-.crashlytics__search::placeholder {
-  color: var(--crashlytics-secondary);
-}
-
-.crashlytics__body {
-  background: var(--bg);
-}
-
 /* ── Responsive chrome rules ────────────────────────────────────────────── */
 @container (max-width: 720px) {
-  .crashlytics__toolbar {
-    padding: var(--space-3);
-  }
-
   .crashlytics__filters,
-  .crashlytics__search,
-  .crashlytics__segmented--apps {
+  .crashlytics__search {
     width: 100%;
-  }
-
-  .crashlytics__segmented--apps [data-pyric-segment] {
-    flex: 1 1 100%;
-    text-align: left;
   }
 }

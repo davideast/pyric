@@ -4,8 +4,10 @@ export interface CopyButtonProps {
   /** Text to copy to the clipboard on click. */
   text: string;
   /** Optional content to render inside the button. Defaults to a
-   *  short text label that toggles between "Copy" and "Copied". */
+   *  short text label that toggles between `label` ("Copy") and "Copied". */
   children?: ReactNode;
+  /** Idle label used when `children` is omitted. Defaults to "Copy". */
+  label?: string;
   /** Milliseconds before the `data-copied` state attribute clears.
    *  Defaults to 2000. */
   resetMs?: number;
@@ -59,6 +61,7 @@ function copyWithExecCommand(text: string): boolean {
 export function CopyButton({
   text,
   children,
+  label = 'Copy',
   resetMs = 2000,
   className,
   ariaLabel = 'Copy to clipboard',
@@ -113,7 +116,7 @@ export function CopyButton({
       data-copied={copied ? '' : undefined}
       aria-label={copied ? 'Copied' : ariaLabel}
     >
-      {children ?? (copied ? 'Copied' : 'Copy')}
+      {children ?? (copied ? 'Copied' : label)}
     </button>
   );
 }

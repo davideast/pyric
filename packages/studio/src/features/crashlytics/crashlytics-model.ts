@@ -12,12 +12,15 @@ import type {
 } from './crashlytics-client.js';
 
 export const VIRTUALIZE_THRESHOLD = 50;
+/** Show filter pills and search only when the active list is long enough to need them. */
+export const FILTER_BAR_THRESHOLD = 8;
 
 const MISSING_STACK_SENTINEL = 'no stack trace available';
 
 export interface GroupedCrashlyticsReport {
   readonly key: string;
   readonly report: CrashlyticsReport;
+  readonly occurrences: readonly CrashlyticsReport[];
   readonly count: number;
   readonly firstTimestampMs: number;
   readonly latestTimestampMs: number;
@@ -63,29 +66,19 @@ export function formatAppShortLabel(appId: string): string {
   return appId;
 }
 
-/** Signature used to detect and optionally group repeated identical errors. */
-export function reportSignature(report: CrashlyticsReport): string {
+/** Signature used to collapse repeated identical errors under a stable row key. */
+function reportSignature(report: CrashlyticsReport): string {
   return `${report.fatal ? '1' : '0'}\0${report.sdkPlatform}\0${report.name}\0${report.message}\0${report.code ?? ''}`;
 }
 
-/** True when two or more reports in the slice share the same signature. */
-export function hasDuplicateReports(reports: readonly CrashlyticsReport[]): boolean {
-  const seen = new Set<string>();
-  for (const report of reports) {
-    const sig = reportSignature(report);
-    if (seen.has(sig)) return true;
-    seen.add(sig);
-  }
-  return false;
-}
-
-/** Collapse newest-first reports by signature while preserving newest ordering. */
+/** Collapse newest-first reports by signature while preserving newest ordering and occurrence list. */
 export function groupReportsBySignature(
   newestFirst: readonly CrashlyticsReport[],
 ): GroupedCrashlyticsReport[] {
   const groups: Array<{
     key: string;
     report: CrashlyticsReport;
+    occurrences: CrashlyticsReport[];
     count: number;
     firstTimestampMs: number;
     latestTimestampMs: number;
@@ -96,6 +89,7 @@ export function groupReportsBySignature(
     const existing = bySig.get(sig);
     if (existing) {
       existing.count += 1;
+      existing.occurrences.push(report);
       if (report.timestampMs < existing.firstTimestampMs) {
         existing.firstTimestampMs = report.timestampMs;
       }
@@ -106,6 +100,7 @@ export function groupReportsBySignature(
       const entry = {
         key: `group:${sig}`,
         report,
+        occurrences: [report],
         count: 1,
         firstTimestampMs: report.timestampMs,
         latestTimestampMs: report.timestampMs,

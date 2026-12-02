@@ -1,10 +1,11 @@
 /**
- * Pyric Studio Crashlytics surface.
+ * Pyric Studio Crashlytics surface structured around one user goal:
+ * "See what just crashed in my app and why."
  *
- * Composes shared `@pyric/ui` primitives (`Badge`, `ConfirmDialog`, `CopyButton`,
- * `EmptyState`, `Fold`, `JsonView`, `SegmentedControl`, `ToastProvider`,
- * `VirtualList`), `LiveServiceUnavailable`, and `.studio-*` styles so design,
- * keyboard accessibility, and light/dark tokens match sibling Studio surfaces.
+ * Primary content (crash report list) sits directly beneath quiet Traffic-style
+ * underline tabs; exception notices appear only when true; filters appear only
+ * when the list is long enough to need them; tertiary app metadata rests in a
+ * collapsed `App details` Fold below the list.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '@pyric/ui/agents';
@@ -21,14 +22,14 @@ import { useSandboxWorkerLive } from '../../shell/use-sandbox-worker-gate.js';
 import {
   VIRTUALIZE_THRESHOLD,
   formatAppShortLabel,
-  pluralCount,
   type GroupedCrashlyticsReport,
 } from './crashlytics-model.js';
 import {
+  CrashlyticsAppDetailsFold,
   CrashlyticsClearDialog,
   CrashlyticsEmptyTab,
+  CrashlyticsExceptionNotice,
   CrashlyticsLogRow,
-  CrashlyticsSummaryStrip,
   WorkerPendingCard,
   type CrashlyticsSeverityFilter,
   type CrashlyticsSubView,
@@ -37,19 +38,13 @@ import { CrashlyticsReportRow } from './CrashlyticsReportRow.js';
 import {
   useCrashlyticsData,
   useWorkerRuntimeSnapshot,
-  type CrashlyticsOrderMode,
 } from './use-crashlytics-data.js';
 import './crashlytics.css';
 import './crashlytics-detail.css';
 
 const SEVERITY_OPTIONS: ReadonlyArray<SegmentedOption<CrashlyticsSeverityFilter>> = [
   { value: 'all', label: 'All' },
-  { value: 'fatal', label: 'Fatal', tone: 'error' },
-];
-
-const ORDER_OPTIONS: ReadonlyArray<SegmentedOption<CrashlyticsOrderMode>> = [
-  { value: 'flat', label: 'Chronological' },
-  { value: 'grouped', label: 'Grouped' },
+  { value: 'fatal', label: 'Fatal' },
 ];
 
 function isCrashlyticsPassThrough(passThrough: readonly string[] | undefined): boolean {
@@ -128,7 +123,7 @@ function CrashlyticsSurfaceInner() {
     return (
       <section className="studio-surface crashlytics-surface" aria-labelledby="crashlytics-title">
         <header className="crashlytics__header">
-          <SurfaceIntro copy="Inspect recorded crash reports, breadcrumbs, logs, and clear per-app sandbox state." />
+          <SurfaceIntro copy="Crash reports and logs recorded by your app." />
         </header>
         <WorkerPendingCard runtimeError={awaitingInitialHostedAttach ? runtimeSnap.error : null} />
       </section>
@@ -146,35 +141,30 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
       state.apps.map((entry) => ({
         value: entry.appId,
         label: (
-          <span className="crashlytics__app-option" title={entry.appId}>
-            <span className="crashlytics__app-name">{formatAppShortLabel(entry.appId)}</span>
-            <span className="crashlytics__app-meta">
-              {pluralCount(entry.reportCount, 'report', 'reports')} ·{' '}
-              {pluralCount(entry.logCount, 'log', 'logs')}
-            </span>
+          <span className="crashlytics__app-name" title={entry.appId}>
+            {formatAppShortLabel(entry.appId)}
           </span>
         ),
       })),
     [state.apps],
   );
 
-  const subViewOptions = useMemo<ReadonlyArray<SegmentedOption<CrashlyticsSubView>>>(
-    () => [
-      { value: 'reports', label: `Reports (${state.filteredReports.length})` },
-      { value: 'unsent', label: `Unsent (${state.filteredUnsent.length})` },
-      { value: 'logs', label: `Logs (${state.filteredLogs.length})` },
-    ],
-    [state.filteredReports.length, state.filteredUnsent.length, state.filteredLogs.length],
-  );
+  const subViewOptions = useMemo<ReadonlyArray<SegmentedOption<CrashlyticsSubView>>>(() => {
+    const items: SegmentedOption<CrashlyticsSubView>[] = [{ value: 'reports', label: 'Reports' }];
+    if (state.hasUnsent) {
+      items.push({ value: 'unsent', label: 'Unsent' });
+    }
+    items.push({ value: 'logs', label: 'Logs' });
+    return items;
+  }, [state.hasUnsent]);
 
   const renderReportEntry = (item: GroupedCrashlyticsReport) => (
     <CrashlyticsReportRow
       key={item.key}
       report={item.report}
+      occurrences={item.occurrences}
       open={state.expandedIds.has(item.key)}
       onOpenChange={(next) => state.setRowOpen(item.key, next)}
-      occurrenceCount={item.count}
-      firstTimestampMs={item.firstTimestampMs}
       currentAppCustomKeys={state.detail?.customKeys}
     />
   );
@@ -186,7 +176,7 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
       data-pyric-ui="crashlytics-sandbox"
     >
       <header className="crashlytics__header">
-        <SurfaceIntro copy="Inspect recorded crash reports, breadcrumbs, logs, and clear per-app sandbox state." />
+        <SurfaceIntro copy="Crash reports and logs recorded by your app." />
         <div className="crashlytics__header-actions">
           <button
             type="button"
@@ -199,14 +189,14 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
           {state.activeAppId && state.hasAnyTelemetry ? (
             <button
               type="button"
-              className="studio-button studio-button--danger"
+              className="studio-button"
               disabled={state.clearing}
               onClick={() => {
                 state.setClearScope('all');
                 state.setClearOpen(true);
               }}
             >
-              Clear app…
+              Clear…
             </button>
           ) : null}
         </div>
@@ -278,97 +268,56 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
         </div>
       ) : (
         <>
-          {state.apps.length > 1 && state.activeAppId ? (
-            <div className="crashlytics__app-bar">
+          <div className="crashlytics__nav">
+            {state.apps.length > 1 && state.activeAppId ? (
               <SegmentedControl
                 options={appOptions}
                 value={state.activeAppId}
                 onChange={state.setRoutedApp}
                 ariaLabel="Crashlytics apps"
-                className="crashlytics__segmented crashlytics__segmented--apps"
+                className="crashlytics__apps"
+              />
+            ) : null}
+
+            <SegmentedControl
+              options={subViewOptions}
+              value={state.subView}
+              onChange={state.setSubView}
+              ariaLabel="Crashlytics view"
+              className="crashlytics__tabs"
+            />
+          </div>
+
+          <CrashlyticsExceptionNotice detail={state.detail} />
+
+          {state.showFilters ? (
+            <div className="crashlytics__filters" data-pyric-ui="crashlytics-filters">
+              {state.subView !== 'logs' ? (
+                <SegmentedControl
+                  options={SEVERITY_OPTIONS}
+                  value={state.severity}
+                  onChange={state.setSeverity}
+                  ariaLabel="Severity filter"
+                  className="crashlytics__pills"
+                />
+              ) : null}
+
+              <input
+                type="search"
+                className="crashlytics__search"
+                aria-label={state.subView === 'logs' ? 'Search logs' : 'Search reports'}
+                placeholder={
+                  state.subView === 'logs' ? 'Filter logs…' : 'Filter by error, code, stack…'
+                }
+                value={state.searchQuery}
+                onChange={(e) => state.setSearchQuery(e.target.value)}
               />
             </div>
           ) : null}
 
-          <CrashlyticsSummaryStrip
-            detail={state.detail}
-            fatalCount={state.fatalCount}
-            customKeys={state.customKeys}
-          />
-
-          <div className="studio-panel crashlytics__panel">
-            <div className="crashlytics__toolbar">
-              <SegmentedControl
-                options={subViewOptions}
-                value={state.subView}
-                onChange={state.setSubView}
-                ariaLabel="Crashlytics view"
-                className="crashlytics__segmented"
-              />
-
-              <div className="crashlytics__filters">
-                {state.subView !== 'logs' ? (
-                  <SegmentedControl
-                    options={SEVERITY_OPTIONS}
-                    value={state.severity}
-                    onChange={state.setSeverity}
-                    ariaLabel="Severity filter"
-                    className="crashlytics__segmented"
-                  />
-                ) : null}
-
-                {state.duplicatesPresent ? (
-                  <SegmentedControl
-                    options={ORDER_OPTIONS}
-                    value={state.effectiveOrderMode}
-                    onChange={state.setOrderMode}
-                    ariaLabel="Report grouping"
-                    className="crashlytics__segmented"
-                  />
-                ) : null}
-
-                <input
-                  type="search"
-                  className="crashlytics__search"
-                  aria-label={state.subView === 'logs' ? 'Search logs' : 'Search reports'}
-                  placeholder={
-                    state.subView === 'logs' ? 'Filter logs…' : 'Filter by error, code, stack…'
-                  }
-                  value={state.searchQuery}
-                  onChange={(e) => state.setSearchQuery(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="crashlytics__body">
-              {state.subView === 'logs' ? (
-                state.filteredLogs.length === 0 ? (
-                  <CrashlyticsEmptyTab
-                    subView={state.subView}
-                    detail={state.detail}
-                    severity={state.severity}
-                    searchQuery={state.searchQuery}
-                    hasActiveFilters={state.hasActiveFilters}
-                    onResetFilters={state.resetFilters}
-                  />
-                ) : state.filteredLogs.length > VIRTUALIZE_THRESHOLD ? (
-                  <VirtualList
-                    items={state.filteredLogs}
-                    estimateSize={40}
-                    height="min(68vh, 680px)"
-                    getItemKey={(item) => item.key}
-                    renderItem={(item) => <CrashlyticsLogRow entry={item.entry} />}
-                  />
-                ) : (
-                  <div className="crashlytics__logs" role="list">
-                    {state.filteredLogs.map(({ key, entry }) => (
-                      <div key={key} role="listitem">
-                        <CrashlyticsLogRow entry={entry} />
-                      </div>
-                    ))}
-                  </div>
-                )
-              ) : state.groupedActiveReports.length === 0 ? (
+          <div className="crashlytics__stream">
+            {state.subView === 'logs' ? (
+              state.filteredLogs.length === 0 ? (
                 <CrashlyticsEmptyTab
                   subView={state.subView}
                   detail={state.detail}
@@ -377,33 +326,67 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
                   hasActiveFilters={state.hasActiveFilters}
                   onResetFilters={state.resetFilters}
                 />
-              ) : state.groupedActiveReports.length > VIRTUALIZE_THRESHOLD ? (
+              ) : state.filteredLogs.length > VIRTUALIZE_THRESHOLD ? (
                 <VirtualList
-                  items={state.groupedActiveReports}
-                  estimateSize={46}
+                  items={state.filteredLogs}
+                  estimateSize={38}
                   height="min(68vh, 680px)"
                   getItemKey={(item) => item.key}
-                  renderItem={(item) => renderReportEntry(item)}
+                  renderItem={(item) => <CrashlyticsLogRow entry={item.entry} />}
                 />
               ) : (
-                <div className="crashlytics__list">
-                  {state.groupedActiveReports.map((item) => renderReportEntry(item))}
+                <div className="crashlytics__logs" role="list">
+                  {state.filteredLogs.map(({ key, entry }) => (
+                    <div key={key} role="listitem">
+                      <CrashlyticsLogRow entry={entry} />
+                    </div>
+                  ))}
                 </div>
-              )}
-            </div>
+              )
+            ) : state.groupedActiveReports.length === 0 ? (
+              <CrashlyticsEmptyTab
+                subView={state.subView}
+                detail={state.detail}
+                severity={state.severity}
+                searchQuery={state.searchQuery}
+                hasActiveFilters={state.hasActiveFilters}
+                onResetFilters={state.resetFilters}
+              />
+            ) : state.groupedActiveReports.length > VIRTUALIZE_THRESHOLD ? (
+              <VirtualList
+                items={state.groupedActiveReports}
+                estimateSize={42}
+                height="min(68vh, 680px)"
+                getItemKey={(item) => item.key}
+                renderItem={(item) => renderReportEntry(item)}
+              />
+            ) : (
+              <div className="crashlytics__list">
+                {state.groupedActiveReports.map((item) => renderReportEntry(item))}
+              </div>
+            )}
           </div>
 
           {state.activeAppId ? (
-            <CrashlyticsClearDialog
-              open={state.clearOpen}
-              clearing={state.clearing}
-              appId={state.activeAppId}
-              detail={state.detail}
-              scope={state.clearScope}
-              onScopeChange={state.setClearScope}
-              onOpenChange={state.setClearOpen}
-              onConfirm={() => void state.handleConfirmClear()}
-            />
+            <>
+              <CrashlyticsAppDetailsFold
+                appId={state.activeAppId}
+                detail={state.detail}
+                fatalCount={state.fatalCount}
+                customKeys={state.customKeys}
+              />
+
+              <CrashlyticsClearDialog
+                open={state.clearOpen}
+                clearing={state.clearing}
+                appId={state.activeAppId}
+                detail={state.detail}
+                scope={state.clearScope}
+                onScopeChange={state.setClearScope}
+                onOpenChange={state.setClearOpen}
+                onConfirm={() => void state.handleConfirmClear()}
+              />
+            </>
           ) : null}
         </>
       )}

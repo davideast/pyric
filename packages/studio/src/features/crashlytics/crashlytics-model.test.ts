@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import type { CrashlyticsReport } from './crashlytics-client.js';
 import {
+  FILTER_BAR_THRESHOLD,
   customKeysEqual,
   formatAppShortLabel,
   formatClearSummary,
   groupReportsBySignature,
-  hasDuplicateReports,
   hasRealStack,
   keyLogEntries,
   matchesLogQuery,
@@ -50,23 +50,22 @@ describe('crashlytics-model', () => {
     expect(formatAppShortLabel('custom-app-id')).toBe('custom-app-id');
   });
 
-  it('groups duplicate reports under a stable signature key across new arrivals', () => {
+  it('groups duplicate reports under a stable signature key and preserves occurrence list', () => {
     const older = makeReport({ reportId: 'crash-1', timestampMs: 1000 });
     const middle = makeReport({ reportId: 'crash-2', timestampMs: 2000 });
     const newer = makeReport({ reportId: 'crash-3', timestampMs: 3000 });
     const other = makeReport({ reportId: 'crash-4', name: 'RangeError', timestampMs: 2500 });
-
-    expect(hasDuplicateReports([older, other])).toBe(false);
-    expect(hasDuplicateReports([middle, older])).toBe(true);
 
     const before = groupReportsBySignature([middle, older]);
     const after = groupReportsBySignature([newer, other, middle, older]);
 
     expect(before).toHaveLength(1);
     expect(before[0]!.count).toBe(2);
+    expect(before[0]!.occurrences.map((o) => o.reportId)).toEqual(['crash-2', 'crash-1']);
     expect(before[0]!.firstTimestampMs).toBe(1000);
     expect(after).toHaveLength(2);
     expect(after[0]!.count).toBe(3);
+    expect(after[0]!.occurrences.map((o) => o.reportId)).toEqual(['crash-3', 'crash-2', 'crash-1']);
     expect(after[0]!.key).toBe(before[0]!.key);
     expect(after[0]!.firstTimestampMs).toBe(1000);
     expect(after[0]!.latestTimestampMs).toBe(3000);
@@ -91,7 +90,8 @@ describe('crashlytics-model', () => {
     expect(matchesLogQuery(logEntry, 'object')).toBe(false);
   });
 
-  it('compares custom key snapshots, deduplicates log keys, and formats clear summaries', () => {
+  it('compares custom key snapshots, deduplicates log keys, exposes filter threshold, and formats clear summaries', () => {
+    expect(FILTER_BAR_THRESHOLD).toBe(8);
     expect(customKeysEqual({ a: 1, b: 'x' }, { b: 'x', a: 1 })).toBe(true);
     expect(customKeysEqual({ a: 1 }, { a: 2 })).toBe(false);
 

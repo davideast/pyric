@@ -1,10 +1,10 @@
 /**
  * Supporting presentational blocks for the Pyric Studio Crashlytics surface:
- * worker connection card, summary chip strip, inline attributes, log row,
- * filtered empty view, and destructive clear confirmation dialog.
+ * worker connection card, conditional exception notices, collapsed App details
+ * fold, inline attributes, log row, filtered empty view, and clear modal.
  */
 import { useEffect, useState } from 'react';
-import { EmptyState } from '@pyric/ui/agents';
+import { EmptyState, Fold } from '@pyric/ui/agents';
 import {
   ConfirmDialog,
   JsonView,
@@ -105,10 +105,6 @@ export function WorkerPendingCard({
 
   return (
     <div className="crashlytics__state-card" role="status" data-pyric-ui="crashlytics-pending">
-      <span className="studio-chip">
-        <span className="studio-chip__dot" aria-hidden="true" />
-        {stalled ? 'Connection delayed' : 'Sandbox worker pending'}
-      </span>
       <EmptyState
         className="crashlytics__empty-state"
         title={
@@ -124,7 +120,7 @@ export function WorkerPendingCard({
               reload this tab.
             </>
           ) : (
-            'The Crashlytics viewer goes live once Studio attaches to the shared sandbox worker or hosted runtime.'
+            'Crash reports appear automatically once Studio connects to the local sandbox.'
           )
         }
       />
@@ -141,78 +137,34 @@ export function WorkerPendingCard({
   );
 }
 
-export function CrashlyticsSummaryStrip({
+/**
+ * Secondary inline notice rendered ONLY when an exceptional condition is true
+ * (collection disabled or ring buffer at capacity). Absent during normal use.
+ */
+export function CrashlyticsExceptionNotice({
   detail,
-  fatalCount,
-  customKeys,
 }: {
   readonly detail: CrashlyticsInspectData;
-  readonly fatalCount: number;
-  readonly customKeys: ReadonlyArray<readonly [string, string | number | boolean]>;
 }) {
   const reportsAtCap = detail.totalReportCount >= detail.reportsCap;
   const logsAtCap = detail.totalLogCount >= detail.logsCap;
+  const collectionDisabled = detail.collectionEnabled === false;
+
+  if (!collectionDisabled && !reportsAtCap && !logsAtCap) return null;
 
   return (
-    <>
-      <div className="crashlytics__summary-bar" aria-label="Crashlytics app summary">
-        <span
-          className={
-            reportsAtCap ? 'studio-chip studio-chip--warn crashlytics__chip--cap' : 'studio-chip'
-          }
-        >
-          <span className="studio-chip__dot" aria-hidden="true" />
-          Reports <strong className="crashlytics__num">{detail.totalReportCount}</strong> /{' '}
-          {detail.reportsCap}
-        </span>
-        <span className={fatalCount > 0 ? 'studio-chip studio-chip--warn' : 'studio-chip'}>
-          <span className="studio-chip__dot" aria-hidden="true" />
-          Fatal <strong className="crashlytics__num">{fatalCount}</strong>
-        </span>
-        <span className="studio-chip">
-          <span className="studio-chip__dot" aria-hidden="true" />
-          Unsent <strong className="crashlytics__num">{detail.totalUnsentCount}</strong>
-        </span>
-        <span
-          className={
-            logsAtCap ? 'studio-chip studio-chip--warn crashlytics__chip--cap' : 'studio-chip'
-          }
-        >
-          <span className="studio-chip__dot" aria-hidden="true" />
-          Logs <strong className="crashlytics__num">{detail.totalLogCount}</strong> /{' '}
-          {detail.logsCap}
-        </span>
-        {detail.collectionEnabled === false ? (
-          <span className="studio-chip studio-chip--warn">
-            <span className="studio-chip__dot" aria-hidden="true" />
-            Collection disabled
-          </span>
-        ) : null}
-        {detail.didCrashOnPreviousExecution ? (
-          <span className="studio-chip studio-chip--warn">
-            <span className="studio-chip__dot" aria-hidden="true" />
-            Crashed previous run
-          </span>
-        ) : null}
-        {detail.appVersion ? (
-          <span className="studio-chip">
-            Version <code className="mono">{detail.appVersion}</code>
-          </span>
-        ) : null}
-        {detail.region ? (
-          <span className="studio-chip">
-            Region <code className="mono">{detail.region}</code>
-          </span>
-        ) : null}
-        {detail.userId ? (
-          <span className="studio-chip">
-            User <code className="mono">{detail.userId}</code>
-          </span>
-        ) : null}
-      </div>
-
+    <div className="crashlytics__notices">
+      {collectionDisabled ? (
+        <p className="crashlytics__notice" role="status" data-crashlytics-notice="collection-disabled">
+          Collection is disabled for this app. New reports are held until it is enabled.
+        </p>
+      ) : null}
       {reportsAtCap || logsAtCap ? (
-        <p className="crashlytics__cap-banner" role="status">
+        <p
+          className="crashlytics__notice crashlytics__notice--cap"
+          role="status"
+          data-crashlytics-notice="buffer-cap"
+        >
           Ring buffer at capacity (
           {[
             reportsAtCap ? `reports ${detail.totalReportCount}/${detail.reportsCap}` : null,
@@ -223,18 +175,99 @@ export function CrashlyticsSummaryStrip({
           ). Oldest entries are evicted automatically as new telemetry arrives.
         </p>
       ) : null}
+    </div>
+  );
+}
 
-      {customKeys.length > 0 ? (
-        <div className="crashlytics__keys" aria-label="Current app custom keys">
-          <span className="crashlytics__keys-label">Current app keys</span>
-          {customKeys.map(([key, value]) => (
-            <code key={key} className="crashlytics__attr-token">
-              {key}={String(value)}
-            </code>
-          ))}
-        </div>
-      ) : null}
-    </>
+/**
+ * Tertiary app-level metadata tucked into a collapsed Fold beneath the list so
+ * version, region, user, custom keys, buffer usage, and previous-run state do
+ * not compete with the crash reports.
+ */
+export function CrashlyticsAppDetailsFold({
+  appId,
+  detail,
+  fatalCount,
+  customKeys,
+}: {
+  readonly appId: string;
+  readonly detail: CrashlyticsInspectData;
+  readonly fatalCount: number;
+  readonly customKeys: ReadonlyArray<readonly [string, string | number | boolean]>;
+}) {
+  const reportSummaryParts = [`${detail.totalReportCount} / ${detail.reportsCap}`];
+  if (fatalCount > 0) reportSummaryParts.push(`${fatalCount} fatal`);
+  if (detail.totalUnsentCount > 0) reportSummaryParts.push(`${detail.totalUnsentCount} unsent`);
+
+  return (
+    <div className="crashlytics__app-details" data-pyric-ui="crashlytics-app-details">
+      <Fold
+        header={<span className="crashlytics__app-details-title">App details</span>}
+        defaultOpen={false}
+        className="crashlytics__details-fold"
+        summaryClassName="crashlytics__details-toggle"
+        bodyClassName="crashlytics__details-body"
+      >
+        <dl className="crashlytics__dl">
+          <div className="crashlytics__dl-row">
+            <dt>App ID</dt>
+            <dd>{appId}</dd>
+          </div>
+          <div className="crashlytics__dl-row">
+            <dt>Reports</dt>
+            <dd className="crashlytics__num">{reportSummaryParts.join(' · ')}</dd>
+          </div>
+          <div className="crashlytics__dl-row">
+            <dt>Logs</dt>
+            <dd className="crashlytics__num">
+              {detail.totalLogCount} / {detail.logsCap}
+            </dd>
+          </div>
+          <div className="crashlytics__dl-row">
+            <dt>Collection</dt>
+            <dd>{detail.collectionEnabled === false ? 'Disabled' : 'Enabled'}</dd>
+          </div>
+          {detail.didCrashOnPreviousExecution ? (
+            <div className="crashlytics__dl-row">
+              <dt>Previous run</dt>
+              <dd>Crashed on previous execution</dd>
+            </div>
+          ) : null}
+          {detail.appVersion ? (
+            <div className="crashlytics__dl-row">
+              <dt>Version</dt>
+              <dd>{detail.appVersion}</dd>
+            </div>
+          ) : null}
+          {detail.region ? (
+            <div className="crashlytics__dl-row">
+              <dt>Region</dt>
+              <dd>{detail.region}</dd>
+            </div>
+          ) : null}
+          {detail.userId ? (
+            <div className="crashlytics__dl-row">
+              <dt>User</dt>
+              <dd>{detail.userId}</dd>
+            </div>
+          ) : null}
+          {customKeys.length > 0 ? (
+            <div className="crashlytics__dl-row">
+              <dt>Custom keys</dt>
+              <dd>
+                <span className="crashlytics__inline-attrs">
+                  {customKeys.map(([key, value]) => (
+                    <code key={key} className="crashlytics__attr-token">
+                      {key}={String(value)}
+                    </code>
+                  ))}
+                </span>
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      </Fold>
+    </div>
   );
 }
 
@@ -268,23 +301,24 @@ export function CrashlyticsEmptyTab({
 }) {
   if (subView === 'logs') {
     const total = detail.totalLogCount;
+    const filteredOut = total > 0 && hasActiveFilters;
     return (
       <div className="crashlytics__empty-inline">
         <EmptyState
           className="crashlytics__empty-state"
-          title={total > 0 ? 'No logs match your search' : 'No logs recorded'}
+          title={filteredOut ? 'No logs match your search' : 'No logs recorded'}
           body={
-            total > 0 ? (
+            filteredOut ? (
               `${pluralCount(total, 'log entry', 'log entries')} hidden by “${searchQuery.trim()}”.`
             ) : (
               <>
-                Call <code className="mono">log()</code> from your Web, Android, iOS, or Flutter
-                Crashlytics client to capture timestamped breadcrumbs here.
+                Call <code className="mono">log()</code> from your app to capture timestamped
+                breadcrumbs here.
               </>
             )
           }
         />
-        {total > 0 ? (
+        {filteredOut ? (
           <button type="button" className="studio-button" onClick={onResetFilters}>
             Clear search
           </button>
@@ -393,7 +427,7 @@ export function CrashlyticsClearDialog({
               value={scope}
               onChange={onScopeChange}
               ariaLabel="Clear scope"
-              className="crashlytics__segmented"
+              className="crashlytics__pills"
             />
           </div>
           <p className="crashlytics__confirm-impact">

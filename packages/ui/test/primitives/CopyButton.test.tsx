@@ -48,6 +48,16 @@ describe('CopyButton', () => {
     expect(getButton(container).textContent).toBe('copy this');
   });
 
+  it('uses custom idle label and still toggles to "Copied" when children are omitted', async () => {
+    const { container } = render(<CopyButton text="stack" label="Copy stack" />);
+    const btn = getButton(container);
+    expect(btn.textContent).toBe('Copy stack');
+    await act(async () => {
+      fireEvent.click(btn);
+    });
+    await waitFor(() => expect(btn.textContent).toBe('Copied'));
+  });
+
   it('writes the text to the clipboard on click', async () => {
     const writeMock = mock(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', {

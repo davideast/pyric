@@ -39,7 +39,7 @@ export interface CrashlyticsInspectData {
   logsCap: number;
 }
 
-export const CRASHLYTICS_RPC_TIMEOUT_MS = 10_000;
+const CRASHLYTICS_RPC_TIMEOUT_MS = 10_000;
 
 function withTimeout<T>(
   promise: Promise<T>,
