@@ -113,11 +113,8 @@ export interface Query<_T = DocumentData> {
   withConverter<T, D extends DocumentData = DocumentData>(converter: FirestoreDataConverter<T, D>): Query<T>;
   withConverter(converter: null): Query<DocumentData>;
 }
-export interface SnapshotMetadata {
-  readonly fromCache: boolean;
-  readonly hasPendingWrites: boolean;
-  isEqual?(other: SnapshotMetadata): boolean;
-}
+import { SnapshotMetadata } from './snapshot-metadata.js';
+export { SnapshotMetadata };
 /** A point-in-time view of one document. */
 export interface DocumentSnapshot<T = DocumentData> {
   readonly id: string;
@@ -289,11 +286,6 @@ export class Transaction {
 export class WriteBatch {
   static [Symbol.hasInstance](instance: unknown): boolean {
     return Boolean(instance && typeof instance === 'object' && ('set' in instance || 'update' in instance || 'delete' in instance) && ('commit' in instance));
-  }
-}
-export class SnapshotMetadata {
-  static [Symbol.hasInstance](instance: unknown): boolean {
-    return Boolean(instance && typeof instance === 'object' && 'fromCache' in instance && 'hasPendingWrites' in instance);
   }
 }
 export class AbstractUserDataWriter {}
