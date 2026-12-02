@@ -1,20 +1,25 @@
 /**
  * Parses `pyric-live` host-mode flags owned by `@pyric/live` (`--help`/`-h`,
- * `--allow-remote-live`, `--deployed-rules`, and `--pass-through`) before
- * passing the remaining flags through to `runLiveHost`.
+ * `--allow-remote-live`, `--deployed-rules`, `--telemetry`, and `--pass-through`)
+ * before passing the remaining flags through to `runLiveHost`.
  */
-import { passThroughOption } from './refusal.js';
+import { passThroughOption, telemetryOption, type LiveTelemetryMode } from './refusal.js';
 
 export const LIVE_HOST_ENTRY = 'pyric-live';
 
 const PASS_THROUGH_FLAG = '--pass-through';
 const PASS_THROUGH_PREFIX = '--pass-through=';
+const TELEMETRY_FLAG = '--telemetry';
+const TELEMETRY_PREFIX = '--telemetry=';
 const ALLOW_REMOTE_LIVE_FLAG = '--allow-remote-live';
 const DEPLOYED_RULES_FLAG = '--deployed-rules';
 const DEPLOYED_RULES_PREFIX = '--deployed-rules=';
 
 const MISSING_PASS_THROUGH_MESSAGE =
   `${LIVE_HOST_ENTRY}: --pass-through needs a Firebase import, such as --pass-through firebase/functions.`;
+
+const MISSING_TELEMETRY_MESSAGE =
+  `${LIVE_HOST_ENTRY}: --telemetry needs 'noop' or 'refuse'.`;
 
 const EMPTY_PASS_THROUGH_ENTRY_MESSAGE =
   `${LIVE_HOST_ENTRY}: --pass-through contains an empty entry; pass comma-separated Firebase imports such as --pass-through firebase/functions,firebase/remote-config.`;
@@ -29,6 +34,7 @@ type ParsedLiveHostArgs =
       readonly kind: 'start';
       readonly allowRemotePeers: boolean;
       readonly deployedRules: boolean;
+      readonly telemetry: LiveTelemetryMode;
       readonly passThrough: readonly string[];
       readonly hostArgv: readonly string[];
     };
@@ -60,6 +66,7 @@ function splitPassThroughValue(raw: string): SplitPassThroughResult {
 export function parseLiveHostArgs(argv: readonly string[]): ParsedLiveHostArgs {
   let allowRemotePeers = false;
   let deployedRules = false;
+  let rawTelemetry: string | undefined;
   const hostArgv: string[] = [];
   const rawPassThrough: string[] = [];
   let firstError: string | null = null;
@@ -84,6 +91,26 @@ export function parseLiveHostArgs(argv: readonly string[]): ParsedLiveHostArgs {
     }
     if (arg.startsWith(DEPLOYED_RULES_PREFIX)) {
       if (firstError === null) firstError = DEPLOYED_RULES_VALUE_MESSAGE;
+      continue;
+    }
+    if (arg === TELEMETRY_FLAG) {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('-')) {
+        if (firstError === null) firstError = MISSING_TELEMETRY_MESSAGE;
+        continue;
+      }
+      i += 1;
+      rawTelemetry = next.trim();
+      if (rawTelemetry.length === 0 && firstError === null) {
+        firstError = MISSING_TELEMETRY_MESSAGE;
+      }
+      continue;
+    }
+    if (arg.startsWith(TELEMETRY_PREFIX)) {
+      rawTelemetry = arg.slice(TELEMETRY_PREFIX.length).trim();
+      if (rawTelemetry.length === 0 && firstError === null) {
+        firstError = MISSING_TELEMETRY_MESSAGE;
+      }
       continue;
     }
     if (arg === PASS_THROUGH_FLAG) {
@@ -118,8 +145,10 @@ export function parseLiveHostArgs(argv: readonly string[]): ParsedLiveHostArgs {
     return { kind: 'error', message: firstError };
   }
 
+  let telemetry: LiveTelemetryMode;
   let passThrough: readonly string[];
   try {
+    telemetry = telemetryOption(LIVE_HOST_ENTRY, rawTelemetry);
     passThrough = passThroughOption(LIVE_HOST_ENTRY, rawPassThrough);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
@@ -130,6 +159,7 @@ export function parseLiveHostArgs(argv: readonly string[]): ParsedLiveHostArgs {
     kind: 'start',
     allowRemotePeers,
     deployedRules,
+    telemetry,
     passThrough,
     hostArgv,
   };

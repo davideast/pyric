@@ -25,7 +25,12 @@ import {
   resolveInheritedLiveProject,
 } from './admin/project-gate.js';
 import { refuseAdminWithoutHostProject, serveHostProject } from './node-modules.js';
-import { ADMIN_PASS_THROUGH, adminRowsNodeProblem } from './refusal.js';
+import {
+  ADMIN_PASS_THROUGH,
+  LIVE_TELEMETRY_VARIABLE,
+  adminRowsNodeProblem,
+  telemetryOption,
+} from './refusal.js';
 import { installedAdminVersion } from './start-checks.js';
 
 const ENTRY = '@pyric/live/register';
@@ -41,8 +46,15 @@ const inheritsAdmin = !isFirstProcess && recordedPassThrough(process.env).includ
 const adminNodeProblem = adminRowsNodeProblem();
 const adminRows = adminNodeProblem === null;
 const passThrough = isFirstProcess && adminRows ? [ADMIN_PASS_THROUGH] : undefined;
-const installed = activateWithSuppliedRowsSync({ liveRoot: LIVE_ROOT, passThrough, adminRows });
+const telemetry = telemetryOption(ENTRY, process.env[LIVE_TELEMETRY_VARIABLE]);
+const installed = activateWithSuppliedRowsSync({
+  liveRoot: LIVE_ROOT,
+  passThrough,
+  adminRows,
+  telemetryNoop: telemetry === 'noop',
+});
 if (installed !== null) {
+  pinInheritedVariables({ [LIVE_TELEMETRY_VARIABLE]: telemetry });
   const servedProject = resolveInheritedLiveProject(installed.projectRoot, !isFirstProcess, liveProjectId);
   if (servedProject !== undefined) {
     const appDirs = liveAppDirs(undefined, process.cwd());

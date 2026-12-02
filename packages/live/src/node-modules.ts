@@ -21,6 +21,7 @@ import {
   ADMIN_ROW_LOADS,
   REGISTER_OBSERVER_URL,
   REGISTER_ROW_URLS,
+  REGISTER_TELEMETRY_NOOP_URLS,
   adminRowOfUrl,
   type AdminRowName,
   type ServedFirebaseSpecifier,
@@ -30,6 +31,10 @@ import { LIVE_ROWS } from './rows.js';
 import { LIVE_REFUSED } from './refusal.js';
 export { liveRefusal, liveWriteRefusal } from './refusal.js';
 export { appFirebaseRoot as liveRegisterSdkRoot } from './start-checks.js';
+import {
+  crashlyticsNoopModuleSource,
+  type CrashlyticsTelemetrySpecifier,
+} from './crashlytics-noop.js';
 import { observerModuleSource, rowModuleSource, type RowImports } from './row-source.js';
 import type { LiveCallRecord, LiveObserver } from './observe.js';
 import { adminProjectGate, type AdminProjectGate } from './admin/project-gate.js';
@@ -171,6 +176,14 @@ function adminRowSource(name: AdminRowName, specifier: string): string {
   ].join('\n');
 }
 
+/** The locally silenced telemetry specifier a module id serves, or undefined for any other id. */
+function telemetryNoopOf(url: string): CrashlyticsTelemetrySpecifier | undefined {
+  for (const [specifier, noopUrl] of REGISTER_TELEMETRY_NOOP_URLS) {
+    if (noopUrl === url) return specifier as CrashlyticsTelemetrySpecifier;
+  }
+  return undefined;
+}
+
 /**
  * The source of a module the register serves, or null for any other id.
  * `senderUrl` is `@pyric/cli`'s Node observed-call sender, by file URL.
@@ -180,6 +193,10 @@ export function liveRegisterModuleSource(url: string, senderUrl: string): string
   const adminRow = adminRowOfUrl(url);
   const adminLoad = adminRow === null ? undefined : ADMIN_ROW_LOADS.get(adminRow);
   if (adminRow !== null && adminLoad !== undefined) return adminRowSource(adminRow, adminLoad.specifier);
+  const telemetrySpecifier = telemetryNoopOf(url);
+  if (telemetrySpecifier !== undefined) {
+    return crashlyticsNoopModuleSource(telemetrySpecifier, builtFile('crashlytics-noop'));
+  }
   const specifier = rowOf(url);
   return specifier === undefined ? null : rowModuleSource(specifier, NODE_IMPORTS);
 }

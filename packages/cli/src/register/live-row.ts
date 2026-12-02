@@ -20,10 +20,28 @@ export const REGISTER_ROW_URLS: ReadonlyMap<ServedFirebaseSpecifier, string> = n
   [...INSTALLED_SDK_SPECIFIERS].map((specifier) => [specifier, `${LIVE_ROWS_DIR}${specifier}.js`]),
 );
 
+/** Telemetry SDK specifiers silenced locally when live mode runs with `telemetry: 'noop'`. */
+export const TELEMETRY_NOOP_SPECIFIERS: readonly ServedFirebaseSpecifier[] = [
+  'firebase/crashlytics',
+  'firebase/crashlytics/angular',
+  'firebase/crashlytics/next-navigation',
+  'firebase/crashlytics/react',
+  'firebase/crashlytics/react-router',
+];
+
+/** Fixed module id for each locally silenced telemetry specifier. */
+export const REGISTER_TELEMETRY_NOOP_URLS: ReadonlyMap<ServedFirebaseSpecifier, string> = new Map(
+  TELEMETRY_NOOP_SPECIFIERS.map((specifier) => [specifier, `${LIVE_ROWS_DIR}noop/${specifier}.js`]),
+);
+
 /** The id of the one observer module every row module imports. */
 export const REGISTER_OBSERVER_URL = `${LIVE_ROWS_DIR}observer.js`;
 
 /** Whether a URL is one of the fixed modules whose source comes from the installed `@pyric/live`. */
 export function isRegisterLiveModule(url: string): boolean {
-  return url === REGISTER_OBSERVER_URL || [...REGISTER_ROW_URLS.values()].includes(url);
+  return (
+    url === REGISTER_OBSERVER_URL ||
+    [...REGISTER_ROW_URLS.values()].includes(url) ||
+    [...REGISTER_TELEMETRY_NOOP_URLS.values()].includes(url)
+  );
 }

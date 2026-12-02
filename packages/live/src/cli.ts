@@ -20,6 +20,7 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIVE_HOST_ENTRY, parseLiveHostArgs } from './host-args.js';
+import { LIVE_TELEMETRY_VARIABLE, telemetrySilencedLine } from './refusal.js';
 import { liveStartLine, passThroughLines } from './start-line.js';
 import { liveStartRefusal } from './start-checks.js';
 
@@ -46,6 +47,8 @@ Options:
   --project <id>             Firebase project. Default: the one .firebaserc or firebase use names.
   --pass-through <specifier> Firebase import to pass through unwrapped and unobserved
                              (repeatable or comma-separated, e.g. firebase/functions).
+  --telemetry <mode>         How to handle telemetry imports (firebase/crashlytics*):
+                             noop (default, zero egress) or refuse (PYRIC_LIVE_REFUSED).
   --deployed-rules           Opt in to read-only inspection of deployed Security Rules via
                              your local Firebase CLI or ADC login (off by default; zero stored
                              credentials).
@@ -80,11 +83,16 @@ async function main(argv: readonly string[]): Promise<number> {
     process.stderr.write(`${ENTRY}: ${refusal}\n`);
     return 1;
   }
+  process.env[LIVE_TELEMETRY_VARIABLE] = parsed.telemetry;
   const projectId = liveHostProject(parsed.hostArgv, projectRoot);
   const startLines = [
     liveStartLine(ENTRY, projectId),
     ...passThroughLines(ENTRY, parsed.passThrough, livePassThroughLine),
   ];
+  const silenced = telemetrySilencedLine(parsed.telemetry, parsed.passThrough);
+  if (silenced !== null) {
+    startLines.push(`${ENTRY}: ${silenced}`);
+  }
   if (parsed.deployedRules) {
     startLines.push(
       `${ENTRY}: deployed Security Rules inspection enabled (read-only via local CLI/ADC login; no credentials stored).`,

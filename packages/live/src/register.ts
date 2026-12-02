@@ -55,7 +55,14 @@ import {
   type LiveHostReach,
 } from '@pyric/cli/register/internal/supplied-rows';
 import { refuseAdminWithoutHostProject, serveHostProject } from './node-modules.js';
-import { ADMIN_PASS_THROUGH, adminRowsNodeProblem, passThroughOption } from './refusal.js';
+import {
+  ADMIN_PASS_THROUGH,
+  LIVE_TELEMETRY_VARIABLE,
+  adminRowsNodeProblem,
+  passThroughOption,
+  telemetryOption,
+  telemetrySilencedLine,
+} from './refusal.js';
 import { hostReachLine, liveStartLine, passThroughLines } from './start-line.js';
 import { adminStartRefusal, installedAdminVersion, liveStartRefusal } from './start-checks.js';
 import {
@@ -137,13 +144,20 @@ const hostPassThrough = reach?.kind === 'live' ? reach.passThrough : [];
 // A child of a Node 23 or later process inherits firebase-admin in its list. On Node 22 the seam drops it, and the child says so.
 const inheritsAdmin = !isFirstProcess && recordedPassThrough(process.env).includes(ADMIN_PASS_THROUGH);
 const passThrough = isFirstProcess ? passThroughOption(ENTRY, hostPassThrough) : undefined;
+const telemetry = telemetryOption(ENTRY, process.env[LIVE_TELEMETRY_VARIABLE]);
 // The Admin rows are on from Node 23: firebase-admin loads through the seam's Admin tree, and its four
 // class-defining loads get the rows. On Node 22 they stay shut, and every firebase-admin import is refused.
 const adminNodeProblem = adminRowsNodeProblem();
 const adminRows = adminNodeProblem === null;
 const adminImport = adminRows ? [ADMIN_PASS_THROUGH] : [];
 const seamPassThrough = passThrough === undefined ? undefined : [...passThrough, ...adminImport];
-await activateWithSuppliedRows({ liveRoot: LIVE_ROOT, passThrough: seamPassThrough, adminRows });
+await activateWithSuppliedRows({
+  liveRoot: LIVE_ROOT,
+  passThrough: seamPassThrough,
+  adminRows,
+  telemetryNoop: telemetry === 'noop',
+});
+pinInheritedVariables({ [LIVE_TELEMETRY_VARIABLE]: telemetry });
 // The seam records the project root only when the rows opened.
 const projectRoot = process.env[LIVE_PROJECT_ROOT_VARIABLE];
 const startsLive = reach !== null && projectRoot !== undefined;
@@ -182,7 +196,15 @@ if (startsLive) {
   if ((process.env.GOOGLE_CLOUD_PROJECT ?? '') === '') process.env.GOOGLE_CLOUD_PROJECT = projectId;
   serveHostProject(projectId, configuredDatabaseInstances(projectRoot, projectId));
   const passing = passThroughLines(ENTRY, passThrough ?? [], livePassThroughLine);
+  const silenced = telemetrySilencedLine(telemetry, passThrough ?? []);
+  const telemetryLines = silenced === null ? [] : [`${ENTRY}: ${silenced}`];
   const admin = hasAdmin ? adminLines(projectId, process.env) : [];
-  const lines = [liveStartLine(ENTRY, projectId), ...passing, ...admin, hostReachLine(ENTRY, reach, projectId, projectRoot)];
+  const lines = [
+    liveStartLine(ENTRY, projectId),
+    ...passing,
+    ...telemetryLines,
+    ...admin,
+    hostReachLine(ENTRY, reach, projectId, projectRoot),
+  ];
   process.stderr.write(`${lines.join('\n')}\n`);
 }
