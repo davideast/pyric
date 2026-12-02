@@ -299,6 +299,7 @@ a.studio__nav-tab {
    to it) never changes when switching tabs. */
 .studio__content[data-surface='home'] > *,
 .studio__content[data-surface='rtdb'] > *,
+.studio__content[data-surface='crashlytics'] > *,
 .studio__content[data-surface='traffic'] > *,
 .studio__content[data-surface='settings'] > * {
   display: block;
@@ -471,6 +472,7 @@ a.studio__nav-tab {
   /* ── Surface working areas: full width, tighter gutter ── */
   .studio__content[data-surface='home'] > *,
   .studio__content[data-surface='rtdb'] > *,
+  .studio__content[data-surface='crashlytics'] > *,
   .studio__content[data-surface='traffic'] > *,
   .studio__content[data-surface='settings'] > *,
   .studio__content[data-surface='storage'] > *,

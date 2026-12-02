@@ -50,6 +50,7 @@ import type { OperationResult, SurfaceContext } from '../../bridge/surface/types
 import type { InitPayload, RulesDestination } from '../init-payload.js';
 import { applyServeInit } from '../worker/serve-init.js';
 import { cleanupPortWithDisconnect, handleMessage, type HostCtx, type PortLike } from '../worker/host.js';
+import { workerSurfaceMethodEffect } from '../worker/host/sandbox-tools.js';
 import { ensureAuth, setPortSession } from '../worker/host-auth.js';
 import { callerFor, markPortConnection, portClientId, SERVICE_WORKER_TAB_ID, setPortTabId, type PortConnection } from '../worker/host/caller.js';
 import { restoreFirestoreSubscriptions } from '../worker/host/subscriptions.js';
@@ -578,7 +579,9 @@ export async function createHostedRuntime(
       }
       await recorder?.inbound(clientSessionId, message);
       refusePortWrite(owned.port, message);
-      const changesDurableState = message.t === 'op' && requiresHealthyPersistence(message);
+      const changesDurableState =
+        (message.t === 'op' && requiresHealthyPersistence(message)) ||
+        (message.t === 'tool' && workerSurfaceMethodEffect(message.name) === 'write');
       if (changesDurableState) requireHealthyPersistence();
       if (message.t === 'observe' && deployedLiveContext !== undefined && deployedLiveContext.store.enabled) {
         const detail = await evaluateDeployedRulesDetailForObserve(

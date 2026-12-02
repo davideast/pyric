@@ -1,7 +1,8 @@
 /**
  * Typed Crashlytics client over the existing `callTool(live.db, ...)` worker
- * transport. Works identically in SharedWorker and HostedRuntime modes without
- * adding any lines to `worker-live.ts` or widening `dispatch-table.test.ts`.
+ * transport. Wraps each call in a bounded deadline so an unresponsive worker or
+ * dropped bridge frame surfaces an actionable error instead of hanging Studio
+ * in a permanent loading state.
  */
 import { callTool, type ClientDb } from '@pyric/cli/serve/worker';
 import type {
@@ -38,8 +39,37 @@ export interface CrashlyticsInspectData {
   logsCap: number;
 }
 
-export async function listCrashlyticsApps(db: ClientDb): Promise<CrashlyticsAppSummary[]> {
-  const res = await callTool(db, 'crashlytics.list', {});
+export const CRASHLYTICS_RPC_TIMEOUT_MS = 10_000;
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new Error(
+          `Timed out waiting for ${label} after ${Math.round(timeoutMs / 1000)}s. Confirm the sandbox worker or hosted server is running and retry.`,
+        ),
+      );
+    }, timeoutMs);
+  });
+  return Promise.race([promise, deadline]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
+export async function listCrashlyticsApps(
+  db: ClientDb,
+  timeoutMs = CRASHLYTICS_RPC_TIMEOUT_MS,
+): Promise<CrashlyticsAppSummary[]> {
+  const res = await withTimeout(
+    callTool(db, 'crashlytics.list', {}),
+    timeoutMs,
+    'crashlytics.list',
+  );
   if (!res.ok) {
     throw new Error(res.summary || 'Failed to list Crashlytics apps.');
   }
@@ -55,13 +85,18 @@ export async function inspectCrashlyticsApp(
     limit?: number;
     includeLogs?: boolean;
   } = {},
+  timeoutMs = CRASHLYTICS_RPC_TIMEOUT_MS,
 ): Promise<CrashlyticsInspectData> {
   const payload: Record<string, unknown> = {};
   if (args.appId !== undefined) payload.appId = args.appId;
   if (args.fatalOnly !== undefined) payload.fatalOnly = args.fatalOnly;
   if (args.limit !== undefined) payload.limit = args.limit;
   if (args.includeLogs !== undefined) payload.includeLogs = args.includeLogs;
-  const res = await callTool(db, 'crashlytics.inspect', payload);
+  const res = await withTimeout(
+    callTool(db, 'crashlytics.inspect', payload),
+    timeoutMs,
+    'crashlytics.inspect',
+  );
   if (!res.ok) {
     throw new Error(res.summary || 'Failed to inspect Crashlytics app.');
   }
@@ -71,12 +106,17 @@ export async function inspectCrashlyticsApp(
 export async function clearCrashlyticsApp(
   db: ClientDb,
   args: { appId?: string; all?: boolean; scope?: CrashlyticsClearScope },
+  timeoutMs = CRASHLYTICS_RPC_TIMEOUT_MS,
 ): Promise<CrashlyticsClearResult> {
   const payload: Record<string, unknown> = {};
   if (args.appId !== undefined) payload.appId = args.appId;
   if (args.all !== undefined) payload.all = args.all;
   if (args.scope !== undefined) payload.scope = args.scope;
-  const res = await callTool(db, 'crashlytics.clear', payload);
+  const res = await withTimeout(
+    callTool(db, 'crashlytics.clear', payload),
+    timeoutMs,
+    'crashlytics.clear',
+  );
   if (!res.ok) {
     throw new Error(res.summary || 'Failed to clear Crashlytics data.');
   }

@@ -222,6 +222,11 @@
   font-size: 12.5px;
   cursor: pointer;
 }
+[data-pyric-confirm-actions] button:focus-visible,
+[data-pyric-toast-dismiss]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 [data-pyric-confirm-confirm][data-pyric-destructive] {
   border-color: var(--diff-remove);
   background: var(--diff-remove);
@@ -230,7 +235,7 @@
 
 [data-pyric-ui='toast-region'] {
   position: fixed;
-  top: 18px;
+  bottom: 18px;
   right: 18px;
   z-index: 2100;
   display: grid;
@@ -244,7 +249,7 @@
   position: relative;
   border: 1px solid var(--line-2);
   border-radius: 9px;
-  padding: 12px 36px 12px 14px;
+  padding: 12px 40px 12px 14px;
   background: var(--elevated);
   color: var(--ink);
   box-shadow: 0 12px 36px color-mix(in srgb, var(--bg) 65%, transparent);
@@ -257,17 +262,28 @@
 }
 [data-pyric-toast-body] {
   margin-top: 5px;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--ink) 40%, var(--muted));
   font-size: 12px;
 }
 [data-pyric-toast-dismiss] {
   position: absolute;
   top: 8px;
   right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   border: 0;
+  border-radius: 5px;
   background: none;
-  color: var(--faint);
+  color: color-mix(in srgb, var(--ink) 40%, var(--muted));
+  font-size: 16px;
+  line-height: 1;
   cursor: pointer;
+}
+[data-pyric-toast-dismiss]:hover {
+  color: var(--ink);
 }
 
 .studio-chip {

@@ -1,0 +1,477 @@
+/**
+ * Pyric Studio Crashlytics report rows, expanded details, badges, JsonView,
+ * breadcrumbs, logs, and destructive clear confirmation dialog body.
+ *
+ * Strictly token-based (zero raw hex colors).
+ */
+
+/* ── Expandable report rows (Fold + Badge) ──────────────────────────────── */
+.crashlytics__row {
+  border-bottom: 1px solid var(--line);
+}
+
+/* Suppress only the final row inside the non-virtualized list so rows wrapped
+   individually by VirtualList retain crisp horizontal hairlines. */
+.crashlytics__list > .crashlytics__row:last-child {
+  border-bottom: none;
+}
+
+.crashlytics__fold {
+  display: block;
+}
+
+.crashlytics__row-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.crashlytics__row-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.crashlytics__row-toggle:hover {
+  background: var(--elevated);
+}
+
+.crashlytics__fold [data-pyric-fold-chevron] {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--space-1);
+  border-right: 1.5px solid var(--crashlytics-secondary);
+  border-bottom: 1.5px solid var(--crashlytics-secondary);
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.crashlytics__fold[open] > .crashlytics__row-toggle [data-pyric-fold-chevron] {
+  transform: rotate(45deg);
+  border-color: var(--ink);
+}
+
+.crashlytics__fold [data-pyric-fold-header] {
+  flex: 1;
+  min-width: 0;
+}
+
+.crashlytics__row-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.crashlytics__row-main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+  font-size: var(--fs-body);
+}
+
+.crashlytics__error-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-data);
+  font-weight: 600;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.crashlytics__error-msg {
+  color: var(--crashlytics-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.crashlytics__row-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.crashlytics__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--crashlytics-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.crashlytics__badge[data-pyric-badge-kind='fatal'] {
+  border-color: color-mix(in srgb, var(--diff-remove) 45%, var(--line));
+  background: var(--diff-remove-bg);
+  color: var(--diff-remove);
+  font-weight: 600;
+}
+
+.crashlytics__badge[data-pyric-badge-kind='queued'] {
+  border-color: color-mix(in srgb, var(--update-modified-ink) 45%, var(--line));
+  background: var(--update-modified-bg);
+  color: var(--update-modified-ink);
+}
+
+.crashlytics__badge[data-pyric-badge-kind='repeat'] {
+  border-color: var(--line-2);
+  background: var(--elevated);
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.crashlytics__time {
+  color: var(--crashlytics-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Expanded detail panel ──────────────────────────────────────────────── */
+.crashlytics__detail {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.crashlytics__section {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.crashlytics__section h3 {
+  margin: 0;
+  color: var(--crashlytics-secondary);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+.crashlytics__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.crashlytics__copy-btn {
+  min-height: 26px;
+  padding: 2px var(--space-2);
+  font-size: var(--fs-caption);
+}
+
+.crashlytics__copy-btn[data-copied] {
+  border-color: var(--diff-add);
+  background: var(--diff-add-bg);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.crashlytics__full-msg {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__full-msg-name {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.crashlytics__meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.crashlytics__meta-item {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.crashlytics__meta-item dt {
+  color: var(--crashlytics-secondary);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+.crashlytics__meta-item dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__stack {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.crashlytics__empty-note {
+  margin: 0;
+  color: var(--crashlytics-secondary);
+  font-size: var(--fs-label);
+}
+
+/* ── Hairline key-value list & JsonView ─────────────────────────────────── */
+.crashlytics__dl {
+  margin: 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.crashlytics__dl-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 28%) 1fr;
+  gap: var(--space-3);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+}
+
+.crashlytics__dl-row dt {
+  color: var(--crashlytics-secondary);
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__dl-row dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__json-wrap,
+.crashlytics__json-inline {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__json-wrap {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.crashlytics__json-wrap [data-pyric-json-children],
+.crashlytics__json-inline [data-pyric-json-children] {
+  margin-left: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--line);
+}
+
+.crashlytics__json-wrap [data-pyric-json-toggle],
+.crashlytics__json-inline [data-pyric-json-toggle] {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5ch;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--elevated);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.crashlytics__json-wrap [data-pyric-json-toggle]:hover,
+.crashlytics__json-inline [data-pyric-json-toggle]:hover {
+  border-color: var(--line-2);
+}
+
+.crashlytics__json-wrap [data-pyric-json-key],
+.crashlytics__json-inline [data-pyric-json-key] {
+  color: var(--crashlytics-secondary);
+}
+
+.crashlytics__json-wrap [data-pyric-json-key]::after,
+.crashlytics__json-inline [data-pyric-json-key]::after {
+  content: ':';
+}
+
+.crashlytics__json-wrap [data-pyric-json-node] > [data-pyric-json-key],
+.crashlytics__json-inline [data-pyric-json-node] > [data-pyric-json-key] {
+  margin-right: 0.5ch;
+}
+
+.crashlytics__json-wrap [data-pyric-json-summary],
+.crashlytics__json-inline [data-pyric-json-summary],
+.crashlytics__json-wrap [data-pyric-json-bracket],
+.crashlytics__json-inline [data-pyric-json-bracket] {
+  color: var(--crashlytics-secondary);
+}
+
+/* ── Breadcrumbs & Logs ─────────────────────────────────────────────────── */
+.crashlytics__crumbs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.crashlytics__crumb-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-label);
+}
+
+.crashlytics__crumb-msg,
+.crashlytics__log-msg {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__inline-attrs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.crashlytics__log-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: var(--fs-label);
+}
+
+.crashlytics__logs > :last-child .crashlytics__log-row {
+  border-bottom: none;
+}
+
+/* ── ConfirmDialog portal body (mounts under <body>) ────────────────────── */
+.crashlytics__confirm-body {
+  --crashlytics-secondary: color-mix(in srgb, var(--ink) 36%, var(--muted));
+  display: grid;
+  gap: var(--space-3);
+  color: var(--crashlytics-secondary);
+}
+
+.crashlytics__confirm-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__confirm-body code,
+.crashlytics__confirm-body strong {
+  color: var(--ink);
+}
+
+.crashlytics__confirm-scope {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.crashlytics__confirm-label {
+  color: var(--crashlytics-secondary);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+.crashlytics__confirm-impact {
+  font-size: var(--fs-label);
+}
+
+/* ── Responsive detail rules (keep last for cascade ordering) ───────────── */
+@container (max-width: 720px) {
+  .crashlytics__row-toggle {
+    align-items: flex-start;
+    padding: var(--space-3);
+  }
+
+  .crashlytics__fold [data-pyric-fold-chevron] {
+    margin-top: 6px;
+  }
+
+  .crashlytics__row-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .crashlytics__row-main {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .crashlytics__error-name {
+    overflow-wrap: anywhere;
+    flex-shrink: 1;
+  }
+
+  .crashlytics__error-msg {
+    flex-basis: 100%;
+  }
+
+  .crashlytics__detail {
+    padding: var(--space-3);
+  }
+
+  .crashlytics__dl-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .crashlytics__log-row {
+    padding: var(--space-2) var(--space-3);
+  }
+}
