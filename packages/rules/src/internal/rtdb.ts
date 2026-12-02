@@ -165,7 +165,15 @@ export type { EndEndpointKind, StartEndpointKind } from '../rtdb/data/query-vali
 export { SDK_VERSION } from '../rtdb/data/sdk-version.js';
 export { isIncrementSentinel, isServerTimestampSentinel, resolveSentinels } from '../rtdb/data/sentinels.js';
 export type { IncrementSentinel, ServerTimestampSentinel } from '../rtdb/data/sentinels.js';
-export { invalidInfoWrite, isInfoPath, validateReferencePath, validateUpdatePaths, validateWritablePath } from '../rtdb/data/writable-path.js';
+export {
+  RTDB_INFO_READ_EXEMPTION_REASON,
+  invalidInfoWrite,
+  isInfoPath,
+  isRtdbInfoReadExempt,
+  validateReferencePath,
+  validateUpdatePaths,
+  validateWritablePath,
+} from '../rtdb/data/writable-path.js';
 export { errorPrefix, isInvalidJSONNumber, validateData, validateWrite } from '../rtdb/data/write-validation.js';
 export { MAX_REGEX_STATES, STATES_MESSAGE, sizeProblem, stateCount } from '../rtdb/grammar/regex-limits.js';
 export { DataSnapshot, RtdbRuleRuntimeError, evaluateRtdbExpression } from '../rtdb/grammar/simulator.js';

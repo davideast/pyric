@@ -12,6 +12,21 @@ export function isInfoPath(path: string): boolean {
   return path.split('/').find((segment) => segment.length > 0) === '.info';
 }
 
+/** Reason reported when a client listener read under `/.info/` bypasses security rules. */
+export const RTDB_INFO_READ_EXEMPTION_REASON =
+  '/.info/ system metadata paths are always readable by client listeners regardless of security rules.';
+
+/**
+ * Whether an RTDB rule check targets a `/.info/` system metadata read, which
+ * bypasses security rules regardless of ancestor `.read` expressions (capture
+ * rtdb-modular-info-rules-exemption). Writes are never exempt; one-shot `get()`
+ * and REST requests are refused by production as invalid paths rather than
+ * evaluated against security rules.
+ */
+export function isRtdbInfoReadExempt(operation: string, path: string): boolean {
+  return operation === 'read' && isInfoPath(path);
+}
+
 /**
  * Throw the SDK's error for a write API `fnName` called on a location under
  * `/.info`, such as `set failed = Can't modify data under /.info/`.

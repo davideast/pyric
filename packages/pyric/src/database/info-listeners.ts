@@ -18,9 +18,29 @@ import { buildSandboxQuerySnap, buildSandboxSnapFromRaw } from './snapshots.js';
 
 export type ChildEvent = 'child_added' | 'child_changed' | 'child_removed' | 'child_moved';
 
+/** The client-served value at a `/.info` path for a connection state. */
+function infoMetadataValue(path: string, connected: boolean): JsonValue {
+  const segments = path.split('/').filter((segment) => segment.length > 0).slice(1);
+  let value: JsonValue = { connected, serverTimeOffset: 0 };
+  for (const segment of segments) {
+    if (
+      value !== null
+      && typeof value === 'object'
+      && !Array.isArray(value)
+      && Object.hasOwn(value, segment)
+    ) {
+      value = value[segment] ?? null;
+    } else {
+      return null;
+    }
+  }
+  return value;
+}
+
 /**
- * Observe `/.info` or `/.info/connected` for `onValue`, applying any query
- * constraints on `/.info` before synthesizing the snapshot.
+ * Observe any `/.info` path for `onValue`, applying query constraints before
+ * synthesizing the snapshot and suppressing duplicate deliveries when
+ * connection state changes do not alter the observed value.
  */
 export function observeConnectionMetadata(
   listenerRegistry: ListenerRegistry,
@@ -31,12 +51,12 @@ export function observeConnectionMetadata(
 ): Unsubscribe {
   const reference = query.ref;
   const target = targetOf(reference);
-  const isMetadataRoot = reference._path === '/.info';
   const scope = queryIdentifier(query._spec);
   const hasConstraints = !isDefaultQuerySpec(query._spec);
   let stopped = false;
   let stopObserving: Unsubscribe = () => {};
   let release: Unsubscribe | undefined;
+  let delivered = false;
   let previousSelection: JsonValue | undefined;
   const stop = (): void => {
     if (stopped) return;
@@ -52,15 +72,19 @@ export function observeConnectionMetadata(
   if (hasAppLifetime) release = target.own?.(stop);
   stopObserving = target.connection.observeConnection((connected) => {
     if (stopped) return;
-    const value: JsonValue = isMetadataRoot ? { connected, serverTimeOffset: 0 } : connected;
+    const value = infoMetadataValue(reference._path, connected);
     let snapshot: DataSnapshot;
     if (hasConstraints) {
       const { val, rows } = evaluateQueryRead(value, query._spec);
       const selection: JsonValue = rows.length > 0 ? (rows as unknown as JsonValue) : val;
-      if (previousSelection !== undefined && jsonValuesEqual(previousSelection, selection)) return;
+      if (delivered && jsonValuesEqual(previousSelection!, selection)) return;
+      delivered = true;
       previousSelection = selection;
       snapshot = buildSandboxQuerySnap(target, reference, rows, loadsAllData(query._spec), val);
     } else {
+      if (delivered && jsonValuesEqual(previousSelection!, value)) return;
+      delivered = true;
+      previousSelection = value;
       snapshot = buildSandboxSnapFromRaw(target, reference, value);
     }
     runWithExceptionGuard(() => callback(snapshot));

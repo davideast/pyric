@@ -14,6 +14,7 @@
  * no node: it uses no index and lists none as missing.
  */
 import type { RtdbNode } from './types.js';
+import { isInfoPath } from './data/writable-path.js';
 import { nodesDeclaringIndex } from './index-lookup.js';
 import { locateRtdbTrace } from './source-locations.js';
 import type { RtdbRuleEvaluation, SimulationQuery } from './simulation/spec.js';
@@ -162,7 +163,7 @@ export class RtdbCoverageRecorder {
    * Key ordering and unordered queries use built-in indexes.
    */
   recordQuery(path: string, query: SimulationQuery | undefined): void {
-    if (query === undefined) return;
+    if (query === undefined || isInfoPath(path)) return;
     let required: string | null = null;
     if (query.orderByValue === true) required = '.value';
     else if (typeof query.orderByChild === 'string') {

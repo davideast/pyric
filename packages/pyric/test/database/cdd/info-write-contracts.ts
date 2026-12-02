@@ -1,4 +1,6 @@
 import { expect } from 'bun:test';
+import { RTDB_INFO_READ_EXEMPTION_REASON, rtdbRulesSourceRejection } from '@pyric/rules/internal/rtdb';
+import { rtdbRules } from 'pyric/rules';
 import { initializeSandbox } from 'pyric/sandbox';
 import * as api from '../../../src/database/index.js';
 import { loadObservation } from '../modular/cdd-replay-helpers.js';
@@ -64,4 +66,49 @@ export async function assertM95InfoWrites(): Promise<void> {
     expect(await captureInvocation(() => write(db))).toEqual(behavior[name]);
     expect(api.sandbox.snapshotState(db)).toEqual(before);
   }
+}
+
+/** `/.info/*` listeners bypass root deny-all rules while `get()`, writes, and `.info` rule keys are refused. */
+export async function assertM96InfoRulesExemption(): Promise<void> {
+  const behavior = loadObservation('rtdb-modular-info-rules-exemption') as {
+    rootRules: { read: boolean; write: boolean };
+    unauthenticated: {
+      getConnected: Record<string, unknown>;
+      getServerTimeOffset: Record<string, unknown>;
+      getInfoRoot: Record<string, unknown>;
+      onChildAddedInfoRoot: { keys: string[]; canceled: boolean };
+    };
+    rest: { dryRunInfoRuleKey: { status: number; error: string } };
+  };
+  expect(behavior.rootRules).toMatchObject({ read: false, write: false });
+
+  const rules = { rules: { '.read': false, '.write': false, items: { $id: { '.read': 'auth != null' } } } };
+  const sandbox = initializeSandbox();
+  const db = api.getDatabase(sandbox);
+  api.sandbox.setRules(db, rules);
+
+  for (const [path, expected] of [
+    ['.info/connected', true],
+    ['.info/serverTimeOffset', 0],
+    ['.info', { connected: true, serverTimeOffset: 0 }],
+    ['.info/nonexistent_key', null],
+  ] as const) {
+    const seen: unknown[] = [];
+    const stop = api.onValue(api.ref(db, path), (snap) => { seen.push(snap.val()); });
+    stop();
+    expect(seen).toEqual([expected]);
+    const sim = rtdbRules(rules).simulate([
+      { operation: 'read', path: `/${path}`, auth: null, expectation: 'ALLOW' },
+    ]).cases[0]!;
+    expect(sim).toMatchObject({ decision: 'ALLOW', matchedPath: '/.info', reason: RTDB_INFO_READ_EXEMPTION_REASON, trace: [] });
+  }
+
+  const childKeys: string[] = [];
+  api.onChildAdded(api.ref(db, '.info'), (snap) => { if (snap.key) childKeys.push(snap.key); })();
+  expect(childKeys.sort()).toEqual(behavior.unauthenticated.onChildAddedInfoRoot.keys);
+  expect(await captureInvocation(() => api.get(api.ref(db, '.info/connected')))).toEqual(behavior.unauthenticated.getConnected);
+  expect(await captureInvocation(() => api.get(api.ref(db, '.info/serverTimeOffset')))).toEqual(behavior.unauthenticated.getServerTimeOffset);
+  expect(await captureInvocation(() => api.get(api.ref(db, '.info')))).toEqual(behavior.unauthenticated.getInfoRoot);
+  expect(rtdbRulesSourceRejection({ rules: { '.read': false, '.info': { '.read': false } } })?.message)
+    .toContain(behavior.rest.dryRunInfoRuleKey.error.replace(/^\d+:\d+:\s*/, '').trim());
 }

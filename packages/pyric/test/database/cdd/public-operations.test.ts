@@ -28,7 +28,7 @@ import {
 } from './support.js';
 import { loadObservation } from '../modular/cdd-replay-helpers.js';
 import { assertQueryIndexEnforcement } from './query-index-contracts.js';
-import { assertM95InfoWrites } from './info-write-contracts.js';
+import { assertM95InfoWrites, assertM96InfoRulesExemption } from './info-write-contracts.js';
 
 const contentionObservation = loadObservation('rtdb-modular-concurrent-transforms');
 const currentValueObservation = loadObservation('rtdb-modular-runtransaction-current-value-arg');
@@ -251,4 +251,5 @@ describe('rtdb-modular CDD: public operation rows', () => {
     }
   });
   row('M95', assertM95InfoWrites);
+  row('M96', assertM96InfoRulesExemption);
 });

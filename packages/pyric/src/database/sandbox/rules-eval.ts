@@ -21,12 +21,16 @@
  * `/.info/` paths are readable either way.
  */
 import {
+  RTDB_INFO_READ_EXEMPTION_REASON,
   compileRtdbRules,
+  isInfoPath,
+  isRtdbInfoReadExempt,
+  nodesDeclaringIndex,
   simulateRtdbRules,
   type CompiledRtdbRules,
+  type RtdbRuleEvaluation,
+  type SimulationInput,
 } from '@pyric/rules/internal/rtdb';
-import { nodesDeclaringIndex } from '@pyric/rules/internal/rtdb';
-import type { RtdbRuleEvaluation, SimulationInput } from '@pyric/rules/internal/rtdb';
 import type { AuthState, RtdbDenialContext } from 'pyric/sandbox';
 import { SandboxClock } from 'pyric/sandbox';
 import type { QuerySpec } from './query.js';
@@ -215,7 +219,7 @@ export class RulesEvaluator {
    * and no index is required.
    */
   missingQueryIndex(path: string, spec: QuerySpec): string | null {
-    if (this.compiled === null) return null;
+    if (this.compiled === null || isInfoPath(path)) return null;
     if (spec.orderBy === null) return null;
     if (spec.orderBy.kind === 'key' || spec.orderBy.kind === 'priority') return null;
     const requiredIndex = resolveRequiredIndexKey(spec.orderBy);
@@ -246,29 +250,16 @@ export class RulesEvaluator {
     path: string,
     ctx: EvalContext,
   ): RuleEvaluationDetails {
-    const isReadOperation = operation === 'read';
-    if (isReadOperation) {
-      const isRootInfoPath = path === '/.info' || path === '.info';
-      if (isRootInfoPath) {
-        return {
-          check: 'allow',
-          reasons: ['/.info/ system metadata paths are always readable regardless of security rules.'],
-        };
-      }
-      const startsWithSlashInfo = path.startsWith('/.info/');
-      if (startsWithSlashInfo) {
-        return {
-          check: 'allow',
-          reasons: ['/.info/ system metadata paths are always readable regardless of security rules.'],
-        };
-      }
-      const startsWithDotInfo = path.startsWith('.info/');
-      if (startsWithDotInfo) {
-        return {
-          check: 'allow',
-          reasons: ['/.info/ system metadata paths are always readable regardless of security rules.'],
-        };
-      }
+    if (isRtdbInfoReadExempt(operation, path)) {
+      return {
+        check: 'allow',
+        matchedPath: '/.info',
+        matchedRule: '',
+        reason: RTDB_INFO_READ_EXEMPTION_REASON,
+        pathVariableBindings: {},
+        trace: [],
+        reasons: [RTDB_INFO_READ_EXEMPTION_REASON],
+      };
     }
     if (this.compiled === null) {
       if (this.defaultPolicy === 'deny') {
