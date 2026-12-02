@@ -13,7 +13,7 @@ import {
   type OperationRecord,
 } from '../sandbox/operation-record.js';
 import type { SandboxEvent } from '../sandbox/types/events.js';
-import type { LocalSandbox } from '../sandbox/types/service.js';
+import type { LocalSandbox } from 'pyric/sandbox';
 import { getInternalEnv } from '../sandbox/internal/sandbox-impl.js';
 import { ensureFirestoreBackendRegistered } from './sandbox/register-backend.js';
 import { runFirestoreRulesLinter } from './sandbox/rules-linter-registry.js';
