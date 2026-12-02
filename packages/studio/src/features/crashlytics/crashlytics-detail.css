@@ -1,0 +1,539 @@
+/**
+ * Pyric Studio Crashlytics report rows, stack-first opened details,
+ * Traffic-style severity signals, JsonView, breadcrumbs, occurrences, logs,
+ * and destructive clear dialog body. Strictly token-based (zero raw colors).
+ */
+
+/* ── Expandable report rows (Traffic time-first rhythm) ─────────────────── */
+.crashlytics__row {
+  border-bottom: 1px solid var(--line);
+}
+
+/* Suppress only the final row inside the non-virtualized list so rows wrapped
+   individually by VirtualList retain crisp horizontal hairlines. */
+.crashlytics__list > .crashlytics__row:last-child {
+  border-bottom: none;
+}
+
+.crashlytics__fold {
+  display: block;
+}
+
+.crashlytics__row-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 10px 14px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.crashlytics__row-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.crashlytics__row-toggle:hover {
+  background: var(--panel);
+}
+
+.crashlytics-surface .crashlytics__row-toggle:focus-visible {
+  outline-offset: -2px;
+}
+
+.crashlytics__list > .crashlytics__row:first-child .crashlytics__row-toggle:focus-visible {
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+}
+
+.crashlytics__list > .crashlytics__row:last-child .crashlytics__fold:not([open]) > .crashlytics__row-toggle:focus-visible {
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
+.crashlytics__fold[open] > .crashlytics__row-toggle {
+  align-items: flex-start;
+  background: var(--panel);
+}
+
+.crashlytics__fold [data-pyric-fold-chevron] {
+  order: 2;
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--crashlytics-secondary);
+  border-bottom: 1.5px solid var(--crashlytics-secondary);
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.crashlytics__fold[open] > .crashlytics__row-toggle [data-pyric-fold-chevron] {
+  margin-top: 6px;
+  transform: rotate(45deg);
+  border-color: var(--ink);
+}
+
+.crashlytics__fold [data-pyric-fold-header] {
+  flex: 1;
+  min-width: 0;
+}
+
+.crashlytics__row-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.crashlytics__row-time {
+  flex-shrink: 0;
+  min-width: 64px;
+}
+
+.crashlytics__row-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+  font-size: var(--fs-body);
+}
+
+.crashlytics__error-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-data);
+  font-weight: 600;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.crashlytics__error-msg {
+  color: var(--crashlytics-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Un-truncate the message in place when the row opens (no duplicate block). */
+.crashlytics__fold[open] .crashlytics__row-main {
+  flex-wrap: wrap;
+}
+
+.crashlytics__fold[open] .crashlytics__error-msg {
+  color: var(--ink);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__row-signals {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.crashlytics__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.crashlytics__badge[data-pyric-badge-kind='fatal'] {
+  background: var(--diff-remove-bg);
+  border: 1px solid color-mix(in srgb, var(--diff-remove) 45%, var(--line));
+  color: var(--diff-remove);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.crashlytics__badge[data-pyric-badge-kind='queued'] {
+  background: var(--update-modified-bg);
+  border: 1px solid color-mix(in srgb, var(--update-modified-ink) 40%, var(--line));
+  color: var(--update-modified-ink);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.crashlytics__badge[data-pyric-badge-kind='repeat'] {
+  background: var(--elevated);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.crashlytics__time {
+  color: var(--crashlytics-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Opened report detail (stack trace first -> secondary -> quiet footer) ─ */
+.crashlytics__detail {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-4) calc(14px + 64px + var(--space-3));
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.crashlytics__section {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.crashlytics__section h3 {
+  margin: 0;
+  color: var(--crashlytics-secondary);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+.crashlytics__stack-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.crashlytics__stack {
+  margin: 0;
+  padding: var(--space-3);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.crashlytics__stack-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.crashlytics__copy-btn {
+  min-height: 26px;
+  padding: 2px var(--space-2);
+  font-size: var(--fs-caption);
+}
+
+.crashlytics__copy-btn[data-copied] {
+  border-color: var(--diff-add);
+  background: var(--diff-add-bg);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Tertiary Copy action: revealed on hover/focus, always visible on touch. */
+.crashlytics__reveal-action {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.crashlytics__stack-wrap:hover .crashlytics__reveal-action,
+.crashlytics__stack-wrap:focus-within .crashlytics__reveal-action,
+.crashlytics__meta-footer:hover .crashlytics__reveal-action,
+.crashlytics__meta-footer:focus-within .crashlytics__reveal-action,
+.crashlytics__reveal-action[data-copied],
+.crashlytics__reveal-action:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .crashlytics__reveal-action {
+    opacity: 1;
+  }
+}
+
+.crashlytics__empty-note {
+  margin: 0;
+  color: var(--crashlytics-secondary);
+  font-size: var(--fs-label);
+}
+
+/* ── Hairline key-value list & JsonView ─────────────────────────────────── */
+.crashlytics__dl {
+  margin: 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.crashlytics__dl-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 24%) 1fr;
+  gap: var(--space-3);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+}
+
+.crashlytics__dl-row dt {
+  color: var(--crashlytics-secondary);
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__dl-row dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__json-wrap,
+.crashlytics__json-inline {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__json-wrap {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.crashlytics__json-wrap [data-pyric-json-children],
+.crashlytics__json-inline [data-pyric-json-children] {
+  margin-left: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--line);
+}
+
+.crashlytics__json-wrap [data-pyric-json-toggle],
+.crashlytics__json-inline [data-pyric-json-toggle] {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5ch;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--elevated);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.crashlytics__json-wrap [data-pyric-json-toggle]:hover,
+.crashlytics__json-inline [data-pyric-json-toggle]:hover {
+  border-color: var(--line-2);
+}
+
+.crashlytics__json-wrap [data-pyric-json-key],
+.crashlytics__json-inline [data-pyric-json-key] {
+  color: var(--crashlytics-secondary);
+}
+
+.crashlytics__json-wrap [data-pyric-json-key]::after,
+.crashlytics__json-inline [data-pyric-json-key]::after {
+  content: ':';
+}
+
+.crashlytics__json-wrap [data-pyric-json-node] > [data-pyric-json-key],
+.crashlytics__json-inline [data-pyric-json-node] > [data-pyric-json-key] {
+  margin-right: 0.5ch;
+}
+
+.crashlytics__json-wrap [data-pyric-json-summary],
+.crashlytics__json-inline [data-pyric-json-summary],
+.crashlytics__json-wrap [data-pyric-json-bracket],
+.crashlytics__json-inline [data-pyric-json-bracket] {
+  color: var(--crashlytics-secondary);
+}
+
+/* ── Breadcrumbs, occurrences & logs ────────────────────────────────────── */
+.crashlytics__crumbs,
+.crashlytics__occurrences {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.crashlytics__crumb-item,
+.crashlytics__occurrence-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-label);
+}
+
+.crashlytics__occurrence-id {
+  color: var(--ink);
+  font-size: var(--fs-caption);
+}
+
+.crashlytics__crumb-msg,
+.crashlytics__log-msg {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__inline-attrs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.crashlytics__log-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  font-size: var(--fs-label);
+}
+
+.crashlytics__logs > :last-child .crashlytics__log-row {
+  border-bottom: none;
+}
+
+/* ── Quiet one-line tertiary metadata footer ────────────────────────────── */
+.crashlytics__meta-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.crashlytics__meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 0;
+  color: var(--crashlytics-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  min-width: 0;
+}
+
+.crashlytics__meta-token {
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__meta-token + .crashlytics__meta-token::before {
+  content: ' · ';
+  white-space: pre;
+  color: var(--line-2);
+}
+
+/* ── ConfirmDialog portal body (mounts under <body>) ────────────────────── */
+.crashlytics__confirm-body {
+  --crashlytics-secondary: color-mix(in srgb, var(--ink) 36%, var(--muted));
+  display: grid;
+  gap: var(--space-3);
+  color: var(--crashlytics-secondary);
+}
+
+.crashlytics__confirm-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.crashlytics__confirm-body code,
+.crashlytics__confirm-body strong {
+  color: var(--ink);
+}
+
+.crashlytics__confirm-scope {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.crashlytics__confirm-label {
+  color: var(--crashlytics-secondary);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+.crashlytics__confirm-impact {
+  font-size: var(--fs-label);
+}
+
+/* ── Responsive detail rules (keep last for cascade ordering) ───────────── */
+@container (max-width: 720px) {
+  .crashlytics__row-toggle {
+    align-items: flex-start;
+    padding: 10px 12px;
+  }
+
+  .crashlytics__fold [data-pyric-fold-chevron] {
+    margin-top: 6px;
+  }
+
+  .crashlytics__row-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .crashlytics__row-main {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .crashlytics__error-name {
+    overflow-wrap: anywhere;
+    flex-shrink: 1;
+  }
+
+  .crashlytics__error-msg {
+    flex-basis: 100%;
+  }
+
+  .crashlytics__detail {
+    padding: var(--space-3);
+  }
+
+  .crashlytics__dl-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .crashlytics__log-row {
+    padding: 8px 12px;
+  }
+
+  .crashlytics__meta-footer {
+    flex-wrap: wrap;
+  }
+}

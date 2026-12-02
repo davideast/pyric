@@ -42,6 +42,13 @@ async function flushAfterSurfaceWrite(ctx: HostCtx, name: string): Promise<void>
   }
 }
 
+/** Report whether a dotted worker surface method is a read or write, or undefined if unknown. */
+export function workerSurfaceMethodEffect(name: string): 'read' | 'write' | undefined {
+  const method = WORKER_SURFACE_METHODS.get(name);
+  if (method === undefined) return undefined;
+  return method.effect === 'read' ? 'read' : 'write';
+}
+
 /**
  * Run a registered worker surface method if `name` matches one; returns `null`
  * to fall through to `buildSandboxDispatcher`.

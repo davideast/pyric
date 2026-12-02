@@ -1,11 +1,13 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export interface CopyButtonProps {
   /** Text to copy to the clipboard on click. */
   text: string;
   /** Optional content to render inside the button. Defaults to a
-   *  short text label that toggles between "Copy" and "Copied". */
+   *  short text label that toggles between `label` ("Copy") and "Copied". */
   children?: ReactNode;
+  /** Idle label used when `children` is omitted. Defaults to "Copy". */
+  label?: string;
   /** Milliseconds before the `data-copied` state attribute clears.
    *  Defaults to 2000. */
   resetMs?: number;
@@ -17,6 +19,36 @@ export interface CopyButtonProps {
    *  a hard-coded "Copied" label so screen readers announce the
    *  state change consistently. */
   ariaLabel?: string;
+  /** Optional callback invoked after text is copied. */
+  onCopy?: () => void;
+  /** Optional callback invoked when both Clipboard API and fallback fail. */
+  onError?: (error: unknown) => void;
+}
+
+function copyWithExecCommand(text: string): boolean {
+  if (typeof document === 'undefined' || typeof document.execCommand !== 'function') {
+    return false;
+  }
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '0';
+  textarea.style.left = '0';
+  textarea.style.opacity = '0';
+  textarea.style.pointerEvents = 'none';
+  document.body.appendChild(textarea);
+  textarea.focus({ preventScroll: true });
+  textarea.select();
+  try {
+    return document.execCommand('copy') === true;
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+    previousFocus?.focus({ preventScroll: true });
+  }
 }
 
 /**
@@ -29,23 +61,51 @@ export interface CopyButtonProps {
 export function CopyButton({
   text,
   children,
+  label = 'Copy',
   resetMs = 2000,
   className,
   ariaLabel = 'Copy to clipboard',
+  onCopy,
+  onError,
 }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== undefined) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
 
   async function handleClick() {
+    let copiedOk = false;
+    let lastError: unknown;
     try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Clipboard write can fail (insecure context, denied permission).
-      // The library doesn't surface this here — callers wrap in a
-      // toast / callout if they want feedback.
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        copiedOk = true;
+      }
+    } catch (error) {
+      lastError = error;
+    }
+    if (!copiedOk) {
+      copiedOk = copyWithExecCommand(text);
+    }
+    if (!copiedOk) {
+      onError?.(lastError ?? new Error('Clipboard write unavailable'));
       return;
     }
     setCopied(true);
-    window.setTimeout(() => setCopied(false), resetMs);
+    onCopy?.();
+    if (timerRef.current !== undefined) {
+      window.clearTimeout(timerRef.current);
+    }
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = undefined;
+      setCopied(false);
+    }, resetMs);
   }
 
   return (
@@ -56,7 +116,7 @@ export function CopyButton({
       data-copied={copied ? '' : undefined}
       aria-label={copied ? 'Copied' : ariaLabel}
     >
-      {children ?? (copied ? 'Copied' : 'Copy')}
+      {children ?? (copied ? 'Copied' : label)}
     </button>
   );
 }

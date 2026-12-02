@@ -1,32 +1,82 @@
 /**
- * Read-only notice rendered when Studio's Auth surface is opened against a live
+ * Status notice rendered when a sandbox-only Studio surface (such as Auth user
+ * listing or Crashlytics local telemetry capture) is opened against a live
  * Firebase host.
  */
+import type { ReactNode } from 'react';
 
-export type LiveUnavailableServiceView = 'auth';
+export type LiveUnavailableServiceView = 'auth' | 'crashlytics';
 
-const LIVE_SERVICE_UNAVAILABLE_COPY: Record<
-  LiveUnavailableServiceView,
-  { title: string; copy: string }
-> = {
-  auth: {
+export interface LiveServiceUnavailableProps {
+  view: LiveUnavailableServiceView;
+  /** Connected live Firebase project ID, when known. */
+  projectId?: string;
+  /** True when the service is explicitly passed through to production. */
+  passThrough?: boolean;
+}
+
+function resolveCopy({
+  view,
+  projectId,
+  passThrough,
+}: LiveServiceUnavailableProps): { badge: string; title: string; copy: ReactNode } {
+  if (view === 'crashlytics') {
+    const target = projectId ? (
+      <>
+        {' '}
+        for <code className="mono text-ink">{projectId}</code>
+      </>
+    ) : null;
+    if (passThrough) {
+      return {
+        badge: 'Live mode · Pass-through',
+        title: 'Crashlytics is forwarded directly to Firebase',
+        copy: (
+          <>
+            Explicit <code className="mono text-ink">passThrough</code> is active{target}, so{' '}
+            <code className="mono text-ink">firebase/crashlytics</code> uses the real Firebase SDK
+            and reports are not held in the local sandbox broker. Switch to sandbox mode to capture
+            and inspect reports locally.
+          </>
+        ),
+      };
+    }
+    return {
+      badge: 'Live mode · Zero egress',
+      title: 'Crashlytics telemetry is silenced locally in Live mode',
+      copy: (
+        <>
+          While observing live traffic{target},{' '}
+          <code className="mono text-ink">firebase/crashlytics</code> runs as a zero-egress local
+          no-op so development errors are never sent to Google unless you opt in via{' '}
+          <code className="mono text-ink">passThrough</code>. Run in sandbox mode to capture and
+          inspect reports here.
+        </>
+      ),
+    };
+  }
+  return {
+    badge: 'Live mode · Read-only',
     title: 'Auth user listing is unavailable in Live mode',
     copy: 'Live mode observes your app’s client SDK traffic without Admin credentials, so it cannot enumerate production Auth users and never mutates local sandbox users implicitly. Inspect observed Auth operations in Traffic.',
-  },
-};
+  };
+}
 
-export function LiveServiceUnavailable({ view }: { view: LiveUnavailableServiceView }) {
-  const { title, copy } = LIVE_SERVICE_UNAVAILABLE_COPY[view];
+export function LiveServiceUnavailable(props: LiveServiceUnavailableProps) {
+  const { badge, title, copy } = resolveCopy(props);
   return (
     <div
+      role="status"
       data-pyric-ui="live-service-unavailable"
-      className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-line bg-panel py-16 px-6 text-center"
+      data-live-view={props.view}
+      className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-line-2 bg-panel py-16 px-6 text-center"
     >
-      <span className="rounded-full border border-line px-3 py-1 text-xs uppercase tracking-wide text-muted">
-        Live mode · Read-only
+      <span className="studio-chip">
+        <span className="studio-chip__dot" aria-hidden="true" />
+        {badge}
       </span>
-      <p className="font-medium text-sm text-ink">{title}</p>
-      <p className="max-w-md text-sm leading-relaxed text-muted">{copy}</p>
+      <p className="mt-1 font-semibold text-sm text-ink">{title}</p>
+      <p className="max-w-lg text-sm leading-relaxed text-ink/75">{copy}</p>
     </div>
   );
 }

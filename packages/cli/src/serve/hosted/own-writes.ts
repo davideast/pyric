@@ -13,6 +13,7 @@
  */
 import type { EventCaller } from 'pyric/sandbox';
 import { sandboxToolEffect } from '../../bridge/tool-families.js';
+import { workerSurfaceMethodEffect } from '../worker/host/sandbox-tools.js';
 import type { PersistedOperationMethod } from '../worker/operation-persistence.js';
 import { isAiSub, type InboundMessage, type OpMessage } from '../worker/protocol.js';
 import { requiresHealthyPersistence } from './persistence-admission.js';
@@ -136,6 +137,9 @@ export function portWriteOf(message: InboundMessage): string | null {
     return isNonPersistedLiveWrite(message.method) ? message.method : null;
   }
   if (message.t === 'sub' && isAiSub(message)) return 'ai.streamGenerateContent';
-  if (message.t === 'tool') return sandboxToolEffect(message.name) === 'write' ? message.name : null;
+  if (message.t === 'tool') {
+    const effect = sandboxToolEffect(message.name) ?? workerSurfaceMethodEffect(message.name);
+    return effect === 'write' ? message.name : null;
+  }
   return null;
 }

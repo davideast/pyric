@@ -48,6 +48,16 @@ describe('CopyButton', () => {
     expect(getButton(container).textContent).toBe('copy this');
   });
 
+  it('uses custom idle label and still toggles to "Copied" when children are omitted', async () => {
+    const { container } = render(<CopyButton text="stack" label="Copy stack" />);
+    const btn = getButton(container);
+    expect(btn.textContent).toBe('Copy stack');
+    await act(async () => {
+      fireEvent.click(btn);
+    });
+    await waitFor(() => expect(btn.textContent).toBe('Copied'));
+  });
+
   it('writes the text to the clipboard on click', async () => {
     const writeMock = mock(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', {
@@ -103,17 +113,54 @@ describe('CopyButton', () => {
     expect(getButton(container).className).toBe('my-class other-class');
   });
 
-  it('does not flip to copied if clipboard write rejects', async () => {
+  it('does not flip to copied if clipboard write rejects and calls onError', async () => {
+    const failure = new Error('denied');
+    const onError = mock(() => {});
     Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: mock(() => Promise.reject(new Error('denied'))) },
+      value: { writeText: mock(() => Promise.reject(failure)) },
       configurable: true,
     });
 
-    const { container } = render(<CopyButton text="hello" />);
+    const { container } = render(<CopyButton text="hello" onError={onError} />);
     const btn = getButton(container);
     await act(async () => {
       fireEvent.click(btn);
     });
     expect(btn.hasAttribute('data-copied')).toBe(false);
+    expect(onError).toHaveBeenCalledWith(failure);
+  });
+
+  it('falls back to document.execCommand when Clipboard API rejects and restores focus', async () => {
+    const onCopy = mock(() => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: mock(() => Promise.reject(new Error('insecure origin'))) },
+      configurable: true,
+    });
+    const originalExec = (document as unknown as { execCommand?: unknown }).execCommand;
+    const execMock = mock(() => true);
+    Object.defineProperty(document, 'execCommand', {
+      value: execMock,
+      configurable: true,
+    });
+    try {
+      const { container } = render(<CopyButton text="fallback-text" onCopy={onCopy} />);
+      const btn = getButton(container);
+      btn.focus();
+      expect(document.activeElement).toBe(btn);
+
+      await act(async () => {
+        fireEvent.click(btn);
+      });
+
+      await waitFor(() => expect(btn.hasAttribute('data-copied')).toBe(true));
+      expect(execMock).toHaveBeenCalledWith('copy');
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(btn);
+    } finally {
+      Object.defineProperty(document, 'execCommand', {
+        value: originalExec,
+        configurable: true,
+      });
+    }
   });
 });

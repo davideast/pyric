@@ -24,4 +24,23 @@ describe('LiveServiceUnavailable', () => {
     expect(authView.container.textContent).toContain('Live mode · Read-only');
     expect(authView.container.textContent).toContain('Auth user listing is unavailable in Live mode');
   });
+
+  it('renders zero-egress live-mode copy with projectId for Crashlytics', () => {
+    const view = render(<LiveServiceUnavailable view="crashlytics" projectId="spaces-prod" />);
+    const root = view.container.querySelector('[data-pyric-ui="live-service-unavailable"]');
+    expect(root?.getAttribute('role')).toBe('status');
+    expect(root?.getAttribute('data-live-view')).toBe('crashlytics');
+    expect(view.container.textContent).toContain('Live mode · Zero egress');
+    expect(view.container.textContent).toContain('silenced locally in Live mode');
+    expect(view.container.textContent).toContain('spaces-prod');
+  });
+
+  it('renders pass-through live-mode copy for Crashlytics when passThrough is active', () => {
+    const view = render(
+      <LiveServiceUnavailable view="crashlytics" projectId="spaces-prod" passThrough />,
+    );
+    expect(view.container.textContent).toContain('Live mode · Pass-through');
+    expect(view.container.textContent).toContain('forwarded directly to Firebase');
+    expect(view.container.textContent).toContain('spaces-prod');
+  });
 });

@@ -1,181 +1,246 @@
-import { useState } from 'react';
+/**
+ * Expandable Crashlytics report row structured recursively by content hierarchy:
+ *   Row (collapsed) : time -> error name + message -> FATAL / ×N / queued
+ *   Opened report   : Stack trace (primary) -> Breadcrumbs, Attributes,
+ *                     Occurrences (secondary) -> quiet one-line metadata footer
+ *                     and hover/focus/touch Copy actions (tertiary).
+ */
+import { Fold } from '@pyric/ui/agents';
+import { Badge, CopyButton, JsonView, useToast } from '@pyric/ui/primitives';
 import type { CrashlyticsReport } from './crashlytics-client.js';
+import {
+  customKeysEqual,
+  formatIsoTimestamp,
+  formatShortTime,
+  hasNestedAttribute,
+  hasRealStack,
+} from './crashlytics-model.js';
+import { InlineAttributes } from './CrashlyticsChrome.js';
 
-export function formatTimestamp(ms: number): string {
-  try {
-    return new Date(ms).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  } catch {
-    return String(ms);
-  }
+export interface CrashlyticsReportRowProps {
+  readonly report: CrashlyticsReport;
+  readonly occurrences: readonly CrashlyticsReport[];
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  /** Current active-app custom keys so matching crash snapshots stay off the detail view. */
+  readonly currentAppCustomKeys?: Readonly<Record<string, string | number | boolean>>;
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to textarea copy for restricted frames.
+function AttributeList({
+  entries,
+  record,
+  label,
+}: {
+  readonly entries: ReadonlyArray<readonly [string, unknown]>;
+  readonly record: Readonly<Record<string, unknown>>;
+  readonly label: string;
+}) {
+  if (hasNestedAttribute(record)) {
+    return (
+      <div className="crashlytics__json-wrap" aria-label={label}>
+        <JsonView value={record} defaultCollapsedDepth={1} />
+      </div>
+    );
   }
-  try {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
+  return (
+    <dl className="crashlytics__dl">
+      {entries.map(([key, value]) => (
+        <div key={key} className="crashlytics__dl-row">
+          <dt>{key}</dt>
+          <dd>{String(value)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
-export function CrashlyticsReportRow({ report }: { report: CrashlyticsReport }) {
-  const [expanded, setExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
-
+export function CrashlyticsReportRow({
+  report,
+  occurrences,
+  open,
+  onOpenChange,
+  currentAppCustomKeys,
+}: CrashlyticsReportRowProps) {
+  const { toast } = useToast();
+  const occurrenceCount = occurrences.length;
+  const hasQueued = occurrences.some((item) => !item.flushed);
   const attrEntries = Object.entries(report.attributes);
   const keyEntries = Object.entries(report.customKeys);
+  const realStack = hasRealStack(report.stack) ? report.stack : null;
+  const iso = formatIsoTimestamp(report.timestampMs);
+  const showCustomKeyDiff =
+    keyEntries.length > 0 &&
+    (currentAppCustomKeys === undefined || !customKeysEqual(report.customKeys, currentAppCustomKeys));
 
-  const handleCopyStack = async () => {
-    if (!report.stack) return;
-    const ok = await copyText(report.stack);
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }
+  const handleCopyError = () => {
+    toast({
+      title: 'Could not copy to clipboard',
+      body: 'Clipboard access was blocked by the browser. Select the text manually to copy.',
+      kind: 'error',
+    });
   };
+
+  const footerItems: Array<{ readonly key: string; readonly text: string; readonly title?: string }> =
+    [
+      { key: 'id', text: report.reportId },
+      { key: 'ts', text: iso },
+      { key: 'platform', text: report.sdkPlatform },
+    ];
+  if (report.code) footerItems.push({ key: 'code', text: `code ${report.code}` });
+  if (report.cause) footerItems.push({ key: 'cause', text: `cause: ${report.cause}` });
+  if (report.userId) footerItems.push({ key: 'user', text: `user ${report.userId}` });
+  if (report.appVersion) footerItems.push({ key: 'ver', text: `v${report.appVersion}` });
+  if (report.region) footerItems.push({ key: 'region', text: report.region });
+
+  const crumbCounts = new Map<string, number>();
+
+  const header = (
+    <span className="crashlytics__row-header">
+      <time className="crashlytics__time crashlytics__row-time" dateTime={iso} title={iso}>
+        {formatShortTime(report.timestampMs)}
+      </time>
+      <span className="crashlytics__row-main">
+        <span className="crashlytics__error-name">{report.name}</span>
+        <span className="crashlytics__error-msg" title={open ? undefined : report.message}>
+          {report.message}
+        </span>
+      </span>
+      <span className="crashlytics__row-signals">
+        {occurrenceCount > 1 ? (
+          <Badge
+            kind="repeat"
+            className="crashlytics__badge"
+            ariaLabel={`${occurrenceCount} identical occurrences`}
+          >
+            ×{occurrenceCount}
+          </Badge>
+        ) : null}
+        {hasQueued ? (
+          <Badge kind="queued" className="crashlytics__badge">
+            queued
+          </Badge>
+        ) : null}
+        {report.fatal ? (
+          <Badge kind="fatal" className="crashlytics__badge">
+            FATAL
+          </Badge>
+        ) : null}
+      </span>
+    </span>
+  );
 
   return (
     <article className="crashlytics__row" data-crashlytics-report={report.reportId}>
-      <button
-        type="button"
-        className="crashlytics__row-toggle"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((prev) => !prev)}
+      <Fold
+        header={header}
+        open={open}
+        onOpenChange={onOpenChange}
+        tone={report.fatal ? 'error' : 'normal'}
+        className="crashlytics__fold"
+        summaryClassName="crashlytics__row-toggle"
+        bodyClassName="crashlytics__detail"
       >
-        <span className="crashlytics__row-main">
-          <span className="crashlytics__caret" aria-hidden="true">
-            {expanded ? '▾' : '▸'}
-          </span>
-          <span className="crashlytics__error-name">{report.name}</span>
-          <span className="crashlytics__error-msg">{report.message}</span>
-        </span>
-        <span className="crashlytics__row-badges">
-          {report.fatal ? (
-            <span className="crashlytics__badge crashlytics__badge--fatal">fatal</span>
+        <div className="crashlytics__section crashlytics__stack-section" data-crashlytics-primary-detail="">
+          {realStack !== null ? (
+            <div className="crashlytics__stack-wrap">
+              <pre className="crashlytics__stack">{realStack}</pre>
+              <div className="crashlytics__stack-actions">
+                <CopyButton
+                  text={realStack}
+                  label="Copy stack"
+                  ariaLabel="Copy stack trace"
+                  className="studio-button crashlytics__copy-btn crashlytics__reveal-action"
+                  onError={handleCopyError}
+                />
+              </div>
+            </div>
           ) : (
-            <span className="crashlytics__badge">non-fatal</span>
+            <p className="crashlytics__empty-note">No stack trace available.</p>
           )}
-          <span className="crashlytics__badge">{report.sdkPlatform}</span>
-          <span
-            className={
-              report.flushed
-                ? 'crashlytics__badge crashlytics__badge--flushed'
-                : 'crashlytics__badge'
-            }
-          >
-            {report.flushed ? 'flushed' : 'queued'}
-          </span>
-          <span className="crashlytics__time">{formatTimestamp(report.timestampMs)}</span>
-        </span>
-      </button>
+        </div>
 
-      {expanded ? (
-        <div className="crashlytics__detail">
-          <div className="crashlytics__detail-meta">
-            <span>id: <code>{report.reportId}</code></span>
-            {report.code ? <span>code: <code>{report.code}</code></span> : null}
-            {report.cause ? <span>cause: <code>{report.cause}</code></span> : null}
-            {report.userId ? <span>userId: <code>{report.userId}</code></span> : null}
-            {report.appVersion ? <span>version: <code>{report.appVersion}</code></span> : null}
-            {report.region ? <span>region: <code>{report.region}</code></span> : null}
-          </div>
-
+        {report.breadcrumbs.length > 0 ? (
           <div className="crashlytics__section">
-            <div className="crashlytics__section-head">
-              <h3>Stack trace</h3>
-              {report.stack ? (
-                <button
-                  type="button"
-                  className="crashlytics__btn crashlytics__btn--sm"
-                  onClick={() => void handleCopyStack()}
-                >
-                  {copied ? 'Copied' : 'Copy stack'}
-                </button>
-              ) : null}
-            </div>
-            {report.stack ? (
-              <pre className="crashlytics__stack">{report.stack}</pre>
-            ) : (
-              <p className="crashlytics__muted">No stack trace attached.</p>
-            )}
-          </div>
-
-          {attrEntries.length > 0 ? (
-            <div className="crashlytics__section">
-              <h3>Attributes</h3>
-              <table className="crashlytics__kv">
-                <tbody>
-                  {attrEntries.map(([key, value]) => (
-                    <tr key={key}>
-                      <th>{key}</th>
-                      <td>{String(value)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-
-          {keyEntries.length > 0 ? (
-            <div className="crashlytics__section">
-              <h3>Custom keys (snapshot)</h3>
-              <table className="crashlytics__kv">
-                <tbody>
-                  {keyEntries.map(([key, value]) => (
-                    <tr key={key}>
-                      <th>{key}</th>
-                      <td>{String(value)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-
-          <div className="crashlytics__section">
-            <h3>Breadcrumbs ({report.breadcrumbs.length})</h3>
-            {report.breadcrumbs.length === 0 ? (
-              <p className="crashlytics__muted">No breadcrumbs attached to this report.</p>
-            ) : (
-              <ol className="crashlytics__crumbs">
-                {report.breadcrumbs.map((crumb, index) => (
-                  <li key={`${crumb.timestampMs}-${index}`}>
-                    <span className="crashlytics__time">
-                      {formatTimestamp(crumb.timestampMs)}
-                    </span>
+            <h3>Breadcrumbs</h3>
+            <ol className="crashlytics__crumbs">
+              {report.breadcrumbs.map((crumb) => {
+                const crumbIso = formatIsoTimestamp(crumb.timestampMs);
+                const base = `${crumb.timestampMs}:${crumb.message}`;
+                const seen = (crumbCounts.get(base) ?? 0) + 1;
+                crumbCounts.set(base, seen);
+                return (
+                  <li key={`${base}#${seen}`} className="crashlytics__crumb-item">
+                    <time className="crashlytics__time" dateTime={crumbIso} title={crumbIso}>
+                      {formatShortTime(crumb.timestampMs)}
+                    </time>
                     <span className="crashlytics__crumb-msg">{crumb.message}</span>
-                    {crumb.attributes && Object.keys(crumb.attributes).length > 0 ? (
-                      <code className="crashlytics__crumb-attrs">
-                        {JSON.stringify(crumb.attributes)}
-                      </code>
+                    <InlineAttributes attributes={crumb.attributes} />
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        ) : null}
+
+        {attrEntries.length > 0 ? (
+          <div className="crashlytics__section">
+            <h3>Attributes</h3>
+            <AttributeList entries={attrEntries} record={report.attributes} label="Report attributes" />
+          </div>
+        ) : null}
+
+        {showCustomKeyDiff ? (
+          <div className="crashlytics__section">
+            <h3>Custom keys at crash</h3>
+            <AttributeList
+              entries={keyEntries}
+              record={report.customKeys}
+              label="Custom keys snapshot at crash"
+            />
+          </div>
+        ) : null}
+
+        {occurrenceCount > 1 ? (
+          <div className="crashlytics__section">
+            <h3>Occurrences ({occurrenceCount})</h3>
+            <ol className="crashlytics__occurrences">
+              {occurrences.map((occ) => {
+                const occIso = formatIsoTimestamp(occ.timestampMs);
+                return (
+                  <li key={occ.reportId} className="crashlytics__occurrence-item">
+                    <time className="crashlytics__time" dateTime={occIso} title={occIso}>
+                      {formatShortTime(occ.timestampMs)}
+                    </time>
+                    <code className="mono crashlytics__occurrence-id">{occ.reportId}</code>
+                    {!occ.flushed ? (
+                      <Badge kind="queued" className="crashlytics__badge">
+                        queued
+                      </Badge>
                     ) : null}
                   </li>
-                ))}
-              </ol>
-            )}
+                );
+              })}
+            </ol>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+
+        <footer className="crashlytics__meta-footer" aria-label="Report metadata">
+          <div className="crashlytics__meta-line">
+            {footerItems.map((item) => (
+              <span key={item.key} className="crashlytics__meta-token">
+                {item.text}
+              </span>
+            ))}
+          </div>
+          <CopyButton
+            text={`${report.name}: ${report.message}`}
+            label="Copy error"
+            ariaLabel="Copy error message"
+            className="studio-button crashlytics__copy-btn crashlytics__reveal-action"
+            onError={handleCopyError}
+          />
+        </footer>
+      </Fold>
     </article>
   );
 }

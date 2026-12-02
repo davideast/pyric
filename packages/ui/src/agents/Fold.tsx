@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
 export type FoldTone = 'normal' | 'error' | 'thought';
 
@@ -10,7 +10,12 @@ export interface FoldProps {
   headerAction?: ReactNode;
   /** Revealed when the user expands. */
   children: ReactNode;
+  /** Initial open state when uncontrolled. */
   defaultOpen?: boolean;
+  /** Controlled open state. Pair with `onOpenChange`. */
+  open?: boolean;
+  /** Called when the `<details>` element toggles open or closed. */
+  onOpenChange?: (open: boolean) => void;
   /** Surfaced via `[data-pyric-fold-tone]` so consumers can tint the
    *  summary or border based on semantic context (error / thought).
    *  Defaults to `normal`. */
@@ -41,16 +46,29 @@ export function Fold({
   headerAction,
   children,
   defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
   tone = 'normal',
   className,
   summaryClassName,
   bodyClassName,
 }: FoldProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
+
+  const handleToggle = (event: SyntheticEvent<HTMLDetailsElement>) => {
+    const next = event.currentTarget.open;
+    if (!isControlled) setUncontrolledOpen(next);
+    if (next !== isOpen) onOpenChange?.(next);
+  };
+
   return (
     <details
       data-pyric-ui="fold"
       data-pyric-fold-tone={tone}
-      open={defaultOpen}
+      open={isOpen}
+      onToggle={handleToggle}
       className={className}
     >
       <summary data-pyric-fold-summary className={summaryClassName}>
