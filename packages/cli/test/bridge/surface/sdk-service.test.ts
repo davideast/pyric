@@ -35,6 +35,7 @@ const TOOL_NAMES = [
   'auth',
   'messaging',
   'functions',
+  'crashlytics',
   'rules',
   'sandbox',
   'assurance',

@@ -129,6 +129,23 @@ export function toActivityRow(event: SandboxEvent): ActivityRow | null {
       return null;
     }
     case 'service_mutation': {
+      if (event.service === 'crashlytics') {
+        const detail = event.detail ?? {};
+        const summary =
+          event.op === 'error_recorded'
+            ? `${detail.fatal === true ? 'fatal' : 'error'} ${typeof detail.name === 'string' ? detail.name : 'Error'}: ${typeof detail.message === 'string' ? detail.message : ''}`.trim()
+            : event.op === 'log_recorded' && typeof detail.message === 'string'
+              ? `crashlytics log: ${detail.message}`
+              : `crashlytics ${event.op}${event.path ? ` ${event.path}` : ''}`;
+        return {
+          ...base,
+          denied: false,
+          summary,
+          target: event.path
+            ? { tab: 'crashlytics', query: { app: event.path } }
+            : { tab: 'crashlytics' },
+        };
+      }
       const path = event.path ? ` ${event.path}` : '';
       const target: CommandTarget | null =
         event.service === 'auth' && event.path && event.path !== '*'

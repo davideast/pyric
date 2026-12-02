@@ -82,6 +82,7 @@ const SUITES: readonly string[] = [
   'database-extract-indexes',
   'messaging',
   'functions',
+  'crashlytics',
   'ai-logic',
   'sandbox-listeners',
 ];

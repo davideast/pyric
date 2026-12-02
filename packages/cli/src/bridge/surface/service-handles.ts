@@ -8,6 +8,7 @@
  * or enforces them (a uid, or unauthenticated).
  */
 import { getAI, type AI } from 'pyric/ai';
+import { getCrashlyticsBroker, type CrashlyticsBroker } from 'pyric/crashlytics/internal';
 import { getAdminDatabase, getDatabase, type Database } from 'pyric/database';
 import { getAdminFirestore, getFirestore, type Firestore } from 'pyric/firestore';
 import { getMessagingBroker, type MessagingBroker } from 'pyric/messaging/internal';
@@ -61,6 +62,14 @@ export function storageFor(ctx: SandboxSurfaceContext): FirebaseStorage {
  */
 export function messagingBrokerFor(ctx: SandboxSurfaceContext): MessagingBroker {
   return getMessagingBroker(ctx.sandbox);
+}
+
+/**
+ * The sandbox's Crashlytics broker. Like messaging and AI Logic, Crashlytics
+ * holds local telemetry with no rules identity of its own.
+ */
+export function crashlyticsBrokerFor(ctx: SandboxSurfaceContext): CrashlyticsBroker {
+  return getCrashlyticsBroker(ctx.sandbox);
 }
 
 /**

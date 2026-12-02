@@ -31,6 +31,7 @@ import {
 // executes against THIS sandbox (one backend for app + Studio + agent), instead
 // of a separate in-page sandbox.
 import { buildSandboxDispatcher } from '../../../bridge/client/dispatch.js';
+import { dispatchWorkerSurfaceMethod } from './sandbox-tools.js';
 
 import { activityJourneyId, type HostCtx, type PortLike, ok, fail } from '../host-context.js';
 import { getOrCreateRemoteClientPort, RemoteClientPort } from '../remote-client-port.js';
@@ -168,14 +169,20 @@ async function handleOp(ctx: HostCtx, port: PortLike, msg: OpMessage): Promise<v
  */
 async function handleTool(ctx: HostCtx, port: PortLike, msg: ToolMessage): Promise<void> {
   try {
-    ctx.toolDispatch ??= buildSandboxDispatcher(ctx.sandbox);
-    // `msg.actAs` is the identity the bridge holds for the MCP caller. The
-    // dispatcher applies it only where a tool has no identity argument of its
-    // own; it is NOT the `lensDb` path `op` frames take.
-    const result = await ctx.toolDispatch(msg.name, msg.args ?? {}, msg.actAs);
-    if (result.ok && msg.name === 'firestore_simulator_create') {
-      syncFirestoreActiveRules(ctx);
-      restoreFirestoreSubscriptions(ctx);
+    const surfaceResult = await dispatchWorkerSurfaceMethod(ctx, msg.name, msg.args ?? {});
+    let result: { ok: boolean; summary: string; data?: unknown };
+    if (surfaceResult !== null) {
+      result = surfaceResult;
+    } else {
+      ctx.toolDispatch ??= buildSandboxDispatcher(ctx.sandbox);
+      // `msg.actAs` is the identity the bridge holds for the MCP caller. The
+      // dispatcher applies it only where a tool has no identity argument of its
+      // own; it is NOT the `lensDb` path `op` frames take.
+      result = await ctx.toolDispatch(msg.name, msg.args ?? {}, msg.actAs);
+      if (result.ok && msg.name === 'firestore_simulator_create') {
+        syncFirestoreActiveRules(ctx);
+        restoreFirestoreSubscriptions(ctx);
+      }
     }
     // Pre-serialize via JSON BEFORE the structured-clone hop over the port. Read
     // results carry real firebase wrapper instances (Timestamp/GeoPoint/Bytes/

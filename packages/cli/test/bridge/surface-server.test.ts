@@ -158,11 +158,11 @@ describe('a one-tool-per-method variant over a real MCP session', () => {
 });
 
 describe('the discriminator variant over a real MCP session', () => {
-  it('advertises sixteen intent tools and seven resource templates', async () => {
+  it('advertises seventeen intent tools and seven resource templates', async () => {
     const session = await openSurface('discriminator');
     try {
       const listed = await session.client.listTools();
-      expect(listed.tools.length).toBe(16);
+      expect(listed.tools.length).toBe(17);
       const templates = await session.client.listResourceTemplates();
       expect(templates.resourceTemplates.length).toBe(7);
     } finally {

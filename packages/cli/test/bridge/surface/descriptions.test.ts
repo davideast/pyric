@@ -29,7 +29,7 @@ const GENERATED_PATH = join(
 
 /** Four characters to the token, the rule the surface design budgets by. */
 const CHARACTERS_PER_TOKEN = 4;
-const LISTING_TOKEN_BUDGET = 5000;
+const LISTING_TOKEN_BUDGET = 5250;
 
 describe('the generated tool descriptions', () => {
   it('regenerates to exactly what is in the tree', () => {
@@ -77,6 +77,6 @@ describe('the generated tool descriptions', () => {
       .map((tool) => `${tool.name}${tool.description}${JSON.stringify(tool.inputSchema)}`)
       .join('');
     expect(listing.length / CHARACTERS_PER_TOKEN).toBeLessThan(LISTING_TOKEN_BUDGET);
-    expect(listing.length / CHARACTERS_PER_TOKEN).toBeLessThanOrEqual(4980);
+    expect(listing.length / CHARACTERS_PER_TOKEN).toBeLessThanOrEqual(5230);
   });
 });

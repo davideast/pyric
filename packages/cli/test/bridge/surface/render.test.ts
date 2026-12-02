@@ -127,8 +127,8 @@ describe('the named variants', () => {
 describe('the discriminator variant', () => {
   const surface = renderSurface('discriminator');
 
-  it('renders the sixteen intent tools and the seven resource templates', () => {
-    expect(surface.tools).toHaveLength(16);
+  it('renders the seventeen intent tools and the seven resource templates', () => {
+    expect(surface.tools).toHaveLength(17);
     expect(surface.resources).toHaveLength(7);
   });
 
@@ -204,6 +204,7 @@ describe('surface selection', () => {
       'auth',
       'messaging',
       'functions',
+      'crashlytics',
       'rules',
       'sandbox',
       'assurance',

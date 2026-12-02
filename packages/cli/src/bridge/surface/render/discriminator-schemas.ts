@@ -556,3 +556,5 @@ export const manageMessagingSchema = z.object({
     .optional()
     .describe("Clock timestamp cursor, for 'list_deliveries'."),
 });
+
+export { manageCrashlyticsSchema } from './discriminator-telemetry-routes.js';

@@ -438,6 +438,7 @@ export interface ToolMessage {
   name: string;
   args: Record<string, unknown>;
   actAs?: AuthLens;
+  issuer?: 'studio';
 }
 
 /**

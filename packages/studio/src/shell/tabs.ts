@@ -17,6 +17,7 @@ const AREA_BY_ROUTE: Record<RouteId, UiArea> = {
   storage: 'storage',
   rtdb: null,
   functions: null,
+  crashlytics: null,
   traffic: 'traffic',
   assurance: null,
   settings: null,

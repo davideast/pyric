@@ -1,0 +1,91 @@
+---
+title: "Capture Firebase Crashlytics locally"
+navLabel: "Crashlytics"
+group: "Build"
+section: ""
+order: 80
+description: "Capture Firebase Crashlytics errors, breadcrumbs, and logs in Pyric's zero-egress local broker, then inspect and clear per-app state from the CLI, MCP, or Studio."
+---
+
+# Capture Firebase Crashlytics locally
+
+Keep using `firebase/crashlytics` and its framework adapters unchanged during development. Pyric routes calls to an in-memory, persisted local broker (`CrashlyticsBroker`) with zero network egress to `clienttelemetry.googleapis.com` or any other off-machine endpoint.
+
+> **Upstream preview status and Node version.** Web Crashlytics (`@firebase/crashlytics@0.2.0`, shipped inside `firebase@13.4.0`) is an upstream Firebase public preview. `firebase@13.4.0` declares `engines.node >= 24.12`; `pyric` keeps `engines.node >= 22` so Node 22 apps that do not import Crashlytics continue installing cleanly, while apps installing `firebase@13.4.0` for Web Crashlytics should run Node 24.12 or newer.
+
+## Web API surface
+
+The `pyric/crashlytics` mirror exposes the five public Web SDK runtime exports from `@firebase/crashlytics@0.2.0`:
+
+| Subpath | Key Exports | Role |
+| :--- | :--- | :--- |
+| `pyric/crashlytics` | `getCrashlytics`, `log`, `recordError`, `flush`, `breadcrumbs` | Local Crashlytics telemetry broker |
+
+```ts
+import { initializeApp } from 'firebase/app';
+import {
+  breadcrumbs,
+  flush,
+  getCrashlytics,
+  log,
+  recordError,
+} from 'firebase/crashlytics';
+
+const app = initializeApp({
+  projectId: 'demo-app',
+  appId: '1:100000000000:web:abcdef123456',
+});
+
+const crashlytics = getCrashlytics(app, {
+  appVersion: '1.0.0',
+  region: 'us-central1',
+  features: [breadcrumbs()],
+});
+
+log(crashlytics, 'checkout-started', { step: 1 });
+recordError(crashlytics, new RangeError('card-declined'), { retryable: true });
+await flush(crashlytics);
+```
+
+Methods such as `setUserId` and `setCustomKey` belong to native Android, iOS, and Flutter Crashlytics SDKs rather than the Web `@firebase/crashlytics@0.2.0` entry point. When native clients connect to the same Pyric host, their `userId` and `customKeys` values still appear in `inspect` and in Studio.
+
+## Framework adapters
+
+Pyric also mirrors all four official Web framework subpaths locally:
+
+- `firebase/crashlytics/react`
+- `firebase/crashlytics/next-navigation`
+- `firebase/crashlytics/react-router`
+- `firebase/crashlytics/angular`
+
+Off-machine `endpointUrl` overrides passed to `getCrashlytics(app, options)` are refused before any network call can leave the machine. Only loopback URLs and relative sandbox paths are permitted.
+
+## Inspect and clear captured state
+
+Reports and logs are each kept in a bounded **256-entry ring buffer per app** (`unsentReports` is also capped at 256 per app when collection is disabled or reports are queued as deferred). State persists across sandbox checkpoints and host restarts.
+
+From the CLI:
+
+```bash
+# List every app with Crashlytics state and its counts
+pyric crashlytics list --json
+
+# Inspect reports, unsent queue, breadcrumbs, attributes, and logs
+pyric crashlytics inspect --appId 1:100000000000:web:abcdef123456 --json
+pyric crashlytics inspect --fatalOnly --limit 20
+
+# Clear one app (or pass --all to clear every app)
+pyric crashlytics clear --appId 1:100000000000:web:abcdef123456
+pyric crashlytics clear --appId 1:100000000000:web:abcdef123456 --scope logs
+pyric crashlytics clear --all
+```
+
+When exactly one app has recorded state, `pyric crashlytics inspect` auto-selects it. When multiple apps exist, `inspect` asks for an explicit `--appId` so callers never read the wrong app silently. Clearing always requires either `--appId` or `--all` and preserves non-default `appVersion`, `region`, and `collectionEnabled` configuration.
+
+From MCP, use the `crashlytics` service tool (`list`, `inspect`, `clear`) or the `manage_crashlytics` intent tool.
+
+In Pyric Studio, open the **Crashlytics** tab (`/__pyric/ui/crashlytics`) to switch apps, filter to fatal crashes, inspect stack traces, attributes, and attached breadcrumb timelines, monitor 256-entry cap highlights, and clear per-app buffers inline. Mutating Crashlytics operations also stream into Studio's **Activity** feed and **Traffic** view as typed `service_mutation` events.
+
+## Live mode and zero egress
+
+Under `@pyric/live`, `firebase/crashlytics` and its four framework subpaths default to a local zero-egress no-op so development crashes are never shipped to Google while observing live Firestore, Auth, Realtime Database, or Storage traffic. Pass `--telemetry=refuse` (or `telemetry: 'refuse'`) to restore strict refusal, or opt into real production telemetry explicitly with `passThrough: ['firebase/crashlytics']`.

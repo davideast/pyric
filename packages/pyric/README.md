@@ -54,6 +54,7 @@ same sandbox backend.
 - [Cloud Storage](../site-docs/src/content/build/cloud-storage.md)
 - [Cloud Messaging](../site-docs/src/content/build/cloud-messaging.md)
 - [AI Logic](../site-docs/src/content/build/ai-logic.md)
+- [Crashlytics](../site-docs/src/content/build/crashlytics.md)
 - [Audit your rules](../site-docs/src/content/secure/audit-your-rules.md)
 - [Node host and sandbox lifecycle](../site-docs/src/content/get-started/node-host.md)
 - [Conformance scores](https://pyric.dev/docs/conformance-scores/)

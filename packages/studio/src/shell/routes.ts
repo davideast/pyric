@@ -19,6 +19,7 @@ export type RouteId =
   | 'rtdb'
   | 'storage'
   | 'functions'
+  | 'crashlytics'
   | 'traffic'
   | 'assurance'
   | 'settings';
@@ -63,6 +64,11 @@ const ROUTES_WITH_DEFERRED_SURFACES: readonly StudioRoute[] = [
     id: 'functions',
     label: 'Functions',
     description: 'Inspect discovered triggers, unsupported diagnostics, fire triggers, and watch executions.',
+  },
+  {
+    id: 'crashlytics',
+    label: 'Crashlytics',
+    description: 'Inspect recorded crash reports, breadcrumbs, logs, and clear per-app state.',
   },
   {
     id: 'traffic',
