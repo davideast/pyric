@@ -57,6 +57,22 @@ export const NON_USER_FACING_EXPORTS: ReadonlyMap<string, string> = new Map([
     'pyric:./sandbox/admin-firestore',
     'Cross-package admin Firestore seam, not a developer API.',
   ],
+  [
+    'pyric:./dist/browser/pyric.iife.min.js',
+    'Direct static-CDN classic script bundle; API surface documented under pyric/browser.',
+  ],
+  [
+    'pyric:./dist/browser/pyric.esm.min.js',
+    'Direct static-CDN ESM file alias; API surface documented under pyric/browser.',
+  ],
+  [
+    'pyric:./dist/browser/pyric-rtdb.iife.min.js',
+    'Direct static-CDN classic script bundle; API surface documented under pyric/browser/rtdb.',
+  ],
+  [
+    'pyric:./dist/browser/pyric-rtdb.esm.min.js',
+    'Direct static-CDN ESM file alias; API surface documented under pyric/browser/rtdb.',
+  ],
 ]);
 
 type ExportTarget = string | { [condition: string]: ExportTarget | undefined };

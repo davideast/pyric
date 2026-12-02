@@ -19,10 +19,14 @@ export type {
   SandboxSnapshot,
 } from '../sandbox/index.js';
 
+import type * as firestoreSandboxTypes from '../firestore/sandbox-controls.js';
+import * as firestoreSandboxRuntime from '../firestore/sandbox-controls-runtime.js';
+
 export * as app from '../app/index.js';
 export * as auth from '../auth/index.js';
 export * as firestore from '../firestore/index.js';
-export * as firestoreSandbox from '../firestore/sandbox-controls-runtime.js';
+/** Linter-free runtime Firestore sandbox controls (same surface as `pyric/sandbox/firestore`). */
+export const firestoreSandbox: typeof firestoreSandboxTypes = firestoreSandboxRuntime;
 export * as database from '../database/index.js';
 export * as databaseSandbox from '../database/sandbox-controls.js';
 export * as storage from '../storage/index.js';

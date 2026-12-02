@@ -236,12 +236,18 @@
       "types": "./dist/browser/pyric-rtdb.d.ts",
       "import": "./dist/browser/pyric-rtdb.esm.min.js"
     },
-    "./dist/browser/pyric.iife.min.js": "./dist/browser/pyric.iife.min.js",
+    "./dist/browser/pyric.iife.min.js": {
+      "types": "./dist/browser/pyric-iife.d.ts",
+      "import": "./dist/browser/pyric.iife.min.js"
+    },
     "./dist/browser/pyric.esm.min.js": {
       "types": "./dist/browser/pyric.d.ts",
       "import": "./dist/browser/pyric.esm.min.js"
     },
-    "./dist/browser/pyric-rtdb.iife.min.js": "./dist/browser/pyric-rtdb.iife.min.js",
+    "./dist/browser/pyric-rtdb.iife.min.js": {
+      "types": "./dist/browser/pyric-rtdb-iife.d.ts",
+      "import": "./dist/browser/pyric-rtdb.iife.min.js"
+    },
     "./dist/browser/pyric-rtdb.esm.min.js": {
       "types": "./dist/browser/pyric-rtdb.d.ts",
       "import": "./dist/browser/pyric-rtdb.esm.min.js"

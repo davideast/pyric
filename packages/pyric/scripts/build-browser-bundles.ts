@@ -171,6 +171,11 @@ async function buildTarget(target: BundleTarget, scratchDir: string): Promise<vo
   new vm.Script(iifeCode, { filename: `${target.baseName}.iife.min.js` });
   assertMetafileClean(`${target.baseName}.iife.min.js`, iifeResult.metafile, target.forbidFirestore);
   writeFileSync(join(DIST_BROWSER, `${target.baseName}.iife.min.js`), iifeCode, 'utf8');
+  writeFileSync(
+    join(DIST_BROWSER, `${target.baseName}-iife.d.ts`),
+    `declare global {\n  var ${target.globalName}: typeof import('./${target.baseName}.js');\n}\nexport {};\n`,
+    'utf8',
+  );
 }
 
 const scratchDir = mkdtempSync(join(tmpdir(), 'pyric-browser-build-'));
