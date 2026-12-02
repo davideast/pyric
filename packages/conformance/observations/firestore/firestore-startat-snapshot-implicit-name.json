@@ -6,6 +6,7 @@
   ],
   "description": "startAt(snapshot) disambiguates equal-valued docs via the implicit __name__ tiebreak.",
   "observedAt": "2026-10-30T15:17:11.305Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

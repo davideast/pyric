@@ -7,6 +7,7 @@
   ],
   "description": "The four out-of-band code CONSUMERS against a code production never issued. This is the reject shape an email round trip is not needed to observe: applyActionCode / checkActionCode / verifyPasswordResetCode / confirmPasswordReset each hit the real Identity Platform endpoint with a bogus oobCode. Locks auth/invalid-action-code across all four.",
   "observedAt": "2026-11-25T16:51:25.393Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

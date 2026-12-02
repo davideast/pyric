@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"list-methods-concat-removeall-toset\" (Item 5.2). Sim must implement List.concat/removeAll/toSet; pre-fix all three threw UnsupportedError.",
   "observedAt": "2026-11-25T16:46:46.169Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

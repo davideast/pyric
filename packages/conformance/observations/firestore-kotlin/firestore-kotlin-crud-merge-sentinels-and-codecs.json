@@ -27,6 +27,7 @@
   ],
   "description": "Upstream Android FirebaseFirestore document CRUD (collection.add, set, SetOptions.merge, SetOptions.mergeFields, update, delete), FieldValue sentinels (serverTimestamp, increment, arrayUnion, arrayRemove, delete), Source.SERVER/CACHE reads, and Timestamp/GeoPoint/Blob/DocumentReference codecs under Robolectric.",
   "observedAt": "2026-11-21T03:11:45.965Z",
+  "oracleTier": "live-firebase-backend",
   "androidBomVersion": "35.2.0",
   "projectId": "digame-mas",
   "behavior": {

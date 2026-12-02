@@ -6,6 +6,7 @@
   ],
   "description": "uploadString with format: base64 — payload \"hello\" base64-encoded as \"aGVsbG8=\" — fetch and verify decoded bytes match.",
   "observedAt": "2026-11-25T16:50:24.606Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -7,6 +7,7 @@
   ],
   "description": "set(ref, {a:1}) after set(ref, {a:1, b:2}) — verify the second set REPLACES (final state is {a:1}, NOT a merge of {a:1, b:2}).",
   "observedAt": "2026-11-25T16:50:34.661Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

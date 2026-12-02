@@ -7,6 +7,7 @@
   ],
   "description": "RTDB leaf-to-parent promotion .priority retention when a scalar leaf carrying a numeric or string priority acquires a child via direct set/update, committed-leaf onDisconnect set/update, or same-session queued onDisconnect folding.",
   "observedAt": "2026-11-17T12:31:11.311Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

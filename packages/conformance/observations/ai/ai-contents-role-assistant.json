@@ -6,6 +6,7 @@
   ],
   "description": "A generateContent whose contents carries a prior answer under role assistant between two user turns. No tools. Records whether production accepts role assistant inside contents.",
   "observedAt": "2026-10-30T11:56:47.985Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "apiVersion": "v1beta",

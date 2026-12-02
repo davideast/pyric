@@ -9,6 +9,7 @@
   ],
   "description": "Modular RTDB onValue() immediate initial fire on present and absent paths, no-change suppression across identical rewrites, -0 over 0, and unchanged-subtree ancestor updates, plus descendant-write re-firing.",
   "observedAt": "2026-11-18T06:46:13.151Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

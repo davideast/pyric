@@ -6,6 +6,7 @@
   ],
   "description": "Deployed rules on the named database `probes` that get() and exists() run-scoped documents in `(default)`, read through the client SDK (no sign-in). The same path holds { v: 'default' } in (default) and { v: 'probes' } in probes; only/default exists only in (default) and only/probes only in probes. Each case is a get of one literal document under t/ whose rule is the case's condition.",
   "observedAt": "2026-11-02T18:24:08.405Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",

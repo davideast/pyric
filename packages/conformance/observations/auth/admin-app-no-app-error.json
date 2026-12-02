@@ -8,6 +8,7 @@
   ],
   "description": "firebase-admin accessors called with NO app while NO default app has been initialized throw FirebaseAppError code app/no-app with the [DEFAULT]-app message. Captured identically for getDatabase(), getAuth(), getFirestore(), getStorage(), and getApp(). This is the exact no-app shape to mirror. rowIds empty — admin-bootstrap capture; admin matrix rows land post-publish.",
   "observedAt": "2026-11-25T16:46:40.247Z",
+  "oracleTier": "offline-sdk-bundle",
   "adminSdkVersion": "14.5.1",
   "behavior": {
     "threw": true,

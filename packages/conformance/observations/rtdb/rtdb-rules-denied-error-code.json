@@ -12,6 +12,7 @@
   ],
   "description": "Attempt a write to a path that RTDB rules deny (outside /pyric_oracle/*). Locks the FirebaseError code + message text the upstream firebase/database SDK emits for permission denial.",
   "observedAt": "2026-11-25T16:50:33.745Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

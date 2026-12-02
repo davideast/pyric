@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r6-deny-everything\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). literal .read/.write: false denies every op — production denies authed and anonymous read/write; the simulator must deny all.",
   "observedAt": "2026-10-30T18:17:18.291Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -1,5 +1,11 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
-import { isCaptureProvenRow, isSelfTestedOnlyRow } from '../../src/behavior-split.ts';
+import {
+  formatFidelityClause,
+  isCaptureProvenRow,
+  isLiveCaptureProvenRow,
+  isOfflineCaptureVerifiedRow,
+  isSelfTestedOnlyRow,
+} from '../../src/behavior-split.ts';
 import { buildCompatibilityLedger, summarizeLedger } from '../../src/ledger.ts';
 import { findRegressions } from '../../src/coverage-acceptances.ts';
 import { buildReport, formatCoverageTable } from '../../src/coverage.ts';
@@ -177,5 +183,41 @@ describe('two-number conformance split: capture-proven vs self-tested', () => {
     expect(aiScript.match).toBe('exact');
     expect(aiScript.supports[0]?.summary).toContain("passes Pyric's own tests only");
     expect(aiScript.supports[0]?.summary).not.toContain('proven by a Firebase capture');
+  });
+
+  test('oracleTier and SERVICE_CATALOG distinguish offline-sdk-bundle, live-firebase-backend, and deferred rows', () => {
+    const tiers = new Map([
+      ['live-obs', 'live-firebase-backend' as const],
+      ['offline-obs', 'offline-sdk-bundle' as const],
+    ]);
+    const offlineRow = {
+      status: 'conforms' as const,
+      automation: 'oracle-backed' as const,
+      oracleObservations: ['offline-obs'],
+      risk: [],
+    };
+    const liveRow = { ...offlineRow, oracleObservations: ['live-obs'] };
+    expect(isLiveCaptureProvenRow(offlineRow, tiers)).toBe(false);
+    expect(isOfflineCaptureVerifiedRow(offlineRow, tiers)).toBe(true);
+    expect(isLiveCaptureProvenRow(liveRow, tiers)).toBe(true);
+    expect(isOfflineCaptureVerifiedRow(liveRow, tiers)).toBe(false);
+    expect(formatFidelityClause('conforms', 0, 0, 2)).toContain(
+      'verified against offline SDK bundle (not tested against live Firebase)',
+    );
+
+    const crashlytics = canIUse(model, 'crashlytics/Crashlytics');
+    expect(crashlytics.match).toBe('exact');
+    expect(crashlytics.supports[0]?.availability).toBe('experimental');
+    expect(crashlytics.supports[0]?.summary).toContain('verified against offline SDK bundle');
+    expect(crashlytics.supports[0]?.summary).not.toContain('proven by a Firebase capture');
+
+    const appCheck = canIUse(model, 'app-check/AppCheck');
+    expect(appCheck.match).toBe('exact');
+    expect(appCheck.supports[0]?.availability).toBe('available');
+    expect(appCheck.supports[0]?.summary).toContain('proven by a Firebase capture');
+
+    const analytics = canIUse(model, 'analytics');
+    expect(analytics.match).toBe('exact');
+    expect(analytics.supports[0]?.availability).toBe('deferred');
   });
 });

@@ -6,6 +6,7 @@
   ],
   "description": "Observes setDoc(ref, data, options) when both merge and mergeFields are supplied on the options object ({ merge: true, mergeFields } and { merge: false, mergeFields }).",
   "observedAt": "2026-11-18T07:00:32.943Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

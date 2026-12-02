@@ -6,6 +6,7 @@
   ],
   "description": "An admin request with an auth override, through the REST auth_variable_override parameter and through firebase-admin databaseAuthVariableOverride, writes to eight rule-gated paths of a dedicated instance as a matching, a mismatching and a signed-out identity, then as the matching identity with exactly one claim changed at a time. Production applies the override as the rules auth variable, auth.token claims included (firebase.sign_in_provider and firebase.tenant, which a custom token cannot carry), and denies only the field whose claim changed.",
   "observedAt": "2026-10-23T17:57:17.850Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",
   "behavior": {

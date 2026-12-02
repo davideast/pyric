@@ -45,10 +45,16 @@ import { censusGapProblems, censusIntegrityProblems, type CensusGapBaseline } fr
 import { workspaceEntryPaths } from './workspace-entry.ts';
 import { publicRuntimeExportNamesFromSource } from './public-exports.ts';
 import { compatibilitySlug } from './docs-routes.ts';
-import { formatFidelityClause, isCaptureProvenRow, isSelfTestedOnlyRow } from './behavior-split.ts';
+import {
+  formatFidelityClause,
+  isLiveCaptureProvenRow,
+  isOfflineCaptureVerifiedRow,
+  isSelfTestedOnlyRow,
+} from './behavior-split.ts';
+import { applyCatalogAvailability, deferredCatalogSupports, deferredCatalogVerdicts } from './service-catalog-projection.ts';
 
 export type { DeveloperSurface } from '../registry/index.ts';
-export const AVAILABILITIES = ['available', 'unavailable', 'deferred', 'out-of-scope'] as const;
+export const AVAILABILITIES = ['available', 'experimental', 'unavailable', 'deferred', 'out-of-scope'] as const;
 export const FIDELITIES = ['conforms', 'diverged', 'bug', 'unsupported', 'unverified', 'not-applicable'] as const;
 export const ASSURANCES = ['eligible', 'qualified', 'ineligible', 'not-applicable'] as const;
 export type Availability = typeof AVAILABILITIES[number];
@@ -128,7 +134,8 @@ interface MutableFeature {
   declaredAvailability?: Availability;
   claims: FeatureClaim[];
   registryStatuses: CompatStatus[];
-  captureProvenRowCount: number;
+  liveCaptureProvenRowCount: number;
+  offlineCaptureVerifiedRowCount: number;
   selfTestedRowCount: number;
   assuranceVerdicts: ConformanceVerdict[];
   caveats: string[];
@@ -223,12 +230,17 @@ function availabilityOf(feature: MutableFeature): Availability {
 }
 
 function summarize(feature: MutableFeature, availability: Availability, fidelity: Fidelity, assurance: Assurance): string {
-  if (availability !== 'available') {
+  if (availability !== 'available' && availability !== 'experimental') {
     return `${feature.feature} is ${availability}; behavior fidelity and assurance are not applicable until the surface exists.`;
   }
-  const fidelityText = formatFidelityClause(fidelity, feature.captureProvenRowCount, feature.selfTestedRowCount);
+  const fidelityText = formatFidelityClause(
+    fidelity,
+    feature.liveCaptureProvenRowCount,
+    feature.selfTestedRowCount,
+    feature.offlineCaptureVerifiedRowCount,
+  );
   const assuranceText = assurance === 'not-applicable' ? 'has no assurance classification' : `is ${assurance} for assurance`;
-  return `${feature.feature} is available, ${fidelityText}, and ${assuranceText}.`;
+  return `${feature.feature} is ${availability}, ${fidelityText}, and ${assuranceText}.`;
 }
 
 let sharedModel: Promise<ConformanceModel> | undefined;
@@ -385,7 +397,7 @@ async function buildConformanceModel(enforceCensusPolicy: boolean): Promise<Conf
     }
     const created: MutableFeature = {
       feature: name, surface, importPaths: new Set(), claims: [], registryStatuses: [],
-      captureProvenRowCount: 0, selfTestedRowCount: 0, assuranceVerdicts: [], caveats: [],
+      liveCaptureProvenRowCount: 0, offlineCaptureVerifiedRowCount: 0, selfTestedRowCount: 0, assuranceVerdicts: [], caveats: [],
     };
     features.set(key, created);
     return created;
@@ -460,6 +472,10 @@ async function buildConformanceModel(enforceCensusPolicy: boolean): Promise<Conf
     }
   }
 
+  const observations = loadObservations();
+  const tierByObservation = new Map(
+    observations.flatMap((obs) => (obs.oracleTier ? [[obs.name, obs.oracleTier] as const] : [])),
+  );
   for (const { row, featureKeys } of featureRows(constructFeatures)) {
     const rowVerdict = verdicts[row.id];
     for (const name of featureKeys) {
@@ -472,8 +488,10 @@ async function buildConformanceModel(enforceCensusPolicy: boolean): Promise<Conf
       }
       classify(feature, 'declared', 'available');
       feature.registryStatuses.push(row.status);
-      if (isCaptureProvenRow(row)) {
-        feature.captureProvenRowCount += 1;
+      if (isLiveCaptureProvenRow(row, tierByObservation)) {
+        feature.liveCaptureProvenRowCount += 1;
+      } else if (isOfflineCaptureVerifiedRow(row, tierByObservation)) {
+        feature.offlineCaptureVerifiedRowCount += 1;
       } else if (isSelfTestedOnlyRow(row)) {
         feature.selfTestedRowCount += 1;
       }
@@ -515,31 +533,28 @@ async function buildConformanceModel(enforceCensusPolicy: boolean): Promise<Conf
     }
   }
 
-  const supports = [...features.values()].map((feature): FeatureSupport => {
-    const availability = availabilityOf(feature);
-    const fidelity = availability === 'available' ? fidelityOf(feature.registryStatuses) : 'not-applicable';
-    const assurance = availability === 'available' ? assuranceOf(feature.assuranceVerdicts) : 'not-applicable';
+  const supports = [...[...features.values()].map((feature): FeatureSupport => {
+    const adjusted = applyCatalogAvailability(feature.surface, availabilityOf(feature), feature.caveats);
+    const usable = adjusted.availability === 'available' || adjusted.availability === 'experimental';
+    const fidelity = usable ? fidelityOf(feature.registryStatuses) : 'not-applicable';
+    const assurance = usable ? assuranceOf(feature.assuranceVerdicts) : 'not-applicable';
     const evidenceSlug = evidenceSlugByDeveloperSurface.get(feature.surface);
     if (!evidenceSlug) throw new Error(`No evidence page for developer surface '${feature.surface}'`);
     return {
-      feature: feature.feature,
-      surface: feature.surface,
-      importPaths: [...feature.importPaths].sort(),
-      evidenceSlug,
-      availability,
-      fidelity,
-      assurance,
-      summary: summarize(feature, availability, fidelity, assurance),
-      caveats: [...new Set(feature.caveats)],
+      feature: feature.feature, surface: feature.surface, importPaths: [...feature.importPaths].sort(),
+      evidenceSlug, availability: adjusted.availability, fidelity, assurance,
+      summary: summarize(feature, adjusted.availability, fidelity, assurance),
+      caveats: adjusted.caveats,
       claims: feature.claims.sort((a, b) => a.id.localeCompare(b.id)),
     };
-  }).sort((a, b) => normalizeFeature(a.feature).localeCompare(normalizeFeature(b.feature)) || a.surface.localeCompare(b.surface));
-  const nodeVerdicts = { ...verdicts, ...surfaceVerdicts };
+  }), ...deferredCatalogSupports()].sort(
+    (a, b) => normalizeFeature(a.feature).localeCompare(normalizeFeature(b.feature)) || a.surface.localeCompare(b.surface),
+  );
+  const nodeVerdicts = { ...verdicts, ...surfaceVerdicts, ...deferredCatalogVerdicts() };
   const featureIndex = Object.fromEntries(supports.map((support) => [
     featureKey(support.surface, support.feature),
     support.claims.map(({ id }) => id),
   ])) as FeatureIndex;
-  const observations = loadObservations();
   const observationPaths: Record<string, string> = Object.fromEntries(
     observations.map((obs) => [obs.name, `packages/conformance/observations/${obs.surfaceDir}/${obs.file}`]),
   );

@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r16-auth-provider-and-tenant\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). the RTDB simulator must expose the same auth properties production does, with the same values, so a provider or tenant gate evaluates the same locally and in production.",
   "observedAt": "2026-10-30T18:17:18.261Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

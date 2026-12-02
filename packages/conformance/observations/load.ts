@@ -2,6 +2,14 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+export const ORACLE_TIERS = [
+  'live-firebase-backend',
+  'offline-sdk-bundle',
+  'wire-loopback',
+] as const;
+
+export type OracleTier = (typeof ORACLE_TIERS)[number];
+
 export interface Observation {
   file: string;
   /** Actual `observations/<surfaceDir>/` owner. */
@@ -10,6 +18,7 @@ export interface Observation {
   matrixRow: string;
   rowIds: string[];
   observedAt?: string;
+  oracleTier?: OracleTier;
   fbSdkVersion?: string;
   adminSdkVersion?: string;
   functionsSdkVersion?: string;
@@ -52,6 +61,11 @@ export function loadObservations(): Observation[] {
       matrixRow: String(raw.matrixRow ?? ''),
       rowIds: Array.isArray(raw.rowIds) ? raw.rowIds.map(String) : [],
       observedAt: typeof raw.observedAt === 'string' ? raw.observedAt : undefined,
+      oracleTier:
+        typeof raw.oracleTier === 'string' &&
+        (ORACLE_TIERS as readonly string[]).includes(raw.oracleTier)
+          ? (raw.oracleTier as OracleTier)
+          : undefined,
       fbSdkVersion: typeof raw.fbSdkVersion === 'string' ? raw.fbSdkVersion : undefined,
       adminSdkVersion: typeof raw.adminSdkVersion === 'string' ? raw.adminSdkVersion : undefined,
       functionsSdkVersion: typeof raw.functionsSdkVersion === 'string' ? raw.functionsSdkVersion : undefined,

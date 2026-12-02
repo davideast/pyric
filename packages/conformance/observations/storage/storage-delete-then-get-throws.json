@@ -8,6 +8,7 @@
   ],
   "description": "Upload, deleteObject, then getDownloadURL on the deleted ref — observe the error code (expected: storage/object-not-found).",
   "observedAt": "2026-11-25T16:50:25.393Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

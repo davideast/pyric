@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r25-loose-equality-types\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). `==` and `!=` must compare a number with a string, a number with a boolean, and a string with a boolean without converting either operand, so a rule that expects one type rejects a value of another type as production does.",
   "observedAt": "2026-10-30T18:17:18.267Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

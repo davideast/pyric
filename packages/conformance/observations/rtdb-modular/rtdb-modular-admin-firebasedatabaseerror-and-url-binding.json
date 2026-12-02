@@ -8,6 +8,7 @@
   ],
   "description": "firebase-admin/database FirebaseDatabaseError runtime constructor contract (database/ prefix, message override, toJSON) and getDatabase(app) / getDatabaseWithUrl(url, app) handle caching, live routing, and invalid-argument / format-mismatch throws.",
   "observedAt": "2026-11-18T06:45:18.806Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

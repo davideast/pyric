@@ -14,6 +14,7 @@
   ],
   "description": "Upstream Android FirebaseFirestore single-field inequality and negative-membership filters (whereNotEqualTo, whereLessThan, whereLessThanOrEqualTo, whereGreaterThan, whereGreaterThanOrEqualTo, whereNotIn), value and DocumentSnapshot pagination cursors (startAt, startAfter, endAt, endBefore), scoped collectionGroup(id), Transaction.delete, and TransactionOptions contention retry / maxAttempts exhaustion under Robolectric.",
   "observedAt": "2026-11-21T07:26:28.467Z",
+  "oracleTier": "live-firebase-backend",
   "androidBomVersion": "35.2.0",
   "projectId": "digame-mas",
   "behavior": {

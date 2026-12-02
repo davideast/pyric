@@ -63,9 +63,18 @@ describe('runEntryPathGate — real corpus, in-process', () => {
     }
   });
 
-  test('covers all four services named in the mission corpus', async () => {
+  test('covers all eight services named in the entry-path corpus', async () => {
     const report = await runEntryPathGate();
     const names = report.results.map((r) => r.program).sort();
-    expect(names).toEqual(['auth', 'database', 'firestore', 'storage']);
+    expect(names).toEqual([
+      'ai',
+      'app-check',
+      'auth',
+      'crashlytics',
+      'database',
+      'firestore',
+      'messaging',
+      'storage',
+    ]);
   });
 });

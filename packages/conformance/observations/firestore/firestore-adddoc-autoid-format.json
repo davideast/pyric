@@ -6,6 +6,7 @@
   ],
   "description": "addDoc auto-id format — observes the length and character set prod mints for auto-ids.",
   "observedAt": "2026-11-25T16:49:13.397Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

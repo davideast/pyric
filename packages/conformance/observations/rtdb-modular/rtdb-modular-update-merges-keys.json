@@ -6,6 +6,7 @@
   ],
   "description": "update(ref, {a:10}) — verify partial merge: existing key `b` is preserved alongside the updated `a`.",
   "observedAt": "2026-11-25T16:50:34.925Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

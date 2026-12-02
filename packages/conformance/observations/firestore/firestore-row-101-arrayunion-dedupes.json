@@ -6,6 +6,7 @@
   ],
   "description": "arrayUnion(...values) de-dupes against existing members. Probes setDoc({tags:[\"a\",\"b\"]}) then updateDoc({tags: arrayUnion(\"b\",\"c\")}) then getDoc — verifies tags is [\"a\",\"b\",\"c\"] not [\"a\",\"b\",\"b\",\"c\"]. Also probes inline dedup of duplicate args (arrayUnion(\"d\",\"d\")) in a follow-up update.",
   "observedAt": "2026-11-25T16:49:47.573Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

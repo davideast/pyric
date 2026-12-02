@@ -6,6 +6,7 @@
   ],
   "description": "Live firebase/ai AgentPlatformBackend(location?) constructor defaults, BackendType.AGENT_PLATFORM handle keying per (FirebaseApp, location), invalid backend error guard, model resource normalization (short, models/-prefixed, custom publisher, tunedModels), and firebasevertexai.googleapis.com locations/<location>/... request URL and fetch-error decoration.",
   "observedAt": "2026-11-27T21:25:39.725Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

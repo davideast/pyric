@@ -6,6 +6,7 @@
   ],
   "description": "Synchronous query-constraint validation for limits, child paths, cursor keys and index-specific endpoint values, with accepted-construction and successful online-write controls.",
   "observedAt": "2026-11-25T16:47:28.100Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

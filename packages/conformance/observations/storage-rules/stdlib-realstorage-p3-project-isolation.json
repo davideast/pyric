@@ -6,6 +6,7 @@
   ],
   "description": "Storage hosted by digame-mas reading an identical Firestore path whose values are opposite in digame-mas and genkit-idx.",
   "observedAt": "2026-11-02T18:52:57.332Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "bucket": "digame-mas.appspot.com",

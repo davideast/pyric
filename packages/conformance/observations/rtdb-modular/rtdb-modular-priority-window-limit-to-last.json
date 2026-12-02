@@ -6,6 +6,7 @@
   ],
   "description": "onValue once from fresh clients over children with no priority: orderByPriority with endAt(\"1\",\"A\") and limitToLast(1), endBefore(\"1\") and limitToLast(2), endAt(\"1\",\"A\") with no limit, and a default-order endAt(2) limitToLast(3) control. Records the keys. Captured on the dedicated RTDB oracle instance.",
   "observedAt": "2026-11-02T18:22:46.723Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

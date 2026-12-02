@@ -7,6 +7,7 @@
   ],
   "description": "A query listener with includeMetadataChanges over one stored doc while a second doc is written. Records the snapshot hasPendingWrites and each doc hasPendingWrites.",
   "observedAt": "2026-10-30T15:07:34.024Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -10,6 +10,7 @@
   ],
   "description": "Modular RTDB rules-denied remove() and runTransaction() state preservation, update-fn defensive clone on abort, committed transaction onValue fan-out, and .validate rule enforcement across set(), atomic update(), and runTransaction().",
   "observedAt": "2026-11-18T06:46:54.682Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

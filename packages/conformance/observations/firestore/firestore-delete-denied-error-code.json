@@ -6,6 +6,7 @@
   ],
   "description": "Rules-denied delete — observes the error class/code/message deleteDoc returns when the target is outside pyric_oracle/*. The doc need not exist; prod evaluates the rule before touching storage, so a deleteDoc on a denied path throws permission-denied regardless of whether the doc is present.",
   "observedAt": "2026-11-25T16:49:15.403Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

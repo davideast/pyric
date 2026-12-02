@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"storage-path-literal-brace-bind\" (Path literal brace placeholder with bind()). Pins whether Storage Rules compiles or rejects (/a/{x}).bind({'x': '1'}) in an expression path literal, and records the runtime verdict if compiled.",
   "observedAt": "2026-11-25T16:46:52.074Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

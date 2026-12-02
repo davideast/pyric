@@ -25,6 +25,7 @@
   ],
   "description": "Upstream FirebaseDatabase (firebase-ios-sdk) default, URL, and named Database instances, DatabaseReference root/parent/key/url/reference(fromURL:) navigation, monotonic 20-char childByAutoId() keys, DataSnapshot value/priority/valueInExportFormat()/NSNull runtime shapes, setPriority, setValue(_:andPriority:), setValue(nil) deletion, and queryOrdered(byChild:) 1-arg/2-arg queryEqual, inclusive/exclusive ranges, and limits via headless macOS SwiftPM CLI.",
   "observedAt": "2026-11-21T21:12:35.583Z",
+  "oracleTier": "live-firebase-backend",
   "iosSdkVersion": "13.2.0",
   "projectId": "digame-mas",
   "behavior": {

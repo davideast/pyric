@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "Immediate Storage authorization decisions after three true/false Firestore membership transitions, with one bounded delayed confirmation only on an unexpected immediate result.",
   "observedAt": "2026-11-02T18:52:57.331Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "bucket": "digame-mas.appspot.com",

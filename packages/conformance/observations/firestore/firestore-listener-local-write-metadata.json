@@ -7,6 +7,7 @@
   ],
   "description": "One setDoc observed by a doc listener and a query listener, each with and without includeMetadataChanges. Records hasPendingWrites and fromCache per snapshot, and per-doc hasPendingWrites in docChanges (with includeMetadataChanges on the metadata listener).",
   "observedAt": "2026-10-30T14:55:50.189Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

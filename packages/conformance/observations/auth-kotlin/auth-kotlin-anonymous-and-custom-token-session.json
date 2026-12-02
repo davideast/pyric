@@ -15,6 +15,7 @@
   ],
   "description": "Upstream Android FirebaseAuth anonymous sign-in, custom-token claims exchange, invalid custom-token error code, and signOut transitions under Robolectric.",
   "observedAt": "2026-11-20T23:10:17.278Z",
+  "oracleTier": "live-firebase-backend",
   "androidBomVersion": "35.2.0",
   "projectId": "digame-mas",
   "behavior": {

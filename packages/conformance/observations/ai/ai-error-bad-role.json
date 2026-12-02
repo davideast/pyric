@@ -6,6 +6,7 @@
   ],
   "description": "Error envelope for an invalid content role.",
   "observedAt": "2026-10-30T11:56:46.904Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "apiVersion": "v1beta",

@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "firebase-admin initializeApp(options, name) when name already exists WITH A DIFFERENT CONFIG throws FirebaseAppError code app/duplicate-app. This is the exact duplicate-app shape to mirror. rowIds empty — admin-bootstrap capture; admin matrix rows land post-publish.",
   "observedAt": "2026-11-25T16:46:40.246Z",
+  "oracleTier": "offline-sdk-bundle",
   "adminSdkVersion": "14.5.1",
   "behavior": {
     "threw": true,

@@ -7,6 +7,7 @@
   ],
   "description": "Lock the DataSnapshot shape returned by get(): val/exists/key/ref/size/hasChildren/hasChild/forEach all present. Modular SDK uses `size` getter (NOT `numChildren()` method — that was the legacy namespaced API).",
   "observedAt": "2026-11-25T16:50:33.974Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

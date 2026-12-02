@@ -8,6 +8,7 @@
   ],
   "description": "query(ref, orderByValue(), limitToFirst(3)) over primitive numeric children — observe first 3 by ascending value.",
   "observedAt": "2026-11-25T16:50:52.572Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

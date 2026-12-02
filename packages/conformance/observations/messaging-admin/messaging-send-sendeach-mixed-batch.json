@@ -9,6 +9,7 @@
   ],
   "description": "firebase-admin/messaging sendEach(messages, dryRun?): ordered BatchResponse and SendResponse shapes across a valid topic send, a wire-rejected invalid token, and a client-invalid empty topic settling per-index as FirebaseMessagingError.",
   "observedAt": "2026-11-17T23:55:30.937Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",
   "behavior": {

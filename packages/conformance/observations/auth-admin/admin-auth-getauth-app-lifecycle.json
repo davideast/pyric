@@ -6,6 +6,7 @@
   ],
   "description": "firebase-admin/auth getAuth(app) handle routing, per-app handle caching (getAuth(app) === getAuth(app)), cross-app handle isolation, and synchronous app/app-deleted rejection after deleteApp(app).",
   "observedAt": "2026-11-25T16:46:55.583Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "14.5.1",
   "projectId": "digame-mas",
   "behavior": {

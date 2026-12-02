@@ -219,6 +219,22 @@ export function validateCompatibilityRegistry(input: ValidationInput): string[] 
     if (descriptor.conformanceSuite && !existsSync(join(REPO_ROOT, descriptor.conformanceSuite))) {
       problems.push(`${descriptor.surface}: conformanceSuite '${descriptor.conformanceSuite}' is missing`);
     }
+    // Guardrail 4: kind: "integration" is reserved strictly for external/native
+    // SDK seams (`*-flutter`, `*-kotlin`, `*-swift`, `functions-*`). TypeScript
+    // Web SDK mirrors (`pyric/*`) must declare kind: "mirror" so census measures breadth.
+    if (descriptor.kind === 'integration') {
+      const allowedExternal =
+        /-(?:flutter|kotlin|swift)$/.test(descriptor.surface) ||
+        descriptor.surface.startsWith('functions-');
+      const pointsAtPyricWeb = (descriptor.evidenceImports ?? []).some((imp) =>
+        imp.startsWith('pyric/'),
+      );
+      if (!allowedExternal || pointsAtPyricWeb) {
+        problems.push(
+          `${descriptor.surface}: kind 'integration' is restricted to external/native SDK seams (*-flutter, *-kotlin, *-swift, functions-*); declare kind 'mirror' for TypeScript Web mirrors`,
+        );
+      }
+    }
   }
 
   const referencedObservations = new Set<string>();

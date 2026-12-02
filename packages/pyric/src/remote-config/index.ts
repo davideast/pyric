@@ -10,7 +10,7 @@
  * subpath. See `../deferred/entry.ts` for the full rationale.
  *
  * The value list is the exact public runtime surface of `firebase/remote-config`
- * (Firebase Web SDK 12.13.0). Keep it in sync when this entry graduates to a
+ * (Firebase Web SDK 13.4.0). Keep it in sync when this entry graduates to a
  * real mirror.
  */
 import { deferredEntry, type DeferredApi } from '../deferred/entry.js';

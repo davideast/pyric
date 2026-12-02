@@ -8,6 +8,7 @@
   ],
   "description": "Two-client concurrent increments and transactions preserve both updates, with transaction retry evidence and independent terminal reads.",
   "observedAt": "2026-11-25T16:47:12.333Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

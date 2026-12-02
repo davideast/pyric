@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"hierarchical-match-cascade\" (CDD: hierarchical match cascade). A nested match must resolve relative to its parent: the exact child path allows while the parent, a sibling, and an extra descendant deny. A recursive wildcard followed by further segments matches zero or more leading segments and reaches no nested match, while one in the last position lets a nested match resolve at any depth.",
   "observedAt": "2026-11-25T16:46:45.784Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

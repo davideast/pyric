@@ -1,16 +1,54 @@
 import { build } from 'esbuild';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ServedModule } from '../src/conformance/served-query.js';
 import { CONFORMANCE_IMPORT_EVIDENCE } from '../src/conformance/.generated/can-i-use.js';
 
-export const servedServices = ['app', 'auth', 'firestore', 'database', 'storage', 'messaging', 'ai'] as const;
+export const servedServices = [
+  'app',
+  'auth',
+  'firestore',
+  'database',
+  'storage',
+  'messaging',
+  'ai',
+  'app-check',
+  'functions',
+  'crashlytics',
+] as const;
 const packageRoot = fileURLToPath(new URL('../', import.meta.url));
 const entries = join(packageRoot, 'src/serve/entries');
+const surfacesDir = join(packageRoot, '../conformance/surfaces');
+
+/** Reviewed private or `@internal` dispositioned exports from `surfaces/<service>.json`. */
+export function privateExportsFor(service: string): ReadonlySet<string> {
+  const file = join(surfacesDir, `${service}.json`);
+  if (!existsSync(file)) return new Set();
+  const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
+    privateRuntimeExports?: unknown;
+    dispositions?: Array<{ id?: unknown; symbols?: unknown }>;
+  };
+  const excluded = new Set<string>();
+  if (Array.isArray(parsed.privateRuntimeExports)) {
+    for (const v of parsed.privateRuntimeExports) {
+      if (typeof v === 'string') excluded.add(v);
+    }
+  }
+  if (Array.isArray(parsed.dispositions)) {
+    for (const disp of parsed.dispositions) {
+      if (typeof disp?.id === 'string' && disp.id.includes('upstream-internal') && Array.isArray(disp.symbols)) {
+        for (const sym of disp.symbols) {
+          if (typeof sym === 'string') excluded.add(sym);
+        }
+      }
+    }
+  }
+  return excluded;
+}
 
 /** Read the bundled public value exports without evaluating a browser entry. */
-export async function publicRuntimeExports(entryPoint: string): Promise<string[]> {
+export async function publicRuntimeExports(entryPoint: string, exclude: ReadonlySet<string> = new Set()): Promise<string[]> {
   const result = await build({ absWorkingDir: packageRoot,
     entryPoints: [entryPoint], bundle: true, write: false, metafile: true,
     platform: 'browser', format: 'esm', target: 'es2022', logLevel: 'silent',
@@ -18,8 +56,8 @@ export async function publicRuntimeExports(entryPoint: string): Promise<string[]
   const entry = Object.values(result.metafile.outputs).find(output => output.entryPoint);
   const missingEntry = entry === undefined;
   if (missingEntry) throw new Error(`No bundled entry for ${entryPoint}`);
-  // Underscore-prefixed Firebase internals are the only excluded runtime names.
-  return entry.exports.filter(name => !name.startsWith('_')).sort();
+  // Exclude underscore-prefixed Firebase internals and contract-reviewed private exports.
+  return entry.exports.filter(name => !name.startsWith('_') && !exclude.has(name)).sort();
 }
 
 export async function deriveServedModules(): Promise<Record<string, ServedModule>> {
@@ -31,9 +69,10 @@ export async function deriveServedModules(): Promise<Record<string, ServedModule
     const unsupportedPath = join(entries, 'unsupported', `${service}.ts`);
     const hasUnsupportedModule = existsSync(unsupportedPath);
     const importsOnly = hasUnsupportedModule ? await publicRuntimeExports(unsupportedPath) : [];
+    const privateExports = privateExportsFor(service);
     modules[service] = {
       surface: evidence.surface,
-      expected: await publicRuntimeExports(`firebase/${service}`),
+      expected: await publicRuntimeExports(`firebase/${service}`, privateExports),
       exports: await publicRuntimeExports(join(entries, `${service}.ts`)),
       importsOnly,
     };

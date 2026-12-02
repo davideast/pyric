@@ -17,6 +17,7 @@
   ],
   "description": "Upstream Android FirebaseDatabase default/named getInstance and Firebase.database parity, DatabaseReference root/parent/key/path navigation, monotonic 20-char push() keys, ServerValue.TIMESTAMP, setPriority, setValue(value, priority), setValue(null) deletion, and DataSnapshot value/priority runtime classes under Robolectric.",
   "observedAt": "2026-11-21T04:23:37.080Z",
+  "oracleTier": "live-firebase-backend",
   "androidBomVersion": "35.2.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "Identical pure Rules function bodies under Firestore and Storage for string, list, Map/MapDiff/Set, math, hashing, duration/timestamp, and LatLng candidates; includes the invalid math.isInfinite control.",
   "observedAt": "2026-11-25T16:47:08.725Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

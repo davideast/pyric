@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"two-services-storage-first\" (Coverage: a Storage service before the Firestore service). A file with a Storage service block before its Firestore block compiles, and the Firestore block decides, as production does.",
   "observedAt": "2026-11-25T16:46:47.726Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

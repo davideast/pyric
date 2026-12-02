@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r37-runtime-comparison-and-length-types\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). addition, relational comparisons (<, >, >=), and .length on runtime values of the wrong type must match production rather than coercing booleans/strings/objects or reading a child key named \"length\".",
   "observedAt": "2026-10-30T18:17:18.280Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

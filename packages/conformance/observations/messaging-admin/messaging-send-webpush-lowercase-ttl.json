@@ -7,6 +7,7 @@
   ],
   "description": "v1 messages:send with lowercase webpush.headers.ttl set to \"60\", \"-1\", and \"abc\" across validate_only=true and validate_only=false on a zero-subscriber topic: records whether FCM validates lowercase headers.ttl case-insensitively like uppercase headers.TTL.",
   "observedAt": "2026-11-17T10:32:45.412Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",
   "behavior": {

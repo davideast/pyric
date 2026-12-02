@@ -7,6 +7,7 @@
   ],
   "description": "onChildAdded replays existing children on subscribe — register listener AFTER seeding 3 children, observe 3 initial fires (one per existing key).",
   "observedAt": "2026-11-25T16:50:39.843Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "firebase-admin/database Query ordering (orderByChild, orderByKey, orderByValue, orderByPriority), unindexed vs indexed get()/once(\"value\"), cursor bounds/limits, 3-arg and 4-arg context this-binding on once/on, scoped off(eventType, cb, context), and windowed child_* events.",
   "observedAt": "2026-11-18T09:29:10.988Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

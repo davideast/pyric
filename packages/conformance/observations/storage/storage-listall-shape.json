@@ -6,6 +6,7 @@
   ],
   "description": "Upload 3 objects under a directory ref + one in a sub-folder; listAll returns items + prefixes in the documented shape.",
   "observedAt": "2026-11-25T16:50:27.594Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

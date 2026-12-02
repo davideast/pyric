@@ -35,6 +35,7 @@ const NON_CAPTURE_CLI_SCRIPTS: ReadonlySet<string> = new Set([
   'packages/conformance/src/rules-language-capability.ts',
   'packages/conformance/src/rules-language-coverage.ts',
   'packages/conformance/src/rules-scorecard-gate.ts',
+  'packages/conformance/src/service-catalog-gate.ts',
   'packages/conformance/src/storage-rules-scorecard-gate.ts',
   'packages/conformance/src/surface-census.ts',
   'packages/conformance/src/test-line-anchors.ts',

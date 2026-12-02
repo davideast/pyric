@@ -6,6 +6,7 @@
   ],
   "description": "where(field, op, value) evaluation across all 10 filter operators (<, <=, ==, >=, >, !=, in, not-in, array-contains, array-contains-any).",
   "observedAt": "2026-11-17T23:56:31.256Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

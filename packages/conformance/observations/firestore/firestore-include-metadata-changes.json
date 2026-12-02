@@ -6,6 +6,7 @@
   ],
   "description": "onSnapshot with includeMetadataChanges:true vs default — observes how many fires prod produces for one write.",
   "observedAt": "2026-11-25T16:49:18.158Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

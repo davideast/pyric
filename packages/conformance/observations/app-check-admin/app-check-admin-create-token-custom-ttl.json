@@ -6,6 +6,7 @@
   ],
   "description": "createToken ttlMillis option: 30 minutes is honored (ttlMillis and exp minus iat), and the errors for 29 minutes and for 7 days plus one second.",
   "observedAt": "2026-11-03T23:22:16.031Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",

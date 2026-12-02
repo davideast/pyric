@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"request-resource-content-type-equality\" (STORAGE-REQUEST-RESOURCE-CONTENT-TYPE-EQ). Pins exact case-sensitive MIME equality on request.resource.contentType against exact match, charset parameter, uppercase variant, different type, and omitted contentType.",
   "observedAt": "2026-11-25T16:46:51.158Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

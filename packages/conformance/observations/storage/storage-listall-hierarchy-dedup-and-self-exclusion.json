@@ -8,6 +8,7 @@
   ],
   "description": "listAll(ref) hierarchy, deduplication, and self-exclusion: excludes an object stored at the exact scanned prefix path, excludes grandchildren from items, and deduplicates multiple files under one subfolder into a single prefix entry.",
   "observedAt": "2026-11-17T23:56:39.841Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

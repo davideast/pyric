@@ -10,6 +10,7 @@
   ],
   "description": "Offline @firebase/crashlytics@0.2.0 (firebase@13.4.0) browser-bundle OTLP ExportLogsServiceRequest capture with stubbed fetch (zero network egress) across global, regional, and loopback custom endpointUrl configurations, verifying appVersion, customAttributes precedence, registerGlobalLoggerProvider, direct custom-logger batching without breadcrumbs(), and Error/string/non-Error formatting.",
   "observedAt": "2026-11-24T19:58:22.778Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "crashlyticsSdkVersion": "0.2.0",
   "behavior": {

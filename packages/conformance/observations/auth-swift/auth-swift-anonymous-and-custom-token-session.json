@@ -17,6 +17,7 @@
   ],
   "description": "Upstream FirebaseAuth (firebase-ios-sdk) anonymous sign-in, custom-token claims exchange, invalid custom-token AuthErrorCode/FIRAuthErrorDomain rejection, and signOut session clearing on iOS Simulator.",
   "observedAt": "2026-11-21T20:45:16.972Z",
+  "oracleTier": "live-firebase-backend",
   "iosSdkVersion": "13.2.0",
   "projectId": "digame-mas",
   "behavior": {

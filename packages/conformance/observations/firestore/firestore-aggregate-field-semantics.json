@@ -9,6 +9,7 @@
   ],
   "description": "getAggregateFromServer over four small collections: several aggregations on different fields, count alone, count with sum(y) where one doc lacks y, a null field, a NaN value and an Infinity value. Records each result or error code.",
   "observedAt": "2026-10-30T14:40:46.945Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

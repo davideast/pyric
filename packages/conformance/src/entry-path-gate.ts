@@ -156,9 +156,20 @@ function printReport(report: EntryPathReport): void {
 }
 
 if (import.meta.main) {
-  const report = await runEntryPathGate();
-  if (process.argv.includes('--json')) {
-    console.log(JSON.stringify(report, null, 2));
+  const jsonMode = process.argv.includes('--json');
+  const origLog = console.log;
+  const origInfo = console.info;
+  if (jsonMode) {
+    // Keep stdout pure JSON when corpus programs emit informational notices.
+    console.log = console.error;
+    console.info = console.error;
+  }
+  const report = await runEntryPathGate().finally(() => {
+    console.log = origLog;
+    console.info = origInfo;
+  });
+  if (jsonMode) {
+    origLog(JSON.stringify(report, null, 2));
   } else {
     printReport(report);
   }

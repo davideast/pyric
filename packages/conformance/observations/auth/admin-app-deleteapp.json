@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "firebase-admin deleteApp(app) returns a Promise, removes the app from the registry (getApps() drops it), and after deletion getApp() for that name throws app/no-app; the name can be re-initialized afterward. deleteApp(nonApp) throws FirebaseAppError code app/invalid-argument. rowIds empty — admin-bootstrap capture; admin matrix rows land post-publish.",
   "observedAt": "2026-11-25T16:46:40.243Z",
+  "oracleTier": "offline-sdk-bundle",
   "adminSdkVersion": "14.5.1",
   "behavior": {
     "deleteReturnsPromise": true,

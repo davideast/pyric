@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"ordering-operand-types\" (Coverage: ordering operand types). Int and float order by value and strings order lexicographically; an ordering comparison of any other operand pair is either an ordering or an error value, and equality across types is either false or an error value. Negation, || true, and && false tell the outcomes apart.",
   "observedAt": "2026-11-25T16:46:51.028Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

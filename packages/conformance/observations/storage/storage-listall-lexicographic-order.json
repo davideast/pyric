@@ -7,6 +7,7 @@
   ],
   "description": "listAll(ref) deterministic ordering: uploads items and sub-folder prefixes in scrambled numeric and mixed-case order and observes exact lexicographic ordering of items and prefixes.",
   "observedAt": "2026-11-17T23:56:45.867Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

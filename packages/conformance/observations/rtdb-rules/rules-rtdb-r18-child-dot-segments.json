@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r18-child-dot-segments\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). the simulator must resolve child() paths as production does, so a rule that navigates with dot segments evaluates the same locally and in production.",
   "observedAt": "2026-10-30T18:17:18.262Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "doc(db, path, ...pathSegments) joins variadic single and multi-segment arguments into an equivalent DocumentReference and rejects odd total segment counts.",
   "observedAt": "2026-11-18T06:44:57.099Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

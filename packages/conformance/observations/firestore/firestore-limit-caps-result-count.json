@@ -6,6 +6,7 @@
   ],
   "description": "limit(n) caps returned document count across ascending, descending, and over-collection bounds, and rejects non-positive limits on construction.",
   "observedAt": "2026-11-17T23:55:44.001Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -9,6 +9,7 @@
   ],
   "description": "Offline @firebase/crashlytics@0.2.0 (firebase@13.4.0) browser-bundle capture of session-id creation, breadcrumbs() on-error buffering and post-error clearing, window error and unhandledrejection listeners with ALREADY_LOGGED_FLAG deduplication, visibilitychange/pagehide auto-flush, captureUnhandledErrors: false opt-out, and deleteApp() listener teardown plus shut-down handle no-op vs fresh app/app-deleted.",
   "observedAt": "2026-11-24T19:58:22.778Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "crashlyticsSdkVersion": "0.2.0",
   "behavior": {

@@ -9,6 +9,7 @@
   ],
   "description": "Named wildcards are captured for one child, an ancestor fan-out, a multi-location update, and three sequential creates whose arrival order is recorded without making it a guarantee.",
   "observedAt": "2026-07-14T05:07:11.848Z",
+  "oracleTier": "live-firebase-backend",
   "functionsSdkVersion": "7.2.5",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",

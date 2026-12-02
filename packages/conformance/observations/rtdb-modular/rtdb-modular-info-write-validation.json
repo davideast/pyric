@@ -6,6 +6,7 @@
   ],
   "description": "Every write API pointed at a location under `/.info`: set, setWithPriority, setPriority, remove, push, runTransaction, update on a `.info` reference and with a `.info/` key from the root, and each onDisconnect write, recording whether the client throws synchronously, rejects, or resolves, and the message. A get() of `.info/connected` is recorded alongside.",
   "observedAt": "2026-11-25T16:47:14.144Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

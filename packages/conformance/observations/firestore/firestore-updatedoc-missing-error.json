@@ -6,6 +6,7 @@
   ],
   "description": "updateDoc on a non-existent doc — locks the FirebaseError code/class prod returns when the precondition fails. Writes inside pyric_oracle/* so rules permit; only the missing-doc precondition should fire.",
   "observedAt": "2026-11-25T16:49:28.018Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

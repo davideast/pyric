@@ -8,6 +8,7 @@
   ],
   "description": "firebase/storage ref(parent, child), parent chain traversal, and root accessor across depths: observes relative path joining, step-by-step parent stripping down to null at root, and root returning the bucket root from every depth.",
   "observedAt": "2026-11-25T16:46:40.683Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "childFromRoot": {

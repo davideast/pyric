@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "firebase-admin initializeApp(options, name) with an empty-string (or non-string) app name throws FirebaseAppError code app/invalid-app-name. rowIds empty — admin-bootstrap capture; admin matrix rows land post-publish.",
   "observedAt": "2026-11-25T16:46:40.247Z",
+  "oracleTier": "offline-sdk-bundle",
   "adminSdkVersion": "14.5.1",
   "behavior": {
     "threw": true,

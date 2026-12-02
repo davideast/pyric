@@ -11,6 +11,7 @@
   ],
   "description": "Modular RTDB ref(db, path?), child(ref, subpath), parent, root, DataSnapshot shape (val, exists, key, child, hasChildren, size, toJSON, absence of numChildren), and get() on an absent path.",
   "observedAt": "2026-11-18T06:46:45.861Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -7,6 +7,7 @@
   ],
   "description": "Upstream Android FirebaseAuthException subclass and errorCode outcomes for invalid email, weak password, duplicate email registration, wrong password, and missing user sign-in under Robolectric.",
   "observedAt": "2026-11-21T01:39:34.518Z",
+  "oracleTier": "live-firebase-backend",
   "androidBomVersion": "35.2.0",
   "projectId": "digame-mas",
   "behavior": {

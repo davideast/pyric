@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app onLog(cb) registers a global log handler (returning undefined) and setLogLevel('warn') raises the threshold; a subsequent malformed registerVersion() emits a warn entry through the SDK logger to the handler. Pins the observable register+emit contract: the entry carries a level, a type, a string message, and an args array. The probe clears its handler and restores the level afterwards.",
   "observedAt": "2026-11-25T16:46:40.495Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "onLogReturn": "undefined",

@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r10-snapshot-type-guards\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). structure and type guards are the backbone of RTDB validation rules, and `parent()` re-projects a field snapshot at its record node — the simulator must resolve both the type predicates and the upward path climb exactly as production does.",
   "observedAt": "2026-10-30T18:17:18.258Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

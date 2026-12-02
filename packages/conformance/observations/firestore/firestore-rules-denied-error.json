@@ -6,6 +6,7 @@
   ],
   "description": "Rules-denied write — observes the error class, code, and message prod returns. Writes deliberately outside pyric_oracle/* so the rules deny it.",
   "observedAt": "2026-11-25T16:49:14.518Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"storage-lookup-path-interpolation\" (STORAGE-H2-LOOKUP-PATH-INTERPOLATION). Whether $(pathValue) in a firestore.exists() path splices the path segments, errors, or stringifies.",
   "observedAt": "2026-11-25T16:46:51.939Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

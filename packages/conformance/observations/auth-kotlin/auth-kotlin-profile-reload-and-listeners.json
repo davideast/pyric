@@ -14,6 +14,7 @@
   ],
   "description": "Upstream Android FirebaseAuth UserProfileChangeRequest updateProfile, reload, cached vs forced getIdToken refresh, and AuthStateListener vs IdTokenListener transition counts under Robolectric.",
   "observedAt": "2026-11-21T01:39:48.535Z",
+  "oracleTier": "live-firebase-backend",
   "androidBomVersion": "35.2.0",
   "projectId": "digame-mas",
   "behavior": {

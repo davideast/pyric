@@ -6,6 +6,7 @@
   ],
   "description": "firebase-admin Bucket.getFiles({ prefix, delimiter, maxResults, pageToken, autoPaginate }): observes verbatim prefix matching, delimiter prefix roll-up, [files, nextQuery, apiResponse] tuple shape, and pageToken pagination.",
   "observedAt": "2026-11-25T16:46:57.184Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "14.5.1",
   "behavior": {
     "partialFolderPrefix": {

@@ -6,6 +6,7 @@
   ],
   "description": "Nested or/and — the canonical composite pattern. Query: or(and(where(x,==,1), where(y,==,2)), where(z,==,3)). Result should be the boolean union of \"x==1 AND y==2\" with \"z==3\".",
   "observedAt": "2026-11-25T16:49:53.953Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

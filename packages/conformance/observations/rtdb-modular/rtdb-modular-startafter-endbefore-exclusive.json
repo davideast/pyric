@@ -8,6 +8,7 @@
   ],
   "description": "query(ref, orderByChild(\"pos\"), startAfter(2), endBefore(5)) — verify startAfter + endBefore are EXCLUSIVE (the cursor positions are dropped).",
   "observedAt": "2026-11-25T16:50:53.439Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

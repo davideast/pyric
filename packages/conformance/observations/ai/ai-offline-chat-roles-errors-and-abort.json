@@ -10,6 +10,7 @@
   ],
   "description": "Pure offline firebase/ai pre-aborted SingleRequestOptions.signal rejection before fetch, startChat seeded history and validateChatHistory guards, POSSIBLE_ROLES vocabulary, and AIErrorCode / AIError constructor contract with zero network calls.",
   "observedAt": "2026-11-18T21:55:01.429Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

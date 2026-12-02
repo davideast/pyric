@@ -10,6 +10,7 @@
   ],
   "description": "getDatabase(app, url) for each database URL form: the instance name (namespace) and root URL the SDK derives, or the Error message it throws; plus the default instance for an app with only a project id.",
   "observedAt": "2026-11-25T16:47:12.431Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

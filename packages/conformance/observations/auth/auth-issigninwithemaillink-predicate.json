@@ -6,6 +6,7 @@
   ],
   "description": "isSignInWithEmailLink — pure client-side predicate over a link. Locks exactly which links prod accepts as an email-link sign-in link (mode=signIn + oobCode) and which it rejects.",
   "observedAt": "2026-11-25T16:51:24.731Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "getCountFromServer on empty vs non-empty query — observes the .data().count shape.",
   "observedAt": "2026-11-25T16:49:14.184Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

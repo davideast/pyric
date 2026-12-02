@@ -6,6 +6,7 @@
   ],
   "description": "`.json`-suffix REST contract — fetching `<databaseUrl>/<path>.json` returns the JSON value at that path, while omitting `.json` returns HTML (the Firebase console redirector). Locks the contract every handler that calls `fetchDatabase` depends on.",
   "observedAt": "2026-11-25T16:51:02.251Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

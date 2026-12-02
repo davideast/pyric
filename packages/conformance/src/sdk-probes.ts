@@ -291,6 +291,7 @@ export async function executeModularProbes(options: {
       rowIds: linkage.rowIds,
       description: item.probe.description,
       observedAt: new Date().toISOString(),
+      oracleTier: item.probe.oracleTier ?? 'live-firebase-backend',
       [options.config.versionField]: options.sdkVersion,
       projectId: options.projectId,
       behavior,

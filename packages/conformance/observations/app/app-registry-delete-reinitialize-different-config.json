@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app releases a deleted app name and permits that name to be initialized with different FirebaseOptions afterwards.",
   "observedAt": "2026-11-25T16:46:40.484Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "threw": false,

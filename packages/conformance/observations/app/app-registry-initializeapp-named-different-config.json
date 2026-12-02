@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app permits a differently configured app under a different name and retains each app's independent backend-selecting options.",
   "observedAt": "2026-11-25T16:46:40.492Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "threw": false,

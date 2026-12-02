@@ -6,6 +6,7 @@
   ],
   "description": "getCountFromServer(query) returns an AggregateQuerySnapshot whose data() yields { count: N } across empty, populated, and limit-capped queries, preserving query identity and snapshot equality.",
   "observedAt": "2026-11-18T08:39:36.933Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

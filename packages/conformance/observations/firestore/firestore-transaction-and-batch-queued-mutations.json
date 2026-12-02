@@ -7,6 +7,7 @@
   ],
   "description": "runTransaction performs consistent snapshot reads and commits multi-document set, update, and delete mutations atomically while writeBatch queues mutations without applying them prior to commit().",
   "observedAt": "2026-11-18T20:16:17.881Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

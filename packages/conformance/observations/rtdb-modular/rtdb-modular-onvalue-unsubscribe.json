@@ -6,6 +6,7 @@
   ],
   "description": "Returned unsubscribe from onValue stops further fires — after unsub(), subsequent set() produces 0 additional fires.",
   "observedAt": "2026-11-25T16:50:38.882Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

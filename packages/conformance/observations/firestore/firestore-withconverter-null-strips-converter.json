@@ -6,6 +6,7 @@
   ],
   "description": "DocumentReference.withConverter(null) strips the converter and returns an untyped DocumentData view.",
   "observedAt": "2026-11-18T02:35:24.431Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

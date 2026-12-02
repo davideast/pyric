@@ -7,6 +7,7 @@
   ],
   "description": "push(parent, value) — verify (a) the value is written under the new auto-id, (b) the returned ref is usable in follow-up ops.",
   "observedAt": "2026-11-25T16:50:36.636Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

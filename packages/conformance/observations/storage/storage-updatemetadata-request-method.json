@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "firebase/storage metadata-only updateMetadata(ref, patch) security-rules request.method binding (#1884): records production ALLOW/DENY verdicts on the same seeded object under allow write gated by request.method == \"create\" versus request.method == \"update\", alongside granular allow create versus allow update.",
   "observedAt": "2026-11-23T15:23:22.175Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

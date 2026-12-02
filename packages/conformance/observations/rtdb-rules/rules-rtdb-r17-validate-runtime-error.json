@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r17-validate-runtime-error\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). a validate rule that errors at runtime must deny in the simulator as it does in production, never crash the simulation or allow the write.",
   "observedAt": "2026-10-30T18:17:18.262Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

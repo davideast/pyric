@@ -8,6 +8,7 @@
   ],
   "description": "RTDB modular nested query(query(ref, c1), c2) constraint folding parity with flat query() and DataSnapshot.forEach() executor sort order vs Object.keys(snap.val()) across non-integer and sparse integer keys.",
   "observedAt": "2026-11-18T04:35:43.086Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

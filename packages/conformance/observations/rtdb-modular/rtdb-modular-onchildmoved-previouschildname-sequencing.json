@@ -7,6 +7,7 @@
   ],
   "description": "onChildMoved previousChildName (2nd callback arg) sequencing under query(ref, orderByChild(\"priority\")). Seeds k1/k2/k3 (priority 1/2/3, sorted k1,k2,k3), then reorders k1 to the END, then the MIDDLE, then the FRONT — capturing previousChildName for each move (end → follows k3; middle → follows k2; front → null).",
   "observedAt": "2026-11-25T16:50:47.436Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

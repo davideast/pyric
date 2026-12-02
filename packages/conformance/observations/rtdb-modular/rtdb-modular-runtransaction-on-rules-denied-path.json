@@ -8,6 +8,7 @@
   ],
   "description": "runTransaction against a path the rules deny — confirm the promise rejects, capture the error shape (FirebaseError vs plain Error, .code, .message). Locks the denial contract so the sandbox throws an equivalent shape.",
   "observedAt": "2026-11-25T16:51:01.279Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

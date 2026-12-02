@@ -6,6 +6,7 @@
   ],
   "description": "firebase-admin/firestore GeoPoint, GrpcStatus, initializeFirestore, setLogFunction, and Firestore.{settings, getAll, listCollections, recursiveDelete, bulkWriter, bundle, terminate}.",
   "observedAt": "2026-11-20T01:02:22.977Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

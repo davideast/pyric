@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"root-recursive-path-value\" (Coverage: root block own allow). The root recursive wildcard binds the full resource name as a path.",
   "observedAt": "2026-11-25T16:46:47.001Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

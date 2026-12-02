@@ -6,6 +6,7 @@
   ],
   "description": "onValue on a path with existing data — observe the initial fire snapshot value.",
   "observedAt": "2026-11-25T16:50:37.417Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

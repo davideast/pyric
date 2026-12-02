@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"duration-and-latlng\" (Coverage: LatLng + Duration). Production must accept latlng.value(...).latitude()/.longitude()/.distance() and duration.value/time/abs in a coordinate/duration-bounded write.",
   "observedAt": "2026-11-25T16:46:45.167Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

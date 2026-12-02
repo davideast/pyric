@@ -6,6 +6,7 @@
   ],
   "description": "A production onValueCreated async handler throws a marker error and the managed runtime emits an error-level execution record containing that marker.",
   "observedAt": "2026-07-14T05:07:11.849Z",
+  "oracleTier": "live-firebase-backend",
   "functionsSdkVersion": "7.2.5",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",

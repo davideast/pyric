@@ -6,6 +6,7 @@
   ],
   "description": "collection(db, path, ...pathSegments) returns a CollectionReference with type, id, path, parent (null at root, DocumentReference when nested), and even-segment rejection.",
   "observedAt": "2026-11-18T06:44:36.573Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

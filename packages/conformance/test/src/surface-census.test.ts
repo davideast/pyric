@@ -16,6 +16,7 @@ describe('Firebase public-surface census', () => {
     // census credits all 8 runtime names. Coverage is off in surfaces/app-check.json.
     'app-check': { runtime: [8, 8, 0], types: [11, 11] },
     auth: { runtime: [85, 71, 0], types: [64, 64] },
+    crashlytics: { runtime: [7, 5, 0], types: [3, 3] },
     firestore: { runtime: [113, 106, 15], types: [86, 86] },
     functions: { runtime: [5, 5, 0], types: [9, 9] },
     database: { runtime: [44, 44, 10], types: [15, 15] },

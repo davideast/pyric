@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "firebase-admin initializeApp() with NO args registers the default app named \"[DEFAULT]\". getApps() is empty before init and has length 1 after; getApp() with no arg resolves that same default instance. rowIds is intentionally empty — this is an admin-bootstrap capture and the admin matrix rows land post-publish.",
   "observedAt": "2026-11-25T16:46:40.247Z",
+  "oracleTier": "offline-sdk-bundle",
   "adminSdkVersion": "14.5.1",
   "behavior": {
     "threw": false,

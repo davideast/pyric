@@ -6,6 +6,7 @@
   ],
   "description": "A top-level systemInstruction rides the request unchanged and the response envelope shape is unaffected.",
   "observedAt": "2026-10-30T11:56:53.276Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "apiVersion": "v1beta",

@@ -20,8 +20,8 @@ describe('machine-readable surface contracts', () => {
     expect(surfaceContracts.map(({ key }) => key)).toEqual(surfaceContracts.map(({ key }) => key).toSorted());
     expect(surfaceContracts.every(({ record }) => !('order' in record))).toBe(true);
     expect(surfaceDescriptors).toHaveLength(49);
-    expect(loadCensusPairs()).toHaveLength(10);
-    expect(loadSurfaceDispositions()).toHaveLength(28);
+    expect(loadCensusPairs()).toHaveLength(11);
+    expect(loadSurfaceDispositions()).toHaveLength(30);
   });
 
   it('models the service-worker census-only surface as a contract, not code', () => {

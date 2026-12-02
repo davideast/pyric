@@ -6,6 +6,7 @@
   ],
   "description": "where() field-existence and null-value behavior across ==, <, <=, >, >=, in, !=, and not-in (including null operands).",
   "observedAt": "2026-11-18T00:43:20.133Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

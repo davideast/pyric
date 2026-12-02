@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"globals-request-path-and-resource-id\" (Item 6). Sim must populate request.path, expose request.query only for list requests, and preserve production absence/error semantics for document identity.",
   "observedAt": "2026-11-25T16:46:45.676Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {
