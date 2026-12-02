@@ -77,3 +77,71 @@ export const CRASHLYTICS_ROUTES: DiscriminatorRoute[] = [
     },
   },
 ];
+
+export const manageAppCheckSchema = z.object({
+  action: z
+    .enum(['status', 'tokens', 'consumed', 'clear_consumed'])
+    .describe('App Check metadata inspection or consumed-token clear action.'),
+  appId: z.string().optional().describe("Filter token metadata by appId (for 'tokens')."),
+  includeExpired: z
+    .boolean()
+    .optional()
+    .describe("Include expired token records (for 'tokens', default true)."),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(256)
+    .optional()
+    .describe("Maximum newest token metadata records (for 'tokens')."),
+  tokenId: z
+    .string()
+    .optional()
+    .describe("Single consumed token ID (jti) to clear (for 'clear_consumed')."),
+  all: z
+    .boolean()
+    .optional()
+    .describe("Explicitly clear every consumed token ID (for 'clear_consumed')."),
+});
+
+export const APP_CHECK_ROUTES: DiscriminatorRoute[] = [
+  {
+    tool: 'manage_app_check',
+    action: 'status',
+    selects: on('action', 'status'),
+    operation: 'get_app_check_status',
+    translate: () => ({}),
+  },
+  {
+    tool: 'manage_app_check',
+    action: 'tokens',
+    selects: on('action', 'tokens'),
+    operation: 'list_app_check_tokens',
+    translate: (args) => {
+      const translated: Args = {};
+      assign(translated, 'appId', text(args, 'appId'));
+      assign(translated, 'includeExpired', args.includeExpired);
+      assign(translated, 'limit', args.limit);
+      return translated;
+    },
+  },
+  {
+    tool: 'manage_app_check',
+    action: 'consumed',
+    selects: on('action', 'consumed'),
+    operation: 'list_app_check_consumed',
+    translate: () => ({}),
+  },
+  {
+    tool: 'manage_app_check',
+    action: 'clear_consumed',
+    selects: on('action', 'clear_consumed'),
+    operation: 'clear_app_check_consumed',
+    translate: (args) => {
+      const translated: Args = {};
+      assign(translated, 'tokenId', text(args, 'tokenId'));
+      assign(translated, 'all', args.all);
+      return translated;
+    },
+  },
+];

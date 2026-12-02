@@ -32,6 +32,10 @@
     "ai_logic script",
     "ai_logic scripts",
     "ai_logic status",
+    "app_check clearConsumed",
+    "app_check consumed",
+    "app_check status",
+    "app_check tokens",
     "assurance attach",
     "assurance canIUse",
     "assurance define",
@@ -215,6 +219,7 @@
   ],
   "mcpTools": [
     "ai_logic",
+    "app_check",
     "assurance",
     "auth",
     "crashlytics",
@@ -232,6 +237,12 @@
       "script",
       "scripts",
       "status"
+    ],
+    "app_check": [
+      "clearConsumed",
+      "consumed",
+      "status",
+      "tokens"
     ],
     "assurance": [
       "attach",

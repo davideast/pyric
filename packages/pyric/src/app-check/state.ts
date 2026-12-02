@@ -17,6 +17,11 @@ import {
   mintAppCheckToken,
   type MintedAppCheckToken as MintedToken,
 } from '../sandbox/internal/app-check-token.js';
+import {
+  emitAppCheckEvent,
+  extractAppCheckTokenClaimsMeta,
+  recordAppCheckTokenMint,
+} from '../sandbox/internal/app-check-observability.js';
 import { appCheckActivationOf, recordAppCheckActivation } from '../sandbox/internal/app-check-activation.js';
 import { warnIfProductionNeverSettles } from './never-settles-warning.js';
 import { CustomProvider, type AppCheckProvider } from './providers.js';
@@ -122,18 +127,24 @@ function attestationProvider(provider: AppCheckProvider, debugMode: boolean): Cu
   return callsProvider ? provider : null;
 }
 
-function clockOf(app: FirebaseApp): SandboxClock | null {
+function localSandboxOf(app: FirebaseApp): Sandbox | undefined {
   const runtime = resolveClientAppIncludingDeleted(app);
-  if (runtime === undefined) return null;
+  if (runtime === undefined) return undefined;
   // Remotely activated apps (Node host / Vite SSR via `attachRefusedSandboxApp`)
   // define `runtime.sandbox` as a throwing accessor getter; inspect the own
-  // descriptor so App Check does not trigger that refusal when reading time.
+  // descriptor so App Check does not trigger that refusal.
   const descriptor = Object.getOwnPropertyDescriptor(runtime, 'sandbox');
-  if (descriptor === undefined || typeof descriptor.get === 'function') return null;
+  if (descriptor === undefined || typeof descriptor.get === 'function') return undefined;
   const sandbox = descriptor.value as Sandbox | null | undefined;
   if (sandbox === null || sandbox === undefined || typeof sandbox !== 'object' || isRemoteSandbox(sandbox)) {
-    return null;
+    return undefined;
   }
+  return sandbox;
+}
+
+function clockOf(app: FirebaseApp): SandboxClock | null {
+  const sandbox = localSandboxOf(app);
+  if (sandbox === undefined) return null;
   const carried = (sandbox as Partial<Record<typeof SANDBOX_CLOCK, SandboxClock>>)[SANDBOX_CLOCK];
   if (carried === undefined) return null;
   return carried;
@@ -230,30 +241,68 @@ function notifyTokenListeners(observers: Iterable<TokenObserver>, result: Intern
   }
 }
 
+/** Record metadata-only mint telemetry for `app` (never stores the raw JWT). */
+function recordClientMint(
+  app: FirebaseApp,
+  state: AppCheckState,
+  timed: TimedAppCheckToken,
+  limitedUse: boolean,
+  source: 'sandbox' | 'custom_provider',
+): void {
+  const sandbox = localSandboxOf(app);
+  if (sandbox === undefined) return;
+  const decoded = extractAppCheckTokenClaimsMeta(timed.token);
+  const jti = decoded.jti ?? (source === 'custom_provider' ? 'custom' : 'unknown');
+  const iat = decoded.iat ?? Math.floor(timed.issuedAtTimeMillis / 1000);
+  const exp = decoded.exp ?? Math.floor(timed.expireTimeMillis / 1000);
+  const appId = state.identity.appId;
+  const projectId = state.identity.projectId;
+  recordAppCheckTokenMint(sandbox, {
+    appId,
+    projectId,
+    jti,
+    limitedUse,
+    iat,
+    exp,
+    issuedBy: 'client',
+  });
+  emitAppCheckEvent(
+    sandbox,
+    limitedUse ? 'limited_use_token_minted' : 'token_minted',
+    appId || undefined,
+    { projectId, jti, limitedUse, iat, exp, issuedBy: 'client', source },
+  );
+}
+
 /** The app's provider token, or a sandbox-minted one when it has no provider to call. */
 async function freshToken(
   app: FirebaseApp,
   state: AppCheckState,
   now: number,
   ttlSeconds: number = TTL_SECONDS,
+  limitedUse = false,
 ): Promise<TimedAppCheckToken> {
   const provider = state.attestedBy;
   if (provider !== null) {
     const customToken = await Promise.resolve().then(() => provider.getToken());
     const receiptNow = clockNow(app);
-    return {
+    const timed: TimedAppCheckToken = {
       token: customToken.token,
       expireTimeMillis: customToken.expireTimeMillis,
       issuedAtTimeMillis: issuedAtTimeMillisOf(customToken.token, receiptNow),
     };
+    recordClientMint(app, state, timed, limitedUse, 'custom_provider');
+    return timed;
   }
   warnIfProductionNeverSettles(state.provider, state.debugMode);
   const minted: MintedToken = await mintAppCheckToken(state.identity, ttlSeconds, now);
-  return {
+  const timed: TimedAppCheckToken = {
     token: minted.token,
     expireTimeMillis: minted.expireTimeMillis,
     issuedAtTimeMillis: Math.floor(now / 1000) * 1000,
   };
+  recordClientMint(app, state, timed, limitedUse, 'sandbox');
+  return timed;
 }
 
 function isValid(token: TimedAppCheckToken | null, nowMillis: number): token is TimedAppCheckToken {
@@ -355,7 +404,7 @@ async function tokenForService(app: FirebaseApp, state: AppCheckState): Promise<
 
 /** Upstream `getLimitedUseToken` skips the cache and calls the provider; a rejection propagates. */
 export async function mintLimitedUse(app: FirebaseApp, state: AppCheckState): Promise<AppCheckTokenResult> {
-  const minted = await freshToken(app, state, clockNow(app), LIMITED_USE_TTL_SECONDS);
+  const minted = await freshToken(app, state, clockNow(app), LIMITED_USE_TTL_SECONDS, true);
   return { token: minted.token };
 }
 

@@ -115,6 +115,7 @@ const SERVICE_METHODS: Readonly<Record<string, string[]>> = {
   messaging: ['deliveries', 'send', 'subscribeToTopic', 'tokens', 'unsubscribeFromTopic'],
   functions: ['executions', 'fire', 'listTriggers'],
   crashlytics: ['clear', 'inspect', 'list'],
+  app_check: ['clearConsumed', 'consumed', 'status', 'tokens'],
   ai_logic: ['clearScripts', 'script', 'scripts', 'status'],
 };
 
@@ -128,6 +129,7 @@ describe('the product MCP tool contract', () => {
       'messaging',
       'functions',
       'crashlytics',
+      'app_check',
       'rules',
       'sandbox',
       'assurance',

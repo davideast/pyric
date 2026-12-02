@@ -9,6 +9,8 @@ const SERVICE_LABELS: Record<string, string> = {
   ai: 'AI Logic',
   messaging: 'Cloud Messaging',
   crashlytics: 'Crashlytics',
+  app_check: 'App Check',
+  'app-check': 'App Check',
 };
 
 export function serviceLabel(service: string | null): string {

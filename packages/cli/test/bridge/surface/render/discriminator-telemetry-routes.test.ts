@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  APP_CHECK_ROUTES,
   CRASHLYTICS_ROUTES,
+  manageAppCheckSchema,
   manageCrashlyticsSchema,
 } from '../../../../src/bridge/surface/render/discriminator-telemetry-routes.js';
 
@@ -25,5 +27,23 @@ describe('discriminator telemetry routes', () => {
       scope: 'logs',
     });
     expect(manageCrashlyticsSchema.safeParse({ action: 'list' }).success).toBe(true);
+  });
+
+  it('maps manage_app_check actions to canonical operations', () => {
+    expect(APP_CHECK_ROUTES.map((r) => [r.action, r.operation])).toEqual([
+      ['status', 'get_app_check_status'],
+      ['tokens', 'list_app_check_tokens'],
+      ['consumed', 'list_app_check_consumed'],
+      ['clear_consumed', 'clear_app_check_consumed'],
+    ]);
+    const tokensRoute = APP_CHECK_ROUTES.find((r) => r.action === 'tokens')!;
+    expect(tokensRoute.translate({ action: 'tokens', appId: 'app-1', includeExpired: false, limit: 10 })).toEqual({
+      appId: 'app-1',
+      includeExpired: false,
+      limit: 10,
+    });
+    const clearRoute = APP_CHECK_ROUTES.find((r) => r.action === 'clear_consumed')!;
+    expect(clearRoute.translate({ action: 'clear_consumed', all: true })).toEqual({ all: true });
+    expect(manageAppCheckSchema.safeParse({ action: 'status' }).success).toBe(true);
   });
 });

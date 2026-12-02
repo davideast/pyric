@@ -83,6 +83,7 @@ const SUITES: readonly string[] = [
   'messaging',
   'functions',
   'crashlytics',
+  'app-check',
   'ai-logic',
   'sandbox-listeners',
 ];

@@ -19,6 +19,7 @@ describe('service event records', () => {
   it('declares every service that emits the cross-service mutation envelope', () => {
     expect([...MUTATION_EVENT_SERVICES].sort()).toEqual([
       'ai',
+      'app_check',
       'auth',
       'crashlytics',
       'functions',

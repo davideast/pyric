@@ -44,6 +44,34 @@ import { getAI, getGenerativeModel } from 'pyric/ai';
 import { script, aiStatus } from 'pyric/ai/scripting';
 import { getCrashlytics, recordError } from 'pyric/crashlytics';
 import { getCrashlyticsBroker } from 'pyric/crashlytics/internal';
+import {
+  CustomProvider,
+  getToken as getAppCheckToken,
+  initializeAppCheck,
+  type AppCheck,
+} from 'pyric/app-check';
+import { listAppCheckTokenRecords } from 'pyric/sandbox/internal';
+import { createAppForSandbox } from 'pyric/app/internal';
+
+const appCheckBySandbox = new WeakMap<object, AppCheck>();
+function appCheckFor(sandbox: Sandbox): AppCheck {
+  let handle = appCheckBySandbox.get(sandbox as object);
+  if (handle === undefined) {
+    const app = createAppForSandbox(sandbox, {
+      projectId: 'demo-completeness',
+      appId: '1:123456:web:completeness',
+    });
+    const provider = new CustomProvider({
+      getToken: async () => ({
+        token: 'custom-completeness-token',
+        expireTimeMillis: Date.now() + 3_600_000,
+      }),
+    });
+    handle = initializeAppCheck(app, { provider });
+    appCheckBySandbox.set(sandbox as object, handle);
+  }
+  return handle;
+}
 
 const STORAGE_RULES = `rules_version = '2';
 service firebase.storage {
@@ -152,6 +180,20 @@ const CASES: Record<Exclude<MutationEventService, 'functions'>, ServiceCase> = {
     },
     async read(sandbox) {
       getCrashlyticsBroker(sandbox).listApps();
+    },
+  },
+  app_check: {
+    operation: 'token_minted',
+    capturesState: false,
+    setup(sandbox) {
+      appCheckFor(sandbox);
+    },
+    async change(sandbox) {
+      await getAppCheckToken(appCheckFor(sandbox), true);
+    },
+    async read(sandbox) {
+      await getAppCheckToken(appCheckFor(sandbox), false);
+      listAppCheckTokenRecords(sandbox);
     },
   },
 };

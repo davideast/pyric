@@ -146,6 +146,22 @@ export function toActivityRow(event: SandboxEvent): ActivityRow | null {
             : { tab: 'crashlytics' },
         };
       }
+      if (event.service === 'app_check') {
+        const detail = event.detail ?? {};
+        const denied = event.op === 'token_rejected' || event.op === 'token_replay_rejected';
+        const suffix = event.path ? ` ${event.path}` : '';
+        const reason = typeof detail.reason === 'string' ? ` (${detail.reason})` : '';
+        const summary =
+          event.op === 'consumed_tokens_cleared' && typeof detail.clearedCount === 'number'
+            ? `App Check cleared ${detail.clearedCount} consumed token(s)`
+            : `App Check ${event.op.replaceAll('_', ' ')}${suffix}${reason}`;
+        return {
+          ...base,
+          denied,
+          summary,
+          target: { tab: 'traffic' },
+        };
+      }
       const path = event.path ? ` ${event.path}` : '';
       const target: CommandTarget | null =
         event.service === 'auth' && event.path && event.path !== '*'

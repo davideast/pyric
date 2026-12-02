@@ -479,6 +479,7 @@ describe('the surface an in-process session serves', () => {
         'messaging',
         'functions',
         'crashlytics',
+        'app_check',
         'rules',
         'sandbox',
         'assurance',

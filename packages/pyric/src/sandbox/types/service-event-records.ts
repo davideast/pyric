@@ -12,6 +12,7 @@
  * the edge costs the central runtime no capability code.
  */
 import { AI_EVENT_RECORD } from '../../ai/events.js';
+import { APP_CHECK_EVENT_RECORD } from '../../app-check/events.js';
 import { AUTH_EVENT_RECORD } from '../../auth/events.js';
 import { CRASHLYTICS_EVENT_RECORD } from '../../crashlytics/events.js';
 import { RTDB_EVENT_RECORD } from '../../database/events.js';
@@ -29,6 +30,7 @@ export const SERVICE_EVENT_RECORDS = {
   ai: AI_EVENT_RECORD,
   functions: FUNCTIONS_EVENT_RECORD,
   crashlytics: CRASHLYTICS_EVENT_RECORD,
+  app_check: APP_CHECK_EVENT_RECORD,
 } as const satisfies Record<string, ServiceEventRecord>;
 
 /** Every service that emits the cross-service mutation envelope. */
