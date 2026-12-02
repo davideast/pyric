@@ -446,6 +446,7 @@ run_subpath_check() {
   cat > "$WORK/consumer/__subpath-check.mjs" <<'CHECKJS'
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 const subpaths = readFileSync('__subpaths.txt', 'utf8').split('\n').filter(Boolean);
 // These entry points intentionally export zero runtime symbols. The Flow
 // contract's declarations are compiled from the installed package below.
@@ -458,9 +459,10 @@ const EMPTY_EXPORTS = new Map([
 // They start the browser runtime on import, which keeps a Node process alive,
 // so the gate resolves each one to a shipped file without running it.
 const BROWSER_ENTRY_PREFIX = '@pyric/cli/next/internal/';
+const CLASSIC_IIFE_SUFFIX = '.iife.min.js';
 let failed = false;
 for (const subpath of subpaths) {
-  if (subpath.startsWith(BROWSER_ENTRY_PREFIX)) {
+  if (subpath.startsWith(BROWSER_ENTRY_PREFIX) || subpath.endsWith(CLASSIC_IIFE_SUFFIX)) {
     let file = null;
     try {
       file = fileURLToPath(import.meta.resolve(subpath));
@@ -469,12 +471,22 @@ for (const subpath of subpaths) {
       failed = true;
       continue;
     }
-    if (existsSync(file)) {
-      console.log('  ✓ ' + subpath + ' (browser entry, resolved)');
-    } else {
+    if (!existsSync(file)) {
       console.error('  ✗ ' + subpath + ' — resolves to a missing file: ' + file);
       failed = true;
+      continue;
     }
+    if (subpath.endsWith(CLASSIC_IIFE_SUFFIX)) {
+      try {
+        new vm.Script(readFileSync(file, 'utf8'), { filename: subpath });
+        console.log('  ✓ ' + subpath + ' (classic IIFE bundle, parsed)');
+      } catch (err) {
+        console.error('  ✗ ' + subpath + ' — classic script parse failed: ' + (err && err.message ? err.message : String(err)));
+        failed = true;
+      }
+      continue;
+    }
+    console.log('  ✓ ' + subpath + ' (browser entry, resolved)');
     continue;
   }
   try {

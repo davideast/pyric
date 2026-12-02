@@ -7,7 +7,7 @@ import {
   RulesValue,
   Timestamp as RulesTimestamp,
   Vector as RulesVector,
-} from '@pyric/rules/internal';
+} from '@pyric/rules/internal/wrappers';
 import { rehydrateDocValue } from '../../firestore/internal/value-codec.js';
 import {
   hasCollidingFirestoreMarkerShape,

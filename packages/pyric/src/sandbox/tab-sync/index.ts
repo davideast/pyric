@@ -193,13 +193,21 @@ export function attachTabSync(sandbox: LocalSandbox, options: TabSyncOptions = {
     channel = options.channel;
     // Caller owns this channel; we don't close it on disable.
     channelOwnedByUs = false;
-  } else if (typeof BroadcastChannel !== 'undefined') {
-    channel = new BroadcastChannel('pyric:tabsync');
-    channelOwnedByUs = true;
   } else {
-    // No BroadcastChannel available (e.g. SSR / old Node). Return a
-    // no-op disable function so the call site doesn't need to guard.
-    return () => { /* no-op: BroadcastChannel unavailable */ };
+    let created: BroadcastChannelLike | undefined;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        created = new BroadcastChannel('pyric:tabsync');
+      }
+    } catch {
+      created = undefined;
+    }
+    if (created === undefined) {
+      // No BroadcastChannel available (e.g. SSR, old Node, or opaque-origin iframe).
+      return () => { /* no-op: BroadcastChannel unavailable */ };
+    }
+    channel = created;
+    channelOwnedByUs = true;
   }
 
   const originId = options.originId ?? generateOriginId();

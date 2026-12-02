@@ -6,7 +6,8 @@
 
 import { makeAuthError } from './auth-errors.js';
 import { requireSandboxTarget } from './action-codes.js';
-import { getClock, mintCustomToken, readCustomToken, type SandboxCustomToken } from 'pyric/sandbox/internal';
+import { getClock } from '../sandbox/clock.js';
+import { mintCustomToken, readCustomToken, type SandboxCustomToken } from '../sandbox/internal/custom-token.js';
 import type { CreateUserRequest } from './sandbox-backend-types.js';
 import { SandboxBackend } from './sandbox-backend.js';
 import { hasBeforeCreateHook, hasBeforeSignInHook } from './sandbox/blocking-hooks.js';

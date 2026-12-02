@@ -24,7 +24,7 @@ export {
   validateOrderByChildPath,
   validateQuerySpec,
 } from './query-validation.js';
-export { jsonEqual } from '@pyric/rules/internal/rtdb';
+export { jsonEqual } from '@pyric/rules/internal/rtdb-runtime';
 export {
   evaluateQueryRead,
   executeQuery,

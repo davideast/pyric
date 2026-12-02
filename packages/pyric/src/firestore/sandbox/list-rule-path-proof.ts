@@ -3,4 +3,4 @@ export {
   buildListRuleFunctionScope,
   type ListRuleFunctionScope,
   type ListRulePathAnalysis,
-} from '@pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';

@@ -2,12 +2,18 @@ import type { SnapshotReadObserver } from '../grammar/data-snapshot.js';
 import { DataSnapshot, RtdbRuleRuntimeError, evaluateRtdbRule } from '../grammar/simulator.js';
 import type { EvalContext, SimulatedAuth } from '../grammar/simulator.js';
 import type { RtdbNode, RtdbRuleExpression } from '../types.js';
-import { SimulationInputSchema, simulationQueryProblem, type SimulationInput } from './spec.js';
+import {
+  simulationQueryProblem,
+  validateSimulationInput,
+  type RtdbRuleEvaluation,
+  type SimulateResult,
+  type SimulateRtdbOptions,
+  type SimulationInput,
+} from './spec-runtime.js';
 import { RTDB_INFO_READ_EXEMPTION_REASON, isRtdbInfoReadExempt } from '../data/writable-path.js';
 import { normalizeAuthState } from '../../auth/auth-state.js';
 import { withIdTokenClaims } from '../../auth/token-claims.js';
 import { projectPostWriteTree } from './post-write-tree.js';
-import type { RtdbRuleEvaluation, SimulateResult, SimulateRtdbOptions } from './spec.js';
 import {
   childFor,
   findFailingValidate,
@@ -212,11 +218,11 @@ function buildSimulatedQueryContext(operation: string, readQuery: SimulationInpu
 
 export class SimulateHandler {
   execute(compiled: RtdbNode, rawInput: unknown, options?: SimulateRtdbOptions): SimulateResult {
-    const parsed = SimulationInputSchema.safeParse(rawInput);
+    const parsed = validateSimulationInput(rawInput);
     if (!parsed.success) {
       return {
         success: false,
-        error: { code: 'INVALID_INPUT', message: parsed.error.message, recoverable: true },
+        error: { code: 'INVALID_INPUT', message: parsed.message, recoverable: true },
       };
     }
     const queryProblem = parsed.data.query === undefined ? null : simulationQueryProblem(parsed.data.query);

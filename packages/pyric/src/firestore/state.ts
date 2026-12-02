@@ -26,7 +26,7 @@ import {
   LatLng as RulesLatLng,
   Vector as RulesVector,
   Reference as RulesReference,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import type { FirestoreDataConverter } from './types.js';
 import type { ReferenceDecoder } from './internal/value-codec.js';
 import { Bytes, GeoPoint, vector } from './field-values.js';

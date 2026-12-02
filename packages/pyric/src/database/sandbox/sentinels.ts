@@ -16,10 +16,10 @@
  * `import { serverTimestamp } from 'pyric/database'` produces the same
  * literal on either backend.
  */
-import type { IncrementSentinel, ServerTimestampSentinel } from '@pyric/rules/internal/rtdb';
+import type { IncrementSentinel, ServerTimestampSentinel } from '@pyric/rules/internal/rtdb-runtime';
 
-export { isServerTimestampSentinel, isIncrementSentinel, resolveSentinels } from '@pyric/rules/internal/rtdb';
-export type { ServerTimestampSentinel, IncrementSentinel } from '@pyric/rules/internal/rtdb';
+export { isServerTimestampSentinel, isIncrementSentinel, resolveSentinels } from '@pyric/rules/internal/rtdb-runtime';
+export type { ServerTimestampSentinel, IncrementSentinel } from '@pyric/rules/internal/rtdb-runtime';
 
 const SERVER_TIMESTAMP_MARKER = '{".sv":"timestamp"}';
 

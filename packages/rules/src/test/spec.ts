@@ -1,7 +1,4 @@
 import { z } from 'zod';
-import type { ExprTraceEntry } from '../simulator/evaluator.js';
-import type { ListQueryProofReport } from '../simulator/list-query-proof.js';
-import { documentRelativePath } from '../simulator/request-path.js';
 import { resolveServerTimestamps, reviveFirestoreNumbers } from '../simulator/firestore-values.js';
 import { projectAfterState } from '../simulator/project-after-state.js';
 import { RulesValue } from '../simulator/wrappers/base.js';
@@ -29,8 +26,43 @@ import { encodeWireDocument } from './wire-values.js';
  * types) are deliberately distinct — `set` lowers to create/update at
  * rules-evaluation time.
  */
-export const FIRESTORE_METHODS = ['get', 'list', 'create', 'update', 'delete'] as const;
-export type FirestoreMethod = (typeof FIRESTORE_METHODS)[number];
+export {
+  FIRESTORE_METHODS,
+  normalizeDocPath,
+  projectEvaluatedRule,
+  renderLegacyDebugMessages,
+} from './spec-runtime.js';
+export type {
+  EvaluatedRuleInfo,
+  ExpressionReportLevel,
+  FirestoreMethod,
+  FunctionMock,
+  ListQuery,
+  ListQueryOrderDirection,
+  ListQueryWhereConstraint,
+  PathResolutionEntry,
+  PathResolutionTrace,
+  RuleEvaluation,
+  RulesResourceLimit,
+  RulesTestApiResultDetails,
+  RulesTestIssue,
+  SerializedListQueryWrapper,
+  TestCase,
+  TestFirestoreRulesResult,
+  TestIdentity,
+  TestResult,
+  WriteMode,
+} from './spec-runtime.js';
+import {
+  FIRESTORE_METHODS,
+  normalizeDocPath,
+  type ExpressionReportLevel,
+  type FunctionMock,
+  type ListQuery,
+  type SerializedListQueryWrapper,
+  type TestCase,
+  type TestIdentity,
+} from './spec-runtime.js';
 
 /**
  * THE test-identity shape — a signed-in principal for a rules check.
@@ -43,7 +75,6 @@ export const TestIdentitySchema = z.object({
   tenant: z.string().optional(),
   token: z.record(z.string(), z.unknown()).optional(),
 });
-export type TestIdentity = z.infer<typeof TestIdentitySchema>;
 
 // ---- Simplified agent-friendly types ----
 
@@ -52,8 +83,6 @@ export const FunctionMockSchema = z.object({
   path: z.string().describe('Document path, e.g. "users/alice"'),
   result: z.union([z.record(z.string(), z.unknown()), z.boolean()]).describe('Document data for get, boolean for exists'),
 });
-
-export type FunctionMock = z.infer<typeof FunctionMockSchema>;
 
 /**
  * Item 0.D / Item 7 — typed write-mode discriminator.
@@ -82,17 +111,6 @@ export const WriteModeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('delete') }),
 ]);
 
-export type WriteMode = z.infer<typeof WriteModeSchema>;
-
-export type SerializedListQueryWrapper =
-  | { readonly __type: 'reference'; readonly path: string; readonly databaseId?: string }
-  | { readonly __type: 'path'; readonly segments: readonly string[] }
-  | { readonly __type: 'timestamp'; readonly seconds: number; readonly nanos: number }
-  | { readonly __type: 'bytes'; readonly base64: string }
-  | { readonly __type: 'latlng'; readonly lat: number; readonly lng: number }
-  | { readonly __type: 'duration'; readonly seconds: number; readonly nanos: number }
-  | { readonly __type: 'float'; readonly value: number };
-
 const ListQueryWrapperSchema = z.custom<SerializedListQueryWrapper>((val) => {
   if (val instanceof RulesValue) return true;
   if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
@@ -118,8 +136,6 @@ export const ListQueryWhereConstraintSchema = z.object({
   value: z.union([ListQueryScalarSchema, z.array(ListQueryScalarSchema)]),
 });
 
-export type ListQueryWhereConstraint = z.infer<typeof ListQueryWhereConstraintSchema>;
-
 /**
  * Shape of `request.query` (and `where` constraints for static list-query
  * provability, #371) — only populated for `list` operations. Production exposes:
@@ -138,7 +154,6 @@ export type ListQueryWhereConstraint = z.infer<typeof ListQueryWhereConstraintSc
  * on a `list` query.
  */
 export const ListQueryOrderDirectionSchema = z.enum(['ASC', 'DESC']);
-export type ListQueryOrderDirection = z.infer<typeof ListQueryOrderDirectionSchema>;
 
 export const ListQuerySchema = z.object({
   where: z.array(ListQueryWhereConstraintSchema).optional(),
@@ -146,23 +161,6 @@ export const ListQuerySchema = z.object({
   offset: z.number().optional(),
   orderBy: z.union([z.record(z.string(), ListQueryOrderDirectionSchema), z.string()]).optional(),
 });
-
-export type ListQuery = z.infer<typeof ListQuerySchema>;
-
-export type ExpressionReportLevel = 'NONE' | 'VISITED' | 'FULL';
-
-export interface RulesTestIssue {
-  sourcePosition?: unknown;
-  description: string;
-  severity: string;
-}
-
-export interface RulesTestApiResultDetails {
-  errorPosition?: unknown;
-  functionCalls?: unknown[];
-  visitedExpressions?: unknown[];
-  expressionReports?: unknown[];
-}
 
 export const TestCaseSchema = z.strictObject({
   description: z.string().describe('Human-readable description of what this test verifies'),
@@ -204,374 +202,6 @@ export const TestCaseSchema = z.strictObject({
   // different question than its author wrote (FS2-CON-2).
 });
 
-export type TestCase = z.infer<typeof TestCaseSchema>;
-
-// ---- Result types ----
-
-/**
- * Per-rule evaluation entry produced by the local simulator. Each entry
- * corresponds to one `allow` declaration the simulator evaluated, in
- * source order.
- *
- * Populated only by the internal simulator (which has the parsed
- * AST in hand); the production Test API client (`TestFirestoreRulesHandler`)
- * returns an empty `trace` and surfaces the wire text on `TestResult.notes`.
- */
-export interface RuleEvaluation {
-  /** Position of the `allow` declaration within its match block, 0-indexed
-   *  in source order. */
-  ruleIndex: number;
-  /** Operations declared on the allow rule (`read`, `write`, `get`, ...). */
-  operations: Array<'read' | 'write' | 'get' | 'list' | 'create' | 'update' | 'delete'>;
-  /**
-   * Outcome for this single rule. The TestResult's overall `decision` is
-   * derived from the trace under OR semantics (any `'ALLOW'` ⇒ ALLOW,
-   * else any `'UNSUPPORTED'` ⇒ UNSUPPORTED, else DENY).
-   */
-  verdict: 'ALLOW' | 'DENY' | 'UNSUPPORTED' | 'ERROR';
-  /** Pretty-printed condition expression. Use this verbatim in agent-facing
-   *  summaries — derived from the AST via `printExpression`, so it survives
-   *  comment removal and whitespace re-flow in the source. */
-  conditionText?: string;
-  /** 1-indexed source line of the `allow` keyword. Populated when the
-   *  rule's `loc` was set by the parser. */
-  line?: number;
-  col?: number;
-  column?: number;
-  file?: string;
-  citation?: string;
-  /**
-   * Source-rendered path of the `match` block this rule belongs to, e.g.
-   * `'/docs/{docId}'` or `'/{document=**}'`. Populated when the request
-   * path matches MORE THAN ONE overlapping `match` block: allows OR-combine
-   * across every matching block (production semantics — there is no
-   * first-match-wins), so a DENY trace can carry entries from several
-   * blocks. This field keeps them unambiguous — which block did this rule
-   * live in. Absent for the common single-block case.
-   */
-  matchPath?: string;
-  /** Human-readable diagnostic — populated for `UNSUPPORTED` (which sim
-   *  surface is missing) and `ERROR` (which runtime error caused the
-   *  rule to abort). */
-  message?: string;
-  /**
-   * Expressions the request had evaluated when this rule's evaluation
-   * ended, counting every earlier rule and match block (see
-   * {@link TestResult.evaluatedExpressions} for the unit). Populated by the
-   * local simulator; absent on production Test API results.
-   */
-  evaluatedExpressions?: number;
-  /**
-   * Per-sub-expression evaluation trace for this rule's condition.
-   * Flat, in evaluation order; reconstruct the tree via the `parent`
-   * index on each entry. Populated by the local simulator when the
-   * caller enables tracing — currently always on for
-   * the simulator so agents can see *why*
-   * a rule's condition resolved as it did (which disjunct was true,
-   * which `let` binding the value flowed through, which method call
-   * threw). Absent on entries that came from the production Test API
-   * client (no AST visibility).
-   */
-  expressionTrace?: ExprTraceEntry[];
-}
-
-/**
- * One `match` block the simulator considered while resolving the
- * request path. Together, `PathResolutionTrace.attempts` forms a
- * complete picture of "what did the resolver try, and where did
- * each attempt fall apart?" — useful for the agent when a request
- * lands in the default-deny path because no block matched.
- *
- * Recorded only by the local simulator; the production Test API
- * client doesn't expose path-resolution internals.
- */
-export interface PathResolutionEntry {
-  /** Source line of the `match` keyword. Absent when the parser
-   *  didn't populate `loc` (programmatically-constructed blocks). */
-  line?: number;
-  /** Raw match path as written in the source, e.g.
-   *  `'/users/{uid}/messages/{mId}'`. */
-  blockPath: string;
-  /** How many of the block's path segments matched against the
-   *  request path before the resolver gave up or completed. */
-  matchedSegments: number;
-  /** Total segments in the block's path pattern. */
-  totalSegments: number;
-  /** Wildcard / recursive bindings the block produced (even when
-   *  the overall match failed — the partial bindings are still
-   *  diagnostic). */
-  bindings: Record<string, string>;
-  /** True for a block that fully resolved (no remaining request
-   *  segments AND every nested match either completed or wasn't
-   *  needed). MULTIPLE entries may be `matched: true` in one trace:
-   *  a request path can match several overlapping `match` blocks
-   *  (e.g. `/docs/{doc}` and a sibling `/{document=**}`), and every
-   *  matching block's allows OR-combine. Container blocks whose
-   *  children completed the resolution are also flagged matched. */
-  matched: boolean;
-  /** Why the resolver moved on. Absent when `matched: true`.
-   *   - `'literal-mismatch'` — a literal segment in the block
-   *     didn't match the corresponding request segment.
-   *   - `'request-shorter'` — block path had more segments than
-   *     the request supplied (e.g. block is `/a/{b}/c`, request is `/a/x`).
-   *   - `'no-matching-child'` — block matched its own segments but
-   *     remaining request segments weren't covered by any child block. */
-  reason?: 'literal-mismatch' | 'request-shorter' | 'no-matching-child';
-}
-
-export interface PathResolutionTrace {
-  /** The request path that was resolved, verbatim from `TestCase.path`. */
-  requestPath: string;
-  /** One entry per match block the resolver considered, in the
-   *  order it tried them. `attempts[i].matched: true` marks a
-   *  block that fully resolved; one or more per trace, since
-   *  overlapping blocks all match and OR-combine. */
-  attempts: PathResolutionEntry[];
-}
-
-export interface TestResult {
-  description: string;
-  expectation: 'ALLOW' | 'DENY';
-  /**
-   * Expectation-relative state. `'UNSUPPORTED'` is emitted only by the
-   * local simulator when it hits a
-   * feature it doesn't yet implement — see REBUILD_PLAN.md Item 0.A. The
-   * production Test API (`TestFirestoreRulesHandler`) only ever returns
-   * `'PASSED'` | `'FAILED'`.
-   */
-  state: 'PASSED' | 'FAILED' | 'UNSUPPORTED';
-  /** Absolute decision (ignores expectation). Always set. */
-  decision: 'ALLOW' | 'DENY' | 'UNSUPPORTED';
-  /** Per-rule evaluation entries in source order. Empty when no allow rule
-   *  was evaluated (e.g. no matching path, or method not declared by any
-   *  allow rule); see `notes` for the reason in that case. Also empty when
-   *  the result came from the production Test API client. */
-  trace: RuleEvaluation[];
-  /** Top-level diagnostic strings. From the local simulator, holds
-   *  no-match / no-rule-found descriptions (e.g. `"No match block found
-   *  for path 'X'"`). From the production Test API client, this is the
-   *  raw `debugMessages` from the wire response. */
-  notes: string[];
-  /** Per-test-case path-resolution trace — which `match` blocks the
-   *  resolver considered and where each one failed (or succeeded).
-   *  Populated by the local simulator; absent on results from the
-   *  production Test API client. Empty `attempts` is possible when
-   *  the ruleset has no match blocks at all (degenerate, but valid). */
-  pathResolution?: PathResolutionTrace;
-  /** Diagnostics returned by Firebase's hosted Rules Test API. Local
-   *  simulation leaves this absent because its structured diagnostics live
-   *  in `trace` and `pathResolution`. */
-  api?: RulesTestApiResultDetails;
-  /**
-   * Expressions the local simulator evaluated for this request, counted in
-   * the unit of production's per-request limit of 1000: every evaluated
-   * node costs 1, literals included; `&&` and `||` cost 1 more when they
-   * evaluate their right operand; a ternary costs 1 more, and 2 more again
-   * when it takes the false branch; a path literal
-   * costs 1 more per literal segment; a `let` binding costs 1 plus its
-   * value on every call. The count spans every allow rule and match block
-   * the request evaluated, including rules that denied before one granted.
-   * `limit - evaluatedExpressions` is the request's margin. Absent on
-   * results from the production Test API client, which does not report it.
-   */
-  evaluatedExpressions?: number;
-  /**
-   * The per-request rules limit that stopped this request, when one did.
-   * The request is DENY and no later allow rule or match block ran.
-   * Absent when no limit was reached, and on production Test API results.
-   * Also absent when the expression limit was reached after an earlier
-   * allow rule for the request raised an error: production reports that
-   * earlier error instead, and the trace shows the limit on the rule that
-   * reached it.
-   */
-  resourceLimit?: RulesResourceLimit;
-  /**
-   * Static list-query proof verdict for `list` operations (#371). Reported as a
-   * separate verdict alongside per-document `decision` / `state` — never merged
-   * into one pass/fail.
-   */
-  queryProof?: ListQueryProofReport;
-}
-
-/**
- * A per-request rules limit the local simulator enforces.
- *
- *  - `expressions`: 1000 evaluated expressions (see
- *    {@link TestResult.evaluatedExpressions}). `message` is production's
- *    own: "Unable to evaluate the expression as the maximum of 1000
- *    expressions to evaluate has been reached."
- *  - `document-lookups`: 10 distinct get(), exists(), getAfter() and
- *    existsAfter() document accesses.
- *
- * `line` and `column` place an `expressions` limit where production reports
- * it: the 1-based line and column, in the evaluated source, of the
- * expression the request was evaluating when the budget ran out.
- */
-export interface RulesResourceLimit {
-  kind: 'expressions' | 'document-lookups';
-  limit: number;
-  message: string;
-  line?: number;
-  column?: number;
-}
-
-export type TestFirestoreRulesResult =
-  | { success: true; data: { passed: number; failed: number; unsupported: number; results: TestResult[]; issues?: RulesTestIssue[] } }
-  | { success: false; error: { code: string; message: string; recoverable: boolean } };
-
-/**
- * Render a `TestResult` as a flat `debugMessages: string[]` trail.
- *
- * Format mirrors what the simulator emitted before the structured trace
- * landed: per-rule lines `Rule #<i> (<ops>) → <verdict>` plus top-level
- * `notes` plus a final `Simulated: <decision>` summary line.
- *
- * Use this for the (small) set of consumers that still expect a flat
- * string trail — currently the sandbox's `RequestEvent.debugMessages`
- * surface, which propagates into the playground's traffic log UI. New
- * consumers should read `result.trace` + `result.notes` directly.
- */
-/**
- * The DECIDING rule's source position + sub-expression trace, projected from a
- * {@link TestResult} — for BOTH verdicts: the `allow` rule that granted an
- * ALLOW, or the rule responsible for a DENY. Additive companion to
- * {@link renderLegacyDebugMessages}: that flattens the per-rule trace to
- * strings (dropping `line` and `expressionTrace`); this preserves the
- * structured detail a UI needs to point at the exact source line and step
- * through the evaluation ("show the work"). Position/trace fields are optional
- * so a partial trace projects honestly.
- */
-export interface EvaluatedRuleInfo {
-  /** The verdict the deciding rule produced for the op. */
-  verdict: 'allow' | 'deny';
-  /** 1-indexed source line of the deciding `allow` rule. */
-  line?: number;
-  col?: number;
-  column?: number;
-  file?: string;
-  citation?: string;
-  /** Pretty-printed condition text of the deciding rule. */
-  expression?: string;
-  /** Per-sub-expression evaluation trace of the deciding rule. */
-  expressionTrace?: ExprTraceEntry[];
-}
-
-/**
- * Project the DECIDING rule from a simulated {@link TestResult}.
- *
- * For an ALLOW, picks the `ALLOW` trace entry (evaluation short-circuits on the
- * first allowing rule, so it's unique). For a DENY, picks the rule the sandbox
- * would report as responsible: the first `DENY`/`ERROR` entry, falling back to
- * the last evaluated rule. A DENY a resource limit stopped is decided by the
- * rule that reached the limit, the last evaluated. Returns `undefined` when no rule was evaluated
- * (implicit deny — no matching `allow`) or the simulator abstained
- * (`UNSUPPORTED`). Never invents data: a missing line/trace stays absent.
- */
-export function projectEvaluatedRule(result: TestResult): EvaluatedRuleInfo | undefined {
-  const isUnsupported = result.decision === 'UNSUPPORTED';
-  if (isUnsupported) {
-    return undefined;
-  }
-  const isAllowed = result.decision === 'ALLOW';
-  let verdict: 'allow' | 'deny' = 'deny';
-  let deciding: RuleEvaluation | undefined = undefined;
-  if (isAllowed) {
-    verdict = 'allow';
-    deciding = result.trace.find((t) => t.verdict === 'ALLOW');
-  } else if (result.resourceLimit !== undefined && result.trace.length > 0) {
-    // A request stopped by a limit is decided by the rule that reached it,
-    // the last one evaluated, not by an earlier rule that denied.
-    verdict = 'deny';
-    deciding = result.trace[result.trace.length - 1];
-  } else {
-    verdict = 'deny';
-    deciding = result.trace.find((t) => {
-      const isDeny = t.verdict === 'DENY';
-      if (isDeny) {
-        return true;
-      }
-      const isError = t.verdict === 'ERROR';
-      return isError;
-    });
-    const isDecidingUndefined = deciding === undefined;
-    if (isDecidingUndefined) {
-      const traceLen = result.trace.length;
-      const hasEntries = traceLen > 0;
-      if (hasEntries) {
-        deciding = result.trace[traceLen - 1];
-      }
-    }
-  }
-  const isMissing = deciding === undefined;
-  if (isMissing) {
-    return undefined;
-  }
-  const info: EvaluatedRuleInfo = { verdict };
-  const hasLine = deciding!.line !== undefined;
-  if (hasLine) {
-    info.line = deciding!.line;
-  }
-  const hasCol = deciding!.col !== undefined;
-  if (hasCol) {
-    info.col = deciding!.col;
-    info.column = deciding!.col;
-  }
-  const hasColumn = deciding!.column !== undefined;
-  if (hasColumn) {
-    info.col = deciding!.column;
-    info.column = deciding!.column;
-  }
-  const hasFile = deciding!.file !== undefined;
-  if (hasFile) {
-    info.file = deciding!.file;
-  }
-  const hasCitation = deciding!.citation !== undefined;
-  if (hasCitation) {
-    info.citation = deciding!.citation;
-  }
-  const hasCondText = deciding!.conditionText !== undefined;
-  if (hasCondText) {
-    info.expression = deciding!.conditionText;
-  }
-  const hasExprTrace = deciding!.expressionTrace !== undefined;
-  if (hasExprTrace) {
-    info.expressionTrace = deciding!.expressionTrace;
-  }
-  const isLinePresent = info.line !== undefined;
-  const isExprPresent = info.expression !== undefined;
-  const isTracePresent = info.expressionTrace !== undefined;
-  if (isLinePresent) {
-    return info;
-  }
-  if (isExprPresent) {
-    return info;
-  }
-  if (isTracePresent) {
-    return info;
-  }
-  return undefined;
-}
-
-export function renderLegacyDebugMessages(result: TestResult): string[] {
-  const out: string[] = [];
-  for (const note of result.notes) out.push(note);
-  for (const entry of result.trace) {
-    const ops = entry.operations.join(',');
-    const head = `Rule #${entry.ruleIndex} (${ops})`;
-    if (entry.verdict === 'ALLOW') {
-      out.push(`${head} → ALLOW`);
-    } else if (entry.verdict === 'DENY') {
-      out.push(`${head} → deny`);
-    } else if (entry.verdict === 'UNSUPPORTED') {
-      out.push(`${head} → unsupported: ${entry.message ?? ''}`);
-    } else {
-      out.push(`${head} → error: ${entry.message ?? ''}`);
-    }
-  }
-  out.push(`Simulated: ${result.decision}`);
-  return out;
-}
-
 // ---- API wire types (not exported to agents) ----
 
 export interface ApiTestCase {
@@ -594,19 +224,6 @@ export interface ApiFunctionMock {
   function: 'get' | 'exists';
   args: Array<{ exactValue: string }>;
   result: { value: { data: Record<string, unknown> } } | { value: boolean } | undefined;
-}
-
-// ---- Path normalization ----
-
-const DB_PREFIX = '/databases/(default)/documents/';
-
-/**
- * The full resource name of a document path. A path already in the full
- * form, `/databases/(default)/documents/users/alice`, names the same document
- * as `users/alice`, so both give one prefix, never two (FS2-CON-1).
- */
-export function normalizeDocPath(path: string): string {
-  return `${DB_PREFIX}${documentRelativePath(path)}`;
 }
 
 // ---- Simplified → API format conversion ----

@@ -6,7 +6,7 @@
  * previous flush so a small write only clones, checksums, and persists its own
  * shard bucket record.
  */
-import { isPlainObject } from '../../firestore/plain-object.js';
+import { isPlainObject } from '../../sandbox/internal/plain-object.js';
 import type { DatabaseInstanceRegistry } from '../../sandbox/internal/instances.js';
 import { pathToBucketId } from '../../sandbox/persistence/chunk-format.js';
 import {

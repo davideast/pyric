@@ -41,11 +41,8 @@
  * throws `StorageError` exactly as before -- the error contract to
  * app code is unchanged.
  */
-import {
-  emitSandboxEvent,
-  getClock,
-  makeSandboxOperationEvent,
-} from 'pyric/sandbox/internal';
+import { getClock } from '../sandbox/clock.js';
+import { emitSandboxEvent, makeSandboxOperationEvent } from '../sandbox/internal/sandbox-impl.js';
 import type { EventProvenance, Sandbox } from 'pyric/sandbox';
 import { getAuthLens } from '../sandbox/internal/auth-lens.js';
 import {

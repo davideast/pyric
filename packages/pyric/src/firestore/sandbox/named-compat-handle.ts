@@ -7,7 +7,7 @@
  * `LocalEnvironment` while preserving provenance and error translation.
  */
 import { SandboxContextImpl, type Sandbox, type SandboxContext } from 'pyric/sandbox';
-import { bindOperationContext } from 'pyric/sandbox/internal';
+import { bindOperationContext } from '../../sandbox/sandbox-context.js';
 import {
   getAdminFirestore as getChainableAdminFirestore,
   getFirestore as getChainableFirestore,

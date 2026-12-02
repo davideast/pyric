@@ -9,7 +9,7 @@
 
 import { validateReferencePath, validateUpdatePaths, validateWritablePath } from '../rtdb/data/writable-path.js';
 import { jsonEqual } from '../rtdb/data/json-equal.js';
-import { simulationQueryProblem } from '../rtdb/simulation/spec.js';
+import { simulationQueryProblem } from '../rtdb/simulation/spec-runtime.js';
 import { thrownMessage } from '../rtdb/simulation/thrown-message.js';
 import type { RtdbCase } from './case-types.js';
 

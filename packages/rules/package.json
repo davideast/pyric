@@ -30,6 +30,26 @@
       "types": "./dist/internal/index.d.ts",
       "import": "./dist/internal/index.js"
     },
+    "./internal/auth": {
+      "types": "./dist/internal/auth.d.ts",
+      "import": "./dist/internal/auth.js"
+    },
+    "./internal/wrappers": {
+      "types": "./dist/internal/wrappers.d.ts",
+      "import": "./dist/internal/wrappers.js"
+    },
+    "./internal/firestore-runtime": {
+      "types": "./dist/internal/firestore-runtime.d.ts",
+      "import": "./dist/internal/firestore-runtime.js"
+    },
+    "./internal/firestore-linter": {
+      "types": "./dist/internal/firestore-linter.d.ts",
+      "import": "./dist/internal/firestore-linter.js"
+    },
+    "./internal/rtdb-runtime": {
+      "types": "./dist/internal/rtdb-runtime.d.ts",
+      "import": "./dist/internal/rtdb-runtime.js"
+    },
     "./internal/node": {
       "types": "./dist/internal/node.d.ts",
       "import": "./dist/internal/node.js"

@@ -40,7 +40,7 @@
  *   Mirrors `clones/.../model/transform_operation.ts`
  *   (`computeTransformOperationBaseValue`, `coercedFieldValuesArray`).
  */
-import { INT64_MAX, INT64_MIN, isHostIntNumber } from '@pyric/rules/internal';
+import { INT64_MAX, INT64_MIN, isHostIntNumber } from '@pyric/rules/internal/firestore-runtime';
 import {
   KEEP,
   DELETE_MARKER,

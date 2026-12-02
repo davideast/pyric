@@ -42,7 +42,7 @@ import {
   START_ALREADY_SET,
   type EndEndpointKind,
   type StartEndpointKind,
-} from '@pyric/rules/internal/rtdb';
+} from '@pyric/rules/internal/rtdb-runtime';
 import {
   canonicalChildPath,
   type Bound,

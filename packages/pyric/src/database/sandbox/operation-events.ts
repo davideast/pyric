@@ -1,6 +1,7 @@
 import type { AuthState, EventProvenance, RtdbDenialContext, Sandbox, SandboxOperationEvent } from 'pyric/sandbox';
 import type { ListenerOwner } from '../../sandbox/types/events.js';
-import { emitSandboxEvent, getClock, makeSandboxCommitEvent, makeSandboxListenerEvent, makeSandboxOperationEvent, makeServiceMutationEvent } from 'pyric/sandbox/internal';
+import { getClock } from '../../sandbox/clock.js';
+import { emitSandboxEvent, makeSandboxCommitEvent, makeSandboxListenerEvent, makeSandboxOperationEvent, makeServiceMutationEvent } from '../../sandbox/internal/sandbox-impl.js';
 import { joinPath, pathSegments } from './data-tree.js';
 import type { ChildListener, ValueListener } from './listener-types.js';
 import type { RuleCheck, RuleEvaluationDetails } from './rules-eval.js';

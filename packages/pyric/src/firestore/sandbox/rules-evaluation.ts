@@ -4,8 +4,8 @@
  * `SimulatorUnsupportedError` is re-exported there so the facade surface
  * is unchanged).
  */
-import type { TestResult } from 'pyric/rules/internal';
-import type { Timestamp } from 'pyric/rules/internal';
+import type { TestResult } from '@pyric/rules/internal/firestore-runtime';
+import type { Timestamp } from '@pyric/rules/internal/firestore-runtime';
 
 /**
  * Wallclock-aligned ISO string for `tc.requestTime`. Both `request.time`

@@ -13,7 +13,6 @@ import type { FirestoreRules, ImportDecl } from '../grammar/FirestoreAST.js';
 import { checkRulesSource } from '../grammar/source-compile-limits.js';
 import { readAuthoredSourceMap, type AuthoredSourceMap } from '../modules/resolver-core.js';
 import { requestTimeRefusal, safeErrorMessage, safeReadProp } from '../test/case-refusals.js';
-import { caseShapeRefusal } from '../test/case-shape.js';
 import type {
   PathResolutionEntry,
   PathResolutionTrace,
@@ -22,7 +21,7 @@ import type {
   TestCase,
   TestFirestoreRulesResult,
   TestResult,
-} from '../test/spec.js';
+} from '../test/spec-runtime.js';
 import { ExpressionLimitError } from './eval-error.js';
 import type { SimulationContext } from './evaluator.js';
 import { ExpressionBudget } from './expression-budget.js';
@@ -70,6 +69,8 @@ export interface SimulateOptions {
    * different request is UNSUPPORTED with the reason (`caseShapeRefusal`).
    */
   publicCases?: boolean;
+  /** Optional explicit case-shape validator used when `publicCases` is true. */
+  caseRefusal?: CaseShapeRefusalFn;
   /**
    * Active Firestore database id for root matching, `request.path`, and
    * cross-database lookup checks. When omitted, inferred from a full
@@ -99,9 +100,30 @@ function resolveTargetDatabase(tcPath: string, optionDatabase?: string): string 
   return explicitDb ?? pathDb ?? '(default)';
 }
 
+export type CaseShapeRefusalFn = (value: unknown) => string | undefined;
+
+const PUBLIC_CASE_REFUSAL_KEY = Symbol.for('pyric.rules.publicCaseRefusal');
+
+/** Register the Zod-backed `caseShapeRefusal` validator used when `publicCases: true`. */
+export function registerPublicCaseRefusal(fn: CaseShapeRefusalFn): void {
+  (globalThis as Record<symbol, unknown>)[PUBLIC_CASE_REFUSAL_KEY] = fn;
+}
+
+function activePublicCaseRefusal(): CaseShapeRefusalFn | undefined {
+  const candidate = (globalThis as Record<symbol, unknown>)[PUBLIC_CASE_REFUSAL_KEY];
+  return typeof candidate === 'function' ? (candidate as CaseShapeRefusalFn) : undefined;
+}
+
 /** Why the simulator cannot run `tc` as it stands, or `undefined`. */
-function intakeRefusal(tc: TestCase, publicCases: boolean): string | undefined {
-  if (publicCases) return caseShapeRefusal(tc);
+function intakeRefusal(
+  tc: TestCase,
+  publicCases: boolean,
+  explicitRefusal?: CaseShapeRefusalFn,
+): string | undefined {
+  if (publicCases) {
+    const check = explicitRefusal ?? activePublicCaseRefusal();
+    if (check !== undefined) return check(tc);
+  }
   return requestTimeRefusal(tc.requestTime);
 }
 
@@ -201,7 +223,7 @@ export class SimulateFirestoreRulesHandler {
     const revive: CaseReviver = publicCases ? reviveCaseLiterals : reviveFirestoreNumbers;
     for (const tc of testCases) {
       try {
-        const refusal = intakeRefusal(tc, publicCases);
+        const refusal = intakeRefusal(tc, publicCases, opts?.caseRefusal);
         if (refusal !== undefined) {
           unsupported++;
           results.push(refusedResult(tc, refusal));

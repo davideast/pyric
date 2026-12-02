@@ -1,4 +1,19 @@
-import { SnapshotMetadata } from './types.js';
+export interface SnapshotMetadata {
+  readonly fromCache: boolean;
+  readonly hasPendingWrites: boolean;
+  isEqual?(other: SnapshotMetadata): boolean;
+}
+
+export class SnapshotMetadata {
+  static [Symbol.hasInstance](instance: unknown): boolean {
+    return Boolean(
+      instance
+      && typeof instance === 'object'
+      && 'fromCache' in instance
+      && 'hasPendingWrites' in instance,
+    );
+  }
+}
 
 export type SnapshotMetadataInstance = SnapshotMetadata & {
   isEqual(other: SnapshotMetadata): boolean;

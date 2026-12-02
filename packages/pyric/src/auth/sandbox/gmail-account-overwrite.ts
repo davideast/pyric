@@ -10,7 +10,7 @@
  * `emailVerified: true`). Verified accounts keep their password and linked
  * providers.
  */
-import { providerVerifiesEmail } from 'pyric/sandbox/internal';
+import { providerVerifiesEmail } from '../../sandbox/internal/provider-email-verification.js';
 import type { StoredUser } from '../sandbox-backend-types.js';
 import { revokeTokensAt, type AuthProjectStore } from './project-store.js';
 

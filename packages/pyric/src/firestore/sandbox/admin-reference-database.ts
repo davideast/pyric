@@ -1,4 +1,4 @@
-import { Reference } from '@pyric/rules/internal';
+import { Reference } from '@pyric/rules/internal/firestore-runtime';
 
 interface DuckReferenceOwner {
   readonly databaseId?: unknown;

@@ -5,7 +5,7 @@ import type {
   FunctionDef,
   ListBlockStep,
   MatchBlock,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import {
   attachOrBudgetStep,
   indexRulesetScopes,
@@ -15,7 +15,7 @@ import {
   rootGovernsEveryDocument,
   setListBlockSteps,
   topLevelMatches,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import {
   analyzeListRulePathInvariance,
   buildListRuleFunctionScope,

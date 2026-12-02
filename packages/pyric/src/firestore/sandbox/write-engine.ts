@@ -10,7 +10,7 @@ import {
   renderLegacyDebugMessages,
   SimulateFirestoreRulesHandler,
   Timestamp,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import { RulesState } from './rules-state.js';
 import {
   SimulatorUnsupportedError,

@@ -1,4 +1,4 @@
-import { stringifyClaimJson } from '@pyric/rules/internal';
+import { stringifyClaimJson } from '@pyric/rules/internal/auth';
 
 export interface EventHistoryLimits {
   maxEvents: number;

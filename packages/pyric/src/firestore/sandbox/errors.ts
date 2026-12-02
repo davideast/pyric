@@ -23,7 +23,7 @@
  * `unauthenticated`) are reserved so adding their wiring later is a
  * pure callsite change, no error-set churn.
  */
-import type { QueryWhereConstraint } from 'pyric/rules/internal';
+import type { QueryWhereConstraint } from '@pyric/rules/internal/firestore-runtime';
 import type { QueryProofDiagnostic, QueryRepro } from '../../sandbox/types/query-proof.js';
 
 export const FIRESTORE_ERROR_CODES = [

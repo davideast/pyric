@@ -20,7 +20,7 @@
  * while the message wording stays sandbox-flavored. The
  * `storage/<code>` prefix is what consumer code branches on.
  */
-import { asSentence } from 'pyric/sandbox/internal';
+import { asSentence } from '../sandbox/internal/sentence.js';
 
 /** Unprefixed Firebase Storage error codes. */
 export const StorageErrorCode = {

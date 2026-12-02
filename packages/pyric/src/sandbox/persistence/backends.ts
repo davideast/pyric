@@ -239,7 +239,13 @@ function runBatch(
  * absence and fall back to memory.
  */
 export function createIndexedDBBackend(): PersistenceBackend {
-  if (typeof indexedDB === 'undefined') {
+  let hasIndexedDb = false;
+  try {
+    hasIndexedDb = typeof indexedDB !== 'undefined';
+  } catch {
+    hasIndexedDb = false;
+  }
+  if (!hasIndexedDb) {
     throw new Error(
       'IndexedDB is not available in this environment. ' +
         'Use { backend: "memory" } or supply an injectedBackend.',

@@ -1,6 +1,4 @@
-import type { Sandbox } from 'pyric/sandbox';
-import { SandboxClock } from 'pyric/sandbox';
-import { getClock } from 'pyric/sandbox/internal';
+import { SandboxClock, getClock, type Sandbox } from 'pyric/sandbox';
 import { sdkActivity } from '../../sandbox/internal/sdk-activity.js';
 import { DataTree, joinPath, pathSegments, type JsonValue } from './data-tree.js';
 import { withPriorities, type InlinePriority } from './normalize.js';

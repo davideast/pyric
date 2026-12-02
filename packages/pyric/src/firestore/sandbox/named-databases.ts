@@ -4,11 +4,10 @@
  */
 import type { Sandbox } from 'pyric/sandbox';
 import { SandboxError } from 'pyric/sandbox';
-import {
-  emitSandboxEvent,
-  getClock,
-  getInternalEnv,
-} from '../../sandbox/internal/index.js';
+import { getClock } from '../../sandbox/clock.js';
+import { emitSandboxEvent, getInternalEnv } from '../../sandbox/internal/sandbox-impl.js';
+import { ensureFirestoreBackendRegistered } from './register-backend.js';
+ensureFirestoreBackendRegistered();
 import {
   sanitizeAdminListedDocuments,
   sanitizeAdminReadDocument,

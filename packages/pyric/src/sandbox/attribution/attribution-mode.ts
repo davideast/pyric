@@ -36,16 +36,17 @@ const PRODUCTION_ENVIRONMENT = 'production';
  */
 export type ListenerAttributionMode = 'auto' | 'on' | 'off';
 
-let mode: ListenerAttributionMode = 'auto';
+const MODE_SLOT = Symbol.for('pyric.sandbox.listenerAttributionMode');
 
 /** Override the environment decision. Pass `'auto'` to hand it back. */
 export function configureListenerAttribution(next: ListenerAttributionMode): void {
-  mode = next;
+  (globalThis as Record<symbol, unknown>)[MODE_SLOT] = next;
 }
 
 /** The override currently in force. `'auto'` means the environment decides. */
 export function listenerAttributionMode(): ListenerAttributionMode {
-  return mode;
+  const stored = (globalThis as Record<symbol, unknown>)[MODE_SLOT];
+  return stored === 'on' || stored === 'off' ? stored : 'auto';
 }
 
 /**
@@ -64,6 +65,7 @@ function isProduction(): boolean {
 
 /** Whether listener attribution should run right now. */
 export function listenerAttributionEnabled(): boolean {
+  const mode = listenerAttributionMode();
   if (mode === 'on') return true;
   if (mode === 'off') return false;
   return !isProduction();

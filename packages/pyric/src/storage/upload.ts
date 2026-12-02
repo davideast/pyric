@@ -23,7 +23,8 @@
  *     payload's intrinsic type (`Blob.type`, data-url prefix) ->
  *     `application/octet-stream`. Matches the JS SDK.
  */
-import { emitSandboxEvent, getClock, makeServiceMutationEvent } from 'pyric/sandbox/internal';
+import { getClock } from '../sandbox/clock.js';
+import { emitSandboxEvent, makeServiceMutationEvent } from '../sandbox/internal/sandbox-impl.js';
 import type { EventProvenance } from 'pyric/sandbox';
 import { base64ToBytes } from './base64.js';
 import {

@@ -68,7 +68,7 @@ import {
   Reference,
   Timestamp,
   Vector,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/wrappers';
 import { enginePayloadOf } from '../../firestore/sandbox/update-fields.js';
 import { registeredReferenceQueryValue } from '../../firestore/sandbox/query-value-registry.js';
 import {

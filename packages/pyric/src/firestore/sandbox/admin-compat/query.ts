@@ -4,7 +4,7 @@ import { captureIndexQuery } from '../../../indexes/query-analysis.js';
  * `LocalEnvironment.runQuery`; this adapter only builds immutable plan
  * structure. Query equality uses construction-time operand snapshots. */
 
-import type { LocalEnvironment } from 'pyric/sandbox/internal';
+import type { LocalEnvironment } from '../local-environment.js';
 import { cloneSnapshotValue, translateReadData } from './snapshots.js';
 import {
   getSnapshotField,

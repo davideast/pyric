@@ -19,18 +19,30 @@ import { EventHistory, type EventHistoryLimits } from './event-history.js';
  * to {@link SandboxContext}, derived via `withAuth`.
  */
 
-import { stringifyClaimJson } from '@pyric/rules/internal';
-import { LocalEnvironment } from '../../firestore/sandbox/local-environment.js';
-import { recordedAdminDelete, recordedAdminSet } from '../../firestore/sandbox/admin-writes.js';
+import { stringifyClaimJson } from '@pyric/rules/internal/auth';
+import type { LocalEnvironment } from '../../firestore/sandbox/local-environment.js';
 import { SandboxClock, SANDBOX_CLOCK } from '../clock.js';
+import {
+  getFirestoreBackendFactory,
+  type FirestoreSandboxAdapter,
+  type FirestoreSnapshotSlice,
+} from './firestore-backend-registry.js';
+import { PendingFirestoreStore } from './pending-firestore.js';
 
 const SANDBOX_ENV = Symbol.for('pyric.sandbox.internalEnv');
+const SANDBOX_IMPL_BRAND = Symbol.for('pyric.sandbox.implBrand');
+
+/** Cross-module-instance `SandboxImpl` guard (safe when `src/` and `dist/` coexist in tests). */
+export function isSandboxImpl(value: unknown): value is SandboxImpl {
+  if (value instanceof SandboxImpl) return true;
+  if (value === null || typeof value !== 'object') return false;
+  return (value as Record<symbol, unknown>)[SANDBOX_IMPL_BRAND] === true;
+}
 import type { AuthState } from '../types/auth-state.js';
 import type { SandboxContext } from '../types/context.js';
 import { SandboxError } from '../types/errors.js';
 import type {
   EventProvenance,
-  ListenerLifecycleEvent,
   SandboxCommitEvent,
   SandboxEvent,
   SandboxListenerEvent,
@@ -58,12 +70,6 @@ import {
   stampProvenance,
 } from './provenance.js';
 import { primedHistoryEvents } from './primed-history.js';
-import {
-  rehydrateSnapshotDocument,
-  sanitizeAdminListedDocuments,
-  sanitizeAdminReadDocument,
-  snapshotFirestoreState,
-} from './snapshot-firestore-docs.js';
 
 // Kept for internal import compatibility; the implementation lives in the
 // focused provenance module so this class remains an orchestration shell.
@@ -93,11 +99,13 @@ function makeSandboxEventId(): string {
  */
 export class SandboxImpl implements LocalSandbox {
   declare readonly [LOCAL_SANDBOX]: true;
-  private _env: LocalEnvironment;
+  private _fs: FirestoreSandboxAdapter | null = null;
   /** User callbacks; stable across `reset()`. */
   private eventSubs = new Set<(event: SandboxEvent) => void>();
-  /** Adapter unsubscribers for the current env; refreshed on reset. */
-  private envUnsubs: Array<() => void> = [];
+  /** Detach function for the current Firestore adapter; refreshed on lazy attach / reset. */
+  private _fsDetach: (() => void) | null = null;
+  /** Buffered Firestore state held when no Firestore backend is loaded yet. */
+  private pendingFirestore = new PendingFirestoreStore();
   /** Monotonic — surfaced on session_boundary events so consumers can
    *  segment a persisted stream. Increments on every dispatched event. */
   private dispatchedCount = 0;
@@ -181,99 +189,77 @@ export class SandboxImpl implements LocalSandbox {
   /** The cross-module-instance key `getClock` reads. See `sandbox/clock.ts`. */
   declare readonly [SANDBOX_CLOCK]: SandboxClock;
 
-  private constructor(env: LocalEnvironment, clock: SandboxClock, historyLimits?: EventHistoryLimits) {
+  private constructor(clock: SandboxClock, historyLimits?: EventHistoryLimits) {
     this.eventHistory = new EventHistory(historyLimits);
-    this._env = env;
     this.clock = clock;
     Object.defineProperty(this, SANDBOX_CLOCK, { value: clock, enumerable: false });
-    Object.defineProperty(this, SANDBOX_ENV, { value: () => this._env, enumerable: false });
-    this.attachToEnv();
+    Object.defineProperty(this, SANDBOX_ENV, { value: () => this.getEnv(), enumerable: false });
+    Object.defineProperty(this, SANDBOX_IMPL_BRAND, { value: true, enumerable: false });
   }
 
   /** Factory used by `initializeSandbox`. */
   static createRoot(historyLimits?: EventHistoryLimits): SandboxImpl {
     const clock = new SandboxClock();
-    return new SandboxImpl(new LocalEnvironment(clock), clock, historyLimits);
+    return new SandboxImpl(clock, historyLimits);
+  }
+
+  private ensureFirestoreAdapter(): FirestoreSandboxAdapter | null {
+    if (this._fs !== null) return this._fs;
+    const factory = getFirestoreBackendFactory();
+    if (factory === undefined) return null;
+    const adapter = factory(this.clock);
+    this._fs = adapter;
+    this._fsDetach = adapter.attach({
+      onDocumentChange: this.documentChanged,
+      emitEvent: (event) => this.emitEvent(event),
+      makeEventId: makeSandboxEventId,
+      now: () => this.clock.now(),
+    });
+    if (this.pendingFirestore.hasData()) {
+      adapter.loadSnapshot(this.pendingFirestore.takeSlice());
+    }
+    return adapter;
   }
 
   /**
-   * Resolve the live `LocalEnvironment`. Stable across resets — the
-   * sandbox holds whatever env is current, and consumers of `getEnv`
-   * always see the latest one.
+   * Resolve the live `LocalEnvironment`, lazily constructing it on first use.
+   * Stable across resets — callers always see the current instance.
    */
   getEnv(): LocalEnvironment {
-    return this._env;
+    const adapter = this.ensureFirestoreAdapter();
+    if (adapter === null) {
+      throw new SandboxError(
+        'failed-precondition',
+        'Firestore backend is not loaded on this sandbox. Import pyric/firestore or pyric/sandbox/firestore before accessing Firestore.',
+      );
+    }
+    return adapter.env;
+  }
+
+  /** Internal persistence reader that avoids forcing Firestore instantiation when unused. */
+  rawFirestoreSnapshot(): Record<string, Record<string, unknown>> {
+    return this._fs !== null ? this._fs.rawSnapshot() : this.pendingFirestore.rawSnapshot();
+  }
+
+  /** Internal persistence document reader that avoids forcing Firestore instantiation. */
+  rawFirestoreDocument(path: string): Record<string, unknown> | null {
+    return this._fs !== null ? this._fs.rawGetDocument(path) : this.pendingFirestore.getDocument(path);
+  }
+
+  /** Internal quiet restore helper for persistence boot hydration. */
+  adminSetDocumentQuiet(path: string, data: Record<string, unknown>): void {
+    const adapter = this.ensureFirestoreAdapter();
+    if (adapter !== null) {
+      adapter.adminSetDocumentQuiet(path, data);
+      return;
+    }
+    this.pendingFirestore.setDocumentQuiet(path, data);
+    this.documentChanged(path);
   }
 
   withAuth(auth: AuthState): SandboxContext {
     validateAuthState(auth);
     return new SandboxContextImpl(this, auth);
-  }
-
-  /**
-   * Install one adapter subscription per env-level channel. Each adapter
-   * translates the env's payload into a `SandboxEvent` and dispatches
-   * through {@link emit}. Refreshed on `reset()` after the env swap.
-   */
-  private attachToEnv(): void {
-    this.envUnsubs.push(this._env.onStateChange(this.documentChanged));
-    this.envUnsubs.push(
-      this._env.onRequest((event) => {
-        // RequestEvent already carries `kind: 'request'` from buildRequestEvent.
-        this.emitEvent(event);
-      }),
-    );
-
-    this.envUnsubs.push(
-      this._env.onWrite((event) => {
-        // WriteSandboxEvent already carries `kind: 'write'` from emitWrite.
-        this.emitEvent(event);
-      }),
-    );
-
-    this.envUnsubs.push(
-      this._env.onSnapshotDelivery((event) => this.emitEvent(event)),
-    );
-    this.envUnsubs.push(
-      this._env.onSnapshotSuppressed((event) => this.emitEvent(event)),
-    );
-    this.envUnsubs.push(
-      this._env.onListenerLifecycle((event) => this.emitEvent(event)),
-    );
-
-    // Listener errored events surface via the env's onSnapshotError
-    // channel. attach/detach come from onListenerLifecycle (registered
-    // below). `listenerId` is now plumbed through emitSnapshotError, so
-    // consumers can correlate errored events with the prior attach.
-    this.envUnsubs.push(
-      this._env.onSnapshotError((err, target, listenerId) => {
-        const ev: ListenerLifecycleEvent = {
-          kind: 'listener_errored',
-          id: makeSandboxEventId(),
-          at: this.clock.now(),
-          listenerId,
-          target:
-            target.kind === 'doc'
-              ? { kind: 'doc', path: target.path }
-              : {
-                  kind: 'query',
-                  collection: target.collection,
-                  ...(target.collectionGroup ? { collectionGroup: true as const } : {}),
-                },
-          auth: err.request?.auth ?? null,
-          error: {
-            code: 'permission-denied',
-            message: err.message,
-          },
-        };
-        this.emitEvent(ev);
-      }),
-    );
-
-    // onDenial is intentionally NOT bridged into a distinct event kind —
-    // denials are `kind === 'request' && result === 'deny'` events, which
-    // the onRequest bridge above already covers. Subscribing to onDenial
-    // here would double-emit.
   }
 
   /**
@@ -410,11 +396,33 @@ export class SandboxImpl implements LocalSandbox {
    */
   get admin(): SandboxAdmin {
     return {
-      getDocument: (path: string) => sanitizeAdminReadDocument(this._env.getDocument(path)),
-      listDocuments: (prefix: string) => sanitizeAdminListedDocuments(this._env.listDocuments(prefix)),
-      setDocument: (path: string, data: Record<string, unknown>) =>
-        recordedAdminSet(this._env, path, data),
-      deleteDocument: (path: string) => recordedAdminDelete(this._env, path),
+      getDocument: (path: string) => {
+        const adapter = this.ensureFirestoreAdapter();
+        return adapter !== null ? adapter.adminGetDocument(path) : this.pendingFirestore.getDocument(path);
+      },
+      listDocuments: (prefix: string) => {
+        const adapter = this.ensureFirestoreAdapter();
+        return adapter !== null ? adapter.adminListDocuments(prefix) : this.pendingFirestore.listDocuments(prefix);
+      },
+      setDocument: (path: string, data: Record<string, unknown>) => {
+        const adapter = this.ensureFirestoreAdapter();
+        if (adapter !== null) {
+          adapter.adminSetDocument(path, data);
+          return;
+        }
+        const event = this.pendingFirestore.setDocument(path, data, this.clock.now(), makeSandboxEventId());
+        this.documentChanged(path);
+        this.emitEvent(event);
+      },
+      deleteDocument: (path: string): { deleted: boolean } => {
+        const adapter = this.ensureFirestoreAdapter();
+        if (adapter !== null) return adapter.adminDeleteDocument(path);
+        const outcome = this.pendingFirestore.deleteDocument(path, this.clock.now(), makeSandboxEventId());
+        if (!outcome.deleted) return outcome;
+        this.documentChanged(path);
+        this.emitEvent(outcome.event);
+        return { deleted: true };
+      },
     };
   }
 
@@ -444,15 +452,14 @@ export class SandboxImpl implements LocalSandbox {
       this.notifyCurrentUserSubs(null);
     }
 
-    // Detach adapter subscriptions from the outgoing env first
-    // (otherwise dispose() would invoke them with cleared registries —
-    // harmless but wasteful). Then dispose, swap, re-attach.
-    for (const unsub of this.envUnsubs) unsub();
-    this.envUnsubs = [];
+    // Detach and dispose any lazily instantiated Firestore adapter; the next
+    // Firestore access constructs a fresh LocalEnvironment on demand.
+    this._fsDetach?.();
+    this._fsDetach = null;
+    this._fs?.dispose();
+    this._fs = null;
+    this.pendingFirestore.clear();
     this.pendingSnapshotServices.clear();
-    this._env.dispose();
-    this._env = new LocalEnvironment(this.clock);
-    this.attachToEnv();
     this.documentChanged(null);
   }
 
@@ -496,9 +503,11 @@ export class SandboxImpl implements LocalSandbox {
     };
     this.emitEvent(boundary);
 
-    for (const unsub of this.envUnsubs) unsub();
-    this.envUnsubs = [];
-    this._env.dispose();
+    this._fsDetach?.();
+    this._fsDetach = null;
+    this._fs?.dispose();
+    this._fs = null;
+    this.pendingFirestore.clear();
     // Detach persistence first so its event subscription doesn't fire
     // after we clear `eventSubs` below — the controller registers via
     // `onEvent`, so its unsubscribe is the safe way out.
@@ -530,37 +539,34 @@ export class SandboxImpl implements LocalSandbox {
     for (const [name, svc] of this.serviceRegistry) {
       services[name] = svc.snapshot();
     }
-    const { firestore, firestoreWrappers, firestoreUnescapedMaps } = snapshotFirestoreState(
-      this._env.snapshot(),
-    );
-    const snap: SandboxSnapshot = { firestore, services };
-    const firestoreRules = this._env.getExplicitRules();
-    if (firestoreRules !== null) snap.firestoreRules = firestoreRules;
-    if (firestoreWrappers !== undefined) snap.firestoreWrappers = firestoreWrappers;
-    if (firestoreUnescapedMaps !== undefined) snap.firestoreUnescapedMaps = firestoreUnescapedMaps;
+    const slice: FirestoreSnapshotSlice =
+      this._fs !== null ? this._fs.snapshot() : this.pendingFirestore.snapshot();
+    const snap: SandboxSnapshot = { firestore: slice.firestore, services };
+    if (slice.firestoreRules !== undefined) snap.firestoreRules = slice.firestoreRules;
+    if (slice.firestoreWrappers !== undefined) snap.firestoreWrappers = slice.firestoreWrappers;
+    if (slice.firestoreUnescapedMaps !== undefined) {
+      snap.firestoreUnescapedMaps = slice.firestoreUnescapedMaps;
+    }
     return snap;
   }
 
   loadSnapshot(data: SandboxSnapshot): void {
-    // Clobber: reset() to a clean env + cleared session, then rebuild firestore
-    // and restore services from the snapshot. This mirrors the persistence
-    // controller's boot restore (admin.setDocument per doc + svc.restore per
-    // service), but reset()s FIRST so the result is a TOTAL replace — documents
-    // absent from `data` do not survive — rather than the controller's
-    // onto-an-empty-env overlay. reset() emits the session_boundary and
-    // re-attaches the env; the per-doc writes below re-evaluate live listeners
-    // and dirty the controller so the loaded state is flushed.
+    // Clobber: reset() to a clean state + cleared session, then rebuild
+    // firestore (or buffer until Firestore registers) and restore services.
     this.reset();
-    if (typeof data.firestoreRules === 'string' && data.firestoreRules.length > 0) {
-      this._env.deployRules(data.firestoreRules);
-    }
-    for (const [path, docData] of Object.entries(data.firestore)) {
-      const hydrated = rehydrateSnapshotDocument(
-        docData,
-        data.firestoreWrappers?.[path],
-        data.firestoreUnescapedMaps?.[path],
-      );
-      this._env.adminSetDocument(path, hydrated);
+    const hasRules = typeof data.firestoreRules === 'string' && data.firestoreRules.length > 0;
+    if (hasRules || Object.keys(data.firestore).length > 0) {
+      const slice: FirestoreSnapshotSlice = {
+        firestore: data.firestore,
+        ...(hasRules ? { firestoreRules: data.firestoreRules } : {}),
+        ...(data.firestoreWrappers !== undefined ? { firestoreWrappers: data.firestoreWrappers } : {}),
+        ...(data.firestoreUnescapedMaps !== undefined
+          ? { firestoreUnescapedMaps: data.firestoreUnescapedMaps }
+          : {}),
+      };
+      const adapter = this.ensureFirestoreAdapter();
+      if (adapter !== null) adapter.loadSnapshot(slice);
+      else this.pendingFirestore.loadSnapshot(slice, this.documentChanged);
     }
     // Restore registered services immediately and hold unconsumed service blobs
     // for services (e.g. RTDB, Auth) that register lazily on first handle access.
@@ -626,7 +632,7 @@ export class SandboxImpl implements LocalSandbox {
     // shape the env expects (`{ uid, token? } | null`). No-op when there are
     // no live listeners (e.g. the post-`reset()` env is freshly empty).
     const next = resolveAuthLensState(getAuthLens(), user);
-    this._env.reevaluateLiveListeners(next.auth, undefined, next.bypassRules);
+    this._fs?.reevaluateLiveListeners(next.auth, next.bypassRules);
     if (this.currentUserSubs.size === 0) return;
     for (const cb of this.currentUserSubs) {
       try {
@@ -799,12 +805,15 @@ function currentUserEqual(a: AuthState, b: AuthState): boolean {
  * one) — custom Sandbox implementations are not supported.
  */
 export function getInternalEnv(sandbox: Sandbox): LocalEnvironment {
-  if (sandbox instanceof SandboxImpl) {
-    return sandbox.getEnv();
-  }
+  // Check the `SANDBOX_ENV` hook before `isSandboxImpl`: scoped named-database
+  // proxies forward `SANDBOX_IMPL_BRAND` to the root sandbox while overriding
+  // `SANDBOX_ENV` to return their isolated `LocalEnvironment`.
   const readEnv = (sandbox as unknown as { [SANDBOX_ENV]?: () => LocalEnvironment } | null | undefined)?.[SANDBOX_ENV];
   if (typeof readEnv === 'function') {
     return readEnv();
+  }
+  if (isSandboxImpl(sandbox)) {
+    return sandbox.getEnv();
   }
   throw new SandboxError(
     'invalid-argument',
@@ -827,7 +836,7 @@ export function primeEventHistory(
   sandbox: Sandbox,
   events: readonly SandboxEvent[],
 ): number {
-  if (!(sandbox instanceof SandboxImpl)) {
+  if (!isSandboxImpl(sandbox)) {
     throw new SandboxError(
       'invalid-argument',
       'Sandbox handle was not produced by initializeSandbox(); custom Sandbox implementations are not supported.',
@@ -865,7 +874,7 @@ export function emitSandboxEvent(
   event: SandboxEvent,
   provenance?: EventProvenance,
 ): void {
-  if (!(sandbox instanceof SandboxImpl)) {
+  if (!isSandboxImpl(sandbox)) {
     throw new SandboxError(
       'invalid-argument',
       'Sandbox handle was not produced by initializeSandbox(); custom Sandbox implementations are not supported.',

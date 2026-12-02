@@ -12,8 +12,8 @@ import {
 } from './local-state.js';
 import { OverlayBacking } from './overlay-backing.js';
 import { EventLog, type AgentEvent } from './event-log.js';
-import { SimulateFirestoreRulesHandler } from 'pyric/rules/internal';
-import { lintFirestoreRules, type LintResult, type TestCase, type TestFirestoreRulesResult } from 'pyric/rules/internal';
+import { SimulateFirestoreRulesHandler, type LintResult, type TestCase, type TestFirestoreRulesResult } from '@pyric/rules/internal/firestore-runtime';
+import { runFirestoreRulesLinter } from './rules-linter-registry.js';
 import { simulateDeployedRules } from './rules-simulator.js';
 import type { FirestoreSimError } from './errors.js';
 import type { RunQueryRequest, RunQueryResult } from './query-execution.js';
@@ -329,7 +329,7 @@ export class LocalEnvironment {
     // nested refs are not aliased back into the live keyspace.
     this.seedSnapshot = options.baseDocuments ?? this.state.snapshot();
     this.eventLog.clear();
-    return lintFirestoreRules(options.rules, { targetService: 'cloud.firestore' });
+    return runFirestoreRulesLinter(options.rules, { targetService: 'cloud.firestore' });
   }
 
   /**
@@ -349,7 +349,7 @@ export class LocalEnvironment {
    *     `added` / `removed` change entries.
    */
   deployRules(source: string): LintResult {
-    const lint = lintFirestoreRules(source, { targetService: 'cloud.firestore' });
+    const lint = runFirestoreRulesLinter(source, { targetService: 'cloud.firestore' });
     // Always install regardless of lint errors; lint is diagnostic, not a gate.
     this.rules.set(source, source !== '');
     this.listeners.reEvaluateAllListeners();

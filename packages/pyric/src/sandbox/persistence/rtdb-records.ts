@@ -13,8 +13,8 @@
  * `import-bundle.ts` remain decoupled from the RTDB sandbox backend.
  */
 import { FirebaseError } from '../internal/firebase-error.js';
-import { isPlainObject } from '../../firestore/plain-object.js';
-import { rtdbRulesSourceRejection } from '../../rules/internal/rtdb.js';
+import { isPlainObject } from '../internal/plain-object.js';
+import { rtdbRulesSourceRejection } from '@pyric/rules/internal/rtdb-runtime';
 import { checksumDocs, pathToBucketId } from './chunk-format.js';
 
 export const RTDB_RECORD_PREFIX = 'rtdb:';

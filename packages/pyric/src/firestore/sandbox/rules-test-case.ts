@@ -2,7 +2,7 @@ import type { DocStore, DocumentData } from './local-state.js';
 import type { Operation } from './writes.js';
 import { partitionDeletes } from './value-resolver.js';
 import { applyMerge, applyUpdate } from './field-merge.js';
-import type { TestCase, Timestamp } from 'pyric/rules/internal';
+import type { TestCase, Timestamp } from '@pyric/rules/internal/firestore-runtime';
 import { normalizeAuthState } from '../../sandbox/sandbox-context.js';
 import { isoFromTimestamp } from './rules-evaluation.js';
 

@@ -1,5 +1,5 @@
 /** Project-wide Auth data shared by app-local Auth session backends. */
-import type { AuthAccountStanding } from 'pyric/sandbox/internal';
+import type { AuthAccountStanding } from '../../sandbox/internal/auth-accounts.js';
 import type { AuthAccountHistory } from '../../sandbox/internal/auth-accounts.js';
 import type { StoredUser } from '../sandbox-backend-types.js';
 import type { AuthFlowResolver } from '../types.js';

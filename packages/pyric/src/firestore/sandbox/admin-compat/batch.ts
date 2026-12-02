@@ -15,9 +15,8 @@
  * 'already-exists') }` works unchanged.
  */
 
-import type { LocalEnvironment } from 'pyric/sandbox/internal';
-import type { BatchOperationInput } from 'pyric/sandbox/internal';
-import { makeError } from 'pyric/sandbox/internal';
+import type { LocalEnvironment, BatchOperationInput } from '../local-environment.js';
+import { makeError } from '../errors.js';
 import { cloneDoc } from '../document-copy.js';
 import { normalizeMergeFields, updateFieldsData } from '../update-fields.js';
 import { parseAdminUpdateArguments, type FieldPath } from './field-path.js';

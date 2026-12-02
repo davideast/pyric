@@ -324,9 +324,15 @@ export async function openStorageBackend(
     const db = await openDatabase(dbName);
     return new IndexedDbStorageBackend(db, defaultBucket);
   } catch (err) {
-    // Without IndexedDB (Node, a worker without it) memory is the store.
+    // Without IndexedDB (Node, a worker without it, or an opaque-origin iframe
+    // where reading the global throws SecurityError) memory is the store.
     // With it, a store this tab cannot open is a fallback the user must hear about.
-    const hasIndexedDb = typeof indexedDB !== 'undefined';
+    let hasIndexedDb = false;
+    try {
+      hasIndexedDb = typeof indexedDB !== 'undefined';
+    } catch {
+      hasIndexedDb = false;
+    }
     if (hasIndexedDb) warnNotPersisting(dbName, describeOpenFailure(err), 'other tabs reload');
     return new InMemoryStorageBackend(defaultBucket);
   }

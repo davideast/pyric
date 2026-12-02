@@ -1,6 +1,6 @@
 import { DOC_VALUE_ENCODING } from '../../firestore/internal/value-codec.js';
 import { FirebaseError } from '../internal/firebase-error.js';
-import { isPlainObject } from '../../firestore/plain-object.js';
+import { isPlainObject } from '../internal/plain-object.js';
 import { CHUNK_FORMAT_VERSION, checksumDocs, deserializeFromBuckets, META_RECORD_ID, parseBundle } from './chunk-format.js';
 import { isRtdbRecordId, validateRtdbImportRecord } from './rtdb-records.js';
 

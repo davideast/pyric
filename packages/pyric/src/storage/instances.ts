@@ -1,6 +1,6 @@
 import type { Sandbox } from 'pyric/sandbox';
 import type { FirebaseApp } from '../app/types.js';
-import { bindOperationContext } from 'pyric/sandbox/internal';
+import { bindOperationContext } from '../sandbox/sandbox-context.js';
 import {
   defaultClientApp,
   resolveClientApp,

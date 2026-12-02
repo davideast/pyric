@@ -3,7 +3,7 @@ import { parseExpression } from './grammar/RtdbExprParser.js';
 import { lintExpression } from './grammar/linter.js';
 import { validateExpression } from './grammar/validator.js';
 import { SimulateHandler } from './simulation/handler.js';
-import type { SimulationInput, SimulateResult, SimulateRtdbOptions } from './simulation/spec.js';
+import type { SimulationInput, SimulateResult, SimulateRtdbOptions } from './simulation/spec-runtime.js';
 import { SYSTEM_KEYS, structuralFindings } from './structure.js';
 import type { RtdbNode, RtdbRuleExpression } from './types.js';
 

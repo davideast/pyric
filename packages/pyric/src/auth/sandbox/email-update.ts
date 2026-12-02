@@ -10,7 +10,7 @@
  * is an idempotent no-op that preserves `emailVerified` and the cached token.
  */
 import type { AuthState } from 'pyric/sandbox';
-import { rulesTokenFromIdToken } from 'pyric/sandbox/internal';
+import { rulesTokenFromIdToken } from '@pyric/rules/internal/auth';
 import { makeAuthError } from '../auth-errors.js';
 import { validateEmailFormat } from '../sandbox-credential-validators.js';
 import type { Mutable, StoredUser } from '../sandbox-backend-types.js';

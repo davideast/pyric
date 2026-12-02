@@ -22,7 +22,7 @@
  */
 
 import { rehydrateEncodedDocValue } from 'pyric/firestore/internal/value-codec';
-import { Bytes as InternalBytes } from 'pyric/rules/internal';
+import { Bytes as InternalBytes } from '@pyric/rules/internal/wrappers';
 import {
   Timestamp as CompatTimestamp,
   isValidTimestampComponents,

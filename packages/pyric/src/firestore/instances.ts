@@ -10,7 +10,7 @@ import {
 } from 'pyric/sandbox/admin-firestore';
 import { SandboxContextImpl } from 'pyric/sandbox';
 import type { AuthState, Sandbox, SandboxContext } from 'pyric/sandbox';
-import { bindOperationContext } from 'pyric/sandbox/internal';
+import { bindOperationContext } from '../sandbox/sandbox-context.js';
 import type { FirebaseApp } from '../app/types.js';
 import { FirebaseError } from '../sandbox/internal/firebase-error.js';
 import {
@@ -27,6 +27,7 @@ import {
   getDatabaseChainableFirestore,
 } from './sandbox/named-compat-handle.js';
 import { getClientHandleEnv } from './sandbox/named-databases.js';
+import { ensureFirestoreBackendRegistered } from './sandbox/register-backend.js';
 
 import {
   TARGET_SYMBOL,
@@ -96,6 +97,7 @@ export function getFirestore(databaseId: string): AppFirestore;
 export function getFirestore(): AppFirestore;
 export function getFirestore(target?: SandboxContext | Sandbox | FirebaseApp | string, databaseId?: string): Firestore;
 export function getFirestore(target?: SandboxContext | Sandbox | FirebaseApp | string, databaseId?: string): Firestore {
+  ensureFirestoreBackendRegistered();
   if (target === undefined) return getFirestore(defaultClientApp() as FirebaseApp, databaseId);
   if (typeof target === 'string') return getFirestore(defaultClientApp() as FirebaseApp, target);
   const namedDb = normalizeDatabaseId(databaseId);
@@ -304,6 +306,7 @@ export function getAdminFirestore(sandbox: Sandbox, databaseId?: string): Firest
 export function getAdminFirestore(ctx: SandboxContext, databaseId?: string): Firestore;
 export function getAdminFirestore(app: FirebaseApp, databaseId?: string): Firestore;
 export function getAdminFirestore(target: Sandbox | SandboxContext | FirebaseApp, databaseId?: string): Firestore {
+  ensureFirestoreBackendRegistered();
   const appRuntime = resolveClientApp(target);
   if (appRuntime) {
     appRuntime.assertAlive();

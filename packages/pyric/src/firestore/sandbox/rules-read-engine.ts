@@ -21,8 +21,8 @@
 import type { DocStore, DocumentData } from './local-state.js';
 import type {
   SimulateFirestoreRulesHandler,
-} from 'pyric/rules/internal';
-import { renderLegacyDebugMessages, projectEvaluatedRule, Timestamp } from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
+import { renderLegacyDebugMessages, projectEvaluatedRule, Timestamp } from '@pyric/rules/internal/firestore-runtime';
 import { makeError, type FirestoreSimError } from './errors.js';
 import type { OperationResult, ReadOperation } from './writes.js';
 import type { ListenerAuth, QueryConstraintInput } from './snapshot-listeners.js';

@@ -3,12 +3,9 @@
  * account persistence across email/password, anonymous, email-link, and custom
  * token sign-in paths.
  */
-import {
-  getClock,
-  randomUuid,
-  readCustomToken,
-  type SandboxCustomToken,
-} from 'pyric/sandbox/internal';
+import { getClock } from '../../sandbox/clock.js';
+import { readCustomToken, type SandboxCustomToken } from '../../sandbox/internal/custom-token.js';
+import { randomUuid } from '../../sandbox/internal/random-uuid.js';
 import { ActionCodeURL } from '../action-code-url.js';
 import { makeAuthError } from '../auth-errors.js';
 import { EMAIL_LINK_SIGN_IN_METHOD } from '../email-link.js';

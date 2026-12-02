@@ -30,13 +30,13 @@
  * See the design rationale for slice contracts.
  */
 
-import type { LocalEnvironment } from 'pyric/sandbox/internal';
+import type { LocalEnvironment } from '../local-environment.js';
 import type { EventProvenance } from '../../../sandbox/types/events.js';
-import { makeError } from 'pyric/sandbox/internal';
+import { makeError } from '../errors.js';
 import {
   ReadAfterWriteError,
   TransactionAttemptsExhaustedError,
-} from 'pyric/sandbox/internal';
+} from '../transaction.js';
 import { isCollectionPath, isDocumentPath } from './paths.js';
 import { CollectionGroupQueryImpl } from './collection-group-query.js';
 import { CollectionRefImpl, createDocumentRef } from './collection-ref.js';

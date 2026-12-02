@@ -102,28 +102,41 @@ function recordedOwner(value: ListenerOwner | ComponentOwnerInput): ListenerOwne
  * it is the directory that contains every pyric file that could appear on the
  * stack between the caller and the attach.
  */
+const FRAME_WITH_FUNCTION = /^\s*at\s+(.+?)\s+\((.+):(\d+):(\d+)\)\s*$/;
+const FRAME_WITHOUT_FUNCTION = /^\s*at\s+(.+):(\d+):(\d+)\s*$/;
+/** SpiderMonkey and JavaScriptCore: `fn@url:12:5`, or `@url:12:5` unnamed. */
+const FRAME_AT_SIGN = /^\s*(.*?)@(.+):(\d+):(\d+)\s*$/;
+const LISTENER_OWNERS_SUFFIX = /\/sandbox\/attribution\/listener-owners\.[cm]?[jt]s$/;
+
 const PYRIC_ROOT = pyricRoot();
 
 function pyricRoot(): string {
   // This file sits at `<root>/sandbox/attribution/listener-owners.{ts,js}`,
-  // so the root is three path segments up. A bundler that inlines this module
-  // into one artifact leaves `import.meta.url` undefined; there is then no
-  // pyric directory to recognize, and frame filtering falls back to the
-  // `node_modules` test alone.
-  const here = importMetaUrl();
+  // so the root is three path segments up. Reading our own path from a
+  // synthetic stack avoids `import.meta.url`, which survives classic IIFE
+  // bundling and causes a parse-time SyntaxError outside module scripts.
+  // Inside a single-file bundle the suffix does not match, so frame filtering
+  // falls back to the `node_modules` test alone.
+  const here = ownModulePath();
   if (here === undefined) return '';
   const withoutFile = here.slice(0, here.lastIndexOf('/'));
   const withoutAttribution = withoutFile.slice(0, withoutFile.lastIndexOf('/'));
   const withoutSandbox = withoutAttribution.slice(0, withoutAttribution.lastIndexOf('/'));
-  return stripFileScheme(withoutSandbox);
+  return withoutSandbox;
 }
 
-/** This module's own URL, or `undefined` inside a bundle that erased it. */
-function importMetaUrl(): string | undefined {
+/** This module's own file path from `Error.stack`, or `undefined` inside a bundle. */
+function ownModulePath(): string | undefined {
   try {
-    const url = (import.meta as { url?: unknown }).url;
-    if (typeof url !== 'string') return undefined;
-    return url;
+    const stack = new Error().stack;
+    if (typeof stack !== 'string') return undefined;
+    for (const line of stack.split('\n')) {
+      const parsed = parseStackFrame(line);
+      if (parsed === undefined || parsed.kind !== 'frame') continue;
+      const normalized = parsed.file.replace(/\\/g, '/').replace(/[?#].*$/, '');
+      if (LISTENER_OWNERS_SUFFIX.test(normalized)) return normalized;
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -136,22 +149,18 @@ function stripFileScheme(url: string): string {
 
 /** A frame inside pyric itself, an installed dependency, or the runtime. */
 function isInternalFrame(file: string): boolean {
-  if (file.includes('/node_modules/')) return true;
+  const normalized = file.replace(/\\/g, '/');
+  if (normalized.includes('/node_modules/')) return true;
   // JavaScriptCore names a built-in's frame `native`; Node's own modules are `node:`.
-  if (file === 'native' || file.startsWith('node:')) return true;
-  if (PYRIC_ROOT.length > 0 && file.startsWith(`${PYRIC_ROOT}/`)) return true;
+  if (normalized === 'native' || normalized.startsWith('node:')) return true;
+  if (PYRIC_ROOT.length > 0 && normalized.startsWith(`${PYRIC_ROOT}/`)) return true;
   // Source and built SDK copies share the page journal. Its registration frame
   // can therefore come from the sibling tree during workspace development.
   const sibling = PYRIC_ROOT.endsWith('/src') ? `${PYRIC_ROOT.slice(0, -4)}/dist`
     : PYRIC_ROOT.endsWith('/dist') ? `${PYRIC_ROOT.slice(0, -5)}/src` : '';
-  if (sibling && file.startsWith(`${sibling}/`)) return true;
+  if (sibling && normalized.startsWith(`${sibling}/`)) return true;
   return false;
 }
-
-const FRAME_WITH_FUNCTION = /^\s*at\s+(.+?)\s+\((.+):(\d+):(\d+)\)\s*$/;
-const FRAME_WITHOUT_FUNCTION = /^\s*at\s+(.+):(\d+):(\d+)\s*$/;
-/** SpiderMonkey and JavaScriptCore: `fn@url:12:5`, or `@url:12:5` unnamed. */
-const FRAME_AT_SIGN = /^\s*(.*?)@(.+):(\d+):(\d+)\s*$/;
 
 /**
  * Parse one stack line into a `frame` owner. The V8 formats

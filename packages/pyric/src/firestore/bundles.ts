@@ -2,7 +2,7 @@
  * `pyric/firestore` -- offline bundle loading (`loadBundle`, `LoadBundleTask`)
  * and `namedQuery` hydration matching `firebase/firestore@12.19.0`.
  */
-import { Reference as RulesReference } from 'pyric/rules/internal';
+import { Reference as RulesReference } from '@pyric/rules/internal/firestore-runtime';
 import { FirebaseError } from '../sandbox/internal/firebase-error.js';
 import { clientStateFor } from './client-state.js';
 import { FieldPath, documentId } from './field-values.js';

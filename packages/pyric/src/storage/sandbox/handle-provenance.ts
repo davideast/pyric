@@ -4,10 +4,10 @@
  */
 import type { AuthState, EventCaller, EventProvenance } from 'pyric/sandbox';
 import {
-  bindOperationContext,
   provenanceForOperationContext,
   resolveOperationContext,
-} from 'pyric/sandbox/internal';
+} from '../../sandbox/operation-record.js';
+import { bindOperationContext } from '../../sandbox/sandbox-context.js';
 import type { FirebaseApp } from '../../app/types.js';
 import { getAuthLens } from '../../sandbox/internal/auth-lens.js';
 import { createStorageRetryHandle } from '../handle-retry-times.js';

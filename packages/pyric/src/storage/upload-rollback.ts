@@ -11,7 +11,8 @@
  * upload, so its rules never see the rollback, and this module does not
  * evaluate them.
  */
-import { emitSandboxEvent, getClock, makeServiceMutationEvent } from 'pyric/sandbox/internal';
+import { getClock } from '../sandbox/clock.js';
+import { emitSandboxEvent, makeServiceMutationEvent } from '../sandbox/internal/sandbox-impl.js';
 import type { EventProvenance } from 'pyric/sandbox';
 import { deleteObjectGeneration } from './download.js';
 import type { StoredMetadata, StoredObject } from './persistence.js';

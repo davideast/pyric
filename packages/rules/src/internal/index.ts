@@ -196,6 +196,10 @@ export {
   projectEvaluatedRule,
 } from '../test/spec.js';
 export type { EvaluatedRuleInfo } from '../test/spec.js';
+import { registerPublicCaseRefusal } from '../simulator/handler.js';
+import { caseShapeRefusal as _registerCaseShapeRefusal } from '../test/case-shape.js';
+registerPublicCaseRefusal(_registerCaseShapeRefusal);
+
 export { caseShapeRefusal } from '../test/case-shape.js';
 
 // ─── Sentinel expression engine ──────────────────────────────────────

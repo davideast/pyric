@@ -1,8 +1,8 @@
 import { assembleExpression } from '../grammar/FirestoreAssembler.js';
 import type { AllowRule, ImportDecl, MatchBlock } from '../grammar/FirestoreAST.js';
-import { AUTHORED_ROOT_SOURCE_FILE, findModuleErrorImportLine } from '../modules/resolver-browser.js';
+import { AUTHORED_ROOT_SOURCE_FILE, findModuleErrorImportLine } from '../modules/authored-source.js';
 import { resolveAuthoredLoc, type AuthoredSourceMap } from '../modules/resolver-core.js';
-import type { RuleEvaluation, RulesResourceLimit } from '../test/spec.js';
+import type { RuleEvaluation, RulesResourceLimit } from '../test/spec-runtime.js';
 import { ExpressionLimitError, ResourceLimitError } from './eval-error.js';
 import { evaluate, requireBoolean, TraceRecorder, UnsupportedError, type SimulationContext } from './evaluator.js';
 import { describeExpressionLimit, EXPRESSION_LIMIT } from './expression-budget.js';

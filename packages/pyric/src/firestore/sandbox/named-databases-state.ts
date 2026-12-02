@@ -6,8 +6,10 @@
  * travel alongside `(default)` without mutating `(default)`-only payloads.
  */
 import type { Sandbox } from 'pyric/sandbox';
-import { rulesSourceRejection } from 'pyric/rules/internal';
-import { getInternalEnv } from '../../sandbox/internal/index.js';
+import { rulesSourceRejection } from '@pyric/rules/internal/firestore-runtime';
+import { getInternalEnv } from '../../sandbox/internal/sandbox-impl.js';
+import { ensureFirestoreBackendRegistered } from './register-backend.js';
+ensureFirestoreBackendRegistered();
 import {
   decodeSnapshotMapForEnv,
   encodeSnapshotMap,

@@ -2,32 +2,40 @@
  * Firestore-specific controls for the public `pyric/sandbox/firestore`
  * subpath.
  *
- * The implementation stays with the Firestore module even though the package
- * export is nested below `pyric/sandbox`: central sandbox owns cross-service
- * lifecycle, while each Firebase surface owns its own backend controls.
+ * Registers the full Firestore rules linter and `2+modules` resolver on import
+ * and delegates execution to the linter-free runtime controls module.
  */
+import type { LocalSandbox, RemoteSandbox } from 'pyric/sandbox';
 import {
-  isOperationEvent,
-  toOperationRecord,
-  type LocalSandbox,
-  type OperationRecord,
-  type RemoteSandbox,
-  type SandboxEvent,
-} from 'pyric/sandbox';
-import { getInternalEnv } from 'pyric/sandbox/internal';
-import { lintFirestoreRules, rulesSourceRejection } from 'pyric/rules/internal';
-import { markUserWriteValue, stripUnescapedUserMapTag } from './sandbox/unescaped-map.js';
+  lintFirestoreRules,
+  resolveModulesBrowser,
+} from '@pyric/rules/internal/firestore-linter';
+import { ensureFirestoreBackendRegistered } from './sandbox/register-backend.js';
+import {
+  registerFirestoreModuleResolver,
+  registerFirestoreRulesLinter,
+} from './sandbox/rules-linter-registry.js';
 import {
   DEFAULT_FIRESTORE_DATABASE,
   MAX_FIRESTORE_DATABASES,
   declareFirestoreDatabase,
-  getDatabaseEnv,
+  inspect as inspectRuntime,
   isFirestoreDatabaseDeclared,
   isValidFirestoreDatabaseId,
   listDeclaredFirestoreDatabases,
   normalizeFirestoreDatabaseId,
+  redo as redoRuntime,
+  seedDocuments as seedDocumentsRuntime,
+  setRules as setRulesRuntime,
+  snapshotDocuments as snapshotDocumentsRuntime,
   undeclareFirestoreDatabase,
-} from './sandbox/named-databases.js';
+  undo as undoRuntime,
+  type FirestoreInspectOptions,
+  type FirestoreInspectReport,
+  type FirestoreRedoSummary,
+  type FirestoreUndoSummary,
+} from './sandbox-controls-runtime.js';
+import type { DocumentData, LintResult } from './types.js';
 
 export {
   DEFAULT_FIRESTORE_DATABASE,
@@ -38,62 +46,24 @@ export {
   listDeclaredFirestoreDatabases,
   normalizeFirestoreDatabaseId,
   undeclareFirestoreDatabase,
+  type FirestoreInspectOptions,
+  type FirestoreInspectReport,
+  type FirestoreRedoSummary,
+  type FirestoreUndoSummary,
 };
 
-import type { DocumentData, LintResult } from './types.js';
-
-export interface FirestoreInspectOptions {
-  /** Maximum number of recent requests and denials to return. Defaults to 10. */
-  recentEventLimit?: number;
-  /** Optional Firestore database id to inspect. Defaults to `(default)`. */
-  databaseId?: string;
+function ensureFullFirestoreControls(): void {
+  ensureFirestoreBackendRegistered();
+  registerFirestoreRulesLinter(lintFirestoreRules);
+  registerFirestoreModuleResolver(resolveModulesBrowser);
 }
 
-/** Stable JSON-serializable Firestore diagnostic used by Studio and tools. */
-export interface FirestoreInspectReport {
-  rules: {
-    source: string;
-    sizeBytes: number;
-    isEmpty: boolean;
-    lint: {
-      errors: number;
-      warnings: number;
-      info: number;
-      findings: Array<{ rule: string; severity: string; message: string }>;
-    };
-  };
-  documents: {
-    totalCount: number;
-    byCollection: Record<string, number>;
-  };
-  events: {
-    totalCount: number;
-    recentDenials: Array<{
-      path: string;
-      method: string;
-      auth: unknown;
-      debugMessage?: string;
-      rule?: unknown;
-      reasons?: string[];
-      evidenceExpired?: true;
-    }>;
-    recentRequests: Array<{
-      path: string;
-      method: string;
-      result: string;
-      auth: unknown;
-    }>;
-  };
-}
+ensureFullFirestoreControls();
 
 /** Load Firestore Rules into one sandbox database (declaring it when named) and notify its live listeners. */
 export function setRules(sandbox: LocalSandbox, source: string, databaseId?: string): LintResult {
-  const normalized = normalizeFirestoreDatabaseId(databaseId);
-  if (normalized === DEFAULT_FIRESTORE_DATABASE) {
-    return getInternalEnv(sandbox).deployRules(source);
-  }
-  declareFirestoreDatabase(sandbox, normalized);
-  return getDatabaseEnv(sandbox, normalized).deployRules(source);
+  ensureFullFirestoreControls();
+  return setRulesRuntime(sandbox, source, databaseId);
 }
 
 /** Replace Firestore documents in bulk, preserving rules and bypassing evaluation. */
@@ -102,25 +72,8 @@ export function seedDocuments(
   documents: Record<string, DocumentData>,
   databaseId?: string,
 ): LintResult {
-  const normalized = normalizeFirestoreDatabaseId(databaseId);
-  if (normalized !== DEFAULT_FIRESTORE_DATABASE) {
-    declareFirestoreDatabase(sandbox, normalized);
-  }
-  const env = getDatabaseEnv(sandbox, normalized);
-  const markedDocuments: Record<string, DocumentData> = {};
-  for (const [path, docData] of Object.entries(documents)) {
-    Object.defineProperty(markedDocuments, path, {
-      value: markUserWriteValue(docData) as DocumentData,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-  return env.seed({
-    rules: env.getRules(),
-    documents: markedDocuments,
-    explicitRules: env.hasExplicitRules(),
-  });
+  ensureFullFirestoreControls();
+  return seedDocumentsRuntime(sandbox, documents, databaseId);
 }
 
 /** Snapshot only Firestore documents without traversing other sandbox services. */
@@ -128,21 +81,8 @@ export function snapshotDocuments(
   sandbox: LocalSandbox,
   databaseId?: string,
 ): Record<string, DocumentData> {
-  const normalized = normalizeFirestoreDatabaseId(databaseId);
-  if (!isFirestoreDatabaseDeclared(sandbox, normalized)) {
-    return {};
-  }
-  const raw = getDatabaseEnv(sandbox, normalized).snapshot();
-  const out: Record<string, DocumentData> = {};
-  for (const [path, docData] of Object.entries(raw)) {
-    Object.defineProperty(out, path, {
-      value: stripUnescapedUserMapTag(docData) as DocumentData,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-  return out;
+  ensureFullFirestoreControls();
+  return snapshotDocumentsRuntime(sandbox, databaseId);
 }
 
 /** Inspect Firestore rules, documents, and recent requests in one sandbox. */
@@ -150,167 +90,20 @@ export function inspect(
   sandbox: LocalSandbox,
   options: FirestoreInspectOptions = {},
 ): FirestoreInspectReport {
-  const recentLimit = options.recentEventLimit ?? 10;
-  const normalized = normalizeFirestoreDatabaseId(options.databaseId);
-  const env = getDatabaseEnv(sandbox, normalized);
-  const rulesSource = env.getRules();
-  let lint: { warnings: ReturnType<typeof lintFirestoreRules>['warnings'] } = { warnings: [] };
-  if (rulesSource) {
-    lint = lintFirestoreRules(rulesSource, { targetService: 'cloud.firestore' });
-  }
-  const findings = lint.warnings.map((warning) => ({
-    rule: warning.rule,
-    severity: warning.severity,
-    message: warning.message,
-  }));
-  const counts = { errors: 0, warnings: 0, info: 0 };
-  for (const warning of lint.warnings) {
-    if (warning.severity === 'error') counts.errors++;
-    else if (warning.severity === 'warning') counts.warnings++;
-    else counts.info++;
-  }
-  // `setRules` installs a source production would not load. Its status
-  // carries the reason the CLI's rules load paths refuse the same source with.
-  const rejection = rulesSource ? rulesSourceRejection(rulesSource) : null;
-  if (rejection !== null) {
-    findings.unshift({
-      rule: rejection.kind === 'parse' ? 'PARSE_ERROR' : 'COMPILE_LIMIT',
-      severity: 'error',
-      message: `Firestore ${rejection.message}`,
-    });
-    counts.errors++;
-  }
-
-  const documents = env.snapshot();
-  const byCollection = Object.create(null) as Record<string, number>;
-  for (const path of Object.keys(documents)) {
-    const top = path.split('/')[0] ?? '';
-    if (!top) continue;
-    let current = 0;
-    if (Object.hasOwn(byCollection, top)) {
-      current = byCollection[top] ?? 0;
-    }
-    byCollection[top] = current + 1;
-  }
-
-  const history = sandbox.history();
-  let scopedEventCount = 0;
-  const operations: Array<{ event: SandboxEvent; record: OperationRecord }> = [];
-  for (const event of history) {
-    const rawEventDb = (event as { database?: string }).database;
-    const evDb = normalizeFirestoreDatabaseId(rawEventDb);
-    if (normalized === DEFAULT_FIRESTORE_DATABASE) {
-      if (rawEventDb !== undefined && evDb !== DEFAULT_FIRESTORE_DATABASE) continue;
-    } else if (rawEventDb !== normalized) {
-      continue;
-    }
-    scopedEventCount += 1;
-    if (!isOperationEvent(event)) continue;
-    const record = toOperationRecord(event);
-    if (record !== null) {
-      operations.push({ event, record });
-    }
-  }
-  const denials = operations.filter(
-    ({ record }) => record.denial !== undefined || record.result === 'deny',
-  );
-  const recentRequests = operations.slice(-recentLimit).map(({ record }) => ({
-    path: record.path ?? '',
-    method: record.method,
-    result: record.result ?? 'error',
-    auth: record.auth,
-  }));
-  const recentDenials = denials.slice(-recentLimit).map(({ event, record }) => {
-    const rawDebug: unknown = Reflect.get(event, 'debugMessage');
-    let debugMessageVal: string | undefined = undefined;
-    if (typeof rawDebug === 'string') {
-      debugMessageVal = rawDebug;
-    }
-    let ruleVal: unknown = record.denial?.rule;
-    const hasQueryProofRule =
-      event.kind === 'request' &&
-      event.queryProof?.failures?.some((failure) => failure.rule !== undefined) === true;
-    if (event.kind === 'request' && event.evaluatedRule !== undefined && !hasQueryProofRule) {
-      ruleVal = event.evaluatedRule;
-    }
-    let reasonsVal: string[] | undefined = undefined;
-    if (record.denial !== undefined) {
-      reasonsVal = [...record.denial.reasons];
-    } else if (debugMessageVal !== undefined) {
-      reasonsVal = [debugMessageVal];
-    }
-    const entry: FirestoreInspectReport['events']['recentDenials'][number] = {
-      path: record.path ?? '',
-      method: record.method,
-      auth: record.auth,
-      debugMessage: debugMessageVal,
-      rule: ruleVal,
-      reasons: reasonsVal,
-    };
-    if (record.denial?.evidenceExpired === true) {
-      entry.evidenceExpired = true;
-    }
-    return entry;
-  });
-
-  return {
-    rules: {
-      source: rulesSource,
-      sizeBytes: new TextEncoder().encode(rulesSource).byteLength,
-      isEmpty: rulesSource.trim().length === 0,
-      lint: { ...counts, findings },
-    },
-    documents: {
-      totalCount: Object.keys(documents).length,
-      byCollection,
-    },
-    events: {
-      totalCount: scopedEventCount,
-      recentDenials,
-      recentRequests,
-    },
-  };
-}
-
-export interface FirestoreUndoSummary {
-  readonly undone: boolean;
-  readonly path?: string;
-  readonly method?: string;
-}
-
-export interface FirestoreRedoSummary {
-  readonly redone: boolean;
-  readonly allowed?: boolean;
+  ensureFullFirestoreControls();
+  return inspectRuntime(sandbox, options);
 }
 
 /** Undo the most recent write operation in `databaseId` (defaults to `(default)`). */
 export function undo(sandbox: LocalSandbox, databaseId?: string): FirestoreUndoSummary {
-  const normalized = normalizeFirestoreDatabaseId(databaseId);
-  const event = getDatabaseEnv(sandbox, normalized).undo();
-  if (event === null) {
-    return { undone: false };
-  }
-  const summary: { undone: true; path?: string; method?: string } = { undone: true };
-  if (typeof event.path === 'string') {
-    summary.path = event.path;
-  }
-  if (typeof event.method === 'string') {
-    summary.method = event.method;
-  }
-  return summary;
+  ensureFullFirestoreControls();
+  return undoRuntime(sandbox, databaseId);
 }
 
 /** Redo the most recently undone write operation in `databaseId` (defaults to `(default)`). */
 export function redo(sandbox: LocalSandbox, databaseId?: string): FirestoreRedoSummary {
-  const normalized = normalizeFirestoreDatabaseId(databaseId);
-  const result = getDatabaseEnv(sandbox, normalized).redo();
-  if (result === null) {
-    return { redone: false };
-  }
-  return {
-    redone: true,
-    allowed: result.allowed,
-  };
+  ensureFullFirestoreControls();
+  return redoRuntime(sandbox, databaseId);
 }
 
 type Assert<T extends true> = T;

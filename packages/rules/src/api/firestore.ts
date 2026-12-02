@@ -31,6 +31,7 @@ import {
   resolveModulesBrowser,
   type AuthoredSourceMap,
 } from '../modules/resolver-browser.js';
+import { caseShapeRefusal } from '../test/case-shape.js';
 import { projectEvaluatedRule } from '../test/spec.js';
 import type { TestCase, TestResult } from '../test/spec.js';
 import { RulesCompileError } from './errors.js';
@@ -139,6 +140,7 @@ class FirestoreRulesetImpl implements FirestoreRuleset {
       sourceMap: this.sourceMap,
       authoredImports: this.authoredImports,
       publicCases: true,
+      caseRefusal: caseShapeRefusal,
     });
     if (!result.success) {
       // The source compiled in the constructor and the parsed AST is

@@ -4,7 +4,7 @@
  */
 
 import { isRemoteSandbox, type Sandbox, type SandboxContext } from 'pyric/sandbox';
-import { bindOperationContext } from 'pyric/sandbox/internal';
+import { bindOperationContext } from '../sandbox-context.js';
 import { wrapWithErrorTranslation } from './error-translation.js';
 import { buildFirestoreHandle } from './local-handle.js';
 import { createRemoteFirestore } from './remote/remote-firestore.js';

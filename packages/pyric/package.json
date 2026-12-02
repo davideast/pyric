@@ -228,6 +228,30 @@
       "types": "./dist/remote-config/index.d.ts",
       "import": "./dist/remote-config/index.js"
     },
+    "./browser": {
+      "types": "./dist/browser/pyric.d.ts",
+      "import": "./dist/browser/pyric.esm.min.js"
+    },
+    "./browser/rtdb": {
+      "types": "./dist/browser/pyric-rtdb.d.ts",
+      "import": "./dist/browser/pyric-rtdb.esm.min.js"
+    },
+    "./dist/browser/pyric.iife.min.js": {
+      "types": "./dist/browser/pyric-iife.d.ts",
+      "import": "./dist/browser/pyric.iife.min.js"
+    },
+    "./dist/browser/pyric.esm.min.js": {
+      "types": "./dist/browser/pyric.d.ts",
+      "import": "./dist/browser/pyric.esm.min.js"
+    },
+    "./dist/browser/pyric-rtdb.iife.min.js": {
+      "types": "./dist/browser/pyric-rtdb-iife.d.ts",
+      "import": "./dist/browser/pyric-rtdb.iife.min.js"
+    },
+    "./dist/browser/pyric-rtdb.esm.min.js": {
+      "types": "./dist/browser/pyric-rtdb.d.ts",
+      "import": "./dist/browser/pyric-rtdb.esm.min.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -237,22 +261,30 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && bun run scripts/build-browser-bundles.ts",
     "test": "bun test",
     "typecheck": "bun x tsc -p tsconfig.json --noEmit && bun x tsc -p tsconfig.types.json"
   },
   "dependencies": {
     "@pyric/rules": "workspace:*",
-    "fake-indexeddb": "^6.0.0",
-    "typescript": "^5.7.0",
     "zod": "^4.6.6"
+  },
+  "peerDependencies": {
+    "typescript": "^5.7.0"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@inbrowser/agent": "0.4.2",
     "@types/bun": "1.3.14",
+    "fake-indexeddb": "^6.0.0",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
-    "google-auth-library": "^10.6.1"
+    "google-auth-library": "^10.6.1",
+    "typescript": "^5.7.0"
   },
   "engines": {
     "node": ">=22"

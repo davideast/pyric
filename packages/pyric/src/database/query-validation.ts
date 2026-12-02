@@ -1,1 +1,1 @@
-export { validateLimit, validateOrderByChildPath, validateCursorKey, normalizeOptionalEndpointValue, validateQuerySpec } from '@pyric/rules/internal/rtdb';
+export { validateLimit, validateOrderByChildPath, validateCursorKey, normalizeOptionalEndpointValue, validateQuerySpec } from '@pyric/rules/internal/rtdb-runtime';

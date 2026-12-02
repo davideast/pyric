@@ -135,24 +135,33 @@ esac
 cat > "$CONSUMER/__matrix-resolve.mjs" <<'NODECHECK'
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 const PKGS = ['pyric', 'pyric-admin', 'create-pyric', '@pyric/cli', '@pyric/ui', '@pyric/rules'];
 // The browser modules `withPyric` aliases client `firebase/*` imports to. They
 // start the browser runtime on import, which keeps a Node process alive, so
 // each one is resolved to an installed file without running it.
 // A JSON subpath (./package.json) is checked the same way: import() of it
 // needs a JSON import attribute.
+// Classic-script browser IIFE bundles attach a global and export zero ESM
+// symbols, so validate resolution and classic-script parsing via vm.Script.
 const BROWSER_ENTRY_PREFIX = '@pyric/cli/next/internal/';
+const CLASSIC_IIFE_SUFFIX = '.iife.min.js';
 let failed = false, total = 0;
 for (const pkg of PKGS) {
   const manifest = JSON.parse(readFileSync(`node_modules/${pkg}/package.json`, 'utf8'));
   const subpaths = Object.keys(manifest.exports ?? {});
   for (const sub of subpaths) {
     const spec = pkg + sub.slice(1); // "." -> "", "./x" -> "/x"
-    if (spec.startsWith(BROWSER_ENTRY_PREFIX) || sub.endsWith('.json')) {
+    if (spec.startsWith(BROWSER_ENTRY_PREFIX) || sub.endsWith('.json') || sub.endsWith(CLASSIC_IIFE_SUFFIX)) {
       try {
         const file = fileURLToPath(import.meta.resolve(spec));
-        if (existsSync(file)) total++;
-        else { console.error(`  ✗ ${spec} — resolves to a missing file: ${file}`); failed = true; }
+        if (!existsSync(file)) { console.error(`  ✗ ${spec} — resolves to a missing file: ${file}`); failed = true; }
+        else if (sub.endsWith(CLASSIC_IIFE_SUFFIX)) {
+          new vm.Script(readFileSync(file, 'utf8'), { filename: spec });
+          total++;
+        } else {
+          total++;
+        }
       } catch (e) {
         console.error(`  ✗ ${spec} — ${e?.code ?? ''} ${e?.message ?? e}`);
         failed = true;
