@@ -15,6 +15,7 @@ export default row({
   oracleObservations: ['rtdb-modular-info-rules-exemption'],
   conformanceTests: [
     'packages/pyric/test/database/modular/info-rules-exemption.test.ts',
+    'packages/pyric/test/database/cdd/public-operations.test.ts',
     'packages/rules/test/rtdb/info-read-exemption.test.ts',
     'packages/pyric/test/assurance-surface/passes/coverage-matrix-rtdb-info.test.ts',
     'packages/cli/test/cli/verify-static-rtdb-info.test.ts',
