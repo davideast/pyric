@@ -28,8 +28,11 @@ export {
 
 export type {
   CrashlyticsAppState,
+  CrashlyticsAppSummary,
   CrashlyticsBreadcrumb,
   CrashlyticsCheckForUnsentReportsResult,
+  CrashlyticsClearResult,
+  CrashlyticsClearScope,
   CrashlyticsDeleteUnsentReportsResult,
   CrashlyticsFlushResult,
   CrashlyticsLogEntry,

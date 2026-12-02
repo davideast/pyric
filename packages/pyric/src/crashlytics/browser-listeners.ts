@@ -74,6 +74,34 @@ export function pushBoundedBreadcrumb(
   }
 }
 
+function errorFromWindowErrorEvent(rec: Record<string, unknown>): Error {
+  const message = typeof rec.message === 'string' ? rec.message : 'Uncaught error';
+  const err = new Error(message);
+  const filename =
+    typeof rec.filename === 'string' && rec.filename.length > 0 ? rec.filename : undefined;
+  const lineno =
+    typeof rec.lineno === 'number' && Number.isFinite(rec.lineno) && rec.lineno > 0
+      ? rec.lineno
+      : undefined;
+  const colno =
+    typeof rec.colno === 'number' && Number.isFinite(rec.colno) && rec.colno > 0
+      ? rec.colno
+      : undefined;
+  if (filename !== undefined) {
+    const location =
+      lineno !== undefined
+        ? colno !== undefined
+          ? `${filename}:${lineno}:${colno}`
+          : `${filename}:${lineno}`
+        : filename;
+    err.stack = `Error: ${message}\n    at ${location}`;
+  } else {
+    // Strip the synthetic listener frame rather than attributing the crash to Pyric.
+    err.stack = `Error: ${message}`;
+  }
+  return err;
+}
+
 export function attachUnhandledErrorListeners(hooks: BrowserCrashlyticsHooks): () => void {
   const win = (globalThis as { window?: GlobalWindowEventTarget }).window;
   if (
@@ -91,10 +119,12 @@ export function attachUnhandledErrorListeners(hooks: BrowserCrashlyticsHooks): (
     let extracted: unknown = event;
     if (typeof event === 'object' && event !== null) {
       const rec = event as Record<string, unknown>;
-      if ('error' in rec && rec.error !== undefined) {
+      if ('error' in rec && rec.error !== undefined && rec.error !== null) {
         extracted = rec.error;
       } else if (typeof rec.message === 'string') {
-        extracted = new Error(rec.message);
+        extracted = errorFromWindowErrorEvent(rec);
+      } else if ('error' in rec && rec.error === null) {
+        extracted = null;
       }
     }
     if (isErrorAlreadyLogged(extracted)) {

@@ -20,6 +20,7 @@ describe('service event records', () => {
     expect([...MUTATION_EVENT_SERVICES].sort()).toEqual([
       'ai',
       'auth',
+      'crashlytics',
       'functions',
       'messaging',
       'rtdb',

@@ -42,6 +42,8 @@ import { getDatabase, ref as dbRef, set, get, sandbox as rtdbSandbox } from 'pyr
 import { getMessaging, getToken } from 'pyric/messaging';
 import { getAI, getGenerativeModel } from 'pyric/ai';
 import { script, aiStatus } from 'pyric/ai/scripting';
+import { getCrashlytics, recordError } from 'pyric/crashlytics';
+import { getCrashlyticsBroker } from 'pyric/crashlytics/internal';
 
 const STORAGE_RULES = `rules_version = '2';
 service firebase.storage {
@@ -137,6 +139,19 @@ const CASES: Record<Exclude<MutationEventService, 'functions'>, ServiceCase> = {
     },
     async read(sandbox) {
       aiStatus(getAI(sandbox));
+    },
+  },
+  crashlytics: {
+    operation: 'error_recorded',
+    capturesState: true,
+    setup(sandbox) {
+      getCrashlytics(sandbox);
+    },
+    async change(sandbox) {
+      recordError(getCrashlytics(sandbox), new Error('event-stream-completeness-error'));
+    },
+    async read(sandbox) {
+      getCrashlyticsBroker(sandbox).listApps();
     },
   },
 };

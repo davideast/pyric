@@ -8,11 +8,12 @@
  * no type a `.d.ts` can name. A registry would also make the vocabulary depend
  * on which surfaces a bundle happened to load, so the same event would be
  * well-typed in one entry point and untyped in another. These imports reach
- * six leaf files that declare data and import nothing but the record type, so
+ * leaf files that declare data and import nothing but the record type, so
  * the edge costs the central runtime no capability code.
  */
 import { AI_EVENT_RECORD } from '../../ai/events.js';
 import { AUTH_EVENT_RECORD } from '../../auth/events.js';
+import { CRASHLYTICS_EVENT_RECORD } from '../../crashlytics/events.js';
 import { RTDB_EVENT_RECORD } from '../../database/events.js';
 import { FUNCTIONS_EVENT_RECORD } from '../../functions/events.js';
 import { MESSAGING_EVENT_RECORD } from '../../messaging/events.js';
@@ -27,6 +28,7 @@ export const SERVICE_EVENT_RECORDS = {
   messaging: MESSAGING_EVENT_RECORD,
   ai: AI_EVENT_RECORD,
   functions: FUNCTIONS_EVENT_RECORD,
+  crashlytics: CRASHLYTICS_EVENT_RECORD,
 } as const satisfies Record<string, ServiceEventRecord>;
 
 /** Every service that emits the cross-service mutation envelope. */

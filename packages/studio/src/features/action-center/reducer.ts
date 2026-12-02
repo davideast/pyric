@@ -283,7 +283,13 @@ export function toMutation(event: SandboxEvent): Mutation | null {
     // AI broker ops (generate_content, count_tokens, …) and Functions trigger
     // runs don't mutate backend state; they are Traffic's domain, not the
     // activity digest's.
-    if (event.service === 'ai' || event.service === 'functions') return null;
+    if (
+      event.service === 'ai' ||
+      event.service === 'functions' ||
+      event.service === 'crashlytics'
+    ) {
+      return null;
+    }
     const target =
       event.path ?? (event.service === 'auth' ? 'session' : '');
     return {
