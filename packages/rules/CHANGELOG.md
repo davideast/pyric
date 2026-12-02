@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.2
+
+### Changed
+
+- Split narrow runtime-only internal subpaths (`./internal/auth`, `./internal/wrappers`, `./internal/firestore-runtime`, `./internal/firestore-linter`, and `./internal/rtdb-runtime`) and pure runtime spec modules without `zod` so browser builds stay lean while preserving all existing public and tooling surfaces (#3518).
+
+### Fixed
+
+- Exempted Realtime Database `/.info/*` listener reads from Security Rules across the simulator, sandbox, and static analysis to match production (#3514).
+- Allowed Firestore `array-contains-any` queries when every alternative in the filter guarantees membership required by the active rule (#3452).
+
 ## 0.1.1
 
 ### Added
