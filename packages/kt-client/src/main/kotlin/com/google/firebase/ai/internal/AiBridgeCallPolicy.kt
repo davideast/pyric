@@ -117,37 +117,79 @@ internal object AiBridgeCallPolicy {
             ?.mapNotNull { (it as? Map<*, *>)?.get("reason") as? String }
             .orEmpty()
 
-        if (
-            effectiveMessage.contains("API key not valid", ignoreCase = true) ||
-            effectiveMessage.contains("API_KEY_INVALID", ignoreCase = true) ||
-            detailReasons.any { it.equals("API_KEY_INVALID", ignoreCase = true) }
-        ) {
+        if (isInvalidApiKeyError(effectiveMessage, detailReasons)) {
             return InvalidAPIKeyException(effectiveMessage, cause)
         }
-        if (effectiveMessage == "User location is not supported for the API use.") {
+        if (isUnsupportedUserLocationError(effectiveMessage, detailReasons)) {
             return UnsupportedUserLocationException(cause)
         }
-        if (
-            code.equals("ai/RESOURCE_EXHAUSTED", ignoreCase = true) ||
-            code.equals("RESOURCE_EXHAUSTED", ignoreCase = true) ||
-            code.equals("resource-exhausted", ignoreCase = true) ||
-            envelopeStatus.equals("RESOURCE_EXHAUSTED", ignoreCase = true) ||
-            effectiveMessage.contains("quota", ignoreCase = true)
-        ) {
+        if (isQuotaExceededError(code, envelopeStatus, effectiveMessage)) {
             return QuotaExceededException(effectiveMessage, cause)
         }
         if (effectiveMessage.contains("The prompt could not be submitted")) {
             return PromptBlockedException(effectiveMessage, cause)
         }
-        if (effectiveMessage.contains("genai config not found", ignoreCase = true)) {
+        if (isApiNotConfiguredError(effectiveMessage, detailReasons)) {
             return APINotConfiguredException(effectiveMessage, cause)
         }
-        if (
-            effectiveMessage.contains("SERVICE_DISABLED", ignoreCase = true) ||
-            detailReasons.any { it.equals("SERVICE_DISABLED", ignoreCase = true) }
-        ) {
+        if (isServiceDisabledError(code, envelopeStatus, effectiveMessage, detailReasons)) {
             return ServiceDisabledException(effectiveMessage, cause)
         }
         return ServerException(effectiveMessage, cause)
+    }
+
+    private fun isInvalidApiKeyError(
+        message: String,
+        detailReasons: List<String>
+    ): Boolean =
+        message.contains("API key not valid", ignoreCase = true) ||
+            message.contains("API_KEY_INVALID", ignoreCase = true) ||
+            detailReasons.any { it.equals("API_KEY_INVALID", ignoreCase = true) }
+
+    private fun isUnsupportedUserLocationError(
+        message: String,
+        detailReasons: List<String>
+    ): Boolean =
+        message.contains("User location is not supported for the API use.", ignoreCase = true) ||
+            detailReasons.any { it.equals("USER_LOCATION_NOT_SUPPORTED", ignoreCase = true) }
+
+    private fun isQuotaExceededError(
+        code: String,
+        envelopeStatus: String,
+        message: String
+    ): Boolean =
+        code.equals("ai/RESOURCE_EXHAUSTED", ignoreCase = true) ||
+            code.equals("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+            code.equals("resource-exhausted", ignoreCase = true) ||
+            envelopeStatus.equals("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+            message.contains("quota", ignoreCase = true)
+
+    private fun isApiNotConfiguredError(
+        message: String,
+        detailReasons: List<String>
+    ): Boolean =
+        message.contains("genai config not found", ignoreCase = true) ||
+            detailReasons.any { it.equals("API_NOT_CONFIGURED", ignoreCase = true) }
+
+    private fun isServiceDisabledError(
+        code: String,
+        envelopeStatus: String,
+        message: String,
+        detailReasons: List<String>
+    ): Boolean {
+        val isPermissionDenied =
+            code.equals("ai/PERMISSION_DENIED", ignoreCase = true) ||
+                code.equals("PERMISSION_DENIED", ignoreCase = true) ||
+                code.equals("permission-denied", ignoreCase = true) ||
+                envelopeStatus.equals("PERMISSION_DENIED", ignoreCase = true)
+        return message.contains("SERVICE_DISABLED", ignoreCase = true) ||
+            detailReasons.any {
+                it.equals("SERVICE_DISABLED", ignoreCase = true) ||
+                    it.equals("API_NOT_ENABLED", ignoreCase = true)
+            } ||
+            (isPermissionDenied && (
+                message.contains("has not been used in project", ignoreCase = true) ||
+                    message.contains("api has not been enabled", ignoreCase = true)
+                ))
     }
 }

@@ -179,10 +179,73 @@ class GenerativeModelExceptionsAndAppCheckTest {
         harness.enqueueFailure("ai/FAILED_PRECONDITION", "User location is not supported for the API use.")
         assertThrows<UnsupportedUserLocationException> { runBlocking { model.generateContent("ping") } }
 
+        harness.enqueueFailure(
+            "ai/FAILED_PRECONDITION",
+            "Precondition check failed.",
+            mapOf(
+                "error" to mapOf(
+                    "code" to 400,
+                    "status" to "FAILED_PRECONDITION",
+                    "message" to "Precondition check failed.",
+                    "details" to listOf(
+                        mapOf(
+                            "@type" to "type.googleapis.com/google.rpc.ErrorInfo",
+                            "reason" to "USER_LOCATION_NOT_SUPPORTED"
+                        )
+                    )
+                )
+            )
+        )
+        assertThrows<UnsupportedUserLocationException> { runBlocking { model.generateContent("ping") } }
+
         harness.enqueueFailure("ai/NOT_FOUND", "genai config not found for project")
         assertThrows<APINotConfiguredException> { runBlocking { model.generateContent("ping") } }
 
+        harness.enqueueFailure(
+            "ai/NOT_FOUND",
+            "Project API configuration missing.",
+            mapOf(
+                "error" to mapOf(
+                    "code" to 404,
+                    "status" to "NOT_FOUND",
+                    "message" to "Project API configuration missing.",
+                    "details" to listOf(
+                        mapOf(
+                            "@type" to "type.googleapis.com/google.rpc.ErrorInfo",
+                            "reason" to "API_NOT_CONFIGURED"
+                        )
+                    )
+                )
+            )
+        )
+        assertThrows<APINotConfiguredException> { runBlocking { model.generateContent("ping") } }
+
         harness.enqueueFailure("ai/PERMISSION_DENIED", "SERVICE_DISABLED: firebasevertexai.googleapis.com")
+        assertThrows<ServiceDisabledException> { runBlocking { model.generateContent("ping") } }
+
+        harness.enqueueFailure(
+            "ai/PERMISSION_DENIED",
+            "Firebase AI Logic API has not been used in project demo before or it is disabled."
+        )
+        assertThrows<ServiceDisabledException> { runBlocking { model.generateContent("ping") } }
+
+        harness.enqueueFailure(
+            "ai/PERMISSION_DENIED",
+            "Project service check failed.",
+            mapOf(
+                "error" to mapOf(
+                    "code" to 403,
+                    "status" to "PERMISSION_DENIED",
+                    "message" to "Project service check failed.",
+                    "details" to listOf(
+                        mapOf(
+                            "@type" to "type.googleapis.com/google.rpc.ErrorInfo",
+                            "reason" to "API_NOT_ENABLED"
+                        )
+                    )
+                )
+            )
+        )
         assertThrows<ServiceDisabledException> { runBlocking { model.generateContent("ping") } }
 
         harness.enqueueFailure("ai/NOT_FOUND", "models/gemini-1.0-pro is not found")
