@@ -2,7 +2,7 @@
  * Resource probe collection, Storage bucket fallback matching, and owner-write
  * provenance helpers for `coverageMatrixPass`.
  */
-import { isDefaultDatabaseInstance } from '@pyric/rules/internal/rtdb';
+import { isDefaultDatabaseInstance, isInfoPath } from '@pyric/rules/internal/rtdb';
 import { DEFAULT_RESOURCE_ID } from '../../sandbox/internal/resource-pattern-header.js';
 import {
   overlapsPattern,
@@ -161,6 +161,10 @@ export function matchStorageWithBucketFallback(
   return out;
 }
 
+function isRtdbInfoPattern(pattern: ResourcePattern): boolean {
+  return pattern.service === 'rtdb' && pattern.segments[0]?.kind === 'lit' && isInfoPath(pattern.segments[0].text);
+}
+
 export function collectExercisedProbes(
   usage: SdkUsageIndex,
   observations: readonly RuntimePathObservation[],
@@ -218,7 +222,7 @@ export function collectExercisedProbes(
             collectionGroupOnly: false,
           });
         }
-      } else {
+      } else if (!isRtdbInfoPattern(pat)) {
         probes.push({
           pattern: pat,
           cascadeTarget: isWriteOp(site.op),
@@ -242,7 +246,7 @@ export function collectExercisedProbes(
     }
     if (pat.service === 'firestore') {
       pushFirestorePattern(pat, ref.refKind);
-    } else {
+    } else if (!isRtdbInfoPattern(pat)) {
       probes.push({ pattern: pat, cascadeTarget: false, collectionGroupOnly: false });
     }
   }
@@ -253,6 +257,7 @@ export function collectExercisedProbes(
     if (qr.pattern.service === 'firestore') {
       pushFirestorePattern(qr.pattern, qr.refKind, 'query');
     } else if (qr.pattern.service === 'rtdb') {
+      if (isRtdbInfoPattern(qr.pattern)) continue;
       probes.push({ pattern: qr.pattern, cascadeTarget: false, collectionGroupOnly: false });
       probes.push({
         pattern: appendChildWildcard(qr.pattern, '__child__'),
@@ -268,7 +273,7 @@ export function collectExercisedProbes(
     const pat = parseResourcePattern(obs.service, obs.concretePath, obs.resourceId);
     if (obs.service === 'firestore' && obs.isCollectionPrefix) {
       pushFirestorePattern(pat, 'collection', 'query');
-    } else {
+    } else if (!isRtdbInfoPattern(pat)) {
       probes.push({ pattern: pat, cascadeTarget: false, collectionGroupOnly: false });
     }
   }

@@ -2,6 +2,7 @@
  * Step construction, cleanup classification, sibling-scope discovery, and
  * creator selection for assurance probes.
  */
+import { isInfoPath } from '@pyric/rules/internal/rtdb';
 import { isWriteOp } from '../code/operation-specs.js';
 import type { AccessSite } from '../code/types.js';
 import {
@@ -62,6 +63,8 @@ export function probeable(s: AccessSite): boolean {
   if (s.admin || s.service === 'storage' || !isWriteOp(s.op) || s.resolution === 'unresolved' || !s.path || s.path.includes('=**') || s.op === 'transaction') {
     return false;
   }
+  // `/.info` is client-served metadata that refuses every write before rules run.
+  if (s.service === 'rtdb' && isInfoPath(s.path)) return false;
   // A path with no literal segment (a bare parameter) can't be addressed.
   return parseResourcePattern(s.service, s.path).segments.some((x) => x.kind === 'lit');
 }

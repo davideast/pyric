@@ -3,6 +3,7 @@ import { DataSnapshot, RtdbRuleRuntimeError, evaluateRtdbRule } from '../grammar
 import type { EvalContext, SimulatedAuth } from '../grammar/simulator.js';
 import type { RtdbNode, RtdbRuleExpression } from '../types.js';
 import { SimulationInputSchema, simulationQueryProblem, type SimulationInput } from './spec.js';
+import { RTDB_INFO_READ_EXEMPTION_REASON, isRtdbInfoReadExempt } from '../data/writable-path.js';
 import { normalizeAuthState } from '../../auth/auth-state.js';
 import { withIdTokenClaims } from '../../auth/token-claims.js';
 import { projectPostWriteTree } from './post-write-tree.js';
@@ -227,6 +228,19 @@ export class SimulateHandler {
     }
 
     const { operation, path, auth, mockData, newData, updates, query } = parsed.data;
+    if (isRtdbInfoReadExempt(operation, path)) {
+      return {
+        success: true,
+        data: {
+          allowed: true,
+          matchedPath: '/.info',
+          matchedRule: '',
+          reason: RTDB_INFO_READ_EXEMPTION_REASON,
+          pathVariableBindings: {},
+          trace: [],
+        },
+      };
+    }
     // `now` in an RTDB rule is the instant the request is evaluated. A caller
     // hosting a sandbox names it so a `now`-gated rule moves with the sandbox
     // clock; a standalone caller leaves it out and gets the wall clock.

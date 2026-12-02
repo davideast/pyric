@@ -6,6 +6,7 @@
  *  - `orphaned-security-rule` (0 code sites and 0 runtime paths)
  *  - `overbroad-auth-only-write` (`auth != null` write rules on owner-scoped paths/payloads)
  */
+import { isRtdbInfoReadExempt } from '@pyric/rules/internal/rtdb';
 import {
   allocateDiagnosticId,
   buildCodeSite,
@@ -20,7 +21,7 @@ import {
   renderResourcePattern,
   type ResourcePattern,
 } from '../../sandbox/internal/resource-pattern.js';
-import { isWriteOp } from '../code/operation-specs.js';
+import { isReadOp, isWriteOp } from '../code/operation-specs.js';
 import type { AccessSite, PayloadField, PayloadShape } from '../code/types.js';
 import type { SdkUsageIndex } from '../code/usage-index.js';
 import {
@@ -99,6 +100,13 @@ function hasGuaranteedNonNullRtdbPayload(payload: PayloadShape | undefined): boo
     );
   }
   return false;
+}
+
+function isExemptRtdbInfoRead(site: AccessSite, pattern: ResourcePattern): boolean {
+  if (site.service !== 'rtdb' || site.listen !== true || !isReadOp(site.op)) return false;
+  const first = pattern.segments[0];
+  if (first?.kind !== 'lit') return false;
+  return isRtdbInfoReadExempt('read', `/${first.text}`);
 }
 
 function effectiveClientOp(site: AccessSite): string {
@@ -228,6 +236,7 @@ export function coverageMatrixPass(
     if (site.op === 'ref' || site.resolution === 'unresolved') continue;
 
     const rawPattern = normalizeSitePattern(site, defaultBucket, projectId, surface);
+    if (isExemptRtdbInfoRead(site, rawPattern)) continue;
     const hasPatternVars = rawPattern.segments.some((seg) => seg.kind !== 'lit');
     const clientOp = effectiveClientOp(site);
 
@@ -252,6 +261,7 @@ export function coverageMatrixPass(
         const concretized = concretizeSitePatterns(rawPattern, observations, false);
         for (const cand of concretized) {
           if (!cand.runtimeSite) continue;
+          if (isExemptRtdbInfoRead(site, cand.pattern)) continue;
           const candMatches = matchingEntriesForClientOp(surface, cand.pattern, clientOp, defaultBucket);
           const candPermissive = candMatches.filter((entry) => !entry.alwaysDeny);
           if (candPermissive.length === 0) {
@@ -286,6 +296,7 @@ export function coverageMatrixPass(
     const candidates = concretizeSitePatterns(rawPattern, observations, Boolean(site.reason));
     let emittedUncovered = false;
     for (const cand of candidates) {
+      if (isExemptRtdbInfoRead(site, cand.pattern)) continue;
       const candMatches = matchingEntriesForClientOp(surface, cand.pattern, clientOp, defaultBucket);
       const candPermissive = candMatches.filter((entry) => !entry.alwaysDeny);
       if (candPermissive.length === 0 && !emittedUncovered) {

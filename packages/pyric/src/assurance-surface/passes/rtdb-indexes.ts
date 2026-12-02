@@ -1,6 +1,7 @@
 /**
  * Stateless Realtime Database `.indexOn` extraction pass (`rtdbIndexPass`).
  */
+import { isInfoPath } from '@pyric/rules/internal/rtdb';
 import {
   parseResourcePattern,
   resourceShapeKey,
@@ -137,6 +138,7 @@ export function rtdbIndexPass(
   for (const q of usage.queries) {
     const pattern = q.baseRef.pattern;
     if (pattern.service !== 'rtdb') continue;
+    if (pattern.segments[0]?.kind === 'lit' && isInfoPath(pattern.segments[0].text)) continue;
     if (targetResourceId !== undefined) {
       const matchesTarget = pattern.resourceId === targetResourceId;
       const matchesDefaultAlias =

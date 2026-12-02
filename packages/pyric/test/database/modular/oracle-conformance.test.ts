@@ -22,6 +22,7 @@ const obsGate = createObservationGate({
     join(import.meta.dir, '..', 'on-disconnect.test.ts'),
     join(import.meta.dir, 'admin-query-index.test.ts'),
     join(import.meta.dir, 'database-instances-cdd.test.ts'),
+    join(import.meta.dir, 'info-rules-exemption.test.ts'),
     join(import.meta.dir, 'info-write-validation.test.ts'),
     join(import.meta.dir, 'listener-lifecycle-cdd.test.ts'),
     join(import.meta.dir, 'listener-only-once-cdd.test.ts'),
@@ -92,7 +93,7 @@ const obsGate = createObservationGate({
 describe('oracle conformance (rtdb-modular): completeness', () => {
   it('every rtdb-modular observation is covered (no silent gaps)', () => {
     const report = obsGate.report();
-    expect(report.committed.length).toBe(97);
+    expect(report.committed.length).toBe(98);
     expect(report.loadedButUnused).toEqual([]);
     expect(report.uncovered).toEqual([]);
   });

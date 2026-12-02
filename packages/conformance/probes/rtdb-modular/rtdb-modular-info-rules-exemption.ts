@@ -344,9 +344,8 @@ async function restCall(url: string, init?: RequestInit): Promise<{ status: numb
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: ['web-config', 'dedicated-rtdb'],
-  pendingRowLink: true,
-  matrixRow: '',
-  rowIds: [],
+  matrixRow: 'rtdb-modular#M96',
+  rowIds: ['rtdb-modular#M96'],
   description:
     'Live Realtime Database behavior for reads (onValue, get, onChildAdded, onChildChanged, onChildRemoved, onChildMoved), writes, REST requests, and dry-run rules deployment targeting /.info paths under root deny-all security rules for unauthenticated and authenticated clients.',
   async observe() {

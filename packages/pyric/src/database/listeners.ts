@@ -253,10 +253,9 @@ function onValueInternal(
     return unsub;
   }
   const reference = r.ref;
-  const isConnectionValue = reference._path === '/.info/connected';
-  const isMetadataRoot = reference._path === '/.info';
-  const observesConnection = isMetadataRoot || isConnectionValue;
-  if (observesConnection) return observeConnectionMetadata(listenerRegistry, r, cb, registryCallback, activity);
+  if (isInfoPath(reference._path)) {
+    return observeConnectionMetadata(listenerRegistry, r, cb, registryCallback, activity);
+  }
   // Query branch -- fire only when the windowed result changes.
   // Locked by oracle observation `rtdb-modular-onvalue-with-query.json`:
   // a write OUTSIDE the window does NOT re-fire the listener; a write

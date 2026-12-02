@@ -29,7 +29,7 @@
  * keeps the prior rules in `.pyric/staging-restore.json` for that command.
  */
 import type { SandboxCommitEvent, SandboxEvent, SandboxOperationEvent } from 'pyric/sandbox';
-import { rtdbAuthVariable } from 'pyric/rules/internal/rtdb';
+import { isRtdbInfoReadExempt, rtdbAuthVariable } from 'pyric/rules/internal/rtdb';
 import {
   rewoundRtdbTree,
   rtdbReplaySteps,
@@ -238,6 +238,12 @@ export async function runStagingInstance(input: {
       else if (res.status !== 200) divergences.push(unsupported(step.event, res));
     } else if (step.kind === 'allowed-read') {
       checkedEvents += 1;
+      // Client SDK listeners under `/.info` are answered locally regardless of
+      // security rules; the REST API rejects `/.info` with HTTP 400 (capture
+      // rtdb-modular-info-rules-exemption).
+      if (step.event.method === 'listen' && isRtdbInfoReadExempt('read', pathOf(step.event))) {
+        continue;
+      }
       const query = restQuery(step.event);
       if (typeof query === 'string') {
         divergences.push({ kind: 'unsupported', path: pathOf(step.event), method: step.event.method, reason: query });
@@ -290,6 +296,17 @@ async function decide(
   const auth = authOverride(event);
   let res: RtdbRestResponse;
   if (event.method === 'get' || event.method === 'listen') {
+    if (event.method === 'listen' && isRtdbInfoReadExempt('read', path)) {
+      if (captured === 'deny') {
+        divergences.push({
+          kind: 'now-allowed',
+          path,
+          method: event.method,
+          reason: 'the captured rules denied this operation; production allows client listeners under /.info regardless of rules.',
+        });
+      }
+      return;
+    }
     const query = restQuery(event);
     if (typeof query === 'string') {
       divergences.push({ kind: 'unsupported', path, method: event.method, reason: query });

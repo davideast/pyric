@@ -2,7 +2,7 @@
  * Static missing-index and literal-sibling wildcard-shadowing verifier
  * (`checkRtdbIndexes`) over compiled Realtime Database security rules.
  */
-import { compileRtdbRules } from '@pyric/rules/internal/rtdb';
+import { compileRtdbRules, isInfoPath } from '@pyric/rules/internal/rtdb';
 import { findMatchingNodesAtPath, nodesDeclaringIndex } from '@pyric/rules/internal/rtdb';
 import type { RtdbNode } from '@pyric/rules/internal/rtdb';
 import {
@@ -139,6 +139,7 @@ export function checkRtdbIndexes(
 
   for (const req of requirements) {
     if (req.indexOn.length === 0 || req.pattern.segments.some((s) => s.kind === 'rest')) continue;
+    if (req.pattern.segments[0]?.kind === 'lit' && isInfoPath(req.pattern.segments[0].text)) continue;
     for (const candidate of collectProbeCandidates(compiled, req.pattern.segments)) {
       const displayPath = candidate.displaySegments.join('/');
       let ruleLocation = '/';

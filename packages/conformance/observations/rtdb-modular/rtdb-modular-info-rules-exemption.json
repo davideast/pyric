@@ -1,7 +1,9 @@
 {
   "name": "rtdb-modular-info-rules-exemption",
-  "matrixRow": "",
-  "rowIds": [],
+  "matrixRow": "rtdb-modular#M96",
+  "rowIds": [
+    "rtdb-modular#M96"
+  ],
   "description": "Live Realtime Database behavior for reads (onValue, get, onChildAdded, onChildChanged, onChildRemoved, onChildMoved), writes, REST requests, and dry-run rules deployment targeting /.info paths under root deny-all security rules for unauthenticated and authenticated clients.",
   "observedAt": "2026-12-02T04:10:28.902Z",
   "fbSdkVersion": "13.4.0",
