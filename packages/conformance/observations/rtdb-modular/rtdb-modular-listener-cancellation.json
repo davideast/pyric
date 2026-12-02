@@ -6,6 +6,7 @@
   ],
   "description": "Cancellation callback timing and Firebase error shape for initially denied and subsequently revoked value/child listeners, with successful read controls and exact rules restoration.",
   "observedAt": "2026-11-25T16:47:19.950Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

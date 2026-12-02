@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app initializeApp(options) with no name registers the default app: app.name is '[DEFAULT]', getApps() has length 1, and getApp() (no arg) resolves the same instance. Also pins that options are preserved and automaticDataCollectionEnabled defaults to true.",
   "observedAt": "2026-11-25T16:46:40.492Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "threw": false,

@@ -6,6 +6,7 @@
   ],
   "description": "Snapshot `.ref` (docRef listener) and `.docs[i].ref` (query listener) are usable in follow-up ops. Probes: register both kinds of listeners; capture refs from the first fire; use them in getDoc + setDoc; verify the ref points back at the same data.",
   "observedAt": "2026-11-25T16:49:46.019Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"int64-and-duration-range\" (Coverage: int64 and duration range). Integers are 64-bit: values above 2^53 keep every bit, overflow is an evaluation error except MIN / -1, unary minus applies to durations, and timestamp or duration results out of range are errors.",
   "observedAt": "2026-11-25T16:46:45.905Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

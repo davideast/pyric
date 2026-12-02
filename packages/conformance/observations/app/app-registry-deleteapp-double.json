@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app deleteApp(app) called a second time on an already-deleted app throws FirebaseError code app/app-deleted with the name embedded in the message. The try/catch catches both a synchronous throw and a rejected promise.",
   "observedAt": "2026-11-25T16:46:40.484Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "threw": true,

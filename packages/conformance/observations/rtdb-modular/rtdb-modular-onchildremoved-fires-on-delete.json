@@ -7,6 +7,7 @@
   ],
   "description": "onChildRemoved fires when a child is deleted — seed 2 children, subscribe, remove one, observe the fire (key + the now-removed value).",
   "observedAt": "2026-11-25T16:50:43.332Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

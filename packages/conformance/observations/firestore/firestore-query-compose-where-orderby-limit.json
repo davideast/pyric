@@ -6,6 +6,7 @@
   ],
   "description": "query(coll, where(...), orderBy(...), limit(...)) composes single-field filter, direction, and result cap in order.",
   "observedAt": "2026-11-17T23:56:07.012Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

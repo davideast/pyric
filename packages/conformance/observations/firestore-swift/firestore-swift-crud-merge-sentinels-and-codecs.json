@@ -24,6 +24,7 @@
   ],
   "description": "Upstream FirebaseFirestore (firebase-ios-sdk) addDocument auto-ID, setData, setData(merge:), setData(mergeFields:), updateData with FieldValue sentinels (serverTimestamp, increment, arrayUnion, arrayRemove, delete), Timestamp/GeoPoint/Data/DocumentReference codecs, and delete on iOS Simulator.",
   "observedAt": "2026-11-21T19:53:52.747Z",
+  "oracleTier": "live-firebase-backend",
   "iosSdkVersion": "13.2.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -23,6 +23,7 @@
   ],
   "description": "Upstream Android FirebaseFirestore WriteBatch commit, runTransaction read-modify-write and abort rollback, disableNetwork/enableNetwork/waitForPendingWrites offline mutation replay, PERMISSION_DENIED FirebaseFirestoreException.Code mapping, and terminate/clearPersistence lifecycle under Robolectric.",
   "observedAt": "2026-11-21T03:11:30.318Z",
+  "oracleTier": "live-firebase-backend",
   "androidBomVersion": "35.2.0",
   "projectId": "digame-mas",
   "behavior": {

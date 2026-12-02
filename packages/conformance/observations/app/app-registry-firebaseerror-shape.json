@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app FirebaseError is a real Error subclass: new FirebaseError(code, message) has name 'FirebaseError', constructor.name 'FirebaseError', a readable .code, the given .message verbatim (no wrapper when constructed directly), is an instanceof Error, and an instanceof FirebaseError.",
   "observedAt": "2026-11-25T16:46:40.491Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "errorName": "FirebaseError",

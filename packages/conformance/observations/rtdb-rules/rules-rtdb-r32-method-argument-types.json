@@ -7,6 +7,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r32-method-argument-types\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). a method argument that is not a string must fail the rule as production does, never be converted to a string, so null from a missing value or an unauthenticated auth.uid cannot match the text \"null\".",
   "observedAt": "2026-10-30T18:17:18.275Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "createToken for a syntactically valid web app id that the project does not own (the real app id with its hash replaced by zeros).",
   "observedAt": "2026-11-03T23:22:16.363Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",

@@ -6,6 +6,7 @@
   ],
   "description": "Subscribe onIdTokenChanged and onAuthStateChanged simultaneously; capture count + timing of their initial fires. Matrix claims same initial-fire semantics.",
   "observedAt": "2026-11-25T16:50:04.732Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

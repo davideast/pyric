@@ -8,6 +8,8 @@
  * `<rig-id>.ts` — see `load.ts` for how the directory becomes the index.
  */
 
+import type { OracleTier } from '../observations/load.ts';
+
 /**
  * How a rig is run:
  *  - 'unattended'      — no secrets, no network; safe to run anywhere, anytime.
@@ -119,5 +121,7 @@ export interface Probe {
   rig?: string;
   /** Live-project capabilities this probe requires, checked before execution. */
   requires?: readonly ProbeSdkRequirement[];
+  /** Oracle provenance tier written to captured observation envelopes (defaults to 'live-firebase-backend'). */
+  oracleTier?: OracleTier;
   observe(): Promise<Record<string, unknown>>;
 }

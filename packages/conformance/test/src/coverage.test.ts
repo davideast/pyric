@@ -386,7 +386,7 @@ describe('surface-scoped acceptance files: <surface>.surface.md', () => {
 
 describe('breadth-scoped acceptance files: <surface>.breadth.<pr-or-issue>.md', () => {
   function mirrorService(
-    surface: 'ai' | 'firestore' | 'auth',
+    surface: 'ai' | 'firestore' | 'auth' | 'crashlytics',
     runtimeMapped: number,
     runtimeDenom: number,
     typesMapped = 10,
@@ -500,6 +500,43 @@ describe('breadth-scoped acceptance files: <surface>.breadth.<pr-or-issue>.md', 
     const authAcc = parseAcceptance(`${ACCEPTANCES_DIR}/auth.breadth.1602.md`, 'Unused (#1602).\n');
     expect(findRegressions(base, head, [authAcc])).toEqual([
       `${ACCEPTANCES_DIR}/auth.breadth.1602.md names surface 'auth', which had no upstream-denominator breadth drop against the base report`,
+    ]);
+  });
+
+  test('excuses an overall pct shift caused solely by enrolling a new mirror surface with a breadth acceptance', () => {
+    const base = reportOf(
+      {},
+      {
+        services: [
+          mirrorService('auth', 95, 100),
+          { surface: 'crashlytics', kind: 'integration', censusSurface: null, surfaceCoverage: null, behavior: FLAT_BEHAVIOR },
+        ],
+        overall: {
+          surfaceCoverage: {
+            runtime: { mapped: 95, denominator: 100, pct: 95 },
+            types: { mapped: 10, denominator: 10, pct: 100 },
+          },
+          behavior: FLAT_BEHAVIOR,
+        },
+      },
+    );
+    const head = reportOf(
+      {},
+      {
+        services: [mirrorService('auth', 95, 100), mirrorService('crashlytics', 5, 7)],
+        overall: {
+          surfaceCoverage: {
+            runtime: { mapped: 100, denominator: 107, pct: 93.5 },
+            types: { mapped: 13, denominator: 13, pct: 100 },
+          },
+          behavior: FLAT_BEHAVIOR,
+        },
+      },
+    );
+    const acc = parseAcceptance(`${ACCEPTANCES_DIR}/crashlytics.breadth.md`, 'Newly enrolled mirror (#3509).\n');
+    expect(findRegressions(base, head, [acc])).toEqual([]);
+    expect(findRegressions(base, head, [])).toEqual([
+      'overall: public runtime surface dropped 95% -> 93.5%',
     ]);
   });
 });

@@ -6,6 +6,7 @@
   ],
   "description": "An authenticated Web SDK batch against temporarily deployed production rules updates one field of a seeded companion document and creates a document whose rule reads both the updated field and an untouched pre-existing field through getAfter(). The same create alone is the DENY control, and a batch that updates both fields of a second companion is the ALLOW control. The hosted Rules Test API limitation is retained separately in diagnostics.",
   "observedAt": "2026-11-19T17:57:37.010Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "inputDigest": {

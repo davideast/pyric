@@ -7,6 +7,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"strict-boolean-allow-and-ternary\" (STORAGE-P4-STRICT-BOOLEAN). Storage types the allow boundary and the ternary condition as bool like Firestore: a non-boolean allow condition denies, and a non-boolean ternary condition errors, which || true and !(… && false) both consume as ALLOW.",
   "observedAt": "2026-11-25T16:46:52.272Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

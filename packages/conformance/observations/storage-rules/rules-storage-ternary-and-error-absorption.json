@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"ternary-and-error-absorption\" (Coverage: ternary ?:, error-in-condition, || absorption). Ternary must select by condition; an erroring condition denies even with identical branches; error || true absorbs to allow — mirrors captured Firestore engine truth.",
   "observedAt": "2026-11-25T16:46:52.317Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

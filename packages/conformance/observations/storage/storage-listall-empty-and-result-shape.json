@@ -8,6 +8,7 @@
   ],
   "description": "listAll(ref) on empty and populated directories: observes empty items/prefixes arrays, undefined nextPageToken, and full StorageReference properties (storage, bucket, name, fullPath, parent, root, toString) on returned items and prefixes.",
   "observedAt": "2026-11-17T23:56:34.602Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

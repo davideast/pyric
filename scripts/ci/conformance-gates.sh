@@ -60,9 +60,12 @@ bun run packages/conformance/src/check-observations.ts
 # Conformance graph integrity
 bun run --cwd packages/conformance typecheck
 bun run compat:validate
+bun run packages/conformance/src/service-catalog-gate.ts
 bun run compat:census-gate
 # Entry-path conformance gate (cliff, not a ratchet)
 bun run compat:entry-path
+# Scenario public-surface-only gate
+bun test packages/cli/test/scenario-public-surface.test.ts
 # Runtime conformance verdict projection
 bun run compat:conformance:check
 gates_done="$SECONDS"

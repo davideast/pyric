@@ -7,6 +7,7 @@
   ],
   "description": "signInAnonymously sets currentUser and ID token uid claims, returns the existing anonymous user without minting a new uid when already signed in anonymously, and mints a fresh uid after signOut.",
   "observedAt": "2026-11-18T21:55:04.714Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

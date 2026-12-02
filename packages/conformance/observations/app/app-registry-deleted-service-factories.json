@@ -6,6 +6,7 @@
   ],
   "description": "Service factories called with a deleted FirebaseApp either reject with app/app-deleted or preserve the observed Firebase AI behavior.",
   "observedAt": "2026-11-25T16:46:40.491Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "auth": {

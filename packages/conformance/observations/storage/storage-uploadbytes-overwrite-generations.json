@@ -8,6 +8,7 @@
   ],
   "description": "uploadBytes overwrite and generation semantics: uploading twice to the same path replaces bytes and metadata instead of appending, issues a strictly larger numeric string generation, and resets metageneration to \"1\" on each fresh version.",
   "observedAt": "2026-11-17T23:56:57.697Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

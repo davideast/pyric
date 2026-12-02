@@ -6,6 +6,7 @@
   ],
   "description": "`off(ref, eventType)` precision — register a `value` listener and a `child_added` listener at the same ref, call `off(ref, 'value')`, verify a subsequent set fires only the child listener. Also verify `off(ref, 'value')` with no callback clears ALL value listeners at the ref.",
   "observedAt": "2026-11-25T16:51:08.925Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

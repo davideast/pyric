@@ -6,6 +6,7 @@
   ],
   "description": "updateDoc through a converted DocumentReference bypasses converter.toFirestore and converter.fromFirestore across object and field/value forms.",
   "observedAt": "2026-11-18T02:35:40.842Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

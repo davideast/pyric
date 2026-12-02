@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"timestamp-component-accessors\" (Timestamp accessors). Timestamp seconds() and nanos() are the seconds-of-minute and nanoseconds-of-second components, not epoch values; toMillis() is the epoch accessor.",
   "observedAt": "2026-11-25T16:46:47.696Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

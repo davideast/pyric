@@ -6,6 +6,7 @@
   ],
   "description": "signInWithEmailLink against a link the project never issued. The completion half of the email-link flow CANNOT be probed end to end (it needs a code from a real inbox), but its reject shape can: locks the code prod emits for a syntactically valid link carrying an unknown oobCode, and for a link with no oobCode at all.",
   "observedAt": "2026-11-25T16:51:26.440Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

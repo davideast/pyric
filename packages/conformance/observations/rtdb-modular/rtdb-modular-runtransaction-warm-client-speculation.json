@@ -7,6 +7,7 @@
   ],
   "description": "Warm-client runTransaction speculation. Seeds a path, then WARMS the client cache — attaches an onValue listener and awaits its initial fire, plus a direct get() — BEFORE running runTransaction on that same warmed path. Captures every `current` arg (type + isNull + whether it carries the seeded keys) to answer whether a warmed client still speculatively invokes the update fn with `null` first (the cold-cache double-call) or invokes exactly once with the cached value. Directly probes the uncaptured warm-client case flagged in docs/reviews/deep-divergence-review.md item 4 (is the cold-cache double-invoke a stable contract or an artifact?). rowIds are [] pending the registry-admission ticket, which lands the rows.",
   "observedAt": "2026-11-25T16:50:57.764Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

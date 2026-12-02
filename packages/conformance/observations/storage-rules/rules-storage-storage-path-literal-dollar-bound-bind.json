@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"storage-path-literal-dollar-bound-bind\" (Path literal bound $(x) interpolation with bind()). Pins whether (/a/$(x)).bind({'x': '1'}) substitutes the match wildcard x ('orig') at literal evaluation or rebinds $(x) to '1'.",
   "observedAt": "2026-11-25T16:46:52.116Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

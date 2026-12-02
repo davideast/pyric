@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"get-missing-doc\" (RULES-B8). get() of a missing doc must deny via error (null made `== null` probes ALLOW); get() resource must expose id/__name__.",
   "observedAt": "2026-11-25T16:46:45.498Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

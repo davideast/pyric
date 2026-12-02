@@ -6,6 +6,7 @@
   ],
   "description": "updateDoc with serverTimestamp() while online, seen by a doc listener and a query listener with includeMetadataChanges. Records hasPendingWrites and the field under the default, estimate and previous serverTimestamps options for each snapshot.",
   "observedAt": "2026-10-30T15:08:13.183Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "signOut on already-signed-out auth — does prod throw, no-op, and does it fire onAuthStateChanged?",
   "observedAt": "2026-11-25T16:49:12.414Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

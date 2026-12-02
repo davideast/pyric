@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app getApp('secondary') resolves the named app registered under that name — the same instance, with name 'secondary'.",
   "observedAt": "2026-11-25T16:46:40.492Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "threw": false,

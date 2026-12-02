@@ -6,6 +6,7 @@
   ],
   "description": "Implicit orderBy on an inequality-filtered field without explicit orderBy and deterministic document-key tiebreak on equal field values.",
   "observedAt": "2026-11-17T23:55:59.794Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

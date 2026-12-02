@@ -7,6 +7,7 @@
   ],
   "description": "previousChildName values for initial replay, add/change/remove, and ordered movement, with terminal state independently confirmed.",
   "observedAt": "2026-11-25T16:47:09.115Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

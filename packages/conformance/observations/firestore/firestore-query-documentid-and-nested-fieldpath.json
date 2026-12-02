@@ -7,6 +7,7 @@
   ],
   "description": "documentId() and FieldPath (multi-segment nested vs single-segment literal dot) filter and sort documents accurately in where() and orderBy() queries using built-in single-field indexes.",
   "observedAt": "2026-11-18T12:52:30.192Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

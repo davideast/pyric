@@ -4,6 +4,7 @@
   "rowIds": ["storage#53", "storage#55", "storage#56"],
   "description": "firebase/storage getBytes(ref, maxDownloadSize?): observes ArrayBuffer return type and byte fidelity without a cap, truncated prefix return when object exceeds maxDownloadSize, and full-length return when at or under maxDownloadSize.",
   "observedAt": "2026-11-18T08:39:48.546Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

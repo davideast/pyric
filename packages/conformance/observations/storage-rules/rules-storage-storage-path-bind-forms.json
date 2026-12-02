@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"storage-path-bind-forms\" (Path.bind placeholder syntax and value types). Pins how Storage Rules evaluates Path.bind() on path() strings across {x} and $(x) placeholders plus integer and float map values.",
   "observedAt": "2026-11-25T16:46:52.026Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

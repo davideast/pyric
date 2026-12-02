@@ -6,6 +6,7 @@
   ],
   "description": "Authenticated Web SDK operations against temporarily deployed production rules verify getAfter()/existsAfter() target, existence, and cross-document atomic projection semantics. The hosted Rules Test API limitation is retained separately in diagnostics.",
   "observedAt": "2026-10-30T16:20:01.482Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "inputDigest": {

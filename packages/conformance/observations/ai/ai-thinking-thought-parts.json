@@ -7,6 +7,7 @@
   ],
   "description": "Whether thinkingConfig.includeThoughts surfaces parts flagged thought:true, and whether thoughtSignature rides on parts, on the probe model.",
   "observedAt": "2026-10-30T11:56:52.605Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "apiVersion": "v1beta",

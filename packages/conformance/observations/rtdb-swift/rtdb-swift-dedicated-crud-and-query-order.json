@@ -18,6 +18,7 @@
   ],
   "description": "Upstream FirebaseDatabase (firebase-ios-sdk) dedicated-instance setValue, updateChildValues with ServerValue.increment, queryOrdered(byChild:) + queryLimited(toFirst:) ordering, and removeValue via headless macOS SwiftPM CLI.",
   "observedAt": "2026-11-21T17:21:39.856Z",
+  "oracleTier": "live-firebase-backend",
   "iosSdkVersion": "13.2.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "updateDoc top-level dot-separated string keys parse as FieldPaths (nested write preserving siblings), not literal keys.",
   "observedAt": "2026-10-30T15:17:07.454Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

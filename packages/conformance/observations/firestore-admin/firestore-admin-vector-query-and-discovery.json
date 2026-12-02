@@ -6,6 +6,7 @@
   ],
   "description": "firebase-admin/firestore FieldValue.vector, Query.{select, offset, count, stream, findNearest, explain, explainStream, withConverter}, CollectionReference.listDocuments, and DocumentReference.listCollections.",
   "observedAt": "2026-11-20T02:48:33.920Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

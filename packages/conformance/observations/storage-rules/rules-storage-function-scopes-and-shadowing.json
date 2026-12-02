@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"function-scopes-and-shadowing\" (Coverage: function scopes (global, service, match), shadowing). Production accepts functions declared at global and service scope and resolves inner scopes over outer ones; the old grammar rejected both placements at parse.",
   "observedAt": "2026-11-25T16:46:49.785Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

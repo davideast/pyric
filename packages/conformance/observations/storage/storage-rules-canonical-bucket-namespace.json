@@ -6,6 +6,7 @@
   ],
   "description": "firebase/storage canonical /b/{bucket}/o/{object} rules namespace mapping: observes ordinary SDK object paths matching /b/{bucket}/o/... rules while preserving ordinary fullPath in StorageReference and FullMetadata, whereas pre-prefixed /b/<bucket>/o/... SDK paths evaluate outside the object grant.",
   "observedAt": "2026-11-18T08:40:16.694Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

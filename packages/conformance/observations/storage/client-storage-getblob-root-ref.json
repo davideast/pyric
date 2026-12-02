@@ -6,6 +6,7 @@
   ],
   "description": "firebase/storage getBlob(ref(storage)) on the root reference: observes the browser bundle client-side root preflight (throws FirebaseError storage/invalid-root-operation with zero network requests) alongside the Node bundle environment guard.",
   "observedAt": "2026-11-25T16:46:40.678Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "browserRootRef": {

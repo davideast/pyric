@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"parse-compound-storage-ruleset\" (STORAGE-PARSE-COMPOUND-RULESET). Pins that projects.test compiles a compound service firebase.storage ruleset combining nested match blocks, allow read/write guards, request.method short-circuiting, arithmetic size bounds, and contentType equality, and evaluates read/create/delete requests as expected.",
   "observedAt": "2026-11-25T16:46:51.070Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

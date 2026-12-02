@@ -6,6 +6,7 @@
   ],
   "description": "getCountFromServer(query) honors equality, range, in-membership, composite or(), and zero-match where() filters.",
   "observedAt": "2026-11-18T08:39:40.988Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

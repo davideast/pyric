@@ -6,6 +6,7 @@
   ],
   "description": "user.emailVerified defaults to false on anonymous and unverified password users, reflects true when verified on the account, and matches Admin UserRecord.emailVerified.",
   "observedAt": "2026-11-18T04:35:00.191Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

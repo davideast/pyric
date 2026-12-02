@@ -6,6 +6,7 @@
   ],
   "description": "A reader holds value listeners on two refs and three orderByKey queries while a second client changes only the priority of a grandchild, then its value. Records the value event count per listener after each write and the last snapshot. Captured on the dedicated RTDB oracle instance.",
   "observedAt": "2026-11-02T18:22:41.845Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

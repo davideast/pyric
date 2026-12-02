@@ -1,18 +1,36 @@
 {
   "schema": "pyric.conformance.surface.v2",
-  "kind": "integration",
+  "kind": "mirror",
   "developerSurface": "crashlytics",
-  "contractSource": "@firebase/crashlytics",
-  "evidenceImports": [
+  "censusSurface": "crashlytics",
+  "upstream": "firebase/crashlytics",
+  "mirrors": [
     "pyric/crashlytics"
   ],
+  "privateRuntimeExports": [],
   "observationPrefixes": [
     "crashlytics-web-"
   ],
   "coverage": true,
-  "scopeNote": "integration contract: pyric/crashlytics conforming to @firebase/crashlytics (firebase/crashlytics public preview) via CrashlyticsBroker and the served SharedWorker / HostedRuntime WebSocket bridge. Covers per-app and per-sandbox getCrashlytics singletons, firebase/crashlytics specifier swapping across register/Next.js/import-maps, log and breadcrumbs() ring buffers, recordError normalization and attribute precedence, flush and all 10 shared crashlytics.* broker operations, checkpoint snapshots, loopback endpointUrl guards, inbound wire schema validation, and live-mode write refusals.",
+  "scopeNote": "mirror of firebase/crashlytics (@firebase/crashlytics@0.2.0 public preview) via CrashlyticsBroker and the served SharedWorker / HostedRuntime WebSocket bridge. All 5 public runtime exports are mirrored; the two @internal-annotated helpers (logViewBoundary, unregisterLoggerInstrumentations) are explicitly dispositioned. Evidence currently relies on offline SDK bundle captures (not live Firebase backend).",
   "captureRigs": [],
   "conformanceSuite": "packages/pyric/test/crashlytics/crashlytics.test.ts",
   "climb": true,
-  "registry": "crashlytics"
+  "registry": "crashlytics",
+  "dispositions": [
+    {
+      "id": "crashlytics-upstream-internal-helpers",
+      "availability": "deferred",
+      "reasonCode": "implementation-deferred",
+      "summary": "Marked @internal in @firebase/crashlytics@0.2.0 declarations (not part of the public Web Crashlytics API surface, though exported without a leading underscore).",
+      "evidenceRefs": [
+        "upstream:@firebase/crashlytics@0.2.0/dist/src/api.d.ts",
+        "upstream:@firebase/crashlytics@0.2.0/dist/src/breadcrumbs.d.ts"
+      ],
+      "symbols": [
+        "logViewBoundary",
+        "unregisterLoggerInstrumentations"
+      ]
+    }
+  ]
 }

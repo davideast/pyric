@@ -6,6 +6,7 @@
   ],
   "description": "update(ref, {a: null}) removes key a — same null-equivalence as set(ref, null) but scoped to a single key inside a multi-key update.",
   "observedAt": "2026-11-25T16:50:35.754Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

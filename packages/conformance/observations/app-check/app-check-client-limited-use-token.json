@@ -6,6 +6,7 @@
   ],
   "description": "getLimitedUseToken in debug mode: result key set and token shape, whether it differs from the cached getToken token, and whether two calls return distinct tokens.",
   "observedAt": "2026-11-03T23:22:24.714Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "appCheckEnforcementModeAtCapture": "ENFORCED",

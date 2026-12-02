@@ -8,6 +8,7 @@
   ],
   "description": "firebase/storage ref(storage) and ref(storage, path) root and segment properties: observes fullPath, name, parent, root value-object semantics, and gs://<bucket>/<fullPath> string formatting.",
   "observedAt": "2026-11-25T16:46:40.684Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "bareRoot": {

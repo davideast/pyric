@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app-check initializeAppCheck with ReCaptchaV3Provider and ReCaptchaEnterpriseProvider in a runtime without global document, both with and without FIREBASE_APPCHECK_DEBUG_TOKEN: throws ReferenceError(\"document is not defined\") synchronously after registering the instance, returns the handle on a second call with the same siteKey, and throws appCheck/already-initialized on a different siteKey.",
   "observedAt": "2026-11-18T06:44:32.112Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -8,6 +8,7 @@
   ],
   "description": "verifyToken without options, for an Admin-minted token and for a token from the debug-token exchange: result key set, decoded claim names, and app id agreement.",
   "observedAt": "2026-11-03T23:22:16.685Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",

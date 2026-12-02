@@ -6,6 +6,7 @@
   ],
   "description": "uploadString with an unknown format string — error code prod throws; base64url is a valid upstream format that Pyric currently rejects.",
   "observedAt": "2026-11-25T16:57:19.203Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

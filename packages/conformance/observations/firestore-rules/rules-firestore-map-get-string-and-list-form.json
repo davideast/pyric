@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"map-get-string-and-list-form\" (Item 3). Sim must implement Map.get(key, default) including list-form nested traversal; pre-fix it threw UnsupportedError.",
   "observedAt": "2026-11-25T16:46:46.221Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

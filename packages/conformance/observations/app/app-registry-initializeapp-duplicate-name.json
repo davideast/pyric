@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app initializeApp() a second time under the same name (default '[DEFAULT]') with DIFFERENT options throws FirebaseError code app/duplicate-app, with the name embedded in the message.",
   "observedAt": "2026-11-25T16:46:40.492Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "threw": true,

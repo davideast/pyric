@@ -6,6 +6,7 @@
   ],
   "description": "signInWithCustomToken with a token this project never minted. The HAPPY path needs an Admin-SDK-signed JWT (the oracle harness is a Web SDK client), so what is capturable here is the reject shape: locks auth/invalid-custom-token for a malformed token.",
   "observedAt": "2026-11-25T16:51:37.577Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

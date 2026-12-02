@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app getApps() returns an array of every registered app by identity — it contains the exact default and named instances returned by initializeApp (not copies).",
   "observedAt": "2026-11-25T16:46:40.492Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "isArray": true,

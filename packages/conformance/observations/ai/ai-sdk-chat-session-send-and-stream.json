@@ -9,6 +9,7 @@
   ],
   "description": "Live firebase/ai ChatSession.sendMessage(), sendMessageStream(), and getHistory() behavior on the GoogleAI backend with Admin-minted App Check token: verifies sendMessage four-key response envelope and model role, history turn threading, sendMessageStream stream/response settlement, and single-user-turn history recording.",
   "observedAt": "2026-11-19T19:55:51.128Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

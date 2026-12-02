@@ -43,6 +43,7 @@
   ],
   "description": "Upstream FirebaseFirestore (firebase-ios-sdk) default and named Firestore.firestore() instances, FirestoreSettings, document and collection reference navigation, loadBundle and getQuery(named:), addSnapshotsInSyncListener, SnapshotListenOptions document and query listeners plus AsyncSequence snapshots, FieldValue.vector, updateData NOT_FOUND rejection, and @DocumentID / @ServerTimestamp Codable setData(from:) and data(as:) round-trips on iOS Simulator.",
   "observedAt": "2026-11-21T21:07:01.375Z",
+  "oracleTier": "live-firebase-backend",
   "iosSdkVersion": "13.2.0",
   "projectId": "digame-mas",
   "behavior": {

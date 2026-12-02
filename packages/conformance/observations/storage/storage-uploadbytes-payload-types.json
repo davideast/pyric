@@ -11,6 +11,7 @@
   ],
   "description": "uploadBytes accepts Blob, Uint8Array, and ArrayBuffer binary payloads, round-trips exact bytes via getBytes, and returns UploadResult metadata matching fullPath, name, size, and bucket.",
   "observedAt": "2026-11-17T23:57:00.819Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

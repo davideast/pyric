@@ -6,6 +6,7 @@
   ],
   "description": "No-argument Firebase service factories resolve their service from the registered default app.",
   "observedAt": "2026-11-25T16:46:40.483Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "authUsesDefaultApp": true,

@@ -7,6 +7,7 @@
   ],
   "description": "firebase-admin/messaging unsubscribeFromTopic(tokenOrTokens, topic): live IID /iid/v1:batchRemove MessagingTopicManagementResponse per-index error mapping, /topics/ prefix normalization, and synchronous vs asynchronous input validation guards.",
   "observedAt": "2026-11-18T03:07:55.928Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",
   "behavior": {

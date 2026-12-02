@@ -6,6 +6,7 @@
   ],
   "description": "firebase-admin/messaging LightSettings: FCM accepts #RRGGBB and #RRGGBBAA LED colors with millisecond on/off durations, while negative durations or malformed hex colors fail client preflight with messaging/invalid-payload.",
   "observedAt": "2026-11-17T23:55:23.989Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",
   "behavior": {

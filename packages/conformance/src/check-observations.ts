@@ -18,9 +18,19 @@ import {
   buildCompatibilityLedger,
   type OracleConformanceCheck,
 } from './ledger.ts';
+import { ORACLE_TIERS } from '../observations/load.ts';
 import { deriveConformanceModel } from './conformance-model.ts';
 
-const REQUIRED = ['name', 'matrixRow', 'rowIds', 'description', 'observedAt', 'behavior'] as const;
+const REQUIRED = [
+  'name',
+  'matrixRow',
+  'rowIds',
+  'description',
+  'observedAt',
+  'oracleTier',
+  'behavior',
+] as const;
+const VALID_ORACLE_TIERS = new Set<string>(ORACLE_TIERS);
 
 const ledger = buildCompatibilityLedger(await deriveConformanceModel());
 const checks = ledger.entries.flatMap((row) => (row.conformanceChecks ?? []).map((check) => ({ ...check, rowId: row.id })));
@@ -30,6 +40,14 @@ const byName = new Map(observations.map((obs) => [obs.name, obs]));
 const structural: string[] = [];
 for (const obs of observations) {
   for (const key of REQUIRED) if (!(key in obs.raw)) structural.push(`${obs.file}: missing '${key}'`);
+  if ('oracleTier' in obs.raw) {
+    const tier = obs.raw.oracleTier;
+    if (typeof tier !== 'string' || !VALID_ORACLE_TIERS.has(tier)) {
+      structural.push(
+        `${obs.file}: invalid oracleTier ${JSON.stringify(tier)} (expected ${ORACLE_TIERS.join(' | ')})`,
+      );
+    }
+  }
   const versionFields = [
     'fbSdkVersion',
     'adminSdkVersion',

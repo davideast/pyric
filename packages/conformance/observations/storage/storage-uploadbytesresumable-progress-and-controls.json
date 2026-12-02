@@ -9,6 +9,7 @@
   ],
   "description": "firebase/storage uploadBytesResumable(ref, data, metadata): observes UploadTask control methods, state_changed progress snapshots, pause()/resume() state transitions, and cancel() rejecting with storage/canceled without persisting the object.",
   "observedAt": "2026-11-18T11:59:04.327Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

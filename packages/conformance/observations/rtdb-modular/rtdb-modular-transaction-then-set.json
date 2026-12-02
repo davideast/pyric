@@ -8,6 +8,7 @@
   ],
   "description": "Fresh clients call runTransaction on a seeded path and then set(100) at once. The \"warm\" scenario attaches its listener with onlyOnce first, which leaves the client cold too. A third fresh client runs an update function that aborts when the current value is null. Records the update function arguments, the outcome and the final value. Captured on the dedicated RTDB oracle instance.",
   "observedAt": "2026-11-02T18:23:00.624Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

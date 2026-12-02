@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules deploy verdicts for corpus scenario \"r46-deploy-regex-constructs\" (rtdb#71). Captured by dry-run deploys to the rules endpoint, which validate without deploying. regex constructs outside the documented set (lookahead, backreference, \\b, lazy quantifiers, \\p{..}, mid-pattern anchors) load in pyric and are evaluated with JavaScript RegExp semantics; production may refuse them at deploy.",
   "observedAt": "2026-10-30T18:17:18.253Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

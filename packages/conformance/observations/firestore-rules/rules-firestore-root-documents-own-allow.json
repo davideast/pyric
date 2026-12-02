@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"root-documents-own-allow\" (Coverage: root block own allow). The rules on a root that stops at documents grant no document.",
   "observedAt": "2026-11-25T16:46:46.939Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

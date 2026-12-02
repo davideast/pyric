@@ -6,6 +6,7 @@
   ],
   "description": "Passing non-filter constraints (orderBy, limit, limitToLast, startAt) into or() or and() throws FirebaseError invalid-argument vs TypeError.",
   "observedAt": "2026-11-17T23:55:36.991Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -36,6 +36,7 @@ export const DOCS_CONTENT_READER_TESTS: readonly string[] = [
   'packages/cli/test/docs-imports.test.ts',
   'packages/cli/test/docs-production-claims.test.ts',
   'packages/cli/test/rules-docs-examples.test.ts',
+  'packages/cli/test/skill-exports.test.ts',
   'packages/cli/test/tool-name-drift.test.ts',
   'packages/rules/test/modules/docs-examples.test.ts',
   'packages/rules/test/stdlib-modules.test.ts',

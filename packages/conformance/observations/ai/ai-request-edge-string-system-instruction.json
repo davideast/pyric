@@ -6,6 +6,7 @@
   ],
   "description": "generateContent with systemInstruction sent as a top-level string instead of a Content object. Records the HTTP status and error envelope production returns.",
   "observedAt": "2026-10-30T11:55:14.755Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "apiVersion": "v1beta",

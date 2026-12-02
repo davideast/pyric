@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"re2-pattern-semantics\" (Coverage: RE2 pattern semantics). matches(), split() and replace() use RE2: \\s is ASCII whitespace only, . matches \\r, \\pL, [[:alpha:]] and \\Q..\\E are classes and quoting, split() does not return capture groups, and (?i) applies in split() and replace().",
   "observedAt": "2026-11-25T16:46:46.696Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

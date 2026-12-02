@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"simulator-language-semantics\" (FS-SIM-SEMANTICS). Proves production Firestore Rules enforces numeric operands on arithmetic, user function shadowing and arity, Java Matcher replace escapes, builtin/method arity and argument types, absence of request.resource on get/delete, calendar bounds on timestamp.date, string keys in map literals, and document-path arguments to exists/get.",
   "observedAt": "2026-11-25T16:46:47.388Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

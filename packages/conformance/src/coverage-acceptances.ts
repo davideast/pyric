@@ -184,7 +184,17 @@ function surfaceRegressions(
   const baseServices = new Map(base.services.map((s) => [s.surface, s]));
   for (const s of head.services) {
     const baseSurface = baseServices.get(s.surface)?.surfaceCoverage;
-    if (!baseSurface || !s.surfaceCoverage) continue;
+    if (!s.surfaceCoverage) continue;
+    if (!baseSurface) {
+      if (
+        acceptedBreadthSurfaces.has(s.surface) &&
+        (s.surfaceCoverage.runtime.pct < base.overall.surfaceCoverage.runtime.pct ||
+          s.surfaceCoverage.types.pct < base.overall.surfaceCoverage.types.pct)
+      ) {
+        excusedBreadthSurfaces.add(s.surface);
+      }
+      continue;
+    }
     const keepsRuntime = preservesExistingMappedExports(baseSurface.runtime, s.surfaceCoverage.runtime);
     const keepsTypes = preservesExistingMappedExports(baseSurface.types, s.surfaceCoverage.types);
     if (!keepsRuntime || !keepsTypes) {

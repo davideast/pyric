@@ -4,6 +4,7 @@
   "rowIds": ["storage#42", "storage#43", "storage#44"],
   "description": "firebase/storage uploadString(ref, value, \"data_url\", metadata?): observes MIME inference and base64 decoding, percent-decoded non-base64 bodies, and caller metadata.contentType precedence.",
   "observedAt": "2026-11-18T08:40:24.274Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -7,6 +7,7 @@
   ],
   "description": "firebase-admin/database writes, ServerValue sentinels, and synchronous validation: observes set, multi-path atomic update, array update merging, remove, ordered 20-char push keys, onComplete callbacks, ServerValue.TIMESTAMP and ServerValue.increment(delta), and synchronous payload/key validation throws.",
   "observedAt": "2026-11-18T06:45:46.532Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

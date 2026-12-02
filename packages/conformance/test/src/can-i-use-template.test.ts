@@ -37,7 +37,7 @@ function syntheticSupport(feature: string, caveats: string[], summary = `${featu
 describe('can-i-use source template', () => {
   it('keeps the generated public availability type identical to the model contract', () => {
     const source = renderCliQuery(model);
-    expect(source).toContain("export type Availability = 'available' | 'unavailable' | 'deferred' | 'out-of-scope';");
+    expect(source).toContain("export type Availability = 'available' | 'experimental' | 'unavailable' | 'deferred' | 'out-of-scope';");
     expect(source).toContain('importPaths: readonly string[]; evidenceSlug: string;');
     expect(source).toContain("export type FeatureClaimKind = 'runtime-export' | 'type-export' | 'registry-row' | 'rules-construct';");
     expect(source).toContain('export const CONFORMANCE_IMPORT_EVIDENCE');

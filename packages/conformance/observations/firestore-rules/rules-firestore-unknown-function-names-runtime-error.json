@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"unknown-function-names-runtime-error\" (Coverage: unknown function names). An unknown function or method name compiles and fails at evaluation; the error denies alone and is absorbed by || true and by && false.",
   "observedAt": "2026-11-25T16:46:47.866Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

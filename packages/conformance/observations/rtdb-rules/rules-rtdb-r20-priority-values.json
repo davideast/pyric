@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r20-priority-values\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). rules that read a node's priority, or compare the value of a prioritized node, must evaluate the same in the simulator as in production.",
   "observedAt": "2026-10-30T18:17:18.264Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

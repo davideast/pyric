@@ -10,6 +10,7 @@
   ],
   "description": "refEqual compares document, collection, converter, and QuerySnapshot.docs[i].ref handles; getDocFromServer and getDocsFromServer return live server snapshots; and aggregateFieldEqual and aggregateQuerySnapshotEqual compare aggregate descriptors and snapshots.",
   "observedAt": "2026-11-18T20:16:06.935Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

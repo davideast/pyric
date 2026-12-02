@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules deploy verdicts for corpus scenario \"r58-deploy-regex-count-past-int\" (rtdb#71). Captured by dry-run deploys to the rules endpoint, which validate without deploying. pyric refuses a repeat count past 2^31-1; production has no recorded verdict for it.",
   "observedAt": "2026-10-30T18:17:18.256Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

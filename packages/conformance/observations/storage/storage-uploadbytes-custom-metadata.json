@@ -6,6 +6,7 @@
   ],
   "description": "uploadBytes customMetadata round-trip: observes UploadResult.metadata.customMetadata and follow-up getMetadata().customMetadata both when omitted and when populated with multiple string keys.",
   "observedAt": "2026-11-17T23:56:55.256Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

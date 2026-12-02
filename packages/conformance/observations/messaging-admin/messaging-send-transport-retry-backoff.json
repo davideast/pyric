@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "firebase-admin/messaging send() and sendEach() transport retry and backoff: defaultRetryConfig (maxRetries 4 on HTTP 503 and ECONNRESET/ETIMEDOUT, non-retry on HTTP 500/429/ECONNREFUSED, Retry-After header override and 60s maxDelayInMillis cap, exponential backoff [0, 1000, 2000, 4000]ms), HTTP/2 vs enableLegacyHttpTransport() HTTP/1.1 batch parity, and live FCM dryRun transport verification.",
   "observedAt": "2026-11-23T15:22:56.383Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -10,6 +10,7 @@
   ],
   "description": "Write a JSON value with set(), read back with get(), verify the round-trip. Locks the basic admin/user-mode write + read contract against the live service.",
   "observedAt": "2026-11-25T16:50:30.932Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"resource-missing-document\" (RULES-B13). A missing request target makes resource a null error value. The simulator constructed a non-null empty resource for get/update/delete, so `resource != null` ALLOWed where production DENIES.",
   "observedAt": "2026-11-25T16:46:46.910Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

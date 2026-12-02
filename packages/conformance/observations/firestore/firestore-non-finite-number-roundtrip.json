@@ -7,6 +7,7 @@
   ],
   "description": "Docs holding NaN, Infinity, -Infinity, -0 and null, read back with getDocFromServer, and queried with == NaN, == null and == 0.",
   "observedAt": "2026-10-30T15:06:46.692Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

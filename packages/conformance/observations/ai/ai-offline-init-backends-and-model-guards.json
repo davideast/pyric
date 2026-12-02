@@ -12,6 +12,7 @@
   ],
   "description": "Pure offline firebase/ai initialization, GoogleAIBackend default vs VertexAIBackend location defaults, getAI handle idempotency, short model name normalization, and synchronous no-model / missing-config AIError guards with zero network calls.",
   "observedAt": "2026-11-18T21:55:01.722Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

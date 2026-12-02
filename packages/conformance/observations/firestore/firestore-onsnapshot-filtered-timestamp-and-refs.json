@@ -8,6 +8,7 @@
   ],
   "description": "onSnapshot honors where, orderBy, and limit constraints across initial and live write emissions, translates Timestamp fields identically to getDoc, and exposes usable tagged DocumentReference handles on snapshots.",
   "observedAt": "2026-11-18T18:24:09.543Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

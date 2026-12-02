@@ -6,6 +6,7 @@
   ],
   "description": "uploadBytes, then updateMetadata({customMetadata: {k: \"v\"}}), then getMetadata — verify the customMetadata survived and metageneration bumped.",
   "observedAt": "2026-11-25T16:50:28.694Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

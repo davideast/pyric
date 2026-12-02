@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "Staged offline firebase/ai generateContentStream() behavior on 200 SSE streams carrying mid-stream JSON error envelopes (object and array-wrapped) and truncated trailing frames (#1753), awaiting live production wire capture.",
   "observedAt": "2026-11-22T08:45:13.677Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -9,6 +9,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r34-stdlib-auth-membership-quota\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). rules that read who the writer is (a verified email, an email domain, custom-claim roles, a tenant, a role or membership stored in the database) and windowed quotas must deploy and decide as the standard library documents.",
   "observedAt": "2026-10-30T18:17:18.277Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

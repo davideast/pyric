@@ -9,6 +9,7 @@
   ],
   "description": "Live RTDB Security Rules evaluation for ancestor false verdicts when descendants carry only .validate or the opposite operation, default deny when no rule exists on the path, and runtime type errors (beginsWith on number/null) failing closed as deny verdicts.",
   "observedAt": "2026-11-18T06:47:22.623Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

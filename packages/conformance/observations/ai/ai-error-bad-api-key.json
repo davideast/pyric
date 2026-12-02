@@ -7,6 +7,7 @@
   ],
   "description": "Error envelope for an invalid API key. detailTypes is recorded as a set: the messaging effort found details ordering is not stable across cases.",
   "observedAt": "2026-10-30T11:56:46.592Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "apiVersion": "v1beta",

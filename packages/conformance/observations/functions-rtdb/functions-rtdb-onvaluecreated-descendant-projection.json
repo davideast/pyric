@@ -6,6 +6,7 @@
   ],
   "description": "Writing an ancestor object creates the exact matched leaf, whose event snapshot contains only the descendant value.",
   "observedAt": "2026-07-14T05:07:11.849Z",
+  "oracleTier": "live-firebase-backend",
   "functionsSdkVersion": "7.2.5",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",

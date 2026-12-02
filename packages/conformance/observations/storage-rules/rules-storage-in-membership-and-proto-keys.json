@@ -6,6 +6,7 @@
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"in-membership-and-proto-keys\" (Coverage: in (list, map keys), prototype-key adversarial). `in` must test list membership and OWN map keys only — 'toString'/'constructor'/'hasOwnProperty' in a metadata map or map literal must be false, matching captured Firestore engine truth.",
   "observedAt": "2026-11-25T16:46:50.593Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "inputDigest": {

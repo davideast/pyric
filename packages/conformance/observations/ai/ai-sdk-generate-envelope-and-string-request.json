@@ -14,6 +14,7 @@
   ],
   "description": "Live firebase/ai client SDK generateContent string-prompt request normalization, raw wire envelope key sets (top-level, candidate, content, usageMetadata.serviceTier, modelVersion, responseId), and EnhancedGenerateContentResponse.text() / inlineDataParts() / functionCalls() helpers on GoogleAI with App Check.",
   "observedAt": "2026-11-19T19:55:58.036Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

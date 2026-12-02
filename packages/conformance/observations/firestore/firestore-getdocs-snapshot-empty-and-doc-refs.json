@@ -8,6 +8,7 @@
   ],
   "description": "getDocs(query) returns an empty QuerySnapshot (size: 0, empty: true, docs: []) when no documents match, and returns QueryDocumentSnapshot entries with tagged refs usable in follow-up operations when populated.",
   "observedAt": "2026-11-18T11:05:46.937Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

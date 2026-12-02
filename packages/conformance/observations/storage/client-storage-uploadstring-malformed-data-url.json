@@ -6,6 +6,7 @@
   ],
   "description": "firebase/storage uploadString(ref, value, \"data_url\") on malformed data URLs (missing data: prefix, missing comma, invalid percent-encoding): observes client-side error class, error code, synchronous vs async rejection, and zero network fetches.",
   "observedAt": "2026-11-25T16:46:40.687Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "missingDataPrefix": {

@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "FCM v1 messages:send store-and-forward TTL and collapse-key intake across android (ttl 0ms, 1.5s fractional, 2419200000ms four-week boundary, >2419200s wire response, collapseKey), webpush (headers.TTL 0, 2419200, >2419200 wire response, headers.Topic), and apns (apns-expiration 0, apns-collapse-id and >64-byte wire response).",
   "observedAt": "2026-11-23T15:23:02.915Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",
   "behavior": {

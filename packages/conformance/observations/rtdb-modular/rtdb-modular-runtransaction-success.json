@@ -9,6 +9,7 @@
   ],
   "description": "Basic runTransaction success — current value is null on first call, fn returns the new value, result.committed === true, result.snapshot.val() is the committed value.",
   "observedAt": "2026-11-25T16:50:56.214Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

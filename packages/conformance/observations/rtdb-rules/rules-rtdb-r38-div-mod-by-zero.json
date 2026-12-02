@@ -6,6 +6,7 @@
   ],
   "description": "RTDB rules production verdicts for corpus scenario \"r38-div-mod-by-zero\" (rtdb#71). Captured by deploy-observe-restore (RTDB has no server-side rules test API). division or modulo by a runtime zero divisor must match production rather than evaluating to JavaScript Infinity or NaN and granting upper-bound or != 0 checks.",
   "observedAt": "2026-10-30T18:17:18.280Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

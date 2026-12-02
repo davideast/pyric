@@ -6,6 +6,7 @@
   ],
   "description": "A setDoc the rules deny, made after disableNetwork, then enableNetwork. Records the promise state while offline, the listener snapshots, and the final outcome.",
   "observedAt": "2026-10-30T15:07:15.304Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

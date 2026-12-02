@@ -6,6 +6,7 @@
   ],
   "description": "deleteDoc against a non-existent doc — locks whether prod throws or no-ops.",
   "observedAt": "2026-11-25T16:49:04.116Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

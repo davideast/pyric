@@ -9,6 +9,7 @@
   ],
   "description": "firebase-admin/messaging sendEachForMulticast(MulticastMessage, dryRun?): ordered per-token SendResponse outcomes and preflight guards for null message, empty tokens array, and >500 tokens.",
   "observedAt": "2026-11-17T23:55:30.030Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -6,6 +6,7 @@
   ],
   "description": "deleteObject on a path that was never uploaded — observe the error code (expected: storage/object-not-found). Sandbox is no-op; this oracle locks prod's shape.",
   "observedAt": "2026-11-25T16:50:25.625Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

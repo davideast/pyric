@@ -6,6 +6,7 @@
   ],
   "description": "firebase/app registerVersion(library, version) accepts a well-formed library/version pair without throwing and returns undefined (its observable effect is registering a platform-logger version component; the return contract is what a mirror can assert).",
   "observedAt": "2026-11-25T16:46:40.495Z",
+  "oracleTier": "offline-sdk-bundle",
   "fbSdkVersion": "13.4.0",
   "behavior": {
     "threw": false,

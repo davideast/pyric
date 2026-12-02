@@ -6,6 +6,7 @@
   ],
   "description": "setDoc at and past the documented write limits: values nested in 19, 20 and 21 maps, a doc over 1 MiB, document ids __x__, . and .., a 1,501-byte id and field name, and 500 and 501 field transforms on one doc. Records whether each resolves or its error.",
   "observedAt": "2026-10-30T15:09:06.844Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

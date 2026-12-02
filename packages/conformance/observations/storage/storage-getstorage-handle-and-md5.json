@@ -7,6 +7,7 @@
   ],
   "description": "firebase/storage getStorage(app) + FullMetadata.md5Hash: observes per-app handle identity, retry-time properties, round-trip upload/read via getStorage(app), and base64 MD5 digests on empty and non-empty uploads.",
   "observedAt": "2026-11-18T11:58:56.194Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

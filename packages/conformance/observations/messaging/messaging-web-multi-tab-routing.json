@@ -4,6 +4,7 @@
   "rowIds": [],
   "description": "firebase/messaging and firebase/messaging/sw multi-tab delivery routing across shared ServiceWorkerRegistration window clients ([visible, visible], [visible, hidden], [hidden, hidden] with chrome-extension exclusion) and notificationclick single-client focus.",
   "observedAt": "2026-11-22T00:05:41.912Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

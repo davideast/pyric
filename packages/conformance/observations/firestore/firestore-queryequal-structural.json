@@ -6,6 +6,7 @@
   ],
   "description": "queryEqual semantics — does prod compare structurally or by identity?",
   "observedAt": "2026-11-25T16:49:07.549Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

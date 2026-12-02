@@ -6,6 +6,7 @@
   ],
   "description": "setDoc of a value nested in 26, 41, 101 and 102 maps, one client per write and a 15 s bound each. The 101 and 102 writes did not settle within the bound.",
   "observedAt": "2026-10-30T15:08:57.525Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

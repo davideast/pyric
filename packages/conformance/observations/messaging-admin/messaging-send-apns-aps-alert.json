@@ -6,6 +6,7 @@
   ],
   "description": "firebase-admin/messaging ApsAlert: FCM accepts title, subtitle, body, localization keys, and launchImage, while specifying locArgs, titleLocArgs, or subtitleLocArgs without its matching key fails client preflight with messaging/invalid-payload.",
   "observedAt": "2026-11-17T23:55:25.302Z",
+  "oracleTier": "live-firebase-backend",
   "adminSdkVersion": "13.10.0",
   "projectId": "digame-mas",
   "behavior": {

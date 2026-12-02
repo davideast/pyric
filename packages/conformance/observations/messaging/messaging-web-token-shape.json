@@ -6,6 +6,7 @@
   ],
   "description": "getToken(messaging, { vapidKey, serviceWorkerRegistration }) against production FCM: token format facts. Probe: real Chromium, localhost secure context, permission granted, real registration API. Cited by messaging#2 (surface climbing under CDD; cited, not yet replayed).",
   "observedAt": "2026-11-02T18:56:15.307Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

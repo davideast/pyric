@@ -6,6 +6,7 @@
   ],
   "description": "getDocs at and past the server's query limits: in with 30 and 31 values, not-in with 10 and 11, array-contains-any with 31, or() with 31 branches, and and(in[6], or(6 branches)) for 36 terms after normalization.",
   "observedAt": "2026-10-30T15:07:26.388Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

@@ -10,7 +10,7 @@
  * conformance rows are in packages/conformance/registry/app-check.ts and the
  * suite in packages/pyric/test/app-check/oracle-conformance.test.ts.
  *
- * The value surface is exactly `firebase/app-check` 12.13.0's.
+ * The value surface is exactly `firebase/app-check` 13.4.0's.
  */
 import { getApp } from '../app/registry.js';
 import type { FirebaseApp } from '../app/types.js';

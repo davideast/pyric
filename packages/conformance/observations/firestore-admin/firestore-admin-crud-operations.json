@@ -6,6 +6,7 @@
   ],
   "description": "firebase-admin/firestore DocumentReference CRUD: get() on missing and existing docs, create() already-exists rejection, set() full replace vs merge vs mergeFields (including literal-dot FieldPath), update() map and variadic field/value pairs with missing-doc not-found rejection, and idempotent delete().",
   "observedAt": "2026-11-18T11:15:15.143Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

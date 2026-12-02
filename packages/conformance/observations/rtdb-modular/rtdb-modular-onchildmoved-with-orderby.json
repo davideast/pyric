@@ -7,6 +7,7 @@
   ],
   "description": "onChildMoved fires when a child's ordering value changes — only emits under an ordered query. Seed 3 children with priorities, subscribe via query(ref, orderByChild(\"priority\")), update one's priority so its sort position changes, observe the fire (or its absence).",
   "observedAt": "2026-11-25T16:50:44.810Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
   "behavior": {

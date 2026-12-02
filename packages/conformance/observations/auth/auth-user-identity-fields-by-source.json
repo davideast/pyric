@@ -6,6 +6,7 @@
   ],
   "description": "user.uid, user.email, user.displayName, and user.isAnonymous reflect the sign-in source across anonymous and email/password users.",
   "observedAt": "2026-11-18T04:35:07.005Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "behavior": {

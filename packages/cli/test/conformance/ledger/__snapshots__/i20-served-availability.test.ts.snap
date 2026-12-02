@@ -61,6 +61,16 @@ exports[`runtime classifications have a reviewable snapshot 1`] = `
     "registerVersion": "supported",
     "setLogLevel": "supported",
   },
+  "app-check": {
+    "CustomProvider": "supported",
+    "ReCaptchaEnterpriseProvider": "supported",
+    "ReCaptchaV3Provider": "supported",
+    "getLimitedUseToken": "supported",
+    "getToken": "supported",
+    "initializeAppCheck": "supported",
+    "onTokenChanged": "supported",
+    "setTokenAutoRefreshEnabled": "supported",
+  },
   "auth": {
     "ActionCodeOperation": "supported",
     "ActionCodeURL": "supported",
@@ -150,6 +160,13 @@ exports[`runtime classifications have a reviewable snapshot 1`] = `
     "validatePassword": "imports-only",
     "verifyBeforeUpdateEmail": "supported",
     "verifyPasswordResetCode": "supported",
+  },
+  "crashlytics": {
+    "breadcrumbs": "supported",
+    "flush": "supported",
+    "getCrashlytics": "supported",
+    "log": "supported",
+    "recordError": "supported",
   },
   "database": {
     "DataSnapshot": "supported",
@@ -311,6 +328,13 @@ exports[`runtime classifications have a reviewable snapshot 1`] = `
     "waitForPendingWrites": "supported",
     "where": "supported",
     "writeBatch": "supported",
+  },
+  "functions": {
+    "FunctionsError": "supported",
+    "connectFunctionsEmulator": "supported",
+    "getFunctions": "supported",
+    "httpsCallable": "supported",
+    "httpsCallableFromURL": "supported",
   },
   "messaging": {
     "deleteToken": "supported",

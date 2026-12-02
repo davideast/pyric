@@ -6,6 +6,7 @@
   ],
   "description": "generateContent with one contents entry that has parts and no role. Records whether production accepts it and, on success, the candidate finish reason, content role and part key sets. Generated text is never a claim and is not stored.",
   "observedAt": "2026-10-30T11:55:14.673Z",
+  "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "12.19.0",
   "projectId": "digame-mas",
   "apiVersion": "v1beta",

@@ -8,8 +8,19 @@ import { SERVED_MODULES } from '../../../src/conformance/.generated/served-avail
 import { classifyServedExport } from '../../../src/conformance/served-query.js';
 import { deriveServedModules, servedServices } from '../../../scripts/generate-served-availability.ts';
 
-test('served availability is generated from all seven real entry exports and their refusal modules', async () => {
-  expect(servedServices).toEqual(['app', 'auth', 'firestore', 'database', 'storage', 'messaging', 'ai']);
+test('served availability is generated from all ten real entry exports and their refusal modules', async () => {
+  expect(servedServices).toEqual([
+    'app',
+    'auth',
+    'firestore',
+    'database',
+    'storage',
+    'messaging',
+    'ai',
+    'app-check',
+    'functions',
+    'crashlytics',
+  ]);
   expect(SERVED_MODULES).toEqual(await deriveServedModules());
   for (const module of Object.values(SERVED_MODULES)) {
     for (const feature of module.expected) expect(classifyServedExport(module, feature)).not.toBe('missing');
