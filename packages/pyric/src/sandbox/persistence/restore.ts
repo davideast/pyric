@@ -1,4 +1,4 @@
-import { SandboxImpl, getInternalEnv } from '../internal/sandbox-impl.js';
+import { isSandboxImpl } from '../internal/sandbox-impl.js';
 import type { Sandbox } from '../types/service.js';
 import { deserializeFromBuckets, migrateV2ToRecords } from './chunk-format.js';
 import { skipIncompatibleFormat } from './incompatible.js';
@@ -124,9 +124,9 @@ export async function restoreSnapshot(
   //    that services (auth) may depend on being present.
   //    Written through the quiet environment path: a restore is not a session
   //    action, so it must not add admin write events to `history()`.
-  const isLocalSandbox = sandbox instanceof SandboxImpl;
+  const isLocalSandbox = isSandboxImpl(sandbox);
   for (const [path, data] of Object.entries(parsed.firestore)) {
-    if (isLocalSandbox) getInternalEnv(sandbox).adminSetDocument(path, data);
+    if (isLocalSandbox) sandbox.adminSetDocumentQuiet(path, data);
     else sandbox.admin.setDocument(path, data);
   }
 
@@ -136,7 +136,7 @@ export async function restoreSnapshot(
   //    receive their data when they register via the hook installed by
   //    attachPersistence. Each service restore is isolated so a broken
   //    service does not kill the entire restore.
-  if (sandbox instanceof SandboxImpl) {
+  if (isSandboxImpl(sandbox)) {
     const registry = sandbox.getServiceRegistry();
     for (const [name, data] of Object.entries(parsed.services)) {
       const svc = registry.get(name);

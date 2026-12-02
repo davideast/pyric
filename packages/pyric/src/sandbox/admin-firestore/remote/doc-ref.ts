@@ -12,7 +12,7 @@ import type {
   OperationOptions,
   SetOptions,
 } from 'pyric/sandbox/admin-compat';
-import { Reference as InternalReference } from 'pyric/rules/internal';
+import { Reference as InternalReference } from '@pyric/rules/internal/wrappers';
 import {
   isCollectionPath,
   isDocumentPath,

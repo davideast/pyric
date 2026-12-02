@@ -30,7 +30,7 @@ import {
   type CompiledRtdbRules,
   type RtdbRuleEvaluation,
   type SimulationInput,
-} from '@pyric/rules/internal/rtdb';
+} from '@pyric/rules/internal/rtdb-runtime';
 import type { AuthState, RtdbDenialContext } from 'pyric/sandbox';
 import { SandboxClock } from 'pyric/sandbox';
 import type { QuerySpec } from './query.js';

@@ -1,4 +1,4 @@
-import type { TestResult } from 'pyric/rules/internal';
+import type { TestResult } from '@pyric/rules/internal/firestore-runtime';
 import type { RuleCheck, RulesEvidence } from '../../sandbox/types/rules-evidence.js';
 import type { QueryProofDiagnostic } from '../../sandbox/types/query-proof.js';
 

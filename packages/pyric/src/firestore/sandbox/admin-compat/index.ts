@@ -14,7 +14,7 @@
  * already typed correctly (`invalid-argument`, not `unimplemented`).
  */
 
-import type { LocalEnvironment } from 'pyric/sandbox/internal';
+import type { LocalEnvironment } from '../local-environment.js';
 import type { EventProvenance } from '../../../sandbox/types/events.js';
 import {
   registerActivityValue,

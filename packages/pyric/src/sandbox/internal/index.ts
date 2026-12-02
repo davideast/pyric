@@ -14,6 +14,17 @@
  * Documented in the design rationale section "Migration
  * scope summary".
  */
+import { lintFirestoreRules, resolveModulesBrowser } from '@pyric/rules/internal/firestore-linter';
+import { ensureFirestoreBackendRegistered } from '../../firestore/sandbox/register-backend.js';
+import {
+  registerFirestoreModuleResolver,
+  registerFirestoreRulesLinter,
+} from '../../firestore/sandbox/rules-linter-registry.js';
+
+ensureFirestoreBackendRegistered();
+registerFirestoreRulesLinter(lintFirestoreRules);
+registerFirestoreModuleResolver(resolveModulesBrowser);
+
 export { withDatabaseRulesPreservedOnReset } from "../../database/sandbox/backend-for.js";
 export { getInternalEnv } from './sandbox-impl.js';
 export { rehydrateSnapshotDocument } from './snapshot-firestore-docs.js';

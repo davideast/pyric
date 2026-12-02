@@ -3,7 +3,7 @@
  * warmed paths emit `{ fromCache: true }` before `{ fromCache: false }` (#1355)
  * and offline writes stage locally until `enableNetwork` reconnects (FW-17).
  */
-import { Timestamp } from 'pyric/rules/internal';
+import { Timestamp } from '@pyric/rules/internal/firestore-runtime';
 import type { DocumentData } from './local-state.js';
 import { applyMerge, applyUpdate } from './field-merge.js';
 import { executeQuery, type QueryScope } from './query-execution.js';

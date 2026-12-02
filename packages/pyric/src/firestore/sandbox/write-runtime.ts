@@ -5,7 +5,7 @@ import type {
   TestCase,
   TestFirestoreRulesResult,
   Timestamp,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import type { RulesState } from './rules-state.js';
 import type { EventLog } from './event-log.js';
 import type { FirestoreEventBus } from './event-bus.js';

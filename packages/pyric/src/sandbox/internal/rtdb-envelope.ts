@@ -1,4 +1,4 @@
-import type { JsonValue } from '@pyric/rules/internal/rtdb';
+import type { JsonValue } from '@pyric/rules/internal/rtdb-runtime';
 
 /** A Realtime Database ruleset, in the `{ rules: ... }` envelope the SDK takes. */
 export interface DatabaseRuleset {

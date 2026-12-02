@@ -1,10 +1,10 @@
 import type { DocStore, DocumentData } from './local-state.js';
-import type { SimulateFirestoreRulesHandler } from 'pyric/rules/internal';
+import type { SimulateFirestoreRulesHandler } from '@pyric/rules/internal/firestore-runtime';
 import {
   projectEvaluatedRule,
   renderLegacyDebugMessages,
   Timestamp,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import type { Operation, OperationResult, ReadOperation } from './writes.js';
 import { makeError, type FirestoreSimError } from './errors.js';
 import type { FirestoreEventBus } from './event-bus.js';

@@ -3,7 +3,8 @@
  * `beforeUserSignedIn`, `beforeEmailSent`, `beforeSmsSent`) and response
  * application primitives for `pyric/auth`.
  */
-import { assertNoReservedCustomClaims, stringifyClaimJson } from 'pyric/sandbox/internal';
+import { stringifyClaimJson } from '@pyric/rules/internal/auth';
+import { assertNoReservedCustomClaims } from '../../sandbox/internal/auth-token-claims.js';
 import { makeAuthError } from '../auth-errors.js';
 import type { StoredUser } from '../sandbox-backend-types.js';
 import { SandboxBackend } from '../sandbox-backend.js';

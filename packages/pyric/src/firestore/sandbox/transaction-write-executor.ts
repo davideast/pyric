@@ -15,7 +15,7 @@ import type {
 } from './transaction-types.js';
 import { AtomicWritePipeline, type AtomicRuleMethod } from './atomic-write-pipeline.js';
 import { WriteRuntime } from './write-runtime.js';
-import { renderLegacyDebugMessages, Timestamp, projectEvaluatedRule } from 'pyric/rules/internal';
+import { renderLegacyDebugMessages, Timestamp, projectEvaluatedRule } from '@pyric/rules/internal/firestore-runtime';
 import {
   SimulatorUnsupportedError,
   unsupportedMessage,

@@ -17,10 +17,11 @@ import type {
   Transaction,
   WriteBatch,
 } from 'pyric/sandbox/admin-compat';
-import type { LintResult } from 'pyric/rules/internal';
+import type { LintResult } from '@pyric/rules/internal/firestore-runtime';
 import { isRemoteSandbox, type SandboxContext } from 'pyric/sandbox';
-import { getInternalEnv } from 'pyric/sandbox/internal';
-import { provenanceForOperationContext } from 'pyric/sandbox/internal';
+import { getInternalEnv } from '../internal/sandbox-impl.js';
+import { provenanceForOperationContext } from '../operation-record.js';
+import { ensureFirestoreBackendRegistered } from '../../firestore/sandbox/register-backend.js';
 import type { SandboxFirestore } from './types.js';
 
 /**
@@ -39,6 +40,7 @@ export function buildFirestoreHandle(
   ctx: SandboxContext,
   bypassRules = false,
 ): SandboxFirestore {
+  ensureFirestoreBackendRegistered();
   // Invariant: remote-branded sandboxes are dispatched to the channel-backed
   // arm by getFirestore/getAdminFirestore before this builder runs. Reaching
   // here with a remote ctx means a dispatch bug, not a capability gap.

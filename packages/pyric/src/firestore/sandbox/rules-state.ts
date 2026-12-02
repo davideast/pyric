@@ -20,12 +20,12 @@ import {
   checkRulesSource,
   parseToAST,
   readAuthoredSourceMap,
-  resolveModulesBrowser,
   type AuthoredSourceMap,
   type FirestoreRules,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
+import { resolveFirestoreModulesIfRegistered } from './rules-linter-registry.js';
 
-import type { TestResult } from 'pyric/rules/internal';
+import type { TestResult } from '@pyric/rules/internal/firestore-runtime';
 import { captureRulesEvidence, captureQueryEvidence } from './rules-evidence.js';
 import type { RulesEvidence } from '../../sandbox/types/rules-evidence.js';
 
@@ -41,8 +41,7 @@ function lowerModularFirestoreRules(source: string): string {
   if (!MODULAR_RULES_VERSION_RE.test(source)) return source;
   const ast = parseToAST(source);
   if (!ast || ast.version !== '2+modules') return source;
-  const resolved = resolveModulesBrowser(source, { targetService: 'cloud.firestore' });
-  return resolved.success ? resolved.data.resolved : source;
+  return resolveFirestoreModulesIfRegistered(source, 'cloud.firestore');
 }
 
 export class RulesState {

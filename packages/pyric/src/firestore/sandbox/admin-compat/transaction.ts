@@ -25,8 +25,8 @@
 import {
   ReadAfterWriteError,
   RetryableTransactionConflictError,
-  type Transaction as SimTransaction,
-} from 'pyric/sandbox/internal';
+} from '../transaction.js';
+import type { Transaction as SimTransaction } from '../transaction-types.js';
 import { LocalState, type DocStore } from '../local-state.js';
 import { makeDocSnapshot } from './snapshots.js';
 import { normalizeMergeFields, updateFieldsData } from '../update-fields.js';

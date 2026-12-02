@@ -15,7 +15,7 @@
  * as an ID token and an edited one fails. It is not a security boundary:
  * anyone with this source can mint a token that checks.
  */
-import { parseClaimJson } from '@pyric/rules/internal';
+import { parseClaimJson } from '@pyric/rules/internal/auth';
 import { JWS_SHAPE, latin1FromBase64url, sandboxSignatureSync, signSandboxJwtSync, utf8FromBase64url } from './sandbox-jwt.js';
 
 /** The `aud` of every custom token (firebase-admin token-generator.js `FIREBASE_AUDIENCE`). */

@@ -3,4 +3,4 @@ export type {
   QueryProofDiagnostic,
   QueryRepro,
   QueryWhereConstraint,
-} from '@pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';

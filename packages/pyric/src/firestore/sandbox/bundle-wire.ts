@@ -2,7 +2,7 @@
  * `pyric/firestore` -- length-prefixed JSON bundle wire decoder and shared
  * bundle AST types consumed by `loadBundle`, `namedQuery`, and SSR hydration.
  */
-import { Reference as RulesReference } from 'pyric/rules/internal';
+import { Reference as RulesReference } from '@pyric/rules/internal/firestore-runtime';
 import { FirebaseError } from '../../sandbox/internal/firebase-error.js';
 import { Bytes, GeoPoint, Timestamp } from '../field-values.js';
 import { isValidTimestampComponents } from '../timestamp.js';

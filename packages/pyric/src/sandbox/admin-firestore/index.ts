@@ -62,7 +62,7 @@ export type {
   WhereFilterOp,
   WriteBatch,
 } from 'pyric/sandbox/admin-compat';
-export type { LintResult, LintWarning, RulesMetrics } from 'pyric/rules/internal';
+export type { LintResult, LintWarning, RulesMetrics } from '@pyric/rules/internal/firestore-runtime';
 export { FieldPath, FieldValue, Timestamp } from 'pyric/sandbox/admin-compat';
 export type { SnapshotFieldPath } from 'pyric/sandbox/admin-compat';
 

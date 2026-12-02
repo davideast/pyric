@@ -31,7 +31,7 @@ import {
   RulesValue,
   Timestamp as RulesTimestamp,
   Vector as RulesVector,
-} from '@pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import { FirebaseError } from '../../sandbox/internal/firebase-error.js';
 import { isPlainObject } from '../plain-object.js';
 import { extractDuckReferenceDatabaseId } from './admin-reference-database.js';

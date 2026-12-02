@@ -1,7 +1,7 @@
 import {
   Bytes as InternalBytes,
   Reference as InternalReference,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import {
   registeredQueryValue,
   registeredQueryExecutionValue,

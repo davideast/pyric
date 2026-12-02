@@ -322,4 +322,4 @@ export type {
   FirestoreSimError,
   FirestoreEvalRequest,
   FirestoreEvalResource,
-} from 'pyric/sandbox/internal';
+} from '../errors.js';

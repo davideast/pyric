@@ -15,7 +15,8 @@ import {
 } from './sandbox/persistence-options.js';
 // The package specifier, as the backend imports it, so the registry is the
 // one module instance `pyric-admin` reads.
-import { getClock, registerAuthAccounts } from 'pyric/sandbox/internal';
+import { getClock } from '../sandbox/clock.js';
+import { registerAuthAccounts } from '../sandbox/internal/auth-accounts.js';
 import {
   getProjectEmailEnumerationProtection,
   setProjectEmailEnumerationProtection,

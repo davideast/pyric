@@ -6,8 +6,8 @@
  * to `(default)`.
  */
 import type { Sandbox, SandboxEvent, WriteSandboxEvent } from 'pyric/sandbox';
-import { Timestamp } from 'pyric/rules/internal';
-import { getClock } from '../../sandbox/internal/index.js';
+import { Timestamp } from '@pyric/rules/internal/firestore-runtime';
+import { getClock } from '../../sandbox/clock.js';
 import { batchMethodOf, resolveReplayWriteData } from '../../sandbox/replay/index.js';
 import {
   DEFAULT_FIRESTORE_DATABASE,

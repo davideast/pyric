@@ -38,7 +38,8 @@ import { aiEndpoint, aiUsageEvidence, getAiEvidence, setAiEvidence, type AiEvide
  */
 
 import type { Sandbox } from 'pyric/sandbox';
-import { emitSandboxEvent, getClock, makeServiceMutationEvent } from 'pyric/sandbox/internal';
+import { getClock } from '../../sandbox/clock.js';
+import { emitSandboxEvent, makeServiceMutationEvent } from '../../sandbox/internal/sandbox-impl.js';
 import type { AiEventOperation } from '../events.js';
 
 import { describeResponseBlock } from '../blocked.js';

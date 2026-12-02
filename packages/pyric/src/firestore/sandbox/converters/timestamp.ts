@@ -28,7 +28,7 @@
  */
 import { KEEP, type ValueConverter } from '../value-resolver.js';
 import { isUnescapedUserMap } from '../unescaped-map.js';
-import { Timestamp } from 'pyric/rules/internal';
+import { Timestamp } from '@pyric/rules/internal/firestore-runtime';
 
 /**
  * Detect plain `{ __type: 'serverTimestamp' }` objects. Mirrors

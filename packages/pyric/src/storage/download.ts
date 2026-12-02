@@ -15,7 +15,8 @@
  *     `getBlobInternal`, which slice after fetch because GCS may ignore
  *     Range on small objects — see COMPAT row 55.
  */
-import { emitSandboxEvent, getClock, makeServiceMutationEvent } from 'pyric/sandbox/internal';
+import { getClock } from '../sandbox/clock.js';
+import { emitSandboxEvent, makeServiceMutationEvent } from '../sandbox/internal/sandbox-impl.js';
 import type { EventProvenance } from 'pyric/sandbox';
 import { operationStorageOf } from './sandbox/cross-bucket-target.js';
 import { getStorageService, storageAuth, storageOperationProvenance, targetOf } from './service.js';

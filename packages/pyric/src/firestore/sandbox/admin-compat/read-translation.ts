@@ -21,7 +21,7 @@ import {
   LatLng as InternalLatLng,
   Vector as InternalVector,
   Reference as InternalReference,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import { Timestamp as CompatTimestamp, type DocumentData } from './types.js';
 import { registerReferenceQueryValue } from '../query-value-registry.js';
 

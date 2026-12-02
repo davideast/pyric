@@ -11,7 +11,9 @@
  * `auth/no-mock-configured`.
  */
 
-import { parseClaimJson, providerVerifiesEmail, utf8FromBase64url } from 'pyric/sandbox/internal';
+import { parseClaimJson } from '@pyric/rules/internal/auth';
+import { providerVerifiesEmail } from '../../sandbox/internal/provider-email-verification.js';
+import { utf8FromBase64url } from '../../sandbox/internal/sandbox-jwt.js';
 import { makeAuthError } from '../auth-errors.js';
 import { isFederatedProviderId } from '../providers.js';
 import type { CreateUserRequest, UpdateUserRequest } from '../sandbox-backend-types.js';

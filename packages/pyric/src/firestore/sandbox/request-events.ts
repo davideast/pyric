@@ -4,7 +4,7 @@
  * `local-environment.ts`).
  */
 import type { QueryProofDiagnostic } from '../../sandbox/types/query-proof.js';
-import type { EvaluatedRuleInfo } from 'pyric/rules/internal';
+import type { EvaluatedRuleInfo } from '@pyric/rules/internal/firestore-runtime';
 import type { DocumentData } from './local-state.js';
 import type { EventProvenance, RulesDisposition } from '../../sandbox/types/events.js';
 import { collectUnescapedUserMapPaths, stripUnescapedUserMapTag } from './unescaped-map.js';

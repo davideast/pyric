@@ -20,9 +20,8 @@
  *     the design rationale.
  */
 
-import type { LocalEnvironment } from 'pyric/sandbox/internal';
-import { makeError } from 'pyric/sandbox/internal';
-import type { OperationResult } from 'pyric/sandbox/internal';
+import type { LocalEnvironment, OperationResult } from '../local-environment.js';
+import { makeError } from '../errors.js';
 import { isCollectionPath, lastSegment, parentCollectionPath } from './paths.js';
 import { makeDocSnapshot } from './snapshots.js';
 import { parseAdminUpdateArguments, type FieldPath } from './field-path.js';

@@ -94,14 +94,23 @@ export function refreshRefusal(standing: AuthAccountStanding, authenticatedAtMs:
   return revoked ? 'auth/user-token-expired' : null;
 }
 
-const accountsBySandbox = new WeakMap<object, AuthAccounts>();
+const ACCOUNTS_MAP_KEY = Symbol.for('pyric.sandbox.authAccountsBySandbox');
+function accountsMap(): WeakMap<object, AuthAccounts> {
+  const g = globalThis as Record<symbol, WeakMap<object, AuthAccounts> | undefined>;
+  let map = g[ACCOUNTS_MAP_KEY];
+  if (map === undefined) {
+    map = new WeakMap<object, AuthAccounts>();
+    g[ACCOUNTS_MAP_KEY] = map;
+  }
+  return map;
+}
 
 /** Called by `pyric/auth` when it creates a sandbox's account table. */
 export function registerAuthAccounts(sandbox: object, accounts: AuthAccounts): void {
-  accountsBySandbox.set(sandbox, accounts);
+  accountsMap().set(sandbox, accounts);
 }
 
 /** The sandbox's account table, or undefined when no Auth handle has touched it yet. */
 export function authAccountsFor(sandbox: object): AuthAccounts | undefined {
-  return accountsBySandbox.get(sandbox);
+  return accountsMap().get(sandbox);
 }

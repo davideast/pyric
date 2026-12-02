@@ -2,7 +2,8 @@
  * Federated `beforeUserCreated` hook invocation and atomic account persistence
  * for OIDC JWT credentials and staged/dialog federated OAuth identities.
  */
-import { getClock, providerVerifiesEmail } from 'pyric/sandbox/internal';
+import { getClock } from '../../sandbox/clock.js';
+import { providerVerifiesEmail } from '../../sandbox/internal/provider-email-verification.js';
 import { makeAuthError } from '../auth-errors.js';
 import { isFederatedProviderId } from '../providers.js';
 import type { ProviderUserInfo, StoredUser, UpdateUserRequest } from '../sandbox-backend-types.js';

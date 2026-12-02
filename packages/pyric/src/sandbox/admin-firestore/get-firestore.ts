@@ -5,7 +5,7 @@
  */
 
 import { isRemoteSandbox, type AuthLens, type AuthState, type SandboxContext } from 'pyric/sandbox';
-import { stringifyClaimJson } from '@pyric/rules/internal';
+import { stringifyClaimJson } from '@pyric/rules/internal/auth';
 import { wrapWithErrorTranslation } from './error-translation.js';
 import { buildFirestoreHandle } from './local-handle.js';
 import { createRemoteFirestore } from './remote/remote-firestore.js';

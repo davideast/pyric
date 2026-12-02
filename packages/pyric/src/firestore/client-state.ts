@@ -1,4 +1,4 @@
-import { stringifyClaimJson } from '@pyric/rules/internal';
+import { stringifyClaimJson } from '@pyric/rules/internal/auth';
 import { getAuthLens } from '../sandbox/internal/auth-lens.js';
 import { FirebaseError } from '../sandbox/internal/firebase-error.js';
 import type { Target } from './state.js';

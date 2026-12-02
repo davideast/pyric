@@ -10,7 +10,7 @@ import type {
   MatchBlock,
   SimulateFirestoreRulesHandler,
   TestCase,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import type { QueryProofDiagnostic } from '../../sandbox/types/query-proof.js';
 import {
   attachOrBudgetStep,
@@ -21,7 +21,7 @@ import {
   setListBlockSteps,
   Timestamp,
   topLevelMatches,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import { proveCollectionGroupRules } from './collection-group-rule-proof.js';
 import type { FirestoreEventBus } from './event-bus.js';
 import { makeError, type FirestoreSimError, type QueryDenialDescriptor } from './errors.js';

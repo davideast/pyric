@@ -1,7 +1,7 @@
 import type { BatchOperation, DocumentData } from './local-state.js';
 import { assertServerWriteLimits, resolveValueTree, type ResolveMethod } from './value-resolver.js';
 import { makeError, type FirestoreEvalRequest, type FirestoreSimError } from './errors.js';
-import { renderLegacyDebugMessages, Timestamp, projectEvaluatedRule } from 'pyric/rules/internal';
+import { renderLegacyDebugMessages, Timestamp, projectEvaluatedRule } from '@pyric/rules/internal/firestore-runtime';
 import {
 
   SimulatorUnsupportedError,

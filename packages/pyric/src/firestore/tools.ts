@@ -21,7 +21,7 @@ import {
   markFieldValueSentinel,
 } from './sandbox/unescaped-map.js';
 import type { LocalSandbox } from 'pyric/sandbox';
-import { inspect } from './sandbox-controls.js';
+import { inspect } from './sandbox-controls-runtime.js';
 import type { Firestore, QueryConstraint, SetOptions } from './index.js';
 import {
   doc,

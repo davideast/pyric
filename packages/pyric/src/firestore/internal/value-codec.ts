@@ -11,13 +11,13 @@
  * Legacy unknown markers remain maps. Complete validation and write-intent
  * handling are still required by the wire contract.
  */
-import { Bytes as RulesBytes, INT64_MAX, INT64_MIN } from '@pyric/rules/internal';
-import { Duration } from '@pyric/rules/internal';
-import { LatLng } from '@pyric/rules/internal';
-import { Path } from '@pyric/rules/internal';
-import { Reference } from '@pyric/rules/internal';
-import { Timestamp as RulesTimestamp } from '@pyric/rules/internal';
-import { Vector } from '@pyric/rules/internal';
+import { Bytes as RulesBytes, INT64_MAX, INT64_MIN } from '@pyric/rules/internal/wrappers';
+import { Duration } from '@pyric/rules/internal/wrappers';
+import { LatLng } from '@pyric/rules/internal/wrappers';
+import { Path } from '@pyric/rules/internal/wrappers';
+import { Reference } from '@pyric/rules/internal/wrappers';
+import { Timestamp as RulesTimestamp } from '@pyric/rules/internal/wrappers';
+import { Vector } from '@pyric/rules/internal/wrappers';
 import { assertValidTimestampComponents, Timestamp } from '../timestamp.js';
 import { Bytes } from '../bytes.js';
 import { GeoPoint } from '../geo-point.js';

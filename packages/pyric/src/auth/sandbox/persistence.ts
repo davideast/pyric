@@ -1,6 +1,7 @@
 /** Auth persistence registration: one shared account store, one session per app. */
 import type { Sandbox } from 'pyric/sandbox';
-import { authAccountsFor, getClock } from 'pyric/sandbox/internal';
+import { getClock } from '../../sandbox/clock.js';
+import { authAccountsFor } from '../../sandbox/internal/auth-accounts.js';
 import { isAuthAccountHistory } from '../../sandbox/internal/auth-accounts.js';
 import type { SandboxBackend, SeedUser } from '../sandbox-backend.js';
 import {

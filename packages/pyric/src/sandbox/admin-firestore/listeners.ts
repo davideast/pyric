@@ -40,7 +40,8 @@ import type {
   Query,
   SnapshotListenerOptions,
 } from 'pyric/sandbox/admin-compat';
-import { getInternalEnv, provenanceForOperationContext } from 'pyric/sandbox/internal';
+import { getInternalEnv } from '../internal/sandbox-impl.js';
+import { provenanceForOperationContext } from '../operation-record.js';
 import {
   BYPASS_RULES_SYMBOL,
   CONTEXT_SYMBOL,

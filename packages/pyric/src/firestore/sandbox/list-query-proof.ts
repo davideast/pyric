@@ -13,4 +13,4 @@ export {
   type QueryProofResidual,
   type QueryRepro,
   type QueryWhereConstraint,
-} from '@pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';

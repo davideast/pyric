@@ -3,7 +3,7 @@
  * cache and mint bookkeeping stay on the backend core, which calls this to
  * produce the string.
  */
-import { mintIdToken } from 'pyric/sandbox/internal';
+import { mintIdToken } from '../sandbox/internal/id-token.js';
 
 /**
  * The ID token for a full claim set, in production's JWT shape (#1836):

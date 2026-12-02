@@ -10,7 +10,7 @@
  */
 
 import { getClock } from '../clock.js';
-import { SandboxImpl } from '../internal/sandbox-impl.js';
+import { isSandboxImpl } from '../internal/sandbox-impl.js';
 import type { SandboxEvent } from '../types/events.js';
 import type { PersistableService } from '../types/persistence.js';
 import type { Sandbox } from '../types/service.js';
@@ -41,11 +41,14 @@ function pickBackend(options: SandboxPersistenceOptions): PersistenceBackend {
   if (options.injectedBackend) return options.injectedBackend;
   const requested = options.backend ?? 'indexedDB';
   if (requested === 'memory') return createMemoryBackend();
-  // `indexedDB` requested. In non-browser hosts we transparently fall
-  // back to memory so calling code paths can share an `enablePersistence`
-  // call across browser + test environments without branching.
-  if (typeof indexedDB === 'undefined') return createMemoryBackend();
-  return createIndexedDBBackend();
+  // `indexedDB` requested. In non-browser hosts or opaque-origin iframes
+  // (where reading `indexedDB` throws SecurityError) fall back to memory.
+  try {
+    if (typeof indexedDB === 'undefined') return createMemoryBackend();
+    return createIndexedDBBackend();
+  } catch {
+    return createMemoryBackend();
+  }
 }
 
 /**
@@ -126,7 +129,7 @@ export async function attachPersistence(
   // clean up in dispose(). Keyed by service name.
   const serviceUnsubs = new Map<string, () => void>();
 
-  const localSandbox = sandbox instanceof SandboxImpl ? sandbox : null;
+  const localSandbox = isSandboxImpl(sandbox) ? sandbox : null;
   const isPartitionedServiceRecord = (id: string): boolean => {
     if (isRtdbRecordId(id)) return true;
     if (!localSandbox) return false;
@@ -141,8 +144,8 @@ export async function attachPersistence(
       id => id !== META_RECORD_ID && !isPartitionedServiceRecord(id),
     );
     changedBuckets = new ChangedBuckets(
-      () => localSandbox.getEnv().snapshot(),
-      path => localSandbox.getEnv().getDocument(path),
+      () => localSandbox.rawFirestoreSnapshot(),
+      path => localSandbox.rawFirestoreDocument(path),
       persistedBucketIds,
       bucketId => skippedDocuments.entriesForBucket(bucketId),
     );
@@ -348,7 +351,7 @@ export async function attachPersistence(
 
   const sessions = createSessionPersistence(options.sessionStorage);
 
-  const ownsServiceRegistry = sandbox instanceof SandboxImpl;
+  const ownsServiceRegistry = isSandboxImpl(sandbox);
   if (ownsServiceRegistry) {
     for (const [name, hooks] of sandbox.getServiceRegistry()) {
       pendingServices.delete(name);
@@ -508,7 +511,7 @@ export async function attachPersistence(
       for (const unsub of serviceUnsubs.values()) unsub();
       serviceUnsubs.clear();
       sessions.dispose();
-      if (sandbox instanceof SandboxImpl) {
+      if (isSandboxImpl(sandbox)) {
         sandbox.setServiceRegistrationHook(null);
         sandbox.setServiceUnregistrationHook(null);
       }

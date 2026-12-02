@@ -4,7 +4,7 @@
  */
 
 import type { DocumentData, Firestore } from 'pyric/sandbox/admin-compat';
-import type { LintResult } from 'pyric/rules/internal';
+import type { LintResult } from '@pyric/rules/internal/firestore-runtime';
 
 /**
  * Returned from `onSnapshot`. Calling it deregisters the listener and

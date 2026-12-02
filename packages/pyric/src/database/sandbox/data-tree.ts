@@ -26,9 +26,9 @@
  * `local-environment.ts`. The tree just stores bytes.
  */
 
-import { jsonEqual } from '@pyric/rules/internal/rtdb';
-import type { JsonValue } from '@pyric/rules/internal/rtdb';
-import { pathSegments } from '@pyric/rules/internal/rtdb';
+import { jsonEqual } from '@pyric/rules/internal/rtdb-runtime';
+import type { JsonValue } from '@pyric/rules/internal/rtdb-runtime';
+import { pathSegments } from '@pyric/rules/internal/rtdb-runtime';
 
 export { pathSegments };
 export type { JsonValue };

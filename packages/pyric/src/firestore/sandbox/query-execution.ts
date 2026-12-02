@@ -7,7 +7,7 @@ import {
   Reference as RulesReference,
   Timestamp as RulesTimestamp,
   type RulesScalar,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import { activityValue } from './activity-query-value.js';
 import {
   registeredQueryValue,

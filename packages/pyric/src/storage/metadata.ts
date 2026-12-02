@@ -16,7 +16,8 @@
  * - `downloadTokens` is kept when a host that serves bytes over HTTP mints
  *   one; elsewhere `getDownloadURL` returns a `data:` URI and none exists.
  */
-import { emitSandboxEvent, getClock, makeServiceMutationEvent } from 'pyric/sandbox/internal';
+import { getClock } from '../sandbox/clock.js';
+import { emitSandboxEvent, makeServiceMutationEvent } from '../sandbox/internal/sandbox-impl.js';
 import type { EventProvenance } from 'pyric/sandbox';
 import { operationStorageOf } from './sandbox/cross-bucket-target.js';
 import { getStorageService, storageAuth, storageOperationProvenance, targetOf } from './service.js';

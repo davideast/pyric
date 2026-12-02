@@ -38,9 +38,8 @@ import { getCrashlyticsBroker, type CrashlyticsSnapshot } from '../crashlytics/i
 import { hasCrashlyticsAppStateData, isCrashlyticsSnapshot } from '../crashlytics/persistence.js';
 import { getMessagingBroker } from '../messaging/internal.js';
 import { isMessagingSnapshot, type MessagingSnapshot } from '../messaging/broker/persistence.js';
-import { SandboxImpl, getInternalEnv } from './internal/sandbox-impl.js';
-import { authAccountsFor } from 'pyric/sandbox/internal';
-import type { AuthAccountHistory } from './internal/auth-accounts.js';
+import { getInternalEnv, isSandboxImpl } from './internal/sandbox-impl.js';
+import { authAccountsFor, type AuthAccountHistory } from './internal/auth-accounts.js';
 import { databaseInstanceNamed } from './internal/instances.js';
 import {
   databaseEnvelopeWithRules,
@@ -207,7 +206,7 @@ function normalizeMessagingSnapshot(raw: unknown): MessagingSnapshot | undefined
 
 /** Pure read of the sandbox's durable Messaging state, if any tokens or topics exist. */
 export function captureMessaging(sandbox: LocalSandbox): MessagingSnapshot | undefined {
-  if (!(sandbox instanceof SandboxImpl)) return undefined;
+  if (!isSandboxImpl(sandbox)) return undefined;
   const registered = sandbox.getServiceRegistry().get('messaging');
   if (registered !== undefined) return normalizeMessagingSnapshot(registered.snapshot());
   const pending = sandbox.getPendingSnapshotServices().get('messaging');
@@ -219,7 +218,7 @@ export function captureMessaging(sandbox: LocalSandbox): MessagingSnapshot | und
 export function applyMessaging(sandbox: LocalSandbox, captured: MessagingSnapshot | undefined): void {
   const normalized = normalizeMessagingSnapshot(captured);
   if (normalized === undefined) {
-    if (!(sandbox instanceof SandboxImpl)) return;
+    if (!isSandboxImpl(sandbox)) return;
     const registered = sandbox.getServiceRegistry().get('messaging');
     if (registered !== undefined) {
       registered.reset?.();
@@ -248,7 +247,7 @@ function normalizeCrashlyticsSnapshot(raw: unknown): CrashlyticsSnapshot | undef
 
 /** Pure read of the sandbox's durable Crashlytics state, if any app data exists. */
 function captureCrashlytics(sandbox: LocalSandbox): CrashlyticsSnapshot | undefined {
-  if (!(sandbox instanceof SandboxImpl)) return undefined;
+  if (!isSandboxImpl(sandbox)) return undefined;
   const registered = sandbox.getServiceRegistry().get('crashlytics');
   if (registered !== undefined) return normalizeCrashlyticsSnapshot(registered.snapshot());
   const pending = sandbox.getPendingSnapshotServices().get('crashlytics');
@@ -260,7 +259,7 @@ function captureCrashlytics(sandbox: LocalSandbox): CrashlyticsSnapshot | undefi
 function applyCrashlytics(sandbox: LocalSandbox, captured: CrashlyticsSnapshot | undefined): void {
   const normalized = normalizeCrashlyticsSnapshot(captured);
   if (normalized === undefined) {
-    if (!(sandbox instanceof SandboxImpl)) return;
+    if (!isSandboxImpl(sandbox)) return;
     const registered = sandbox.getServiceRegistry().get('crashlytics');
     if (registered !== undefined) {
       registered.reset?.();

@@ -36,13 +36,13 @@ import {
   normalizeNode,
   validateData,
   validateWrite as validateRuleWrite,
-} from '@pyric/rules/internal/rtdb';
+} from '@pyric/rules/internal/rtdb-runtime';
 import { validateUpdatePaths } from '../writable-path.js';
 import { isReservedSegment, pathSegments, type JsonValue } from './data-tree.js';
 
-export { normalizeNode, inlinePriorities, writePriority, withPriorities } from '@pyric/rules/internal/rtdb';
-export type { InlinePriority } from '@pyric/rules/internal/rtdb';
-export { errorPrefix } from '@pyric/rules/internal/rtdb';
+export { normalizeNode, inlinePriorities, writePriority, withPriorities } from '@pyric/rules/internal/rtdb-runtime';
+export type { InlinePriority } from '@pyric/rules/internal/rtdb-runtime';
+export { errorPrefix } from '@pyric/rules/internal/rtdb-runtime';
 
 /**
  * Matches `@firebase/util`'s `assertionError` prefix (`CONSTANTS.SDK_VERSION`

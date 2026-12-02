@@ -6,7 +6,7 @@
  */
 import type { DocumentData } from './local-state.js';
 import type { AgentEvent } from './event-log.js';
-import type { Timestamp } from 'pyric/rules/internal';
+import type { Timestamp } from '@pyric/rules/internal/firestore-runtime';
 import type { FirestoreSimError } from './errors.js';
 
 export interface Operation {

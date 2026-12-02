@@ -8,7 +8,7 @@
  */
 import { SandboxContextImpl } from 'pyric/sandbox';
 import type { Sandbox, SandboxContext } from 'pyric/sandbox';
-import { bindOperationContext } from 'pyric/sandbox/internal';
+import { bindOperationContext } from '../sandbox/sandbox-context.js';
 import {
   compileStorageRules,
   rulesBucketName,

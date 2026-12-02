@@ -36,19 +36,24 @@ interface ResolvedPolicy {
 
 const NEVER_SKIPS = (): boolean => false;
 
-let policy: ResolvedPolicy = { frames: DEFAULT_OWNER_FRAMES, skips: NEVER_SKIPS };
+const DEFAULT_POLICY: ResolvedPolicy = { frames: DEFAULT_OWNER_FRAMES, skips: NEVER_SKIPS };
+const POLICY_SLOT = Symbol.for('pyric.sandbox.listenerOwnerFramesPolicy');
 
 /** Replace the owner-frame policy. Pass `{}` to restore the defaults. */
 export function configureListenerOwnerFrames(next: ListenerOwnerFramesPolicy): void {
   const requested = next.frames ?? DEFAULT_OWNER_FRAMES;
   const frames = Number.isFinite(requested) ? Math.max(1, Math.floor(requested)) : DEFAULT_OWNER_FRAMES;
   const skip = next.skip ?? [];
-  policy = { frames, skips: skip.length === 0 ? NEVER_SKIPS : skipMatcher(skip) };
+  (globalThis as Record<symbol, unknown>)[POLICY_SLOT] = {
+    frames,
+    skips: skip.length === 0 ? NEVER_SKIPS : skipMatcher(skip),
+  };
 }
 
 /** The policy in force, for the stack reader. */
 export function ownerFramesPolicy(): ResolvedPolicy {
-  return policy;
+  const stored = (globalThis as Record<symbol, unknown>)[POLICY_SLOT];
+  return stored !== undefined ? (stored as ResolvedPolicy) : DEFAULT_POLICY;
 }
 
 /**

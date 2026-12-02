@@ -8,7 +8,7 @@
  * a Firebase dependency, including instances from a separately installed SDK.
  */
 import { KEEP, type ValueConverter } from '../value-resolver.js';
-import { Timestamp as RulesTimestamp } from 'pyric/rules/internal';
+import { Timestamp as RulesTimestamp } from '@pyric/rules/internal/firestore-runtime';
 
 /** Minimal duck-type for a compat / `firebase/firestore` `Timestamp`. */
 interface UserTimestampLike {

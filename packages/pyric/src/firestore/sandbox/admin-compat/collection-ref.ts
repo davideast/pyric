@@ -1,5 +1,6 @@
-import type { LocalEnvironment } from 'pyric/sandbox/internal';
-import { generateAutoId, makeError } from 'pyric/sandbox/internal';
+import type { LocalEnvironment } from '../local-environment.js';
+import { generateAutoId } from '../auto-id.js';
+import { makeError } from '../errors.js';
 import { isDocumentPath, lastSegment } from './paths.js';
 import { DocumentRefImpl } from './doc-ref.js';
 import {

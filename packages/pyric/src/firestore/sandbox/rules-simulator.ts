@@ -3,7 +3,7 @@ import type {
   SimulateFirestoreRulesHandler,
   TestCase,
   TestFirestoreRulesResult,
-} from 'pyric/rules/internal';
+} from '@pyric/rules/internal/firestore-runtime';
 import type { RulesState } from './rules-state.js';
 import { adminBypassResult } from './rules-evaluation.js';
 

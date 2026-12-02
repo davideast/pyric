@@ -81,10 +81,18 @@ import { buildClientUserInfoList } from './sandbox/user-info-projection.js';
 
 import { normalizeAuthState, type AuthState, type Sandbox } from 'pyric/sandbox';
 import {
-  accountTokenClaims, assertNoReservedCustomClaims, emitSandboxEvent, getClock, idTokenAudience, makeServiceMutationEvent,
-  SANDBOX_PROJECT_ID, tokenClaimAccount, rulesTokenFromIdToken,
-  ID_TOKEN_LIFETIME_MS, isPastIdTokenRefreshPoint, randomUuid, refreshRefusal,
-} from 'pyric/sandbox/internal';
+  accountTokenClaims,
+  idTokenAudience,
+  rulesTokenFromIdToken,
+  SANDBOX_PROJECT_ID,
+  tokenClaimAccount,
+} from '@pyric/rules/internal/auth';
+import { getClock } from '../sandbox/clock.js';
+import { refreshRefusal } from '../sandbox/internal/auth-accounts.js';
+import { assertNoReservedCustomClaims } from '../sandbox/internal/auth-token-claims.js';
+import { ID_TOKEN_LIFETIME_MS, isPastIdTokenRefreshPoint } from '../sandbox/internal/id-token.js';
+import { randomUuid } from '../sandbox/internal/random-uuid.js';
+import { emitSandboxEvent, makeServiceMutationEvent } from '../sandbox/internal/sandbox-impl.js';
 import type { AuthEventOperation } from './events.js';
 
 import {

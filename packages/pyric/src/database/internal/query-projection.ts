@@ -1,7 +1,7 @@
 import { jsonValuesEqual, type JsonValue } from '../sandbox/data-tree.js';
-import type { Bound, OrderBy, QuerySpec } from '@pyric/rules/internal/rtdb';
+import type { Bound, OrderBy, QuerySpec } from '@pyric/rules/internal/rtdb-runtime';
 
-export type { Bound, LimitKind, OrderBy, QuerySpec } from '@pyric/rules/internal/rtdb';
+export type { Bound, LimitKind, OrderBy, QuerySpec } from '@pyric/rules/internal/rtdb-runtime';
 
 export type Priority = string | number | null;
 

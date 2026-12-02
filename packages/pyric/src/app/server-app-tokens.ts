@@ -7,10 +7,10 @@ import {
   normalizeAuthState,
   parseClaimJson,
   rulesTokenFromIdToken,
-} from '@pyric/rules/internal';
+} from '@pyric/rules/internal/auth';
 import type { AuthState } from '../sandbox/types/auth-state.js';
 import { SANDBOX_CLOCK, type SandboxClock } from '../sandbox/clock.js';
-import { authAccountsFor, type AuthAccountStanding } from 'pyric/sandbox/internal';
+import { authAccountsFor, type AuthAccountStanding } from '../sandbox/internal/auth-accounts.js';
 import {
   JWS_SHAPE,
   SANDBOX_JWT_KID,

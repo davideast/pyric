@@ -27,7 +27,7 @@
  * a second resolver pass is a no-op.
  */
 import { KEEP, type ValueConverter } from '../value-resolver.js';
-import { Reference } from '@pyric/rules/internal';
+import { Reference } from '@pyric/rules/internal/firestore-runtime';
 import { extractDuckReferenceDatabaseId } from '../admin-reference-database.js';
 import { registeredReferenceQueryValue } from '../query-value-registry.js';
 

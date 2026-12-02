@@ -41,7 +41,7 @@ import {
   type DenialContext,
   type SandboxErrorCode,
 } from 'pyric/sandbox';
-import { provenanceForOperationContext } from 'pyric/sandbox/internal';
+import { provenanceForOperationContext } from '../operation-record.js';
 
 /**
  * Hidden property on every wrapped object that returns the
