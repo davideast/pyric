@@ -1,0 +1,320 @@
+{
+  "name": "rtdb-modular-info-rules-exemption",
+  "matrixRow": "",
+  "rowIds": [],
+  "description": "Live Realtime Database behavior for reads (onValue, get, onChildAdded, onChildChanged, onChildRemoved, onChildMoved), writes, REST requests, and dry-run rules deployment targeting /.info paths under root deny-all security rules for unauthenticated and authenticated clients.",
+  "observedAt": "2026-12-02T04:10:28.902Z",
+  "fbSdkVersion": "13.4.0",
+  "projectId": "digame-mas",
+  "behavior": {
+    "rootRules": {
+      "hasRead": true,
+      "read": false,
+      "hasWrite": true,
+      "write": false
+    },
+    "unauthenticated": {
+      "controlRootDenied": {
+        "delivered": false,
+        "canceled": true,
+        "code": "PERMISSION_DENIED",
+        "permissionDenied": true,
+        "timedOut": false
+      },
+      "controlRunItemDenied": {
+        "delivered": false,
+        "canceled": true,
+        "code": "PERMISSION_DENIED",
+        "permissionDenied": true,
+        "timedOut": false
+      },
+      "onValueConnected": {
+        "reached": true,
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false
+      },
+      "onValueServerTimeOffset": {
+        "delivered": true,
+        "exists": true,
+        "valueType": "number",
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false,
+        "timedOut": false,
+        "isFiniteNumber": true
+      },
+      "onValueAuthenticated": {
+        "delivered": false,
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false,
+        "timedOut": true
+      },
+      "onValueInfoRoot": {
+        "delivered": true,
+        "exists": true,
+        "valueType": "object",
+        "keys": [
+          "connected",
+          "serverTimeOffset"
+        ],
+        "connectedValue": true,
+        "serverTimeOffsetType": "number",
+        "canceled": false,
+        "code": null,
+        "timedOut": false
+      },
+      "onValueUnknownKey": {
+        "delivered": true,
+        "exists": false,
+        "valueType": "null",
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false,
+        "timedOut": false,
+        "value": null
+      },
+      "getConnected": {
+        "timing": "asynchronous-reject",
+        "name": "Error",
+        "code": null,
+        "message": "Invalid token in path"
+      },
+      "getServerTimeOffset": {
+        "timing": "asynchronous-reject",
+        "name": "Error",
+        "code": null,
+        "message": "Invalid token in path"
+      },
+      "getInfoRoot": {
+        "timing": "asynchronous-reject",
+        "name": "Error",
+        "code": null,
+        "message": "Invalid token in path"
+      },
+      "onChildAddedInfoRoot": {
+        "keys": [
+          "connected",
+          "serverTimeOffset"
+        ],
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false
+      },
+      "onChildAddedConnected": {
+        "keys": [],
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false
+      },
+      "onChildRemovedInfoRoot": {
+        "keys": [],
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false
+      },
+      "onChildMovedInfoRoot": {
+        "keys": [],
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false
+      },
+      "onChildChangedInfoRoot": {
+        "sawConnectedChanged": true,
+        "unexpectedKeys": [],
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false
+      },
+      "writes": {
+        "setConnected": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "set failed = Can't modify data under /.info/"
+        },
+        "updateOnInfo": {
+          "timing": "asynchronous-reject",
+          "name": "Error",
+          "code": "INVALID_PARAMETERS",
+          "message": "INVALID_PARAMETERS: Invalid token in path"
+        },
+        "updateFromRoot": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "update failed: values argument contains an invalid key (.info) in path /.info/connected. Keys must be non-empty strings and can't contain \".\", \"#\", \"$\", \"/\", \"[\", or \"]\""
+        },
+        "removeConnected": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "remove failed = Can't modify data under /.info/"
+        },
+        "setServerTimeOffset": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "set failed = Can't modify data under /.info/"
+        },
+        "setNested": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "set failed = Can't modify data under /.info/"
+        },
+        "pushInfo": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "push failed = Can't modify data under /.info/"
+        },
+        "runTransactionConnected": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "Reference.transaction failed = Can't modify data under /.info/"
+        },
+        "onDisconnectSetConnected": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "OnDisconnect.set failed = Can't modify data under /.info/"
+        }
+      }
+    },
+    "authenticated": {
+      "controlRootDenied": {
+        "delivered": false,
+        "canceled": true,
+        "code": "PERMISSION_DENIED",
+        "permissionDenied": true,
+        "timedOut": false
+      },
+      "controlRunItemAllowed": {
+        "delivered": true,
+        "exists": false,
+        "valueType": "null",
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false,
+        "timedOut": false,
+        "value": null
+      },
+      "onValueConnected": {
+        "reached": true,
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false
+      },
+      "onValueServerTimeOffset": {
+        "delivered": true,
+        "exists": true,
+        "valueType": "number",
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false,
+        "timedOut": false,
+        "isFiniteNumber": true
+      },
+      "onValueInfoRoot": {
+        "delivered": true,
+        "exists": true,
+        "valueType": "object",
+        "keys": [
+          "connected",
+          "serverTimeOffset"
+        ],
+        "connectedValue": true,
+        "serverTimeOffsetType": "number",
+        "canceled": false,
+        "code": null,
+        "timedOut": false
+      },
+      "onValueUnknownKey": {
+        "delivered": true,
+        "exists": false,
+        "valueType": "null",
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false,
+        "timedOut": false,
+        "value": null
+      },
+      "getConnected": {
+        "timing": "asynchronous-reject",
+        "name": "Error",
+        "code": null,
+        "message": "Invalid token in path"
+      },
+      "getServerTimeOffset": {
+        "timing": "asynchronous-reject",
+        "name": "Error",
+        "code": null,
+        "message": "Invalid token in path"
+      },
+      "onChildAddedInfoRoot": {
+        "keys": [
+          "connected",
+          "serverTimeOffset"
+        ],
+        "canceled": false,
+        "code": null,
+        "permissionDenied": false
+      },
+      "writes": {
+        "setConnected": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "set failed = Can't modify data under /.info/"
+        },
+        "updateOnInfo": {
+          "timing": "asynchronous-reject",
+          "name": "Error",
+          "code": "INVALID_PARAMETERS",
+          "message": "INVALID_PARAMETERS: Invalid token in path"
+        },
+        "updateFromRoot": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "update failed: values argument contains an invalid key (.info) in path /.info/connected. Keys must be non-empty strings and can't contain \".\", \"#\", \"$\", \"/\", \"[\", or \"]\""
+        },
+        "removeConnected": {
+          "timing": "synchronous-throw",
+          "name": "Error",
+          "code": null,
+          "message": "remove failed = Can't modify data under /.info/"
+        }
+      }
+    },
+    "rest": {
+      "getConnectedUnauth": {
+        "status": 400,
+        "error": "Invalid path: Invalid token in path"
+      },
+      "getServerTimeOffsetUnauth": {
+        "status": 400,
+        "error": "Invalid path: Invalid token in path"
+      },
+      "getConnectedAdminNullOverride": {
+        "status": 400,
+        "error": "Invalid path: Invalid token in path"
+      },
+      "putConnectedUnauth": {
+        "status": 400,
+        "error": "Invalid path: Invalid token in path"
+      },
+      "patchInfoUnauth": {
+        "status": 400,
+        "error": "Invalid path: Invalid token in path"
+      },
+      "dryRunInfoRuleKey": {
+        "status": 400,
+        "error": "1:62: String can't contain \".\", \"#\", \"$\", \"/\", \"[\", or \"]\"\n"
+      }
+    }
+  }
+}
