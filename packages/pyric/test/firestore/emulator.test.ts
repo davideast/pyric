@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { deleteApp, FirebaseError, getApps, initializeApp } from '../../src/app/index.js';
 import { resetAppRegistryForTests } from '../../src/app/internal.js';
 import {
@@ -10,6 +10,11 @@ import {
   type ConnectFirestoreEmulatorOptions,
   type EmulatorMockTokenOptions,
 } from '../../src/firestore/index.js';
+
+beforeEach(async () => {
+  await Promise.all(getApps().map((app) => deleteApp(app).catch(() => undefined)));
+  resetAppRegistryForTests();
+});
 
 afterEach(async () => {
   await Promise.all(getApps().map((app) => deleteApp(app).catch(() => undefined)));
