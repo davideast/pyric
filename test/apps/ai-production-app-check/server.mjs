@@ -36,7 +36,9 @@ const appCheck = initializeAppCheck(app, {
 });
 const { token } = await getToken(appCheck);
 await getGenerativeModel(getAI(app), { model: "gemini-flash-lite-latest" }).generateContent("Reply with one word: pong");
-const mirrorLoaded = loaded.some((url) => /\/pyric\/(?:dist|src)\/app-check\//.test(url));
+// Exclude the leaf service-event metadata module (app-check/events.js), which
+// service-event-records.js loads for the event vocabulary with zero runtime code.
+const mirrorLoaded = loaded.some((url) => /\/pyric\/(?:dist|src)\/app-check\/(?!events\.(?:js|ts)(?:\?|$))/.test(url));
 const bridgeLoaded = loaded.some((url) => /app-bridge-app-check/.test(url));
 
 // App code importing the packages firebase/ai loads, after it loaded them:
