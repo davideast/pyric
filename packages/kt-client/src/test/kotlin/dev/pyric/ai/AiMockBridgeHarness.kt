@@ -15,7 +15,11 @@ internal data class RecordedAiOp(
 
 internal sealed interface ScriptedBridgeReply {
     data class Success(val value: Any?) : ScriptedBridgeReply
-    data class Failure(val code: String, val message: String) : ScriptedBridgeReply
+    data class Failure(
+        val code: String,
+        val message: String,
+        val aiEnvelope: Map<String, Any?>? = null
+    ) : ScriptedBridgeReply
     data object HoldNeverReply : ScriptedBridgeReply
 }
 
@@ -80,16 +84,19 @@ internal class AiMockBridgeHarness(
                             )
                         }
                         is ScriptedBridgeReply.Failure -> {
+                            val errorPayload = LinkedHashMap<String, Any?>(3)
+                            errorPayload["code"] = scripted.code
+                            errorPayload["message"] = scripted.message
+                            if (scripted.aiEnvelope != null) {
+                                errorPayload["aiEnvelope"] = scripted.aiEnvelope
+                            }
                             transport.sendToClient(
                                 JsonCodec.encodeToString(
                                     mapOf(
                                         "type" to BridgeProtocol.TYPE_WORKER_RES,
                                         "id" to id,
                                         "ok" to false,
-                                        "error" to mapOf(
-                                            "code" to scripted.code,
-                                            "message" to scripted.message
-                                        )
+                                        "error" to errorPayload
                                     )
                                 )
                             )
@@ -111,8 +118,8 @@ internal class AiMockBridgeHarness(
         replyQueue.addLast(ScriptedBridgeReply.Success(value))
     }
 
-    fun enqueueFailure(code: String, message: String) {
-        replyQueue.addLast(ScriptedBridgeReply.Failure(code, message))
+    fun enqueueFailure(code: String, message: String, aiEnvelope: Map<String, Any?>? = null) {
+        replyQueue.addLast(ScriptedBridgeReply.Failure(code, message, aiEnvelope))
     }
 
     fun enqueueHold() {
