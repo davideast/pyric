@@ -11,7 +11,7 @@
  * before it can register as the sandbox peer. `connectBridge` stops on that
  * close and reports the reason.
  *
- * Bound to 127.0.0.1 only. Refuses to start if the port is occupied.
+ * Bound strictly to loopback (127.0.0.1 plus best-effort ::1). Refuses to start if 127.0.0.1:port is occupied.
  *
  * Premortem fixes baked in:
  *  - #A2 — per-session idle timeout (10 min default) + max-session cap.
@@ -19,7 +19,8 @@
  *    PYRIC_VERBOSE=1.
  */
 
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -42,6 +43,7 @@ import {
 } from '../protocol.js';
 import { cliVersion } from '../../pkg-version.js';
 import { configureLocalHttpKeepAlive } from '../../serve/http-keepalive.js';
+import { attachCompanionLoopbackServer } from '../../serve/loopback-bind.js';
 import {
   createGuardPolicy,
   effectiveRequestScheme,
@@ -439,31 +441,12 @@ export async function startServer(
     res.end(JSON.stringify({ error: 'not found', path: url }));
   }
 
-  const http = createServer((req, res) => {
-    void handleRequest(req, res).catch((err: unknown) => {
-      let diagnostic: string;
-      if (err instanceof Error) {
-        diagnostic = err.stack ?? err.message;
-      } else {
-        diagnostic = String(err);
-      }
-      logger.error(`HTTP request error: ${diagnostic}`);
-      if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Internal Server Error' }));
-      } else if (!res.writableEnded) {
-        res.end();
-      }
-    });
-  });
-  configureLocalHttpKeepAlive(http);
-
   // ── /sandbox: refused with a reason ─────────────────────────────
   // A browser cannot read an HTTP refusal of an upgrade, so the socket is
   // accepted and closed at once with a reason `connectBridge` reports. No
   // message from it is read, and it never registers as the sandbox peer.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
-  http.on('upgrade', (req, socket, head) => {
+  const handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
     const rawUpgradeHost = req.headers.host;
     if (rawUpgradeHost !== undefined && rawUpgradeHost.trim() === '') {
       socket.destroy();
@@ -512,9 +495,32 @@ export async function startServer(
       logger.info(`refused a browser sandbox on ${DEFAULT_SANDBOX_PATH}: run pyric sandbox --bridge instead`);
       ws.close(NO_BROWSER_PEER_CLOSE_CODE, NO_BROWSER_PEER_CLOSE_REASON);
     });
-  });
+  };
+  const createHttpListener = (): Server => {
+    const server = createServer((req, res) => {
+      void handleRequest(req, res).catch((err: unknown) => {
+        let diagnostic: string;
+        if (err instanceof Error) {
+          diagnostic = err.stack ?? err.message;
+        } else {
+          diagnostic = String(err);
+        }
+        logger.error(`HTTP request error: ${diagnostic}`);
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Internal Server Error' }));
+        } else if (!res.writableEnded) {
+          res.end();
+        }
+      });
+    });
+    configureLocalHttpKeepAlive(server);
+    server.on('upgrade', handleUpgrade);
+    return server;
+  };
+  const http = createHttpListener();
 
-  // Bind to loopback only.
+  // Bind strictly to loopback (IPv4 127.0.0.1 plus best-effort IPv6 ::1).
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);
     http.listen(port, '127.0.0.1', () => {
@@ -526,6 +532,16 @@ export async function startServer(
   const address = http.address();
   const hasBoundAddress = typeof address === 'object' && address !== null;
   const boundPort = hasBoundAddress ? address.port : port;
+  const servers: Server[] = [http];
+  const ipv6Loopback = await attachCompanionLoopbackServer({
+    createServer: createHttpListener,
+    host: '::1',
+    port: boundPort,
+    onWarning: (message) => logger.error(message),
+  });
+  if (ipv6Loopback !== null) {
+    servers.push(ipv6Loopback);
+  }
   const url = `http://127.0.0.1:${boundPort}`;
   const mcpUrl = `${url}${DEFAULT_MCP_PATH}`;
   const unregisterPortToken = registerLocalSessionToken(boundPort, sessionToken);
@@ -548,10 +564,14 @@ export async function startServer(
         try { client.terminate(); } catch { /* already closed */ }
       }
       // Destroy any open HTTP keep-alive sockets. Node 18.2+.
-      http.closeAllConnections();
-      await new Promise<void>((resolve) => {
-        http.close(() => resolve());
-      });
+      await Promise.all(
+        servers.map((server) => {
+          server.closeAllConnections();
+          return new Promise<void>((resolve) => {
+            server.close(() => resolve());
+          });
+        }),
+      );
       for (const session of sessions.values()) {
         await session.close().catch(() => {});
       }

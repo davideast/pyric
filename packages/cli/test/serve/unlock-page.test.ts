@@ -154,4 +154,58 @@ describe('renderUnlockHtml', () => {
     tokenInput.dispatchEvent(new dom.window.Event('input'));
     expect(tokenInput.getAttribute('aria-invalid')).toBeNull();
   });
+
+  it('renders terminal unlock hint, optional stale-cookie notice, and extracts pasted #code= tokens', async () => {
+    const freshHtml = renderUnlockHtml('/__pyric/ui/crashlytics/');
+    expect(freshHtml).toContain('id="token-hint"');
+    expect(freshHtml).toContain('aria-describedby="token-hint"');
+    expect(freshHtml).toContain('/__pyric/unlock#code=&lt;token&gt;');
+    expect(freshHtml).not.toContain('id="stale-cookie-notice"');
+
+    const staleHtml = renderUnlockHtml('/__pyric/ui/crashlytics/', { staleCookie: true });
+    expect(staleHtml).toContain('id="stale-cookie-notice"');
+    expect(staleHtml).toContain('earlier server boot');
+    expect(staleHtml).not.toMatch(/https?:\/\//i);
+
+    const submitted: Array<{ token?: string; next?: string }> = [];
+    const dom = mountUnlockDom({
+      nextPath: '/__pyric/ui/crashlytics/',
+      url: 'https://devbox.example.com/__pyric/unlock?next=%2F__pyric%2Fui%2Fcrashlytics%2F',
+      secureContext: true,
+      fetchImpl: async (_input, init) => {
+        submitted.push(JSON.parse(String(init?.body ?? '{}')) as { token?: string; next?: string });
+        return new Response(
+          JSON.stringify({ error: 'invalid_token', message: 'Invalid session capability token.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
+    const doc = dom.window.document;
+    const input = doc.getElementById('token') as HTMLInputElement;
+    const form = doc.getElementById('unlock-form') as HTMLFormElement;
+
+    input.value = '  /__pyric/unlock#code=pasted-path-secret  ';
+    form.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    input.value = 'https://devbox.example.com/__pyric/unlock?next=%2F#code=pasted-url-secret';
+    form.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    input.value = 'raw-token-value-123';
+    form.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(submitted).toEqual([
+      { token: 'pasted-path-secret', next: '/__pyric/ui/crashlytics/' },
+      { token: 'pasted-url-secret', next: '/__pyric/ui/crashlytics/' },
+      { token: 'raw-token-value-123', next: '/__pyric/ui/crashlytics/' },
+    ]);
+  });
+
+  it('guards client-side redirect target against protocol-relative and backslash escapes', () => {
+    const html = renderUnlockHtml('/__pyric/ui/studio/');
+    expect(html).toContain("!payload.next.startsWith('//')");
+    expect(html).toContain("!payload.next.includes('\\\\')");
+  });
 });

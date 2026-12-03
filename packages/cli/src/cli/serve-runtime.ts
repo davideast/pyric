@@ -564,6 +564,8 @@ async function startServeRuntime(
     uiUrl,
     docsUrl,
     hasBridge,
+    boundHost: opts.host ?? 'localhost',
+    effectiveAllowedHosts,
     effectiveRemoteAccess,
     sessionToken,
     resolvedAi,

@@ -35,7 +35,8 @@ import { pyric } from '@pyric/cli/vite';
 
 export default defineConfig({
   server: {
-    host: '127.0.0.1',
+    // Prefer `localhost` so proxies forwarding over IPv4 or IPv6 loopback can connect.
+    host: 'localhost',
     // Leading-dot suffix requires >= 2 DNS labels (e.g. .tailnet.ts.net).
     // Bare wildcards (*, true, .com, .dev) are rejected on /__pyric/*.
     allowedHosts: ['.tailnet.ts.net', 'devbox.example.com'],
@@ -52,15 +53,15 @@ export default defineConfig({
 
 ### `pyric sandbox` and `pyric bridge` CLI
 
-```bash
-pyric sandbox --hosted --port 3473 \
-  --allowed-host .tailnet.ts.net \
-  --trust-proxy=loopback
+By default, both commands bind IPv4 `127.0.0.1` and IPv6 `::1` loopback (`--host localhost` on `pyric sandbox`) so local proxies forwarding over either address family can reach them without exposing the port externally. Use `--proxy` as shorthand for `--allowed-host <host> --trust-proxy=loopback` (keeping the loopback peer guard intact):
 
-pyric bridge --port 5174 \
-  --allowed-host .tailnet.ts.net \
-  --trust-proxy=loopback
+```bash
+pyric sandbox --hosted --port 3473 --proxy .tailnet.ts.net
+
+pyric bridge --port 5174 --proxy .tailnet.ts.net
 ```
+
+You can still pass `--allowed-host`, `--trust-proxy`, and `--allow-remote-peers` individually (or add `--host :: --allow-remote-peers=<cidr|any>` when a proxy arrives on a non-loopback interface or two-hop forwarder).
 
 Or configure defaults in `pyric.json` or environment variables:
 
@@ -93,7 +94,7 @@ On startup, Pyric prints the pairing path containing the token in the URL fragme
   unlock   open /__pyric/unlock#code=<per-boot-token> on the allowed remote host to pair a browser
 ```
 
-1. Open `https://box.tailnet.ts.net/__pyric/unlock#code=<token>` in your browser (or visit `/__pyric/unlock` and paste the token manually into the Pyric unlock panel).
+1. Open `https://box.tailnet.ts.net/__pyric/unlock#code=<token>` in your browser, or navigate directly to a Studio route (`/__pyric/ui/studio/`) — top-level browser HTML navigations automatically redirect (`302`, `Cache-Control: no-store`) to `/__pyric/unlock?next=...`, where you can paste either the raw token or the `/__pyric/unlock#code=<token>` path from the terminal. Programmatic `fetch()`, JSON, and static-asset requests continue returning fail-closed `401`.
 2. The page immediately scrubs `#code=` via `history.replaceState` before sending a same-origin `POST /__pyric/unlock`.
 3. Pyric sets a port-scoped `HttpOnly; SameSite=Strict; Path=/__pyric` session cookie (`__pyric_session_<port>`), appending `; Secure` whenever the request arrived over HTTPS or a trusted proxy sending `X-Forwarded-Proto: https`. Two-hop reverse proxies (such as an outer HTTPS tunnel forwarding through a local proxy or Next.js dev server rewrite) are supported when the proxy peer is trusted (`trustProxy`) and the forwarded host is allowlisted.
 4. Subsequent browser loads on `/__pyric/init.json`, `WS /__pyric/sandbox`, `EventSource('/__pyric/events')`, Studio UI (`/__pyric/ui/studio/`), Functions HTTP/Callable routes, activity and state-capture endpoints, avatars, flow modules, and Storage byte routes carry the cookie automatically.

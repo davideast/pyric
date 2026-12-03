@@ -1,9 +1,15 @@
 /**
  * Strict CLI flag and environment variable parsers for remote access options
- * (`--allowed-host`, `--allow-remote-peers`, `--trust-proxy`).
+ * (`--proxy`, `--allowed-host`, `--allow-remote-peers`, `--trust-proxy`).
  */
 import { parseAllowedHostsStrict } from './host-pattern.js';
-import { parseAllowPeersSetting, parseTrustProxySetting } from './guard-policy.js';
+import {
+  parseAllowPeersSetting,
+  parseTrustProxySetting,
+  type RemoteAccessOptions,
+} from './guard-policy.js';
+
+type CliFlagValue = string | boolean | Array<string | boolean>;
 
 function splitCsvValues(raw: string | readonly string[]): string[] {
   const inputs = typeof raw === 'string' ? [raw] : raw;
@@ -19,14 +25,49 @@ function splitCsvValues(raw: string | readonly string[]): string[] {
   return out;
 }
 
+function appendUnique(target: string[], entries: readonly string[]): void {
+  for (const entry of entries) {
+    if (!target.includes(entry)) {
+      target.push(entry);
+    }
+  }
+}
+
+function parseHostListFlag(raw: CliFlagValue | undefined, flagName: string): string[] {
+  if (raw === undefined) return [];
+  if (typeof raw === 'boolean') {
+    throw new Error(`pyric: ${flagName} requires a hostname or comma-separated list.`);
+  }
+  if (Array.isArray(raw)) {
+    const items: string[] = [];
+    for (const entry of raw) {
+      if (typeof entry !== 'string') {
+        throw new Error(`pyric: ${flagName} requires a hostname or comma-separated list.`);
+      }
+      items.push(entry);
+    }
+    return parseAllowedHostsInput(items, flagName);
+  }
+  return parseAllowedHostsInput([raw], flagName);
+}
+
+function lastFlagEntry(raw: CliFlagValue | undefined): string | boolean | undefined {
+  if (raw === undefined) return undefined;
+  if (Array.isArray(raw)) return raw[raw.length - 1];
+  return raw;
+}
+
 /**
  * Parse comma-separated or repeated host entries using the strict leading-dot
  * allowlist rules (`>= 2` DNS labels, no `*`, `true`, or wildcard IPs).
  */
-export function parseAllowedHostsInput(raw: string | readonly string[]): string[] {
+export function parseAllowedHostsInput(
+  raw: string | readonly string[],
+  flagName = '--allowed-host',
+): string[] {
   const entries = splitCsvValues(raw);
   if (entries.length === 0) {
-    throw new Error('pyric: --allowed-host cannot be empty.');
+    throw new Error(`pyric: ${flagName} cannot be empty.`);
   }
   return parseAllowedHostsStrict(entries).map((pattern) => pattern.raw);
 }
@@ -65,4 +106,68 @@ export function parseTrustProxyInput(raw: string | boolean): false | 'loopback' 
   const entries = splitCsvValues(raw);
   parseTrustProxySetting(entries);
   return entries;
+}
+
+interface ParseCliRemoteAccessFlagsInput {
+  readonly allowedHostFlag: CliFlagValue | undefined;
+  readonly proxyFlag: CliFlagValue | undefined;
+  readonly allowPeersFlag: CliFlagValue | undefined;
+  readonly trustProxyFlag: CliFlagValue | undefined;
+  readonly allowLiveRemotePeers?: boolean;
+  readonly configHasTrustProxy?: boolean;
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+interface ParsedCliRemoteAccessFlags {
+  readonly allowedHosts: string[] | undefined;
+  readonly remoteAccess: RemoteAccessOptions | undefined;
+}
+
+/**
+ * Parse shared CLI remote-access flags (`--proxy`, `--allowed-host`,
+ * `--allow-remote-peers`, `--trust-proxy`).
+ *
+ * `--proxy <host[,host...]>` is a strictly fail-closed shorthand for local
+ * reverse-proxy access: it validates hostnames with the same rules as
+ * `--allowed-host`, enables `remoteAccess` with `browserUnlock` on, defaults
+ * `trustProxy` to `'loopback'` when no explicit `--trust-proxy`, env var, or
+ * config override is present, and keeps `allowPeers` at `'loopback'`.
+ */
+export function parseCliRemoteAccessFlags(
+  input: ParseCliRemoteAccessFlagsInput,
+): ParsedCliRemoteAccessFlags {
+  const mergedHosts: string[] = [];
+  appendUnique(mergedHosts, parseHostListFlag(input.allowedHostFlag, '--allowed-host'));
+  const hasProxyFlag = input.proxyFlag !== undefined;
+  appendUnique(mergedHosts, parseHostListFlag(input.proxyFlag, '--proxy'));
+  const allowedHosts = mergedHosts.length > 0 ? mergedHosts : undefined;
+
+  const lastPeer = lastFlagEntry(input.allowPeersFlag);
+  const lastTrust = lastFlagEntry(input.trustProxyFlag);
+  const allowLiveRemotePeers = input.allowLiveRemotePeers === true;
+  const shouldEnableRemote =
+    hasProxyFlag || lastPeer !== undefined || lastTrust !== undefined || allowLiveRemotePeers;
+
+  if (!shouldEnableRemote) {
+    return { allowedHosts, remoteAccess: undefined };
+  }
+
+  const parsedRemote: RemoteAccessOptions = {};
+  if (lastPeer !== undefined) {
+    parsedRemote.allowPeers = parseAllowRemotePeersInput(lastPeer);
+  }
+  if (lastTrust !== undefined) {
+    parsedRemote.trustProxy = parseTrustProxyInput(lastTrust);
+  } else if (hasProxyFlag) {
+    const envTrust = input.env?.PYRIC_TRUST_PROXY?.trim();
+    const hasEnvTrust = envTrust !== undefined && envTrust.length > 0;
+    if (!hasEnvTrust && input.configHasTrustProxy !== true) {
+      parsedRemote.trustProxy = 'loopback';
+    }
+  }
+  if (allowLiveRemotePeers) {
+    parsedRemote.allowLiveRemotePeers = true;
+  }
+
+  return { allowedHosts, remoteAccess: parsedRemote };
 }
