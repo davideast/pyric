@@ -15,13 +15,14 @@ export interface CommandHelpEntry {
 
 export const TOP_LEVEL_COMMANDS: Readonly<Record<string, CommandHelpEntry>> = {
   bridge: {
-    usage: 'pyric bridge [--port N] [--project ID] [--session-token] [--allowed-host H] [--allow-remote-peers[=CIDR|any]] [--trust-proxy[=loopback|CIDR]]',
+    usage: 'pyric bridge [--port N] [--project ID] [--session-token] [--proxy H] [--allowed-host H] [--allow-remote-peers[=CIDR|any]] [--trust-proxy[=loopback|CIDR]]',
     summary:
       'Start an HTTP MCP server with the rules, conformance, identity, and capture tools. It has no browser socket: for an agent driving a sandbox in a page, run `pyric sandbox --bridge`.',
     flags: [
-      ['--port N', 'Port to bind on 127.0.0.1 (0 picks an available port). Default 5174. Env: PYRIC_PORT.'],
+      ['--port N', 'Port to bind on loopback (127.0.0.1 and ::1; 0 picks an available port). Default 5174. Env: PYRIC_PORT.'],
       ['--project ID', 'Project label surfaced in /health and audit output. Env: PYRIC_PROJECT.'],
       ['--session-token', 'Require x-pyric-session-token on /mcp and full /health.'],
+      ['--proxy H[,H...]', 'Shorthand for --allowed-host H --trust-proxy=loopback (keeps loopback peer guard).'],
       ['--allowed-host H[,H...]', 'Additional Host name or leading-dot suffix (.tailnet.ts.net). Env: PYRIC_ALLOWED_HOSTS.'],
       ['--allow-remote-peers[=P]', 'Admit non-loopback TCP peers (CIDR list or any; requires token). Env: PYRIC_ALLOW_REMOTE_PEERS.'],
       ['--trust-proxy[=P]', 'Trust X-Forwarded-Proto/Host from loopback or CIDR proxy hop. Env: PYRIC_TRUST_PROXY.'],
@@ -339,7 +340,7 @@ export const SANDBOX_CORE_FLAGS: readonly [flag: string, description: string][] 
   ['--hosted', 'Run the sandbox directly in this Node process (no browser tab required).'],
   ['--bridge', 'Mount the HTTP MCP bridge at http://<host>:<port>/__pyric/mcp.'],
   ['--port N', 'Port to serve on (default 3473; scans forward if taken).'],
-  ['--host HOST', 'Host to bind (default localhost).'],
+  ['--host HOST', 'Host to bind (default localhost, binding 127.0.0.1 and ::1).'],
   ['--project ID', 'Firebase project id or .firebaserc alias.'],
   ['--seed FILE', 'Seed documents, RTDB, and auth users from a JSON seed or snapshot directory.'],
   ['--persist', 'Persist sandbox state to .pyric/state/state.json.'],
@@ -352,6 +353,7 @@ export const SANDBOX_CORE_FLAGS: readonly [flag: string, description: string][] 
   ['--no-watch', 'Disable rules file hot-reload.'],
   ['--no-capture', 'Disable writing .pyric/last-session.json.'],
   ['--no-cache', 'Rebuild served SDK bundles instead of using ~/.pyric/serve-cache.'],
+  ['--proxy H[,H...]', 'Enable loopback reverse-proxy access: shorthand for --allowed-host H --trust-proxy=loopback (requires unlock/token).'],
   ['--allowed-host H', 'Allow extra Host header(s) or leading-dot suffix (.tailnet.ts.net). Env: PYRIC_ALLOWED_HOSTS.'],
   ['--allow-remote-peers[=P]', 'Admit non-loopback TCP peers (CIDR list or any; requires unlock/token). Env: PYRIC_ALLOW_REMOTE_PEERS.'],
   ['--trust-proxy[=P]', 'Trust X-Forwarded-Proto/Host from loopback or CIDR proxy hop. Env: PYRIC_TRUST_PROXY.'],

@@ -147,6 +147,18 @@ ${PYRIC_PANEL_BASE_STYLES}
     width: 14px;
     height: 14px;
   }
+  .unlock-hint {
+    margin: var(--space-2) var(--record-inset) 0;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--pyric-muted);
+    overflow-wrap: anywhere;
+  }
+  .unlock-hint code {
+    font-family: "Pyric Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: var(--pyric-text);
+  }
   .unlock-status {
     margin: 0 var(--record-inset);
     font-size: 12px;
@@ -297,6 +309,19 @@ function renderUnlockScript(safeNextJson: string): string {
     });
   }
 
+  function extractPastedToken(raw) {
+    const trimmed = raw.trim();
+    const hashIndex = trimmed.indexOf('#');
+    if (hashIndex !== -1) {
+      const hashParams = new URLSearchParams(trimmed.slice(hashIndex + 1));
+      const code = hashParams.get('code');
+      if (code && code.trim().length > 0) {
+        return code.trim();
+      }
+    }
+    return trimmed;
+  }
+
   async function submitToken(token) {
     if (!token) {
       setVerdict('error');
@@ -315,7 +340,12 @@ function renderUnlockScript(safeNextJson: string): string {
       });
       const payload = await response.json().catch(() => ({}));
       if (response.ok && payload && payload.ok === true) {
-        const target = typeof payload.next === 'string' && payload.next.startsWith('/') ? payload.next : '/';
+        const isSafeNext =
+          typeof payload.next === 'string' &&
+          payload.next.startsWith('/') &&
+          !payload.next.startsWith('//') &&
+          !payload.next.includes('\\\\');
+        const target = isSafeNext ? payload.next : '/';
         setVerdict('ok');
         setStatus('Unlocked. Redirecting...', 'ok');
         location.replace(target);
@@ -341,7 +371,7 @@ function renderUnlockScript(safeNextJson: string): string {
   if (form) {
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      void submitToken(input ? input.value.trim() : '');
+      void submitToken(input ? extractPastedToken(input.value) : '');
     });
   }
 
@@ -358,9 +388,13 @@ function renderUnlockScript(safeNextJson: string): string {
 }
 
 /** Render the self-contained `/__pyric/unlock` HTML document. */
-export function renderUnlockHtml(nextPath: string): string {
+export function renderUnlockHtml(
+  nextPath: string,
+  options?: { staleCookie?: boolean },
+): string {
   const safeNextJson = escapeInlineJson(nextPath);
   const escapedNext = escapeAttribute(nextPath);
+  const staleCookie = options?.staleCookie === true;
   const statusVerdict = verdictHtml({
     label: 'Locked',
     icon: 'password',
@@ -370,10 +404,18 @@ export function renderUnlockHtml(nextPath: string): string {
   });
   const intro = introHtml(
     'Unlock Pyric session',
-    'Paste the per-boot token printed in the server terminal to set the HttpOnly cookie for this browser.',
+    'Pair this browser with the per-boot token printed in the server terminal. Unlocking sets an HttpOnly cookie for this origin.',
     '',
     'h1',
   );
+  let staleNotice = '';
+  if (staleCookie) {
+    staleNotice =
+      `<div id="stale-cookie-notice" class="rows unlock-warning" role="status">` +
+      `<div class="row"><div class="unlock-warning-body">${iconHtml('warning')}` +
+      `<p>Your saved session cookie is from an earlier server boot. Paste the new token from the terminal to re-pair this browser.</p>` +
+      `</div></div></div>`;
+  }
   const httpWarning =
     `<div id="http-warn" class="rows unlock-warning" role="alert" hidden>` +
     `<div class="row"><div class="unlock-warning-body">${iconHtml('warning')}` +
@@ -389,9 +431,13 @@ export function renderUnlockHtml(nextPath: string): string {
   const tokenField =
     `<div class="field unlock-field">` +
     `${iconHtml('password')}` +
-    `<input id="token" name="token" class="mono" type="password" autocomplete="off" spellcheck="false" required autofocus placeholder="Paste token from terminal">` +
+    `<input id="token" name="token" class="mono" type="password" autocomplete="off" spellcheck="false" required autofocus aria-describedby="token-hint" placeholder="Paste token or #code=... from terminal">` +
     `<button id="toggle-token" class="unlock-field-toggle" type="button" aria-label="Show token" aria-pressed="false" title="Show token">${iconHtml('eye')}</button>` +
     `</div>`;
+  const tokenHint =
+    `<p id="token-hint" class="unlock-hint">` +
+    `Find the <code>unlock</code> line in the server terminal (<code>/__pyric/unlock#code=&lt;token&gt;</code>) and paste either the token or that full path.` +
+    `</p>`;
   const tokenSection =
     `<section class="section">` +
     `<div class="section-heading"><div class="section-line">` +
@@ -399,6 +445,7 @@ export function renderUnlockHtml(nextPath: string): string {
     `<span class="actions"><span class="section-meta">Per-boot</span></span>` +
     `</div></div>` +
     `${tokenField}` +
+    `${tokenHint}` +
     `<div id="status" class="unlock-status" role="status" aria-live="polite" hidden></div>` +
     `</section>`;
   const submitButton = buttonHtml(
@@ -428,6 +475,7 @@ export function renderUnlockHtml(nextPath: string): string {
     <div class="view unlock-view">
       <div class="view-content">
         ${intro}
+        ${staleNotice}
         ${httpWarning}
         ${sessionSection}
         ${tokenSection}

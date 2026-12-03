@@ -1,6 +1,13 @@
 import { answerAndClose } from '../bridge/server/peer.js';
 import { createDiagnostics } from './diagnostics.js';
-import { createUnlockHandler, LOGOUT_PATH, UNLOCK_PATH } from './unlock-route.js';
+import {
+  buildUnlockRedirectPath,
+  createUnlockHandler,
+  isBrowserHtmlNavigation,
+  LOGOUT_PATH,
+  UNLOCK_PATH,
+  writeUnlockRedirect,
+} from './unlock-route.js';
 import { DIAGNOSTICS_PATH } from './runtime/diagnostics-report.js';
 import { handleRateCaptures } from './rate-capture-route.js';
 import { handleThresholdConfig } from './threshold-config-route.js';
@@ -454,6 +461,19 @@ export function createPyricNamespace(opts: NamespaceOptions): PyricNamespaceHand
     if (hasMissingStudioAssets) {
       const missingUiDecision = evaluateNamespaceSurface(req, guardOpts, 'namespace', url, false);
       if (!missingUiDecision.ok) {
+        if (
+          missingUiDecision.status === 401 &&
+          missingUiDecision.unlockRequired &&
+          isBrowserHtmlNavigation(req, url.pathname)
+        ) {
+          const unlockLocation = buildUnlockRedirectPath(
+            `${url.pathname}${url.search}`,
+            '/__pyric/ui/',
+            '/__pyric/ui',
+          );
+          writeUnlockRedirect(req, res, unlockLocation);
+          return true;
+        }
         writeGuardRejection(res, missingUiDecision);
         return true;
       }

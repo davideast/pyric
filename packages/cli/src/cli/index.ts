@@ -153,6 +153,7 @@ async function runBridge(parsed: ParsedArgs): Promise<number> {
   let trustProxy: false | 'loopback' | string[] | undefined;
   try {
     const rawAllowedHost = parsed.flags.get('allowed-host');
+    const rawProxy = parsed.flags.get('proxy');
     const rawAllowPeers = parsed.flags.get('allow-remote-peers');
     const rawTrustProxy = parsed.flags.get('trust-proxy');
     const envAllowed = process.env.PYRIC_ALLOWED_HOSTS;
@@ -160,6 +161,7 @@ async function runBridge(parsed: ParsedArgs): Promise<number> {
     const envTrust = process.env.PYRIC_TRUST_PROXY;
     const hasRemoteFlag =
       rawAllowedHost !== undefined ||
+      rawProxy !== undefined ||
       rawAllowPeers !== undefined ||
       rawTrustProxy !== undefined ||
       (envAllowed !== undefined && envAllowed.trim().length > 0) ||
@@ -169,34 +171,44 @@ async function runBridge(parsed: ParsedArgs): Promise<number> {
       const {
         parseAllowedHostsInput,
         parseAllowRemotePeersInput,
+        parseCliRemoteAccessFlags,
         parseTrustProxyInput,
       } = await import('../serve/remote-access-parse.js');
-      if (rawAllowedHost !== undefined) {
-        if (typeof rawAllowedHost === 'boolean') {
-          throw new Error('pyric: --allowed-host requires a hostname or comma-separated list.');
+      const cliRemote = parseCliRemoteAccessFlags({
+        allowedHostFlag: rawAllowedHost,
+        proxyFlag: rawProxy,
+        allowPeersFlag: rawAllowPeers,
+        trustProxyFlag: rawTrustProxy,
+        env: process.env,
+      });
+      const mergedBridgeHosts: string[] = [];
+      if (rawAllowedHost === undefined && envAllowed !== undefined && envAllowed.trim().length > 0) {
+        for (const host of parseAllowedHostsInput(envAllowed)) {
+          if (!mergedBridgeHosts.includes(host)) mergedBridgeHosts.push(host);
         }
-        let hostInputs: string[];
-        if (Array.isArray(rawAllowedHost)) {
-          hostInputs = rawAllowedHost.filter((value): value is string => typeof value === 'string');
-        } else {
-          hostInputs = [rawAllowedHost];
-        }
-        allowedHosts = parseAllowedHostsInput(hostInputs);
-      } else if (envAllowed !== undefined && envAllowed.trim().length > 0) {
-        allowedHosts = parseAllowedHostsInput(envAllowed);
       }
-      if (rawAllowPeers !== undefined) {
-        const lastPeer = Array.isArray(rawAllowPeers) ? rawAllowPeers[rawAllowPeers.length - 1] : rawAllowPeers;
-        if (lastPeer !== undefined) {
-          allowPeers = parseAllowRemotePeersInput(lastPeer);
+      for (const host of cliRemote.allowedHosts ?? []) {
+        if (!mergedBridgeHosts.includes(host)) mergedBridgeHosts.push(host);
+      }
+      if (mergedBridgeHosts.length > 0) {
+        allowedHosts = mergedBridgeHosts;
+      }
+      const parsedPeers = cliRemote.remoteAccess?.allowPeers;
+      if (parsedPeers !== undefined) {
+        if (typeof parsedPeers === 'string') {
+          allowPeers = parsedPeers;
+        } else {
+          allowPeers = [...parsedPeers];
         }
       } else if (envPeers !== undefined && envPeers.trim().length > 0) {
         allowPeers = parseAllowRemotePeersInput(envPeers);
       }
-      if (rawTrustProxy !== undefined) {
-        const lastTrust = Array.isArray(rawTrustProxy) ? rawTrustProxy[rawTrustProxy.length - 1] : rawTrustProxy;
-        if (lastTrust !== undefined) {
-          trustProxy = parseTrustProxyInput(lastTrust);
+      const parsedTrust = cliRemote.remoteAccess?.trustProxy;
+      if (parsedTrust !== undefined) {
+        if (typeof parsedTrust === 'string' || typeof parsedTrust === 'boolean') {
+          trustProxy = parsedTrust;
+        } else {
+          trustProxy = [...parsedTrust];
         }
       } else if (envTrust !== undefined && envTrust.trim().length > 0) {
         trustProxy = parseTrustProxyInput(envTrust);

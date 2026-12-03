@@ -19,6 +19,7 @@ import { realPathWithin } from '../project-containment.js';
 import { formatUrlHost, stripHostBrackets } from './advertised-host.js';
 import { isHostingIgnoredPathname, isHostingIgnoredRealFile } from './hosting-ignore.js';
 import { configureLocalHttpKeepAlive } from './http-keepalive.js';
+import { bindServerGroup } from './loopback-bind.js';
 import { registerLocalSessionToken } from './local-session-token.js';
 import {
   hasExplicitRtdbRestSelector,
@@ -540,30 +541,15 @@ export async function startStaticServer(opts: StaticServerOptions): Promise<Serv
     return s;
   };
 
-  const primary = newServer();
-  const port = await listenWithScan(primary, hosts[0]!, opts.port ?? 3473, opts.portScanLimit ?? 10, logger);
-
-  const servers: Server[] = [primary];
-  for (const h of hosts.slice(1)) {
-    const extra = newServer();
-    try {
-      await new Promise<void>((res2, rej) => {
-        const onErr = (e: NodeJS.ErrnoException): void => {
-          extra.removeListener('error', onErr);
-          rej(e);
-        };
-        extra.once('error', onErr);
-        extra.listen(port, h, () => {
-          extra.removeListener('error', onErr);
-          res2();
-        });
-      });
-      servers.push(extra);
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      logger.note(`  ⚠ could not also bind ${h}:${port} (${message}) — ${hosts[0]} still serves`);
-    }
-  }
+  const { port, primary, servers } = await bindServerGroup({
+    createServer: newServer,
+    hosts,
+    port: opts.port ?? 3473,
+    portScanLimit: opts.portScanLimit ?? 10,
+    logger,
+    scanSingleHost: (server, listenHost, startPort, limit, bindLogger) =>
+      listenWithScan(server, listenHost, startPort, limit, { info: () => {}, note: (m) => bindLogger.note(m) }),
+  });
 
   const url = `http://${formatUrlHost(host)}:${port}`;
   let unregisterToken: (() => void) | undefined;

@@ -58,14 +58,10 @@ import { servedLine } from '../functions/http/report.js';
 import { hostingRewrites } from '../functions/http/rewrites.js';
 import { discoverFunctionsProject, type FunctionsProject } from '../functions/project.js';
 import { SANDBOX_APP_ORIGIN_ENV } from '../remote/app-origin.js';
-import { parseTrustProxySetting, type RemoteAccessOptions } from '../serve/guard-policy.js';
+import { parseTrustProxySetting } from '../serve/guard-policy.js';
 import { openBrowser, shouldAutoOpen } from '../serve/open-browser.js';
 import { resolveRemoteAccessConfig } from '../serve/remote-access-config.js';
-import {
-  parseAllowedHostsInput,
-  parseAllowRemotePeersInput,
-  parseTrustProxyInput,
-} from '../serve/remote-access-parse.js';
+import { parseCliRemoteAccessFlags } from '../serve/remote-access-parse.js';
 import { resolveHostingFile } from '../serve/server.js';
 
 export {
@@ -156,7 +152,17 @@ async function runServeInner(parsed: ParsedArgs, runHost: ServeRunHost): Promise
     return 1;
   }
   const flagHost = parsed.flags.get('host');
-  const host = typeof flagHost === 'string' ? flagHost : 'localhost';
+  let host = 'localhost';
+  if (flagHost !== undefined) {
+    const entries = Array.isArray(flagHost) ? flagHost : [flagHost];
+    for (const entry of entries) {
+      if (typeof entry !== 'string' || entry.trim().length === 0) {
+        process.stderr.write('pyric: --host requires a hostname or IP address.\n');
+        return 1;
+      }
+      host = entry.trim();
+    }
+  }
 
   const only = parsed.flags.get('only');
   if (typeof only === 'string' && only !== 'hosting') {
@@ -219,44 +225,15 @@ async function runServeInner(parsed: ParsedArgs, runHost: ServeRunHost): Promise
     const seed = typeof flagSeed === 'string' ? flagSeed : undefined;
     const watch = Boolean(parsed.flags.get('no-watch')) ? false : undefined;
     const capture = !parsed.flags.get('no-capture');
-    const flagAllowedHosts = parsed.flags.get('allowed-host');
-    let allowedHosts: string[] | undefined;
-    if (flagAllowedHosts !== undefined) {
-      if (typeof flagAllowedHosts === 'boolean') {
-        throw new Error('pyric: --allowed-host requires a hostname or comma-separated list.');
-      }
-      const hostInputs = Array.isArray(flagAllowedHosts)
-        ? flagAllowedHosts.filter((entry): entry is string => typeof entry === 'string')
-        : [flagAllowedHosts];
-      allowedHosts = parseAllowedHostsInput(hostInputs);
-    }
-    const flagAllowPeers = parsed.flags.get('allow-remote-peers');
-    const flagTrustProxy = parsed.flags.get('trust-proxy');
-    const allowLiveRemotePeers = runHost.liveHost?.allowRemotePeers === true;
-    let remoteAccess: RemoteAccessOptions | undefined;
-    if (flagAllowPeers !== undefined || flagTrustProxy !== undefined || allowLiveRemotePeers) {
-      const parsedRemote: RemoteAccessOptions = {};
-      if (flagAllowPeers !== undefined) {
-        const lastPeer = Array.isArray(flagAllowPeers)
-          ? flagAllowPeers[flagAllowPeers.length - 1]
-          : flagAllowPeers;
-        if (lastPeer !== undefined) {
-          parsedRemote.allowPeers = parseAllowRemotePeersInput(lastPeer);
-        }
-      }
-      if (flagTrustProxy !== undefined) {
-        const lastTrust = Array.isArray(flagTrustProxy)
-          ? flagTrustProxy[flagTrustProxy.length - 1]
-          : flagTrustProxy;
-        if (lastTrust !== undefined) {
-          parsedRemote.trustProxy = parseTrustProxyInput(lastTrust);
-        }
-      }
-      if (allowLiveRemotePeers) {
-        parsedRemote.allowLiveRemotePeers = true;
-      }
-      remoteAccess = parsedRemote;
-    }
+    const { allowedHosts, remoteAccess } = parseCliRemoteAccessFlags({
+      allowedHostFlag: parsed.flags.get('allowed-host'),
+      proxyFlag: parsed.flags.get('proxy'),
+      allowPeersFlag: parsed.flags.get('allow-remote-peers'),
+      trustProxyFlag: parsed.flags.get('trust-proxy'),
+      allowLiveRemotePeers: runHost.liveHost?.allowRemotePeers === true,
+      configHasTrustProxy: pyricConfig.remoteAccess?.trustProxy !== undefined,
+      env: process.env,
+    });
     const resolvedGatewayRemote = resolveRemoteAccessConfig({
       option: remoteAccess,
       allowedHosts,

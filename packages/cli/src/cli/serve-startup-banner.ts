@@ -45,6 +45,8 @@ export interface ServeStartupBannerOptions {
   uiUrl: string | null;
   docsUrl: string | null;
   hasBridge: boolean;
+  boundHost: string;
+  effectiveAllowedHosts: readonly string[];
   effectiveRemoteAccess: RemoteAccessOptions | undefined;
   sessionToken: string;
   resolvedAi: ReturnType<typeof resolveViteAiConfig>;
@@ -72,6 +74,8 @@ export function logServeStartupBanner(
     uiUrl,
     docsUrl,
     hasBridge,
+    boundHost,
+    effectiveAllowedHosts,
     effectiveRemoteAccess,
     sessionToken,
     resolvedAi,
@@ -143,6 +147,15 @@ export function logServeStartupBanner(
     for (const line of startupLines) {
       logger.info(line);
     }
+    if (boundHost === '127.0.0.1') {
+      logger.note(
+        '  \u24d8 proxy    bound to IPv4 127.0.0.1 only \u2014 omit --host (default localhost binds 127.0.0.1 and ::1) if your reverse proxy forwards over IPv6, or pass --host :: for non-loopback proxies.',
+      );
+    }
+  } else if (effectiveAllowedHosts.length > 0) {
+    logger.note(
+      '  \u24d8 remote   --allowed-host permits Host headers only; pass --proxy <host> (or --trust-proxy=loopback) to enable /__pyric/unlock behind a reverse proxy.',
+    );
   }
   // AI is a mounted service like the bridge: `/__pyric/ai-proxy` answers from
   // the first request on, whether or not anything is configured. Report the

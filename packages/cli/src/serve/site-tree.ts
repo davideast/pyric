@@ -23,6 +23,7 @@ import {
   isAllowedOriginOnPorts,
   isAllowedSessionToken,
   isLocalPeer,
+  presentedSessionTokenKind,
 } from './loopback-guard.js';
 import {
   contentTypeFor,
@@ -31,6 +32,11 @@ import {
   resolveStaticFile,
   resolveStaticPath,
 } from './server.js';
+import {
+  buildUnlockRedirectPath,
+  isBrowserHtmlNavigation,
+  writeUnlockRedirect,
+} from './unlock-route.js';
 
 interface StudioRoutesManifest {
   routes: string[];
@@ -225,20 +231,36 @@ export function createSiteTreeHandler(
     }
     const isRemoteRequest = peerRemote || hostCtx.isRemoteHost;
     if (isRemoteRequest && !authenticated) {
-      if (remoteAccessEnabled && remoteAccess?.browserUnlock !== false) {
-        const nextParam = encodeURIComponent(`${rawPathname}${rawRequestSearch(req, url)}`);
+      const method = (req.method ?? 'GET').toUpperCase();
+      const canBrowserUnlock =
+        remoteAccessEnabled &&
+        remoteAccess?.browserUnlock !== false &&
+        presentedSessionTokenKind(req, url) !== 'header';
+      if (canBrowserUnlock) {
+        const unlockLocation = buildUnlockRedirectPath(
+          `${rawPathname}${rawRequestSearch(req, url)}`,
+          SITE_TREE_DESCENDANT_PREFIX,
+          SITE_TREE_MOUNT_PATH,
+        );
+        if (isBrowserHtmlNavigation(req, rawPathname)) {
+          writeUnlockRedirect(req, res, unlockLocation);
+          return true;
+        }
         res.writeHead(401, {
           'content-type': 'text/plain; charset=utf-8',
           'cache-control': 'no-store',
+          vary: 'Accept, Sec-Fetch-Mode, Sec-Fetch-Dest',
         }).end(
-          `pyric: session unlock required. Open /__pyric/unlock?next=${nextParam} to pair this browser.`,
+          method === 'HEAD'
+            ? undefined
+            : `pyric: session unlock required. Open ${unlockLocation} to pair this browser.`,
         );
         return true;
       }
       res.writeHead(401, {
         'content-type': 'text/plain; charset=utf-8',
         'cache-control': 'no-store',
-      }).end('Unauthorized: invalid session capability token');
+      }).end(method === 'HEAD' ? undefined : 'Unauthorized: invalid session capability token');
       return true;
     }
     const rawSearch = rawRequestSearch(req, url);

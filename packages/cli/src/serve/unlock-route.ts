@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { extname } from 'node:path';
 import { answerAndClose } from '../bridge/server/peer.js';
 import {
   isAdmittedPeer,
@@ -14,7 +15,9 @@ import {
   appendSetCookieHeader,
   formatSessionCookie,
   getHeader,
+  isAllowedSessionToken,
   isSameOrigin,
+  presentedSessionTokenKind,
   sessionCookieNameForPort,
   timingSafeTokenMatch,
 } from './loopback-guard.js';
@@ -81,6 +84,113 @@ export function validateUnlockNextPath(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+const STORAGE_UI_DEEP_LINK_PREFIX = '/__pyric/ui/storage/';
+
+function parseAcceptQuality(parameters: readonly string[]): number {
+  for (const rawParam of parameters) {
+    const eq = rawParam.indexOf('=');
+    if (eq === -1) continue;
+    const key = rawParam.slice(0, eq).trim().toLowerCase();
+    if (key !== 'q') continue;
+    const value = Number(rawParam.slice(eq + 1).trim());
+    if (!Number.isFinite(value) || value < 0) return 0;
+    return value;
+  }
+  return 1;
+}
+
+function acceptsHtmlMediaType(acceptHeader: string): boolean {
+  for (const rawEntry of acceptHeader.split(',')) {
+    const parts = rawEntry.split(';');
+    const mediaType = parts[0]?.trim().toLowerCase();
+    if (mediaType !== 'text/html' && mediaType !== 'application/xhtml+xml') continue;
+    if (parseAcceptQuality(parts.slice(1)) > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * True when an incoming request is a top-level browser HTML document navigation
+ * (as opposed to `fetch()`, JSON/API clients, iframes, or static subresources).
+ * Uses purely syntactic URL inspection so unauthenticated requests never probe disk.
+ */
+export function isBrowserHtmlNavigation(
+  req: Pick<IncomingMessage, 'method' | 'headers'>,
+  pathname: string,
+): boolean {
+  const method = (req.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return false;
+
+  const ext = extname(pathname).toLowerCase();
+  const isStorageDeepLink = pathname.startsWith(STORAGE_UI_DEEP_LINK_PREFIX);
+  const isHtmlPath = ext === '' || ext === '.html' || ext === '.htm' || isStorageDeepLink;
+  if (!isHtmlPath) return false;
+
+  const secFetchMode = getHeader(req, 'sec-fetch-mode')?.trim().toLowerCase();
+  if (secFetchMode !== undefined && secFetchMode !== 'navigate') return false;
+
+  const secFetchDest = getHeader(req, 'sec-fetch-dest')?.trim().toLowerCase();
+  if (secFetchDest !== undefined && secFetchDest !== 'document') return false;
+
+  const accept = getHeader(req, 'accept');
+  if (accept !== undefined && accept.trim().length > 0) {
+    return acceptsHtmlMediaType(accept);
+  }
+  return secFetchMode === 'navigate' && secFetchDest === 'document';
+}
+
+/**
+ * Build a safe relative `/__pyric/unlock?next=...` redirect target, falling back
+ * to `fallbackPath` when `rawTarget` fails same-origin path validation or escapes
+ * `requiredPrefix`.
+ */
+export function buildUnlockRedirectPath(
+  rawTarget: string,
+  fallbackPath = '/',
+  requiredPrefix?: string,
+): string {
+  const validated = validateUnlockNextPath(rawTarget);
+  let safeNext = fallbackPath;
+  if (validated !== null) {
+    const validatedPathname = validated.split(/[?#]/, 1)[0] ?? '';
+    const matchesPrefix =
+      requiredPrefix === undefined ||
+      validatedPathname === requiredPrefix ||
+      validatedPathname.startsWith(`${requiredPrefix}/`);
+    if (matchesPrefix) {
+      safeNext = validated;
+    }
+  }
+  return `${UNLOCK_PATH}?next=${encodeURIComponent(safeNext)}`;
+}
+
+/**
+ * Write a non-cacheable same-origin `302` redirect into the `/__pyric/unlock`
+ * browser pairing flow for unauthenticated top-level HTML navigations.
+ */
+export function writeUnlockRedirect(
+  req: Pick<IncomingMessage, 'method'>,
+  res: ServerResponse,
+  unlockLocation: string,
+): void {
+  const method = (req.method ?? 'GET').toUpperCase();
+  res.writeHead(302, {
+    location: unlockLocation,
+    'content-type': 'text/plain; charset=utf-8',
+    'cache-control': 'no-store',
+    pragma: 'no-cache',
+    'x-frame-options': 'DENY',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    vary: 'Accept, Sec-Fetch-Mode, Sec-Fetch-Dest',
+  });
+  res.end(
+    method === 'HEAD'
+      ? undefined
+      : `pyric: session unlock required. Redirecting to ${unlockLocation} to pair this browser.`,
+  );
 }
 
 function peerRateLimitKey(req: IncomingMessage): string {
@@ -306,7 +416,10 @@ export function createUnlockHandler(
         }
         setUnlockSecurityHeaders(res);
         res.setHeader('Content-Security-Policy', UNLOCK_CSP);
-        const html = renderUnlockHtml(nextPath);
+        const hasStaleCookie =
+          !isAllowedSessionToken(req, url, options.sessionToken) &&
+          presentedSessionTokenKind(req, url) === 'cookie';
+        const html = renderUnlockHtml(nextPath, hasStaleCookie ? { staleCookie: true } : undefined);
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(method === 'HEAD' ? undefined : html);
         return true;
