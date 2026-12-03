@@ -518,8 +518,13 @@ describe('special/Unicode object names, zero-byte uploads, and re-entrant prefix
     expect(processedReceipt.metadata?.sourceName).toBe('thumb-raw/albums/cover.png');
 
     // Give the event loop a brief quiet window to prove no runaway re-entrant trigger fires.
+    // Scope to `inspectAndThumbnail` so a trailing `onMetadataChanged` delivery from the prior
+    // test cannot flake the count.
     await new Promise((resolveSleep) => setTimeout(resolveSleep, 150));
-    expect(events.length).toBe(beforeEvents + 2);
+    const thumbnailEvents = events
+      .slice(beforeEvents)
+      .filter((event) => event.type === 'execution' && event.exportName === 'inspectAndThumbnail');
+    expect(thumbnailEvents.length).toBe(2);
     expect(await observer.rtdb.get('thumbStats')).toEqual({
       invocations: 2,
       rawWrites: 1,

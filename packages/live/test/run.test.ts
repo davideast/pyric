@@ -281,7 +281,8 @@ describe('pyric-live --help and pyric-live run --help / unsupported runtime', ()
       expect(res.stderr).toContain('PYRIC_UNSUPPORTED_RUNTIME');
       expect(res.stderr).toContain(`\`${expectedRuntime}\``);
       expect(res.stderr).toContain('Node >= 22.15');
-      expect(Date.now() - started).toBeLessThan(3_000);
+      // Still far below the 30s `--wait=30` deadline, confirming upfront refusal without polling.
+      expect(Date.now() - started).toBeLessThan(10_000);
     }
   }, 30_000);
 

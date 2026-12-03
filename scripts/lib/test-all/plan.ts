@@ -29,6 +29,15 @@ export const ISOLATED_RULES_FILES = [
 
 const ISOLATED_RULES_SET = new Set<string>(ISOLATED_RULES_FILES);
 
+/**
+ * CLI tests that invoke `packages/kt-client/gradlew` against the shared Gradle
+ * workspace directory. Grouping them into one sequential job prevents parallel
+ * CLI shards from colliding on Gradle's `DefaultWorkerLeaseService` lock.
+ */
+export function isCliGradleTest(file: string): boolean {
+  return /^\.\/test\/serve\/native-kotlin.*\.test\.ts$/.test(file);
+}
+
 /** One process `test-all` runs: a command, its arguments, and where it runs. */
 export interface TestJob {
   name: string;
@@ -213,6 +222,33 @@ function shardJobs(name: keyof typeof shardedPackages, total: number): TestJob[]
       });
     }
     return [...isolatedJobs, ...shardedJobs];
+  }
+  if (name === 'cli') {
+    const gradleFiles = files.filter(isCliGradleTest);
+    const remaining = files.filter((file) => !isCliGradleTest(file));
+    const shardedJobs: TestJob[] = [];
+    for (let offset = 0; offset < total; offset += 1) {
+      const shard = partition(remaining, offset + 1, total, slowFiles.cli);
+      if (shard.length === 0) continue;
+      shardedJobs.push({
+        name: `cli ${offset + 1}/${total}`,
+        command: 'bun',
+        args: ['test', ...shard],
+        cwd: packageRoot,
+        runsBunTest: true,
+        expectedFiles: shard.length,
+      });
+    }
+    if (gradleFiles.length === 0) return shardedJobs;
+    const gradleJob: TestJob = {
+      name: 'cli kotlin-gradle',
+      command: 'bun',
+      args: ['test', ...gradleFiles],
+      cwd: packageRoot,
+      runsBunTest: true,
+      expectedFiles: gradleFiles.length,
+    };
+    return [gradleJob, ...shardedJobs];
   }
   return Array.from({ length: total }, (_, offset) => {
     const shard = partition(files, offset + 1, total, slowFiles[name]);

@@ -9,7 +9,9 @@ import {
   setupPrepareReleaseRepo, staleOutDir, stampAndPublishDetached, TempDirTracker,
 } from './lib/publish-test-harness.ts';
 import { listTests } from './ci/test-shard.ts';
+import { checkPlaywrightBrowsers } from './lib/check-playwright-browsers.mjs';
 import { checkRulesTarball, ISOLATED_RULES_FILES, isNodeBuiltinSpecifier, planRulesProofJobs, verifyBrowserBundlesHaveNoNodeBuiltins } from './lib/rules-release-gate.ts';
+import { validateCiRunProof } from './lib/verify-ci-release-run.mjs';
 
 const root = REPO_ROOT;
 const tracker = new TempDirTracker();
@@ -64,20 +66,55 @@ describe('alpha publish safety contract', () => {
     expect(lastVerify).toContain(`verify ${uploadDir} 0.1.0-alpha.9`);
   });
 
-  test('a failed packaging gate, app scenario, or proof prevents every publish', () => {
+  test('a failed packaging gate, app scenario, Playwright check, or proof prevents every publish', () => {
     expect(runPublish(tracker, { failCommand: PACKAGING_GATE }).commands.some((c) => c.startsWith('npm publish '))).toBe(false);
-    expect(runPublish(tracker, { failBunCommand: 'test/apps/run.ts --packages dist/packages' }).commands.some((c) => c.startsWith('npm publish '))).toBe(false);
+    expect(runPublish(tracker, { failBunCommand: 'test/apps/run.ts --packages dist/packages --skip-slow' }).commands.some((c) => c.startsWith('npm publish '))).toBe(false);
     expect(runPublish(tracker, { failBunCommand: 'run test' }).commands.some((c) => c.startsWith('npm publish '))).toBe(false);
+    const pwFailed = runPublish(tracker, { failCommand: `node ${join(root, 'scripts/lib/check-playwright-browsers.mjs')}` });
+    expect(pwFailed.result.status).not.toBe(0);
+    expect(pwFailed.commands).not.toContain('bun run test');
+    expect(pwFailed.commands.some((c) => c.startsWith('npm publish '))).toBe(false);
   });
 
-  test('runs the app scenarios on the packed tarballs before the first publish', () => {
+  test('runs Playwright preflight upfront and runs standard app scenarios (--skip-slow by default, opt-in slow) before publish', () => {
     const { result, commands } = runPublish(tracker);
     expect(result.status).toBe(0);
+    const pwCheck = commands.findIndex((c) => c.includes('scripts/lib/check-playwright-browsers.mjs'));
+    const tests = commands.indexOf('bun run test');
     const pack = commands.indexOf(PACK);
-    const apps = commands.indexOf('bun test/apps/run.ts --packages dist/packages');
+    const apps = commands.indexOf('bun test/apps/run.ts --packages dist/packages --skip-slow');
     const publish = commands.findIndex((command) => command.startsWith('npm publish '));
+    expect(pwCheck).toBeGreaterThanOrEqual(0);
+    expect(pwCheck).toBeLessThan(tests);
     expect(pack).toBeLessThan(apps);
     expect(apps).toBeLessThan(publish);
+
+    const withSlow = runPublish(tracker, { includeSlow: true });
+    expect(withSlow.result.status).toBe(0);
+    expect(withSlow.commands).toContain('bun test/apps/run.ts --packages dist/packages');
+  });
+
+  test('--from-ci verifies CI proof, runs packed drift + release smoke, stamps proven.json, and skips redundant local builds/tests', () => {
+    const { result, commands } = runPublish(tracker, { fromCi: '47000239038', publishTag: 'exp' });
+    expect(result.status).toBe(0);
+    const verifyCi = commands.findIndex((c) => c.includes('scripts/lib/verify-ci-release-run.mjs 47000239038'));
+    const packedDrift = commands.findIndex((c) => c.includes('check-publish-version.mjs --packed'));
+    const smoke = commands.indexOf('bash scripts/release-smoke.sh 0.1.0-alpha.9');
+    const stampWrite = commands.indexOf(STAMP_WRITE);
+    const publish = commands.findIndex((c) => c.startsWith('npm publish '));
+    expect(verifyCi).toBeGreaterThanOrEqual(0);
+    expect(verifyCi).toBeLessThan(packedDrift);
+    expect(packedDrift).toBeLessThan(smoke);
+    expect(smoke).toBeLessThan(stampWrite);
+    expect(stampWrite).toBeLessThan(publish);
+    expect(commands).not.toContain('bun run test');
+    expect(commands).not.toContain(PACK);
+    expect(commands).not.toContain(PACKAGING_GATE);
+    expect(commands.some((c) => c.includes('test/apps/run.ts'))).toBe(false);
+
+    const badTarget = runPublish(tracker, { packageTarget: 'rules', fromCi: '47000239038' });
+    expect(badTarget.result.status).toBe(2);
+    expect(badTarget.result.stderr).toContain('--from-ci is supported for lockstep pyric releases');
   });
 
   test('the explicit rerun escape hatch skips the proofs and the pack, and uploads the tarballs they proved', () => {
@@ -85,7 +122,7 @@ describe('alpha publish safety contract', () => {
     expect(result.status).toBe(0);
     expect(commands).not.toContain('bun run test');
     expect(commands).not.toContain(PACKAGING_GATE);
-    expect(commands).not.toContain('bun test/apps/run.ts --packages dist/packages');
+    expect(commands.some((c) => c.includes('test/apps/run.ts'))).toBe(false);
     expect(commands.some((command) => command.startsWith(PACK))).toBe(false);
     expect(commands.filter((command) => command.startsWith('npm publish '))).toHaveLength(6);
   });
@@ -595,4 +632,54 @@ describe('a pack that fails or is interrupted leaves no tarball behind', () => {
       expect(readdirSync(out).sort()).toEqual(['notes.txt']);
     }, 15_000);
   }
+});
+
+describe('Playwright browser preflight and CI release proof verifier', () => {
+  test('checkPlaywrightBrowsers reports ok when Chromium exists and fails with missing path otherwise', async () => {
+    const ok = await checkPlaywrightBrowsers(
+      async () => ({ chromium: { executablePath: () => '/cache/chromium-1234/chrome' } }),
+      (p) => p === '/cache/chromium-1234/chrome',
+    );
+    expect(ok).toEqual({ ok: true, missing: [] });
+
+    const missing = await checkPlaywrightBrowsers(
+      async () => ({ chromium: { executablePath: () => '/cache/chromium-1234/chrome' } }),
+      () => false,
+    );
+    expect(missing.ok).toBe(false);
+    expect(missing.missing).toEqual([{ label: 'chromium', executablePath: '/cache/chromium-1234/chrome' }]);
+  });
+
+  test('validateCiRunProof accepts a green Build & Test run on HEAD and rejects mismatched SHA or missing gates', () => {
+    const sha = '8ea3a88372b361d849109fb1662e9a53d918f827';
+    const goodRun = {
+      databaseId: 47000239038,
+      headSha: sha,
+      status: 'completed',
+      conclusion: 'success',
+      jobs: [
+        { name: 'CI / required', conclusion: 'success' },
+        { name: 'Pack the published packages', conclusion: 'success' },
+        { name: 'Packaging gate (pack + install + subpath resolution)', conclusion: 'success' },
+        { name: 'App scenarios (1/7)', conclusion: 'success' },
+        { name: 'Docs content tests', conclusion: 'skipped' },
+      ],
+    };
+    expect(validateCiRunProof(goodRun, sha)).toEqual([]);
+
+    expect(validateCiRunProof({ ...goodRun, headSha: 'deadbeef' }, sha).join('\n')).toContain('not HEAD');
+    expect(validateCiRunProof({ ...goodRun, conclusion: 'failure' }, sha).join('\n')).toContain('expected "success"');
+    expect(
+      validateCiRunProof(
+        { ...goodRun, jobs: goodRun.jobs.filter((j) => !j.name.startsWith('App scenarios')) },
+        sha,
+      ).join('\n'),
+    ).toContain('App scenarios');
+    expect(
+      validateCiRunProof(
+        { ...goodRun, jobs: [...goodRun.jobs, { name: 'Run library + UI tests', conclusion: 'failure' }] },
+        sha,
+      ).join('\n'),
+    ).toContain('non-passing job');
+  });
 });

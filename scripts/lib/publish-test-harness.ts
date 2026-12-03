@@ -44,6 +44,7 @@ function envWithoutReleaseSettings(): NodeJS.ProcessEnv {
     'PYRIC_PUBLISH_SCOPE_WRITE',
     'PYRIC_PUBLISH_SKIP_GATES',
     'PYRIC_PUBLISH_TAG',
+    'PYRIC_PUBLISH_INCLUDE_SLOW',
     'PYRIC_NPM_REGISTRY',
   ]) {
     delete env[name];
@@ -68,6 +69,8 @@ export interface RunPublishOptions {
   dryRun?: boolean;
   packageTarget?: 'pyric' | 'rules';
   dryRunAfterPackage?: boolean;
+  fromCi?: string;
+  includeSlow?: boolean;
   version?: string;
   failBunCommand?: string;
   failCommand?: string;
@@ -98,6 +101,7 @@ if [ -n "\${FAIL_COMMAND:-}" ] && [ "$name $*" = "$FAIL_COMMAND" ]; then exit 17
   const args = [join(REPO_ROOT, 'scripts/publish-alpha.sh')];
   if (options.dryRun && !options.dryRunAfterPackage) args.push('--dry-run');
   if (options.packageTarget) args.push('--package', options.packageTarget);
+  if (options.fromCi) args.push('--from-ci', options.fromCi);
   if (options.dryRun && options.dryRunAfterPackage) args.push('--dry-run');
   const requestedVersion = options.version ?? defaultVersionForTarget(options.packageTarget);
   args.push(requestedVersion);
@@ -111,6 +115,7 @@ if [ -n "\${FAIL_COMMAND:-}" ] && [ "$name $*" = "$FAIL_COMMAND" ]; then exit 17
     FAIL_COMMAND: options.failCommand ?? '',
     PYRIC_PUBLISH_SKIP_GATES: options.skip ? '1' : '0',
     PYRIC_PUBLISH_TAG: options.publishTag ?? '',
+    PYRIC_PUBLISH_INCLUDE_SLOW: options.includeSlow ? '1' : '0',
     NPM_CONFIG_REGISTRY: 'http://workstation-proxy.internal:999/',
   };
   if (options.npmRegistry !== undefined) env.PYRIC_NPM_REGISTRY = options.npmRegistry;
@@ -185,11 +190,15 @@ export function realStampRepo(tracker: TempDirTracker): string {
     'scripts/lib/check-publish-version.mjs',
     'scripts/lib/check-publish-access.mjs',
     'scripts/lib/proven-stamp.mjs',
+    'scripts/lib/verify-ci-release-run.mjs',
   ]) {
     if (!existsSync(join(REPO_ROOT, path))) continue;
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), readFileSync(join(REPO_ROOT, path)));
   }
+  // Scratch stamp repos have no node_modules/@playwright/test; stub the browser
+  // preflight here (real checkPlaywrightBrowsers behavior is unit-tested separately).
+  writeFileSync(join(repo, 'scripts/lib/check-playwright-browsers.mjs'), 'process.exit(0);\n');
   mkdirSync(join(repo, 'packages/rules'), { recursive: true });
   writeFileSync(
     join(repo, 'packages/rules/package.json'),

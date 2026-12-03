@@ -8,7 +8,7 @@
 // not stop the run: every command runs and the failures are reported at the end.
 // `--jobs=<n>` sets the count and keeps the shards, even at one.
 //
-//   [PYRIC_TEST_JOBS=<n>] bun scripts/test-all.ts [--serial] [--jobs=<n>] [--shards=<n>] [--root=<dir>]
+//   [PYRIC_TEST_JOBS=<n>] [PYRIC_TEST_RETRY=<n>] bun scripts/test-all.ts [--serial] [--jobs=<n>] [--shards=<n>] [--retry=<n>] [--root=<dir>]
 //
 // Each job's output is saved to test-results/test-all/<job>.log. The run ends
 // with the total test counts, so a parallel run can be checked against a
@@ -37,10 +37,14 @@ const DEFAULT_SHARDS = 6;
 const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
 type StopSignal = keyof typeof SIGNAL_EXIT;
 
+/** Retry only isolated flakes, never a systemic failure across many suites. */
+const MAX_RETRYABLE_FAILED_JOBS = 2;
+
 interface Options {
   serial: boolean;
   jobs: number | undefined;
   shards: number;
+  retry: number | undefined;
   root: string;
 }
 
@@ -51,14 +55,22 @@ function positiveInteger(value: string, flag: string): number {
   return parsed;
 }
 
+function nonNegativeInteger(value: string, flag: string): number {
+  const parsed = Number(value);
+  const isNonNegativeInteger = Number.isInteger(parsed) && parsed >= 0;
+  if (!isNonNegativeInteger) throw new Error(`${flag} takes a whole number of at least 0, received "${value}"`);
+  return parsed;
+}
+
 function parseOptions(args: readonly string[]): Options {
-  const options: Options = { serial: false, jobs: undefined, shards: DEFAULT_SHARDS, root: REPO_ROOT };
+  const options: Options = { serial: false, jobs: undefined, shards: DEFAULT_SHARDS, retry: undefined, root: REPO_ROOT };
   for (const arg of args) {
     if (arg === '--serial') options.serial = true;
     else if (arg.startsWith('--jobs=')) options.jobs = positiveInteger(arg.slice('--jobs='.length), '--jobs');
     else if (arg.startsWith('--shards=')) options.shards = positiveInteger(arg.slice('--shards='.length), '--shards');
+    else if (arg.startsWith('--retry=')) options.retry = nonNegativeInteger(arg.slice('--retry='.length), '--retry');
     else if (arg.startsWith('--root=')) options.root = resolve(arg.slice('--root='.length));
-    else throw new Error(`unknown option "${arg}"; test-all takes --serial, --jobs=<n>, --shards=<n> and --root=<dir>`);
+    else throw new Error(`unknown option "${arg}"; test-all takes --serial, --jobs=<n>, --shards=<n>, --retry=<n> and --root=<dir>`);
   }
   return options;
 }
@@ -69,6 +81,14 @@ function resolveExplicitJobs(options: Options, env: NodeJS.ProcessEnv): number |
   const fromEnv = env.PYRIC_TEST_JOBS?.trim();
   if (fromEnv === undefined || fromEnv === '') return undefined;
   return positiveInteger(fromEnv, 'PYRIC_TEST_JOBS');
+}
+
+/** Explicit retry count from `--retry=<n>`, falling back to `PYRIC_TEST_RETRY` (default 0). */
+function resolveRetryCount(options: Options, env: NodeJS.ProcessEnv): number {
+  if (options.retry !== undefined) return options.retry;
+  const fromEnv = env.PYRIC_TEST_RETRY?.trim();
+  if (fromEnv === undefined || fromEnv === '') return 0;
+  return nonNegativeInteger(fromEnv, 'PYRIC_TEST_RETRY');
 }
 
 /** How many jobs run at once: one under --serial, the explicit job count, or what the machine has room for. */
@@ -117,6 +137,7 @@ function warmUpJob(root: string): TestJob {
 async function main(): Promise<number> {
   const options = parseOptions(process.argv.slice(2));
   const explicitJobs = resolveExplicitJobs(options, process.env);
+  const maxRetries = resolveRetryCount(options, process.env);
   const logDir = join(options.root, 'test-results', 'test-all');
   await takeHeavyRunSlot();
   const machine = await sampleMachineLoad();
@@ -138,6 +159,34 @@ async function main(): Promise<number> {
   const results = [...warmUp, ...await runJobs(jobs, concurrency, run, (result) => {
     console.log(describeResult(withSummaryCheck(result)));
   })].map(withSummaryCheck);
+
+  // Retry isolated transient flakes (at most MAX_RETRYABLE_FAILED_JOBS failed bun-test jobs)
+  // sequentially at concurrency 1 so a single timing flake does not discard a 30k-test pass.
+  const initialFailedIndices = results
+    .map((result, index) => ({ result, index }))
+    .filter(({ result }) => result.exitCode !== 0);
+  const canRetryIsolatedFlakes =
+    maxRetries > 0
+    && initialFailedIndices.length > 0
+    && initialFailedIndices.length <= MAX_RETRYABLE_FAILED_JOBS
+    && initialFailedIndices.every(({ result }) => result.job.runsBunTest);
+  if (canRetryIsolatedFlakes) {
+    for (const { index } of initialFailedIndices) {
+      let current = results[index]!;
+      for (let attempt = 1; attempt <= maxRetries && current.exitCode !== 0; attempt += 1) {
+        console.log(`↻ retrying ${current.job.name} uncontested (attempt ${attempt + 1}/${maxRetries + 1})`);
+        const retryLogPath = logPathFor(logDir, current.job);
+        const [retriedRaw] = await runJobs(
+          [current.job],
+          1,
+          (job) => spawnJob(job, { logPath: retryLogPath, echo: isSerial }),
+        );
+        current = withSummaryCheck(retriedRaw!);
+        console.log(describeResult(current));
+        results[index] = current;
+      }
+    }
+  }
   const seconds = (performance.now() - startedAt) / 1000;
 
   const failed = results.filter((result) => result.exitCode !== 0);

@@ -129,3 +129,46 @@ describe('PYRIC_TEST_JOBS environment fallback when --jobs= is unset', () => {
     }
   });
 });
+
+describe('isolated flake retry (--retry / PYRIC_TEST_RETRY)', () => {
+  test('retries a single failed bun test job once when --retry=1 and passes on recovery', () => {
+    const root = checkout('bun test flake.test.ts && bun test solid.test.ts', {
+      'flake.test.ts': `
+        import { existsSync, writeFileSync } from 'node:fs';
+        import { expect, test } from 'bun:test';
+        test('passes on second attempt', () => {
+          const marker = 'attempt.marker';
+          if (!existsSync(marker)) {
+            writeFileSync(marker, '1');
+            expect(false).toBe(true);
+          }
+          expect(true).toBe(true);
+        });
+      `,
+      'solid.test.ts': "import { test } from 'bun:test';\ntest('always passes', () => {});\n",
+    });
+    const run = spawnSync('bun', [testAll, `--root=${root}`, '--jobs=2', '--retry=1'], {
+      cwd: root,
+      env: envFor(root),
+      encoding: 'utf8',
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('↻ retrying');
+    expect(run.stdout).toContain('2/2 jobs passed');
+  });
+
+  test('refuses to retry systemic failures exceeding two failed jobs', () => {
+    const root = checkout('bun test a.test.ts && bun test b.test.ts && bun test c.test.ts', {
+      'a.test.ts': "import { expect, test } from 'bun:test';\ntest('a', () => { expect(1).toBe(2); });\n",
+      'b.test.ts': "import { expect, test } from 'bun:test';\ntest('b', () => { expect(1).toBe(2); });\n",
+      'c.test.ts': "import { expect, test } from 'bun:test';\ntest('c', () => { expect(1).toBe(2); });\n",
+    });
+    const run = spawnSync('bun', [testAll, `--root=${root}`, '--jobs=2'], {
+      cwd: root,
+      env: { ...envFor(root), PYRIC_TEST_RETRY: '1' },
+      encoding: 'utf8',
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout).not.toContain('↻ retrying');
+  });
+});

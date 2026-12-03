@@ -288,28 +288,42 @@ Run the non-publishing preflight against the merged commit (pass
 bun run release:preflight "$RELEASE_VERSION"
 # Or for the exp channel:
 PYRIC_PUBLISH_TAG=exp bun run release:preflight "$RELEASE_VERSION"
+# Or reuse a green GitHub Actions Build & Test run on the exact merged commit:
+PYRIC_PUBLISH_TAG=exp bash scripts/publish-alpha.sh --dry-run --from-ci auto "$RELEASE_VERSION"
 ```
 
-The preflight:
+The local preflight:
 
 1. checks that the npm account can publish all six packages, with read-only
-   requests (see [Publish access is checked first](#publish-access-is-checked-first));
-2. runs the complete test suite;
+   requests (see [Publish access is checked first](#publish-access-is-checked-first)),
+   and verifies upfront that Playwright's Chromium binary is installed;
+2. runs the complete test suite (`bun run test`, retrying at most one isolated
+   flaked shard uncontested);
 3. builds and packs the release tarballs into `dist/packages/`, the one pack
    of the run, recording each tarball's sha256 and the commit and clean state
    it packed in `manifest.json`, and re-verifies packed `@pyric/rules` `dist/`
    bytes against npm;
 4. runs the packaging gate on those tarballs, which lints them and installs
    them in a fresh consumer;
-5. runs the installed-tarball behaviour smoke and the app scenarios on the
-   same tarballs, then stamps them in `dist/packages/proven.json`, but only if
-   they are still the bytes the pack wrote, on the tree it packed;
+5. runs the installed-tarball behaviour smoke and the standard app scenarios
+   (`--skip-slow`, matching GitHub Actions; set `PYRIC_PUBLISH_INCLUDE_SLOW=1`
+   to include the 60-minute soak) on the same tarballs, then stamps them in
+   `dist/packages/proven.json`, but only if they are still the bytes the pack
+   wrote, on the tree it packed;
 6. copies the six tarballs into a directory of its own and verifies the
    copies against the stamp;
 7. verifies npm authentication with a read-only `npm whoami` request, and runs
    `npm publish --dry-run` for each of the six copies; and
 8. runs the full compatibility check and calculates the `fb<major>.<minor>`
    compatibility tag.
+
+When `--from-ci <run-id|auto>` is passed for a lockstep release, the wrapper
+verifies via `gh` that the GitHub Actions `Build & Test` run on `main` for the
+exact `HEAD` commit passed (`CI / required`, `Pack the published packages`,
+`Packaging gate`, and every `App scenarios` shard), downloads that run's
+`packed-packages` artifact, verifies `manifest.json` hashes and `@pyric/rules`
+parity, runs `release-smoke.sh` locally on those exact tarballs, and stamps
+`proven.json` before dry-run or upload.
 
 The preflight branch exits before the real publish loop and never invokes
 `npm dist-tag add`. Its final message must say that no packages or dist-tags
