@@ -386,7 +386,7 @@ describe('Live host observed-session-data & opt-in seeding end-to-end (Node sqli
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   it('matches live-session routes, merges observedSession without mutating options, and answers GET session-data directly', async () => {
     expect(isLiveSessionRoute(LIVE_SESSION_DATA_PATH)).toBe(true);

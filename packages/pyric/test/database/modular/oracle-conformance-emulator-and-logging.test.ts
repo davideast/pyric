@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 import type * as fdb from 'firebase/database';
-import { deleteApp, initializeApp } from '../../../src/app/index.js';
+import { deleteApp, getApps, initializeApp } from '../../../src/app/index.js';
+import { resetAppRegistryForTests } from '../../../src/app/internal.js';
 import { initializeSandbox } from 'pyric/sandbox';
 import {
   connectDatabaseEmulator,
@@ -22,6 +23,11 @@ import {
   type ClientEmulatorHandle,
 } from '../../../../conformance/probes/rtdb-modular/rtdb-modular-client-emulator-and-logging.ts';
 import { load } from './oracle-conformance.support.js';
+
+afterEach(async () => {
+  await Promise.all(getApps().map((app) => deleteApp(app).catch(() => undefined)));
+  resetAppRegistryForTests();
+});
 
 describe('oracle conformance (rtdb-modular): client emulator & logging (in-process)', () => {
   it('replays rtdb-modular-client-emulator-and-logging (#173, #M32, #165)', async () => {

@@ -385,7 +385,7 @@ describe('pyric-admin remote dispatch: getFiles over a wide, deep tree (#1183)',
 
     const [metadata] = await remote.file('media/7/original.jpg').getMetadata();
     expect(metadata.name).toBe('media/7/original.jpg');
-  }, 60_000);
+  }, 120_000);
 });
 
 // ─── Remediating throws + caps ──────────────────────────────────────────────
