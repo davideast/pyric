@@ -1,22 +1,22 @@
 import { describe, expect, test } from 'bun:test';
 import { busyThreads, parseMemAvailable, parseProcStat } from '../machine-load.ts';
-import { chooseConcurrency } from './concurrency.ts';
+import { chooseConcurrency, MAX_AUTO_CONCURRENCY } from './concurrency.ts';
 
 const GIB = 1024 ** 3;
 
 describe('how many jobs test-all runs at once', () => {
-  test('a machine runs half the threads its CPUs leave free', () => {
-    expect(chooseConcurrency({ threads: 32, load: 8, freeMemoryBytes: 32 * GIB })).toBe(12);
+  test('a machine runs half the threads its CPUs leave free, capped at MAX_AUTO_CONCURRENCY', () => {
+    expect(chooseConcurrency({ threads: 32, load: 8, freeMemoryBytes: 32 * GIB })).toBe(MAX_AUTO_CONCURRENCY);
     expect(chooseConcurrency({ threads: 8, load: 0.5, freeMemoryBytes: 32 * GIB })).toBe(3);
   });
 
   test('the count shrinks smoothly as the machine fills, down to one job', () => {
     const counts = [0, 8, 16, 22.4, 24, 28, 31, 32].map((load) => chooseConcurrency({ threads: 32, load, freeMemoryBytes: 32 * GIB }));
-    expect(counts).toEqual([16, 12, 8, 4, 4, 2, 1, 1]);
+    expect(counts).toEqual([MAX_AUTO_CONCURRENCY, MAX_AUTO_CONCURRENCY, MAX_AUTO_CONCURRENCY, 4, 4, 2, 1, 1]);
   });
 
   test('no more jobs than free memory holds, at a gigabyte each', () => {
-    expect(chooseConcurrency({ threads: 32, load: 0, freeMemoryBytes: 5.5 * GIB })).toBe(5);
+    expect(chooseConcurrency({ threads: 32, load: 0, freeMemoryBytes: 3.5 * GIB })).toBe(3);
     expect(chooseConcurrency({ threads: 32, load: 0, freeMemoryBytes: 0.5 * GIB })).toBe(1);
   });
 

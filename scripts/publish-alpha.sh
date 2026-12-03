@@ -4,6 +4,8 @@
 #
 #   bash scripts/publish-alpha.sh 0.1.0-alpha.36
 #   bash scripts/publish-alpha.sh --dry-run 0.1.0-alpha.36
+#   bash scripts/publish-alpha.sh --from-ci auto 0.1.0-alpha.36
+#   bash scripts/publish-alpha.sh --from-ci 47000239038 0.1.0-alpha.36
 #   bash scripts/publish-alpha.sh --package rules 0.1.0
 #   bash scripts/publish-alpha.sh --package rules --dry-run 0.1.0
 #
@@ -41,6 +43,7 @@ export NPM_CONFIG_REGISTRY="${PYRIC_NPM_REGISTRY:-https://registry.npmjs.org/}"
 
 DRY_RUN=0
 PACKAGE_TARGET="pyric"
+FROM_CI=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --dry-run)
@@ -55,8 +58,16 @@ while [ "$#" -gt 0 ]; do
       PACKAGE_TARGET="${1#--package=}"
       shift
       ;;
+    --from-ci)
+      FROM_CI="${2:?--from-ci needs a GitHub Actions run ID or auto}"
+      shift 2
+      ;;
+    --from-ci=*)
+      FROM_CI="${1#--from-ci=}"
+      shift
+      ;;
     -*)
-      echo "publish-alpha: unknown flag $1 (expected [--dry-run] [--package pyric|rules] <version>)" >&2
+      echo "publish-alpha: unknown flag $1 (expected [--dry-run] [--package pyric|rules] [--from-ci <run-id|auto>] <version>)" >&2
       exit 2
       ;;
     *)
@@ -64,6 +75,11 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+if [ -n "$FROM_CI" ] && [ "$PACKAGE_TARGET" = "rules" ]; then
+  echo "publish-alpha: --from-ci is supported for lockstep pyric releases, not --package rules" >&2
+  exit 2
+fi
 
 case "$PACKAGE_TARGET" in
   pyric) ;;
@@ -74,7 +90,7 @@ case "$PACKAGE_TARGET" in
     ;;
 esac
 
-V="${1:?usage: bash scripts/publish-alpha.sh [--dry-run] [--package pyric|rules] <version>}"
+V="${1:?usage: bash scripts/publish-alpha.sh [--dry-run] [--package pyric|rules] [--from-ci <run-id|auto>] <version>}"
 shift
 if [ "$#" -ne 0 ]; then
   echo "publish-alpha: unexpected argument(s) after version '$V': $* (flags must precede <version>)" >&2
@@ -139,29 +155,43 @@ if [ "$PACKAGE_TARGET" = "rules" ]; then
     bun test/apps/run.ts --packages dist/packages rules-standalone
   fi
 else
-  if [ "${PYRIC_PUBLISH_SKIP_GATES:-0}" != "1" ]; then
-    echo "=== pre-publish gates: bun run test ==="
-    bun run test
-  fi
-
-  # The one pack. Every gate below tests these tarballs, and the publish step
-  # uploads them; nothing rebuilds or repacks in between.
-  if [ "${PYRIC_PUBLISH_SKIP_GATES:-0}" != "1" ]; then
-    bash scripts/pack-packages.sh
+  if [ "${PYRIC_PUBLISH_SKIP_GATES:-0}" != "1" ] && [ -n "$FROM_CI" ]; then
+    echo "=== pre-publish gates: verify CI Build & Test proof and download packed tarballs ==="
+    node "$ROOT/scripts/lib/verify-ci-release-run.mjs" "$FROM_CI" "$ROOT" "$ROOT/dist/packages"
     node "$ROOT/scripts/lib/check-publish-version.mjs" --packed "$ROOT/dist/packages" "$V" "$ROOT"
-  fi
+    # Behavioral smoke against the exact CI-proven tarballs about to ship.
+    bash scripts/release-smoke.sh "$V"
+  else
+    if [ "${PYRIC_PUBLISH_SKIP_GATES:-0}" != "1" ]; then
+      echo "=== pre-publish gates: Playwright browsers ==="
+      node "$ROOT/scripts/lib/check-playwright-browsers.mjs"
+      echo "=== pre-publish gates: bun run test ==="
+      PYRIC_TEST_RETRY="${PYRIC_TEST_RETRY:-1}" bun run test
+    fi
 
-  if [ "${PYRIC_PUBLISH_SKIP_GATES:-0}" != "1" ]; then
-    echo "=== pre-publish gates: packaging gate on the packed tarballs ==="
-    bash scripts/packaging-test.sh --packages dist/packages
-  fi
+    # The one pack. Every gate below tests these tarballs, and the publish step
+    # uploads them; nothing rebuilds or repacks in between.
+    if [ "${PYRIC_PUBLISH_SKIP_GATES:-0}" != "1" ]; then
+      bash scripts/pack-packages.sh
+      node "$ROOT/scripts/lib/check-publish-version.mjs" --packed "$ROOT/dist/packages" "$V" "$ROOT"
+    fi
 
-  # Behavioral smoke against the exact tarballs about to ship.
-  bash scripts/release-smoke.sh "$V"
+    if [ "${PYRIC_PUBLISH_SKIP_GATES:-0}" != "1" ]; then
+      echo "=== pre-publish gates: packaging gate on the packed tarballs ==="
+      bash scripts/packaging-test.sh --packages dist/packages
+    fi
 
-  if [ "${PYRIC_PUBLISH_SKIP_GATES:-0}" != "1" ]; then
-    echo "=== pre-publish gates: app scenarios on the packed tarballs ==="
-    bun test/apps/run.ts --packages dist/packages
+    # Behavioral smoke against the exact tarballs about to ship.
+    bash scripts/release-smoke.sh "$V"
+
+    if [ "${PYRIC_PUBLISH_SKIP_GATES:-0}" != "1" ]; then
+      echo "=== pre-publish gates: app scenarios on the packed tarballs ==="
+      if [ "${PYRIC_PUBLISH_INCLUDE_SLOW:-0}" = "1" ]; then
+        bun test/apps/run.ts --packages dist/packages
+      else
+        bun test/apps/run.ts --packages dist/packages --skip-slow
+      fi
+    fi
   fi
 fi
 

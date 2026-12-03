@@ -13,10 +13,17 @@ export { sampleMachineLoad, type MachineLoad } from '../machine-load.ts';
 
 /** Memory one job can take: a CLI shard starts dev servers and child processes. */
 const MEMORY_PER_JOB = GIB;
+/**
+ * Upper bound for automatic parallelism. Beyond four simultaneous Bun suites
+ * (each spawning child Node servers, Vite/esbuild, and Playwright processes),
+ * single-core boost drops and tight test deadlines begin to flake. Callers
+ * can still override explicitly with `--jobs=<n>` or `PYRIC_TEST_JOBS=<n>`.
+ */
+export const MAX_AUTO_CONCURRENCY = 4;
 
 export function chooseConcurrency(machine: MachineLoad): number {
   const byCpu = Math.floor((machine.threads - machine.load) / 2);
   const byMemory = Math.floor(machine.freeMemoryBytes / MEMORY_PER_JOB);
-  return Math.max(1, Math.min(byCpu, byMemory));
+  return Math.max(1, Math.min(MAX_AUTO_CONCURRENCY, byCpu, byMemory));
 }
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listTests, shardedPackages } from '../../ci/test-shard.ts';
 import { ISOLATED_RULES_FILES as RELEASE_ISOLATED_RULES_FILES, planRulesProofJobs } from '../rules-release-gate.ts';
-import { ISOLATED_RULES_FILES, planJobs, readSerialChain, splitChain } from './plan.ts';
+import { isCliGradleTest, ISOLATED_RULES_FILES, planJobs, readSerialChain, splitChain } from './plan.ts';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const serialChain = readSerialChain(root, (path) => readFileSync(path, 'utf8'));
@@ -48,6 +48,14 @@ describe('the test-all plan', () => {
         const proofFiles = proofRulesJobs.flatMap((job) => job.args.slice(1));
         expect(new Set(proofFiles).size).toBe(proofFiles.length);
         expect([...proofFiles].sort()).toEqual(bunDiscoveredTests(packageRoot));
+      } else if (name === 'cli') {
+        expect(shards[0]?.name).toBe('cli kotlin-gradle');
+        const gradleFiles = shards[0]?.args.slice(1) ?? [];
+        expect(gradleFiles.length).toBeGreaterThan(0);
+        expect(gradleFiles.every(isCliGradleTest)).toBe(true);
+        const nonGradleShards = shards.slice(1);
+        expect(nonGradleShards.map((job) => job.name)).toEqual([1, 2, 3, 4, 5, 6].map((index) => `cli ${index}/6`));
+        expect(nonGradleShards.flatMap((job) => job.args.slice(1)).some(isCliGradleTest)).toBe(false);
       } else {
         expect(shards.map((job) => job.name)).toEqual([1, 2, 3, 4, 5, 6].map((index) => `${name} ${index}/6`));
       }

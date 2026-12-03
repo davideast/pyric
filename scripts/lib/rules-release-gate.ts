@@ -25,6 +25,7 @@ import { RULES_ONLY_PROOF } from '../ci/check-set.ts';
 import { undeclaredDeclarationImports } from './check-declaration-deps.mjs';
 import { takeHeavyRunSlot } from './heavy-run-slots.ts';
 import { createPrivateJobTmpDir, removePrivateJobTmpDir } from './private-job-tmpdir.ts';
+import { chooseConcurrency, sampleMachineLoad } from './test-all/concurrency.ts';
 import { addCounts, emptyCounts, formatCounts } from './test-all/counts.ts';
 import { ISOLATED_RULES_FILES, planJobs, type TestJob } from './test-all/plan.ts';
 import { runJobs, type JobResult } from './test-all/run-jobs.ts';
@@ -156,8 +157,13 @@ async function runRulesProof(): Promise<void> {
     runInherited('/bin/bash', ['-euo', 'pipefail', '-c', command]);
   }
 
-  // Run isolated heavy property files and the 6 rules shards 1 at a time across
-  // separate Bun processes so JSC heap does not accumulate across suites.
+  // Run isolated heavy property files and the 6 rules shards in separate Bun
+  // processes (keeping each JSC heap isolated) with bounded parallelism.
+  const explicitJobsRaw = process.env.PYRIC_TEST_JOBS?.trim();
+  const rulesConcurrency =
+    explicitJobsRaw && /^[1-9]\d*$/.test(explicitJobsRaw)
+      ? Number(explicitJobsRaw)
+      : chooseConcurrency(await sampleMachineLoad());
   const rulesJobs = planRulesProofJobs(REPO_ROOT);
   const logDir = join(REPO_ROOT, 'test-results/rules-release-proof');
   mkdirSync(logDir, { recursive: true });
@@ -172,7 +178,7 @@ async function runRulesProof(): Promise<void> {
 
   const startedAt = performance.now();
   const allResults: JobResult[] = [];
-  allResults.push(...(await runJobBatch('rules shards and readers', rulesJobs, 1, logDir)));
+  allResults.push(...(await runJobBatch('rules shards and readers', rulesJobs, rulesConcurrency, logDir)));
   if (hasConformanceStep && allResults.every((r) => r.exitCode === 0)) {
     const conformanceJobs = planJobs(CONFORMANCE_SUITE_STEP, { root: REPO_ROOT, shards: 1 });
     allResults.push(...(await runJobBatch('conformance suite (isolated)', conformanceJobs, 1, logDir)));
