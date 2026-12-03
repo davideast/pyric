@@ -3,7 +3,7 @@
  * hour, as production's does (auth#68c: `exp - iat` is 3600), and a cached
  * token past its refresh point is minted again on read. The refresh point is
  * `exp * 1000 - TOKEN_REFRESH_BUFFER_MS` on the sandbox clock (pinned to
- * `30_000` ms to match `auth-getidtoken-expiry-buffer-refresh.json`).
+ * `300_000` ms to match `@firebase/auth@1.13.11` / `auth-getidtoken-expiry-buffer-refresh`).
  *
  * The worker plane's twin is `packages/cli/test/serve/worker/auth-token-lifetime.test.ts`.
  */

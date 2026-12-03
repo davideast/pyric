@@ -67,7 +67,7 @@ const FIREBASE_13_NODE_24_REASON =
   'pyric mirrors avoid runtime Node 24-only APIs and peer-accept firebase ^12.12 || ^13.0 while ' +
   'devDependencies track firebase@13.4.0 (@firebase/crashlytics@0.2.0 preview).';
 
-const FIREBASE_13_TRACKING = 'crashlytics-appcheck-guardrails (PR 5 decision #5)';
+const FIREBASE_13_TRACKING = 'https://github.com/davideast/pyric/issues/3532';
 
 const REVIEWED_ENGINE_EXCEPTIONS: Readonly<Record<string, ReviewedException>> = {
   '@firebase/ai@3.1.0': {

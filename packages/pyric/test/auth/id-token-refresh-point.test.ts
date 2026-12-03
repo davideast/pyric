@@ -13,7 +13,7 @@ describe('id-token refresh point', () => {
     const expSec = 1_767_229_200;
     const refreshBoundaryMs = expSec * 1000 - TOKEN_REFRESH_BUFFER_MS;
 
-    expect(TOKEN_REFRESH_BUFFER_MS).toBe(30_000);
+    expect(TOKEN_REFRESH_BUFFER_MS).toBe(300_000);
     expect(isPastIdTokenRefreshPoint({ exp: expSec }, refreshBoundaryMs - 1)).toBe(false);
     expect(isPastIdTokenRefreshPoint({ exp: expSec }, refreshBoundaryMs)).toBe(false);
     expect(isPastIdTokenRefreshPoint({ exp: expSec }, refreshBoundaryMs + 1)).toBe(true);

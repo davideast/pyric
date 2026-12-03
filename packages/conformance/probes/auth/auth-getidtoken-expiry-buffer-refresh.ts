@@ -11,7 +11,7 @@ export const probe: Probe = {
   matrixRow: 'auth#55a',
   rowIds: ['auth#55a'],
   description:
-    'getIdToken() mints a 3600s JWT, returns the cached token before expirationTime minus 30s, and refreshes non-forced inside the 30s expiry buffer while firing onIdTokenChanged without firing onAuthStateChanged.',
+    'getIdToken() mints a 3600s JWT, returns the cached token before expirationTime minus 5m (300s), and refreshes non-forced inside the 5m expiry buffer while firing onIdTokenChanged without firing onAuthStateChanged.',
   async observe() {
     return withClientAuthProbeSession(
       async ({ auth, authSdk, adminAuth, createProbeUser, nextEmail, nextUid }) => {
@@ -62,7 +62,7 @@ export const probe: Probe = {
           const authStateBaselineBefore = authStateFires;
           let tokenBeforeBuffer: string;
           try {
-            Date.now = () => expirationMs - 45_000;
+            Date.now = () => expirationMs - 360_000;
             tokenBeforeBuffer = await cred.user.getIdToken();
           } finally {
             Date.now = realDateNow;
@@ -81,7 +81,7 @@ export const probe: Probe = {
           const authStateBaselineInside = authStateFires;
           let tokenInsideBuffer: string;
           try {
-            Date.now = () => expirationMs - 15_000;
+            Date.now = () => expirationMs - 120_000;
             tokenInsideBuffer = await cred.user.getIdToken();
           } finally {
             Date.now = realDateNow;
@@ -92,7 +92,7 @@ export const probe: Probe = {
           );
           if (idTokenFires <= idTokenBaselineInside) {
             throw new Error(
-              'onIdTokenChanged did not emit after non-forced refresh inside the 30s expiry buffer.',
+              'onIdTokenChanged did not emit after non-forced refresh inside the 5m expiry buffer.',
             );
           }
           await Promise.resolve();
