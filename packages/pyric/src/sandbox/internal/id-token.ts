@@ -21,15 +21,13 @@ export const ID_TOKEN_LIFETIME_MS = 60 * 60 * 1000;
 
 /**
  * How long before `exp` a token counts as expired and is minted again on
- * read. Currently pinned to `30_000` ms to match the committed
- * `auth-getidtoken-expiry-buffer-refresh` oracle capture (`fbSdkVersion`
- * `12.19.0` / `@firebase/auth` `1.13.6`, replayed by
+ * read. Matches `@firebase/auth` `1.13.11` (`firebase@13.4.0`), which raised
+ * `Buffer.TOKEN_REFRESH` from `30_000` ms (`12.19.0` / `@firebase/auth`
+ * `1.13.6`) to `300_000` ms (5 minutes), replayed by
  * `auth-anon-cred-expiry.test.ts` across in-page, SharedWorker, and Node
- * planes). Note: `@firebase/auth` `1.13.11` (`firebase@13.4.0`) defines
- * `Buffer.TOKEN_REFRESH = 300000`; bumping this constant requires re-capturing
- * `auth-getidtoken-expiry-buffer-refresh.json` and updating its probe/replay.
+ * planes against `auth-getidtoken-expiry-buffer-refresh`.
  */
-export const TOKEN_REFRESH_BUFFER_MS = 30_000;
+export const TOKEN_REFRESH_BUFFER_MS = 300_000;
 
 /**
  * Whether ID token claims are past their refresh point at `nowMs` on the

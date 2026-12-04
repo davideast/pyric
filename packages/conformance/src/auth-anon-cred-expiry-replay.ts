@@ -6,8 +6,8 @@ import type { Behavior } from './capture/sdk-scenarios/replay-comparison.ts';
 import { waitForCondition } from './oracle-run-stable-shapes.ts';
 
 const PROBE_PASSWORD = 'ProbePassword!123';
-const BEFORE_BUFFER_ADVANCE_MS = 3_555_000;
-const INSIDE_BUFFER_ADVANCE_MS = 30_000;
+const BEFORE_BUFFER_ADVANCE_MS = 3_240_000;
+const INSIDE_BUFFER_ADVANCE_MS = 240_000;
 
 interface ReplayAnonCredExpiryUser {
   readonly uid: string;
@@ -161,7 +161,7 @@ export async function replayAuthGetIdTokenExpiryBufferRefresh(
     await waitForCondition(() => idTokenFires > idTokenBaselineInside, 5000);
     if (idTokenFires <= idTokenBaselineInside) {
       throw new Error(
-        'onIdTokenChanged did not emit after non-forced refresh inside the 30s expiry buffer.',
+        'onIdTokenChanged did not emit after non-forced refresh inside the 5m expiry buffer.',
       );
     }
     await settle();

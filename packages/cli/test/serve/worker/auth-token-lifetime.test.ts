@@ -1,6 +1,6 @@
 /**
  * ID token lifetime on the worker plane (#1836): a port's token lasts one
- * hour, and a read past `exp * 1000 - 30000` on the sandbox clock returns a
+ * hour, and a read past `exp * 1000 - 300000` on the sandbox clock returns a
  * new token, updates the port session rules read, and fires the port's
  * `onIdTokenChanged` subscription. The in-page twin is
  * `packages/pyric/test/auth/sandbox-token-lifetime.test.ts`.
