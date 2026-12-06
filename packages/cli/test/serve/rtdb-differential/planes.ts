@@ -23,7 +23,7 @@ export type PlaneName = 'sandbox' | 'worker' | 'node';
 let sandboxApps = 0;
 
 export async function openSandboxPlane(): Promise<PlaneSession> {
-  const { initializeSandbox } = await import('pyric/sandbox');
+  const { getClock, initializeSandbox } = await import('pyric/sandbox');
   const { createAppForSandbox } = await import('pyric/app/internal');
   const { deleteApp } = await import('pyric/app');
   const database = await import('pyric/database');
@@ -39,6 +39,7 @@ export async function openSandboxPlane(): Promise<PlaneSession> {
     auth: auth as never,
     app,
     async setRules(db, rules) { database.sandbox.setRules(handle(db), rules); },
+    async setClock(epochMs) { getClock(sandbox).set(epochMs); },
     async dump(db) { return database.sandbox.snapshotState(handle(db)); },
     async settle() { for (let i = 0; i < 4; i++) await tick(); },
     async close() {
@@ -70,7 +71,7 @@ function hostCall(
 let workerContexts = 0;
 
 export async function openWorkerPlane(): Promise<PlaneSession> {
-  const { createMemoryBackend } = await import('pyric/sandbox');
+  const { createMemoryBackend, getClock } = await import('pyric/sandbox');
   const { buildWorkerCtx } = await import('../../../src/serve/worker/serve-init.js');
   const { handleMessage } = await import('../../../src/serve/worker/host.js');
   const { setDatabaseRules } = await import('../../../src/serve/worker/host/rules.js');
@@ -96,6 +97,9 @@ export async function openWorkerPlane(): Promise<PlaneSession> {
     async setRules(instance, rules) {
       const result = setDatabaseRules(ctx, instance, rules);
       if (!result.ok) throw new Error(result.messages.map((message) => message.text).join('; '));
+    },
+    async setClock(epochMs) {
+      getClock(ctx.sandbox).set(epochMs);
     },
     dump: (instance) => hostCall(
       (message) => { void handleMessage(ctx, control as never, message as never); },
@@ -186,6 +190,7 @@ export async function openNodePlane(): Promise<PlaneSession> {
   const receive = (clientSessionId: string, message: unknown) => {
     runtime.receive({ type: 'worker-message', clientSessionId, message: JSON.parse(JSON.stringify(message)) } as never);
   };
+  const controlConnection = {};
   const host: ServedHost = {
     connect(): PagePort {
       const clientSessionId = `diff-page-${++nodeSessions}`;
@@ -201,6 +206,19 @@ export async function openNodePlane(): Promise<PlaneSession> {
     },
     async setRules(instance, rules) {
       await runtime.deployRules('database', JSON.stringify(rules), instance);
+    },
+    async setClock(epochMs) {
+      const result = await runtime.runMethod(
+        {
+          instanceId: runtime.instanceId,
+          projectDir: directory,
+          key: 'sandbox.setClock',
+          args: { isoTime: new Date(epochMs).toISOString() },
+          allowProduction: false,
+        },
+        controlConnection,
+      );
+      if (!result.ok) throw new Error(result.summary);
     },
     dump: (instance) => hostCall(
       (message) => receive(CONTROL, message),

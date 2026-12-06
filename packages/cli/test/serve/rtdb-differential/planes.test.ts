@@ -8,6 +8,8 @@ import {
 } from '../../../../../scripts/lib/private-job-tmpdir.ts';
 import { createPlaneRunner } from './differential.js';
 import { generateSequence } from './generator.js';
+import { SEQUENCE_CLOCK_MS, type Trace } from './interpreter.js';
+import type { Sequence } from './sequence.js';
 import { portPair, tick } from './served-plane.js';
 
 describe('RTDB differential private scratch storage and Node plane isolation', () => {
@@ -91,4 +93,38 @@ describe('RTDB differential private scratch storage and Node plane isolation', (
       { seq: 3, items: ['c'] },
     ]);
   });
+
+  test('every plane pins its sandbox clock to SEQUENCE_CLOCK_MS so now-gated rules agree', async () => {
+    const sequence: Sequence = {
+      seed: 680752,
+      instances: 2,
+      initialRules: [7, 4],
+      steps: [
+        { op: 'set', db: 1, path: 'meta/stamp', value: { $ts: true } },
+        { op: 'set', db: 1, path: 'meta/stamp', value: { $inc: 5 } },
+        { op: 'set', db: 1, path: 'meta/stamp', value: { $inc: -1 } },
+      ],
+    };
+    const runner = await createPlaneRunner({ chunks: 1 });
+    try {
+      const [sandbox, worker, node] = await Promise.all([
+        runner.run('sandbox', [sequence]),
+        runner.run('worker', [sequence]),
+        runner.run('node', [sequence]),
+      ]);
+      for (const outcome of [sandbox[0], worker[0], node[0]]) {
+        expect(outcome).toBeDefined();
+        expect('fatal' in outcome!).toBe(false);
+        const trace = outcome as Trace;
+        expect(trace.steps[0]).toEqual({ ok: null });
+        expect(trace.steps[1]).toEqual({
+          error: 'code=PERMISSION_DENIED; PERMISSION_DENIED: Permission denied',
+        });
+        expect(trace.steps[2]).toEqual({ ok: null });
+        expect((trace.data[1] as { meta?: { stamp?: number } }).meta?.stamp).toBe(SEQUENCE_CLOCK_MS - 1);
+      }
+    } finally {
+      runner.dispose();
+    }
+  }, 60_000);
 });

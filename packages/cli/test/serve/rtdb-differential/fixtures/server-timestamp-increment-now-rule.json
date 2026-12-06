@@ -1,0 +1,12 @@
+{
+  "description": "Writing serverTimestamp() and then increment(5) under a rule checking newData.child('stamp').val() <= now must agree on every plane; pinning each sequence's sandbox clock prevents inter-step wall-clock latency from making slower planes allow what faster planes deny.",
+  "sequence": {
+    "seed": 680752,
+    "instances": 2,
+    "initialRules": [7, 4],
+    "steps": [
+      { "op": "set", "db": 1, "path": "meta/stamp", "value": { "$ts": true } },
+      { "op": "set", "db": 1, "path": "meta/stamp", "value": { "$inc": 5 } }
+    ]
+  }
+}

@@ -21,6 +21,7 @@ export interface ServedHost {
   /** A new page connection, as a page opening the SharedWorker gets one. */
   connect(): PagePort;
   setRules(instance: string | undefined, rules: { rules: Record<string, unknown> }): Promise<void>;
+  setClock(epochMs: number): Promise<void>;
   /** The instance's tree, read through the host's `rtdb.adminSnapshot` operation. */
   dump(instance: string | undefined): Promise<unknown>;
   close(): Promise<void>;
@@ -72,6 +73,7 @@ export async function openServedPlane(host: ServedHost): Promise<PlaneSession> {
     auth: loaded.auth as never,
     app,
     setRules: (db, rules) => host.setRules(INSTANCE_NAMES[db], rules),
+    setClock: (epochMs) => host.setClock(epochMs),
     dump: (db) => host.dump(INSTANCE_NAMES[db]),
     async settle() {
       // A reply on the page's own port follows every message the host posted
