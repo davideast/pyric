@@ -1,6 +1,6 @@
 /**
- * A typed syntax tree for RTDB rule expressions, built over the same Ohm
- * grammar (`RtdbExpr.ohm`) the parser, validator and simulator match with.
+ * A typed syntax tree for RTDB rule expressions, built over the shared AST
+ * parser (`RtdbExpr.ohm` grammar) the parser, validator and simulator use.
  *
  * The tree is faithful to the source: it keeps `===` apart from `==`, every
  * literal's source text, and the left-nested shape of `&&`, `||` and the other
@@ -9,16 +9,14 @@
  * {@link printRtdbExpressionTree} prints a tree back to expression text that
  * parses to the same tree.
  */
-import type { Node, Semantics } from 'ohm-js';
 import {
   CHAINED_TERMS_MESSAGE,
-  createRtdbExpressionSemantics,
   matchRtdbExpression,
+  type RtdbAstNode,
 } from '../expression-engine.js';
 import {
   UNTERMINATED_STRING_LITERAL,
   containsRawNewlineInRtdbString,
-  unescapeRtdbStringLiteral,
 } from './string-literal.js';
 
 export type RtdbBinaryOperator =
@@ -48,107 +46,79 @@ export type RtdbExpressionTreeResult =
   | { ok: true; tree: RtdbExpressionTree }
   | { ok: false; message: string };
 
-let treeSemantics: Semantics | undefined;
+type BinaryAstNode = Extract<RtdbAstNode, { type: 'binary' }>;
 
-function binary(operator: RtdbBinaryOperator) {
-  return function (this: unknown, left: Node, _op: Node, right: Node): RtdbExpressionTree {
-    return { type: 'binary', operator, left: (left as any).tree(), right: (right as any).tree() };
-  };
-}
-
-/**
- * A `||` or `&&` chain, which the grammar matches flat, as the left-nested
- * binary tree its operators denote. Built in a loop, so a chain of any length
- * costs no stack while it is read.
- */
-function chain(operator: '||' | '&&') {
-  return function (this: unknown, first: Node, _ops: Node, rest: Node): RtdbExpressionTree {
-    let tree: RtdbExpressionTree = first.tree();
-    for (const term of rest.children) tree = { type: 'binary', operator, left: tree, right: term.tree() };
-    return tree;
-  };
-}
-
-function passThrough(node: Node): RtdbExpressionTree {
-  return (node as any).tree();
-}
-
-function getTreeSemantics(): Semantics {
-  if (treeSemantics) return treeSemantics;
-  const semantics = createRtdbExpressionSemantics();
-  semantics.addOperation<RtdbExpressionTree>('tree', {
-    Expr: passThrough,
-    Ternary_ternary(test, _q, consequent, _c, alternate) {
+/** Project an internal {@link RtdbAstNode} to the public {@link RtdbExpressionTree} shape. */
+export function astToExpressionTree(node: RtdbAstNode): RtdbExpressionTree {
+  switch (node.type) {
+    case 'paren':
+      return astToExpressionTree(node.expression);
+    case 'ternary':
       return {
         type: 'ternary',
-        test: (test as any).tree(),
-        consequent: (consequent as any).tree(),
-        alternate: (alternate as any).tree(),
+        test: astToExpressionTree(node.test),
+        consequent: astToExpressionTree(node.consequent),
+        alternate: astToExpressionTree(node.alternate),
       };
-    },
-    Ternary: passThrough,
-    LogicalOr_or: chain('||'),
-    LogicalOr: passThrough,
-    LogicalAnd_and: chain('&&'),
-    LogicalAnd: passThrough,
-    Equality_strictEq: binary('==='),
-    Equality_strictNeq: binary('!=='),
-    Equality_looseEq: binary('=='),
-    Equality_looseNeq: binary('!='),
-    Equality: passThrough,
-    Comparison_gte: binary('>='),
-    Comparison_lte: binary('<='),
-    Comparison_gt: binary('>'),
-    Comparison_lt: binary('<'),
-    Comparison: passThrough,
-    Additive_add: binary('+'),
-    Additive_sub: binary('-'),
-    Additive: passThrough,
-    Multiplicative_mul: binary('*'),
-    Multiplicative_div: binary('/'),
-    Multiplicative_mod: binary('%'),
-    Multiplicative: passThrough,
-    UnaryExpr_not(_op, argument) {
-      return { type: 'unary', operator: '!', argument: (argument as any).tree() };
-    },
-    UnaryExpr_neg(_op, argument) {
-      return { type: 'unary', operator: '-', argument: (argument as any).tree() };
-    },
-    UnaryExpr: passThrough,
-    CallExpr_methodCall(receiver, _dot, method, _open, args, _close) {
+    case 'logical': {
+      let tree = astToExpressionTree(node.terms[0]!);
+      for (let i = 1; i < node.terms.length; i++) {
+        tree = {
+          type: 'binary',
+          operator: node.operator,
+          left: tree,
+          right: astToExpressionTree(node.terms[i]!),
+        };
+      }
+      return tree;
+    }
+    case 'binary': {
+      const spine: BinaryAstNode[] = [];
+      let cursor: RtdbAstNode = node;
+      while (cursor.type === 'binary') {
+        spine.push(cursor);
+        cursor = cursor.left;
+      }
+      let tree = astToExpressionTree(cursor);
+      for (let i = spine.length - 1; i >= 0; i--) {
+        const step = spine[i]!;
+        tree = {
+          type: 'binary',
+          operator: step.operator,
+          left: tree,
+          right: astToExpressionTree(step.right),
+        };
+      }
+      return tree;
+    }
+    case 'unary':
+      return { type: 'unary', operator: node.operator, argument: astToExpressionTree(node.argument) };
+    case 'call':
       return {
         type: 'call',
-        receiver: (receiver as any).tree(),
-        method: method.sourceString,
-        args: (args as any).asIteration().children.map((a: any) => a.tree()),
+        receiver: astToExpressionTree(node.receiver),
+        method: node.method,
+        args: node.args.map(astToExpressionTree),
       };
-    },
-    CallExpr_memberAccess(receiver, _dot, member) {
-      return { type: 'member', object: (receiver as any).tree(), property: member.sourceString };
-    },
-    CallExpr_indexAccess(receiver, _open, index, _close) {
-      return { type: 'index', object: (receiver as any).tree(), index: (index as any).tree() };
-    },
-    CallExpr: passThrough,
-    Primary_paren(_open, expr, _close) { return (expr as any).tree(); },
-    Primary: passThrough,
-    Array(_open, elements, _close) {
-      return { type: 'array', elements: (elements as any).asIteration().children.map((e: any) => e.tree()) };
-    },
-    literal: passThrough,
-    number(_node) { return { type: 'number', raw: this.sourceString }; },
-    string(_node) {
-      return { type: 'string', raw: this.sourceString, value: unescapeRtdbStringLiteral(this.sourceString) };
-    },
-    regex(_s1, _body, _s2, _flags) { return { type: 'regex', raw: this.sourceString }; },
-    bool_true(_lit) { return { type: 'boolean', value: true }; },
-    bool_false(_lit) { return { type: 'boolean', value: false }; },
-    bool: passThrough,
-    null(_lit) { return { type: 'null' }; },
-    ident(_dollar, _start, _rest) { return { type: 'identifier', name: this.sourceString }; },
-  });
-  treeSemantics = semantics;
-  return semantics;
+    case 'member':
+      return { type: 'member', object: astToExpressionTree(node.object), property: node.property };
+    case 'index':
+      return { type: 'index', object: astToExpressionTree(node.object), index: astToExpressionTree(node.index) };
+    case 'array':
+      return { type: 'array', elements: node.elements.map(astToExpressionTree) };
+    case 'string':
+      return { type: 'string', raw: node.raw, value: node.value };
+    case 'number':
+      return { type: 'number', raw: node.raw };
+    case 'regex':
+      return { type: 'regex', raw: node.raw };
+    case 'boolean':
+      return { type: 'boolean', value: node.value };
+    case 'null':
+      return { type: 'null' };
+    case 'identifier':
+      return { type: 'identifier', name: node.name };
+  }
 }
 
 /**
@@ -158,11 +128,18 @@ function getTreeSemantics(): Semantics {
  * a string literal.
  */
 export function parseRtdbExpressionTree(raw: string): RtdbExpressionTreeResult {
-  if (containsRawNewlineInRtdbString(raw)) return { ok: false, message: UNTERMINATED_STRING_LITERAL };
   const matched = matchRtdbExpression(raw);
-  if (!matched.ok) return { ok: false, message: matched.message };
+  if (!matched.ok) {
+    if (matched.reason !== 'too-long' && containsRawNewlineInRtdbString(raw)) {
+      return { ok: false, message: UNTERMINATED_STRING_LITERAL };
+    }
+    return { ok: false, message: matched.message };
+  }
+  if (matched.ast.hasUnescapedRawNewline) {
+    return { ok: false, message: UNTERMINATED_STRING_LITERAL };
+  }
   try {
-    return { ok: true, tree: (getTreeSemantics()(matched.match) as any).tree() as RtdbExpressionTree };
+    return { ok: true, tree: astToExpressionTree(matched.ast.root) };
   } catch (error) {
     if (error instanceof RangeError) return { ok: false, message: CHAINED_TERMS_MESSAGE };
     throw error;

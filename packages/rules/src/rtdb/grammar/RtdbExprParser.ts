@@ -1,48 +1,14 @@
-import type { Semantics } from 'ohm-js';
 import {
   CHAINED_TERMS_MESSAGE,
-  createRtdbExpressionSemantics,
   matchRtdbExpression,
+  type RtdbAstNode,
+  type RtdbExpressionMatch,
 } from '../expression-engine.js';
 import type { ParsedExpression } from '../types.js';
 import {
   UNTERMINATED_STRING_LITERAL,
   containsRawNewlineInRtdbString,
 } from './string-literal.js';
-
-let identifierSemantics: Semantics | undefined;
-
-function getIdentifierSemantics(): Semantics {
-  if (identifierSemantics) return identifierSemantics;
-  const semantics = createRtdbExpressionSemantics();
-  semantics.addOperation<string[]>('identifiers', {
-    _nonterminal(...children) {
-      return children.flatMap(c => (c as any).identifiers());
-    },
-    _iter(...children) {
-      return children.flatMap(c => (c as any).identifiers());
-    },
-    _terminal() {
-      return [];
-    },
-    CallExpr_methodCall(receiver, _dot, _methodName, _open, args, _close) {
-      // Skip _methodName — it's a method, not a root identifier
-      return [
-        ...(receiver as any).identifiers(),
-        ...args.asIteration().children.flatMap((a: any) => (a as any).identifiers()),
-      ];
-    },
-    CallExpr_memberAccess(receiver, _dot, _memberName) {
-      // Skip _memberName — it's a property, not a root identifier
-      return (receiver as any).identifiers();
-    },
-    ident(_dollar, _start, _rest) {
-      return [this.sourceString];
-    },
-  });
-  identifierSemantics = semantics;
-  return semantics;
-}
 
 /** Production's text for a rule that contains `=` outside `==`, `===`, `!=`, `<=` and `>=`. */
 export const ASSIGNMENT_MESSAGE = 'Rule expressions may not contain assignments.';
@@ -56,8 +22,92 @@ function containsAssignment(raw: string): boolean {
   return /(^|[^=!<>])=(?!=)/.test(withoutLiterals);
 }
 
-export function parseExpression(raw: string): ParsedExpression {
-  if (containsRawNewlineInRtdbString(raw)) {
+/**
+ * Unique root identifiers referenced in `root`, in left-to-right source order.
+ * Skips property names on member accesses and method names on method calls.
+ * Uses an explicit stack so arbitrarily flat or deep chains never grow call depth.
+ */
+export function extractReferencedIdentifiers(root: RtdbAstNode): string[] {
+  const seen = new Set<string>();
+  const stack: RtdbAstNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    switch (node.type) {
+      case 'identifier':
+        seen.add(node.name);
+        break;
+      case 'paren':
+        stack.push(node.expression);
+        break;
+      case 'unary':
+        stack.push(node.argument);
+        break;
+      case 'member':
+        // Skip `property` — it is a member name, not a root identifier.
+        stack.push(node.object);
+        break;
+      case 'index':
+        stack.push(node.index, node.object);
+        break;
+      case 'binary':
+        stack.push(node.right, node.left);
+        break;
+      case 'ternary':
+        stack.push(node.alternate, node.consequent, node.test);
+        break;
+      case 'logical':
+        for (let i = node.terms.length - 1; i >= 0; i--) {
+          stack.push(node.terms[i]!);
+        }
+        break;
+      case 'call':
+        // Skip `method` — it is a method name, not a root identifier.
+        for (let i = node.args.length - 1; i >= 0; i--) {
+          stack.push(node.args[i]!);
+        }
+        stack.push(node.receiver);
+        break;
+      case 'array':
+        for (let i = node.elements.length - 1; i >= 0; i--) {
+          stack.push(node.elements[i]!);
+        }
+        break;
+      case 'string':
+      case 'number':
+      case 'regex':
+      case 'boolean':
+      case 'null':
+        break;
+    }
+  }
+  return [...seen];
+}
+
+/** Build a {@link ParsedExpression} from an existing {@link RtdbExpressionMatch} without re-parsing. */
+export function parseExpressionFromMatch(
+  raw: string,
+  matched: RtdbExpressionMatch,
+  cachedIdentifiers?: readonly string[],
+): ParsedExpression {
+  if (!matched.ok) {
+    let message: string;
+    if (matched.reason !== 'too-long' && containsRawNewlineInRtdbString(raw)) {
+      message = UNTERMINATED_STRING_LITERAL;
+    } else if (matched.reason === 'syntax' && containsAssignment(raw)) {
+      message = ASSIGNMENT_MESSAGE;
+    } else {
+      message = matched.message;
+    }
+    return {
+      raw,
+      valid: false,
+      errors: [{ code: 'PARSE_ERROR', message }],
+      warnings: [],
+      referencedIdentifiers: [],
+    };
+  }
+
+  if (matched.ast.hasUnescapedRawNewline) {
     return {
       raw,
       valid: false,
@@ -67,21 +117,12 @@ export function parseExpression(raw: string): ParsedExpression {
     };
   }
 
-  const matched = matchRtdbExpression(raw);
-
-  if (!matched.ok) {
-    return {
-      raw,
-      valid: false,
-      errors: [{ code: 'PARSE_ERROR', message: containsAssignment(raw) ? ASSIGNMENT_MESSAGE : matched.message }],
-      warnings: [],
-      referencedIdentifiers: [],
-    };
-  }
-
   let referencedIdentifiers: string[];
   try {
-    referencedIdentifiers = (getIdentifierSemantics()(matched.match) as any).identifiers() as string[];
+    referencedIdentifiers =
+      cachedIdentifiers !== undefined
+        ? [...cachedIdentifiers]
+        : extractReferencedIdentifiers(matched.ast.root);
   } catch (error) {
     if (error instanceof RangeError) {
       return {
@@ -94,13 +135,16 @@ export function parseExpression(raw: string): ParsedExpression {
     }
     throw error;
   }
-  const unique = [...new Set(referencedIdentifiers)];
 
   return {
     raw,
     valid: true,
     errors: [],
     warnings: [],
-    referencedIdentifiers: unique,
+    referencedIdentifiers,
   };
+}
+
+export function parseExpression(raw: string): ParsedExpression {
+  return parseExpressionFromMatch(raw, matchRtdbExpression(raw));
 }

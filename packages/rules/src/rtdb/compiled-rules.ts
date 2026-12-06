@@ -1,7 +1,16 @@
-import { CHAINED_TERMS_MESSAGE } from './expression-engine.js';
-import { parseExpression } from './grammar/RtdbExprParser.js';
-import { lintExpression } from './grammar/linter.js';
-import { validateExpression } from './grammar/validator.js';
+import {
+  CHAINED_TERMS_MESSAGE,
+  cacheRuleAst,
+  matchRtdbExpression,
+  type RtdbExpressionMatch,
+  type RtdbParsedAst,
+} from './expression-engine.js';
+import {
+  extractReferencedIdentifiers,
+  parseExpressionFromMatch,
+} from './grammar/RtdbExprParser.js';
+import { lintAst } from './grammar/linter.js';
+import { validateAst } from './grammar/validator.js';
 import { SimulateHandler } from './simulation/handler.js';
 import type { SimulationInput, SimulateResult, SimulateRtdbOptions } from './simulation/spec-runtime.js';
 import { SYSTEM_KEYS, structuralFindings } from './structure.js';
@@ -12,16 +21,57 @@ export type { SimulateRtdbOptions };
 /** The environment-independent tree produced from an RTDB rules document. */
 export type CompiledRtdbRules = RtdbNode;
 
-export function buildRuleExpression(
+export interface BuildRuleExpressionOptions {
+  /** Whether to run expression-level lint checks during compilation. Defaults to `true`. */
+  lint?: boolean;
+}
+
+export type CompileRtdbRulesOptions = BuildRuleExpressionOptions;
+
+/** Per-compilation cache so identical rule expressions in one ruleset parse strictly once. */
+export interface RtdbCompileParseCache {
+  readonly matches: Map<string, RtdbExpressionMatch>;
+  readonly identifiers: WeakMap<RtdbParsedAst, readonly string[]>;
+}
+
+export function createRtdbCompileParseCache(): RtdbCompileParseCache {
+  return {
+    matches: new Map(),
+    identifiers: new WeakMap(),
+  };
+}
+
+export function buildRuleExpressionWithCache(
   raw: string,
   context: 'read' | 'write' | 'validate',
   pathVariables: string[] = [],
+  options?: BuildRuleExpressionOptions,
+  cache?: RtdbCompileParseCache,
 ): RtdbRuleExpression {
   try {
-    const parsed = parseExpression(raw);
-    const errors = parsed.valid ? validateExpression(raw, context, pathVariables) : parsed.errors;
-    const warnings = parsed.valid ? lintExpression(raw, context) : [];
-    return {
+    let matched = cache?.matches.get(raw);
+    if (matched === undefined) {
+      matched = matchRtdbExpression(raw);
+      cache?.matches.set(raw, matched);
+    }
+
+    let cachedIds: readonly string[] | undefined;
+    if (matched.ok && !matched.ast.hasUnescapedRawNewline && cache !== undefined) {
+      cachedIds = cache.identifiers.get(matched.ast);
+      if (cachedIds === undefined) {
+        cachedIds = extractReferencedIdentifiers(matched.ast.root);
+        cache.identifiers.set(matched.ast, cachedIds);
+      }
+    }
+
+    const parsed = parseExpressionFromMatch(raw, matched, cachedIds);
+    const errors = parsed.valid && matched.ok
+      ? validateAst(matched.ast, context, pathVariables)
+      : parsed.errors;
+    const warnings = parsed.valid && matched.ok && options?.lint !== false
+      ? lintAst(matched.ast, context)
+      : [];
+    const ruleExpr: RtdbRuleExpression = {
       raw,
       parsed: {
         ...parsed,
@@ -30,10 +80,11 @@ export function buildRuleExpression(
         warnings,
       },
     };
+    if (matched.ok) {
+      cacheRuleAst(ruleExpr, matched.ast);
+    }
+    return ruleExpr;
   } catch (e) {
-    // The parse, validation, and lint passes recurse once per term; a chain
-    // of thousands of terms can exhaust the host stack in them after the
-    // match itself succeeds.
     if (!(e instanceof RangeError)) throw e;
     return {
       raw,
@@ -48,10 +99,21 @@ export function buildRuleExpression(
   }
 }
 
+export function buildRuleExpression(
+  raw: string,
+  context: 'read' | 'write' | 'validate',
+  pathVariables: string[] = [],
+  options?: BuildRuleExpressionOptions,
+): RtdbRuleExpression {
+  return buildRuleExpressionWithCache(raw, context, pathVariables, options);
+}
+
 function compileNode(
   rulesObj: Record<string, unknown>,
   path: string,
   pathVariables: string[],
+  options: CompileRtdbRulesOptions | undefined,
+  cache: RtdbCompileParseCache,
 ): RtdbNode {
   const node: RtdbNode = {
     path,
@@ -67,7 +129,7 @@ function compileNode(
     const value = rulesObj[key];
     if (value !== undefined) {
       if (typeof value === 'boolean' || typeof value === 'string' || value === null) {
-        node[context] = buildRuleExpression(String(value), context, pathVariables);
+        node[context] = buildRuleExpressionWithCache(String(value), context, pathVariables, options, cache);
       } else {
         const raw = JSON.stringify(value) ?? String(value);
         node[context] = {
@@ -101,14 +163,17 @@ function compileNode(
       ? [...pathVariables, key]
       : [...pathVariables];
     node.children.push(
-      compileNode(child as Record<string, unknown>, childPath, childPathVariables),
+      compileNode(child as Record<string, unknown>, childPath, childPathVariables, options, cache),
     );
   }
 
   return node;
 }
 
-export function compileRtdbRules(rulesJson: unknown): CompiledRtdbRules {
+export function compileRtdbRules(
+  rulesJson: unknown,
+  options?: CompileRtdbRulesOptions,
+): CompiledRtdbRules {
   if (!rulesJson || typeof rulesJson !== 'object') {
     throw new Error('Invalid rules JSON: expected an object');
   }
@@ -119,7 +184,7 @@ export function compileRtdbRules(rulesJson: unknown): CompiledRtdbRules {
   if (typeof document.rules !== 'object' || document.rules === null || Array.isArray(document.rules)) {
     throw new Error('Invalid rules JSON: "rules" must be an object');
   }
-  return compileNode(document.rules as Record<string, unknown>, '/', []);
+  return compileNode(document.rules as Record<string, unknown>, '/', [], options, createRtdbCompileParseCache());
 }
 
 function rawToRuleValue(raw: string): string | boolean {

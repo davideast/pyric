@@ -39,7 +39,7 @@ export function rtdbRulesSourceRejection(rules: unknown): RtdbRulesSourceRejecti
       findings: [],
     };
   }
-  const { errors } = checkRtdbRules(() => compileRtdbRules(rules));
+  const { errors } = checkRtdbRules(() => compileRtdbRules(rules, { lint: false }));
   if (errors.length === 0) return null;
   const reasons = errors.map((finding) => `${locate(finding)}: ${finding.message}`);
   return {

@@ -1,11 +1,12 @@
-import type { Semantics } from 'ohm-js';
 import {
   CHAINED_TERMS_MESSAGE,
-  createRtdbExpressionSemantics,
   matchRtdbExpression,
+  type RtdbAstBinaryOperator,
+  type RtdbAstNode,
+  type RtdbParsedAst,
 } from '../expression-engine.js';
 import type { RuleLint } from '../types.js';
-import { RtdbRuleRuntimeError, evaluateRtdbExpression, type EvalContext } from './simulator.js';
+import { RtdbRuleRuntimeError, evaluateRtdbAst, type EvalContext } from './simulator.js';
 
 interface LintContext {
   warnings: RuleLint[];
@@ -16,8 +17,7 @@ interface LintContext {
   constantComparisons: Array<{ source: string; value: boolean }>;
 }
 
-let linterSemantics: Semantics | undefined;
-
+const EMPTY_CTX = {} as EvalContext;
 const PATH_VARIABLE_RE = /^\$[A-Za-z_]\w*$/;
 const RULE_EXPRESSION_ROOT_RE = /^(?:auth|data|newData|root|query)(?:\.|\[)/;
 
@@ -29,12 +29,89 @@ export function looksLikeRuleReference(value: string): boolean {
   );
 }
 
-function unquotedStringLiteral(node: any): string | undefined {
-  if (!node.isLiteral()) return undefined;
+type BinaryAstNode = Extract<RtdbAstNode, { type: 'binary' }>;
+
+function isComparisonOperator(op: RtdbAstBinaryOperator): boolean {
+  return (
+    op === '===' ||
+    op === '!==' ||
+    op === '==' ||
+    op === '!=' ||
+    op === '>=' ||
+    op === '<=' ||
+    op === '>' ||
+    op === '<'
+  );
+}
+
+function isArithmeticOperator(op: RtdbAstBinaryOperator): boolean {
+  return op === '+' || op === '-' || op === '*' || op === '/' || op === '%';
+}
+
+function unwrapParen(node: RtdbAstNode): RtdbAstNode {
+  let current = node;
+  while (current.type === 'paren') current = current.expression;
+  return current;
+}
+
+/** Whether a receiver expression resolves a snapshot rooted at `data` (through parens, `.parent()`, `.child()`). */
+function isDataSnapshot(node: RtdbAstNode): boolean {
+  let current = unwrapParen(node);
+  while (current.type === 'call' && (current.method === 'parent' || current.method === 'child')) {
+    current = unwrapParen(current.receiver);
+  }
+  return current.type === 'identifier' && current.name === 'data';
+}
+
+/** Whether an expression is a finite numeric literal (through parentheses, unary `-`, and arithmetic). */
+function isNumberLiteral(node: RtdbAstNode): boolean {
+  const stack: RtdbAstNode[] = [node];
+  while (stack.length > 0) {
+    const current = unwrapParen(stack.pop()!);
+    if (current.type === 'number') {
+      if (!Number.isFinite(current.value)) return false;
+      continue;
+    }
+    if (current.type === 'unary' && current.operator === '-') {
+      stack.push(current.argument);
+      continue;
+    }
+    if (current.type === 'binary' && isArithmeticOperator(current.operator)) {
+      stack.push(current.right, current.left);
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+/** Whether an expression is a literal, through parentheses (excluding regex literals and non-finite numbers). */
+function isLiteral(node: RtdbAstNode): boolean {
+  const current = unwrapParen(node);
+  switch (current.type) {
+    case 'number':
+      return Number.isFinite(current.value);
+    case 'string':
+    case 'boolean':
+    case 'null':
+      return true;
+    case 'regex':
+      // No capture pins how a regular expression literal compares, so one is never folded.
+      return false;
+    case 'unary':
+      return current.operator === '-' && isNumberLiteral(current.argument);
+    case 'binary':
+      return isArithmeticOperator(current.operator) && isNumberLiteral(current.left) && isNumberLiteral(current.right);
+    default:
+      return false;
+  }
+}
+
+function unquotedStringLiteral(node: RtdbAstNode): string | undefined {
+  if (!isLiteral(node)) return undefined;
   try {
-    const evaluated = evaluateRtdbExpression(node.sourceString, {} as EvalContext);
-    if (typeof evaluated === 'string') return evaluated;
-    return undefined;
+    const evaluated = evaluateRtdbAst(node, EMPTY_CTX);
+    return typeof evaluated === 'string' ? evaluated : undefined;
   } catch (error) {
     if (error instanceof RtdbRuleRuntimeError) return undefined;
     throw error;
@@ -46,16 +123,15 @@ function unquotedStringLiteral(node: any): string | undefined {
  * the rules engine evaluates it (`==` does not convert types); undefined for
  * any other comparison.
  */
-function constantValue(node: any): boolean | undefined {
-  const [left, , right] = node.children;
-  if (!left.isLiteral() || !right.isLiteral()) return undefined;
+function constantValue(node: BinaryAstNode): boolean | undefined {
+  if (!isLiteral(node.left) || !isLiteral(node.right)) return undefined;
   try {
-    const l = evaluateRtdbExpression(left.sourceString, {} as EvalContext);
-    const r = evaluateRtdbExpression(right.sourceString, {} as EvalContext);
+    const l = evaluateRtdbAst(node.left, EMPTY_CTX);
+    const r = evaluateRtdbAst(node.right, EMPTY_CTX);
     if ((typeof l === 'number' && !Number.isFinite(l)) || (typeof r === 'number' && !Number.isFinite(r))) {
       return undefined;
     }
-    return evaluateRtdbExpression(node.sourceString, {} as EvalContext) === true;
+    return evaluateRtdbAst(node, EMPTY_CTX) === true;
   } catch (error) {
     // A comparison that fails the rule when it runs, such as `null > 1`, has no constant value.
     if (error instanceof RtdbRuleRuntimeError) return undefined;
@@ -63,177 +139,111 @@ function constantValue(node: any): boolean | undefined {
   }
 }
 
-function lintComparison(action: any, left: any, right: any): void {
-  const ctx = action.args.ctx as LintContext;
-  left.lint(ctx);
-  right.lint(ctx);
-  const value = constantValue(action);
+function literalBoolean(node: RtdbAstNode): boolean | undefined {
+  const current = unwrapParen(node);
+  if (current.type === 'boolean') return current.value;
+  if (current.type === 'binary' && isComparisonOperator(current.operator)) {
+    return constantValue(current);
+  }
+  return undefined;
+}
+
+function lintComparison(node: BinaryAstNode, ctx: LintContext, source: string): void {
+  const value = constantValue(node);
+  const exprSource = source.slice(node.start, node.end);
   if (value !== undefined) {
-    ctx.constantComparisons.push({ source: action.sourceString, value });
+    ctx.constantComparisons.push({ source: exprSource, value });
     return;
   }
-  const leftIsLiteral = left.isLiteral() as boolean;
-  const rightIsLiteral = right.isLiteral() as boolean;
+  const leftIsLiteral = isLiteral(node.left);
+  const rightIsLiteral = isLiteral(node.right);
   if (leftIsLiteral === rightIsLiteral) return;
-  let literalNode = right;
-  if (leftIsLiteral) {
-    literalNode = left;
-  }
+  const literalNode = leftIsLiteral ? node.left : node.right;
   const unquoted = unquotedStringLiteral(literalNode);
   if (unquoted !== undefined && looksLikeRuleReference(unquoted)) {
     ctx.warnings.push({
       code: 'QUOTED_REFERENCE',
-      message: `Comparison ${action.sourceString} quotes '${unquoted}' as a string literal; it compares against the literal text '${unquoted}' rather than evaluating ${unquoted}.`,
+      message: `Comparison ${exprSource} quotes '${unquoted}' as a string literal; it compares against the literal text '${unquoted}' rather than evaluating ${unquoted}.`,
     });
   }
 }
 
-function getLinterSemantics(): Semantics {
-  if (linterSemantics) return linterSemantics;
-  const semantics = createRtdbExpressionSemantics();
-  semantics.addOperation('lint(ctx)', {
-    _nonterminal(...children) {
-      children.forEach(c => (c as any).lint(this.args.ctx));
-    },
-    _iter(...children) {
-      children.forEach(c => (c as any).lint(this.args.ctx));
-    },
-    _terminal() {},
-
-    CallExpr_methodCall(receiver, _dot, methodName, _open, args, _close) {
-      const ctx = this.args.ctx as LintContext;
-      (receiver as any).lint(ctx);
-      args.asIteration().children.forEach((a: any) => (a as any).lint(ctx));
+function lintNode(node: RtdbAstNode, ctx: LintContext, source: string): void {
+  switch (node.type) {
+    case 'paren':
+      lintNode(node.expression, ctx, source);
+      return;
+    case 'ternary':
+      lintNode(node.test, ctx, source);
+      lintNode(node.consequent, ctx, source);
+      lintNode(node.alternate, ctx, source);
+      return;
+    case 'logical':
+      for (let i = 0; i < node.terms.length; i++) {
+        lintNode(node.terms[i]!, ctx, source);
+      }
+      return;
+    case 'binary': {
+      const spine: BinaryAstNode[] = [];
+      let cursor: RtdbAstNode = node;
+      while (cursor.type === 'binary') {
+        spine.push(cursor);
+        cursor = cursor.left;
+      }
+      lintNode(cursor, ctx, source);
+      for (let i = spine.length - 1; i >= 0; i--) {
+        const step = spine[i]!;
+        lintNode(step.right, ctx, source);
+        if (isComparisonOperator(step.operator)) {
+          lintComparison(step, ctx, source);
+        }
+      }
+      return;
+    }
+    case 'unary':
+      lintNode(node.argument, ctx, source);
+      return;
+    case 'call':
+      lintNode(node.receiver, ctx, source);
+      for (let i = 0; i < node.args.length; i++) {
+        lintNode(node.args[i]!, ctx, source);
+      }
       // Detect data.child() / data.parent()...child() / (data).child() pattern
-      if (methodName.sourceString === 'child' && (receiver as any).isDataSnapshot()) {
+      if (node.method === 'child' && isDataSnapshot(node.receiver)) {
         ctx.hasDataChildAccess = true;
       }
-    },
-
-    CallExpr_memberAccess(receiver, _dot, _memberName) {
-      // Skip _memberName — it is a property name, not a root identifier.
-      (receiver as any).lint(this.args.ctx);
-    },
-
-    ident(_dollar, _start, _rest) {
-      const ctx = this.args.ctx as LintContext;
-      const name = this.sourceString;
-      if (name === 'data') ctx.hasData = true;
-      if (name === 'newData') ctx.hasNewData = true;
-    },
-
-    Equality_strictEq(left, _op, right) { lintComparison(this, left, right); },
-    Equality_strictNeq(left, _op, right) { lintComparison(this, left, right); },
-    Comparison_gte(left, _op, right) { lintComparison(this, left, right); },
-    Comparison_lte(left, _op, right) { lintComparison(this, left, right); },
-    Comparison_gt(left, _op, right) { lintComparison(this, left, right); },
-    Comparison_lt(left, _op, right) { lintComparison(this, left, right); },
-    Equality_looseEq(left, _op, right) { lintComparison(this, left, right); },
-    Equality_looseNeq(left, _op, right) { lintComparison(this, left, right); },
-  });
-  // Whether a receiver expression resolves a snapshot rooted at `data` (through
-  // parentheses, `.parent()`, and `.child()`).
-  semantics.addOperation('isDataSnapshot', {
-    _nonterminal(...children) {
-      return children.length === 1 ? (children[0] as any).isDataSnapshot() : false;
-    },
-    _iter() { return false; },
-    _terminal() { return false; },
-    Primary_paren(_open, inner, _close) {
-      return (inner as any).isDataSnapshot();
-    },
-    ident(_dollar, _start, _rest) {
-      return this.sourceString === 'data';
-    },
-    CallExpr_methodCall(receiver, _dot, methodName, _open, _args, _close) {
-      const method = methodName.sourceString;
-      if (method === 'parent' || method === 'child') {
-        return (receiver as any).isDataSnapshot();
+      return;
+    case 'member':
+      // Skip `property` — it is a property name, not a root identifier.
+      lintNode(node.object, ctx, source);
+      return;
+    case 'index':
+      lintNode(node.object, ctx, source);
+      lintNode(node.index, ctx, source);
+      return;
+    case 'array':
+      for (let i = 0; i < node.elements.length; i++) {
+        lintNode(node.elements[i]!, ctx, source);
       }
-      return false;
-    },
-  });
-  // Whether an expression is a finite numeric literal (through parentheses, unary `-`, and arithmetic).
-  semantics.addOperation('isNumberLiteral', {
-    _nonterminal(...children) {
-      return children.length === 1 ? (children[0] as any).isNumberLiteral() : false;
-    },
-    _iter() { return false; },
-    _terminal() { return false; },
-    Primary_paren(_open, inner, _close) { return (inner as any).isNumberLiteral(); },
-    UnaryExpr_neg(_minus, operand) { return (operand as any).isNumberLiteral(); },
-    Additive_add(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    Additive_sub(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    Multiplicative_mul(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    Multiplicative_div(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    Multiplicative_mod(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    number(_n) { return Number.isFinite(Number(this.sourceString)); },
-  });
-  // Whether an expression is a literal, through parentheses.
-  semantics.addOperation('isLiteral', {
-    _nonterminal(...children) {
-      return children.length === 1 ? (children[0] as any).isLiteral() : false;
-    },
-    _iter() { return false; },
-    _terminal() { return false; },
-    Primary_paren(_open, inner, _close) { return (inner as any).isLiteral(); },
-    UnaryExpr_neg(_minus, operand) { return (operand as any).isNumberLiteral(); },
-    Additive_add(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    Additive_sub(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    Multiplicative_mul(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    Multiplicative_div(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    Multiplicative_mod(left, _op, right) { return (left as any).isNumberLiteral() && (right as any).isNumberLiteral(); },
-    // No capture pins how a regular expression literal compares, so one is never folded.
-    literal(node) {
-      if (node.ctorName === 'regex') return false;
-      if (node.ctorName === 'number') return Number.isFinite(Number(node.sourceString));
-      return true;
-    },
-  });
-  // The boolean an expression is, when the whole expression is a `true` or
-  // `false` literal (parentheses allowed); undefined otherwise. A literal that
-  // is only an operand, such as `data.child('open').val() == false`, is not
-  // the whole expression.
-  semantics.addOperation('literalBoolean', {
-    _nonterminal(...children) {
-      return children.length === 1 ? (children[0] as any).literalBoolean() : undefined;
-    },
-    _iter() {
-      return undefined;
-    },
-    _terminal() {
-      return undefined;
-    },
-    Primary_paren(_open, inner, _close) {
-      return (inner as any).literalBoolean();
-    },
-    bool_true(_true) {
-      return true;
-    },
-    bool_false(_false) {
-      return false;
-    },
-    Equality_strictEq(_l, _op, _r) { return constantValue(this); },
-    Equality_strictNeq(_l, _op, _r) { return constantValue(this); },
-    Comparison_gte(_l, _op, _r) { return constantValue(this); },
-    Comparison_lte(_l, _op, _r) { return constantValue(this); },
-    Comparison_gt(_l, _op, _r) { return constantValue(this); },
-    Comparison_lt(_l, _op, _r) { return constantValue(this); },
-    Equality_looseEq(_l, _op, _r) { return constantValue(this); },
-    Equality_looseNeq(_l, _op, _r) { return constantValue(this); },
-  });
-  linterSemantics = semantics;
-  return semantics;
+      return;
+    case 'identifier':
+      if (node.name === 'data') ctx.hasData = true;
+      if (node.name === 'newData') ctx.hasNewData = true;
+      return;
+    case 'string':
+    case 'number':
+    case 'regex':
+    case 'boolean':
+    case 'null':
+      return;
+  }
 }
 
-export function lintExpression(
-  raw: string,
+/** Lint an already-parsed RTDB rule expression AST without re-parsing. */
+export function lintAst(
+  ast: RtdbParsedAst,
   context: 'read' | 'write' | 'validate' = 'read',
 ): RuleLint[] {
-  const matched = matchRtdbExpression(raw);
-  if (!matched.ok) return [];
-  const { match } = matched;
-
   const ctx: LintContext = {
     warnings: [],
     hasData: false,
@@ -243,13 +253,12 @@ export function lintExpression(
   };
 
   try {
-    const node = getLinterSemantics()(match) as any;
-    node.lint(ctx);
+    lintNode(ast.root, ctx, ast.source);
 
     // A `.read` or `.write` that is a literal grants or denies every request at
     // its path. A `.validate` literal is not reported: `true` checks nothing and
     // `false` is how a ruleset rejects children it does not name (`$other`).
-    const literal = context === 'validate' ? undefined : node.literalBoolean() as boolean | undefined;
+    const literal = context === 'validate' ? undefined : literalBoolean(ast.root);
     if (literal === true) {
       ctx.warnings.push({ code: 'HARDCODED_TRUE', message: 'Rule expression is hardcoded to true' });
     } else if (literal === false) {
@@ -278,4 +287,18 @@ export function lintExpression(
   }
 
   return ctx.warnings;
+}
+
+export function lintExpression(
+  raw: string,
+  context: 'read' | 'write' | 'validate' = 'read',
+): RuleLint[] {
+  const matched = matchRtdbExpression(raw);
+  if (!matched.ok) {
+    if (matched.reason === 'chained-terms') {
+      return [{ code: 'PARSE_ERROR', message: CHAINED_TERMS_MESSAGE }];
+    }
+    return [];
+  }
+  return lintAst(matched.ast, context);
 }

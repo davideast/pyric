@@ -1,5 +1,8 @@
-import * as ohm from 'ohm-js';
-import { createRtdbExpressionSemantics, matchRtdbExpression } from '../../rules/src/rtdb/expression-engine.ts';
+import {
+  matchRtdbExpression,
+  type RtdbAstBinaryOperator,
+  type RtdbAstNode,
+} from '../../rules/src/rtdb/expression-engine.ts';
 import type { AnalyzeResult } from './rules-language-analyzer.ts';
 
 const RTDB_BINDINGS = new Set(['auth', 'data', 'newData', 'root', 'now', 'query']);
@@ -19,86 +22,107 @@ const RTDB_SNAPSHOT_METHODS = new Set([
 const RTDB_STRING_METHODS = new Set([
   'contains', 'beginsWith', 'endsWith', 'matches', 'replace', 'toLowerCase', 'toUpperCase',
 ]);
-const RTDB_OP_CTOR: Record<string, string> = {
-  Ternary_ternary: 'ternary',
-  LogicalAnd_and: 'and', LogicalOr_or: 'or',
-  Equality_strictEq: 'strictEq', Equality_strictNeq: 'strictNeq',
-  Equality_looseEq: 'looseEq', Equality_looseNeq: 'looseNeq',
-  Comparison_gte: 'gte', Comparison_lte: 'lte', Comparison_gt: 'gt', Comparison_lt: 'lt',
-  Additive_add: 'add', Additive_sub: 'sub',
-  Multiplicative_mul: 'mul', Multiplicative_div: 'div', Multiplicative_mod: 'mod',
-  UnaryExpr_not: 'not', UnaryExpr_neg: 'neg',
+const RTDB_BINARY_OP: Record<RtdbAstBinaryOperator, string> = {
+  '===': 'strictEq',
+  '!==': 'strictNeq',
+  '==': 'looseEq',
+  '!=': 'looseNeq',
+  '>=': 'gte',
+  '<=': 'lte',
+  '>': 'gt',
+  '<': 'lt',
+  '+': 'add',
+  '-': 'sub',
+  '*': 'mul',
+  '/': 'div',
+  '%': 'mod',
 };
 
-let _rtdbSemantics: ohm.Semantics | null = null;
-/** A semantics operation over the shared RTDB expression engine that collects
- *  the construct ids an expression exercises. */
-function rtdbSemantics(): ohm.Semantics {
-  if (_rtdbSemantics) return _rtdbSemantics;
-  const sem = createRtdbExpressionSemantics();
-  sem.addOperation<void>('collectInto(acc)', {
-    _nonterminal(...children) {
-      const op = RTDB_OP_CTOR[this.ctorName];
-      if (op) (this.args as any).acc.ids.add(`rtdb.operator.${op}`);
-      for (const c of children) (c as any).collectInto((this.args as any).acc);
-    },
-    _iter(...children) {
-      for (const c of children) (c as any).collectInto((this.args as any).acc);
-    },
-    _terminal() {},
-    CallExpr_methodCall(receiver, _dot, methodName, _open, args, _close) {
-      const acc = (this.args as any).acc as AnalyzeResult;
-      const m = methodName.sourceString;
-      if (RTDB_SNAPSHOT_METHODS.has(m)) acc.ids.add(`rtdb.method.snapshot.${m}`);
-      else if (RTDB_STRING_METHODS.has(m)) acc.ids.add(`rtdb.method.string.${m}`);
-      else acc.unresolved.push({ what: `method:${m}`, reason: 'rtdb: unknown method' });
-      (receiver as any).collectInto(acc);
-      for (const a of args.asIteration().children) (a as any).collectInto(acc);
-    },
-    CallExpr_memberAccess(receiver, _dot, memberName) {
-      const acc = (this.args as any).acc as AnalyzeResult;
-      acc.ids.add('rtdb.operator.member');
-      const member = memberName.sourceString;
-      const recvSrc = (receiver as any).sourceString as string;
-      if (recvSrc === 'auth' && (member === 'uid' || member === 'token')) {
-        acc.ids.add(`rtdb.binding.auth.${member}`);
-      } else if (recvSrc === 'auth.token' && !RTDB_STANDARD_TOKEN_FIELDS.has(member)) {
-        acc.ids.add('rtdb.binding.auth.token.custom-claim');
-      } else if (recvSrc === 'query' && RTDB_QUERY_FIELDS.has(member)) {
-        acc.ids.add(`rtdb.binding.query.${member}`);
-      } else if (member === 'length') {
-        acc.ids.add('rtdb.method.string.length');
+function collectInto(root: RtdbAstNode, source: string, acc: AnalyzeResult): void {
+  const stack: RtdbAstNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    switch (node.type) {
+      case 'paren':
+        stack.push(node.expression);
+        break;
+      case 'ternary':
+        acc.ids.add('rtdb.operator.ternary');
+        stack.push(node.alternate, node.consequent, node.test);
+        break;
+      case 'logical':
+        acc.ids.add(node.operator === '&&' ? 'rtdb.operator.and' : 'rtdb.operator.or');
+        for (let i = node.terms.length - 1; i >= 0; i--) {
+          stack.push(node.terms[i]!);
+        }
+        break;
+      case 'binary':
+        acc.ids.add(`rtdb.operator.${RTDB_BINARY_OP[node.operator]}`);
+        stack.push(node.right, node.left);
+        break;
+      case 'unary':
+        acc.ids.add(node.operator === '!' ? 'rtdb.operator.not' : 'rtdb.operator.neg');
+        stack.push(node.argument);
+        break;
+      case 'call': {
+        const m = node.method;
+        if (RTDB_SNAPSHOT_METHODS.has(m)) acc.ids.add(`rtdb.method.snapshot.${m}`);
+        else if (RTDB_STRING_METHODS.has(m)) acc.ids.add(`rtdb.method.string.${m}`);
+        else acc.unresolved.push({ what: `method:${m}`, reason: 'rtdb: unknown method' });
+        for (let i = node.args.length - 1; i >= 0; i--) {
+          stack.push(node.args[i]!);
+        }
+        stack.push(node.receiver);
+        break;
       }
-      (receiver as any).collectInto(acc);
-    },
-    CallExpr_indexAccess(receiver, _open, index, _close) {
-      const acc = (this.args as any).acc as AnalyzeResult;
-      acc.ids.add('rtdb.operator.index');
-      (receiver as any).collectInto(acc);
-      (index as any).collectInto(acc);
-    },
-    regex(_open, _body, _close, _flags) {
-      const acc = (this.args as any).acc as AnalyzeResult;
-      acc.ids.add('rtdb.semantic.regex-literal');
-    },
-    ident(dollar, _start, _rest) {
-      const acc = (this.args as any).acc as AnalyzeResult;
-      const name = this.sourceString;
-      if (dollar.sourceString === '$') acc.ids.add('rtdb.binding.path-variable');
-      else if (RTDB_BINDINGS.has(name)) acc.ids.add(`rtdb.binding.${name}`);
-    },
-  });
-  _rtdbSemantics = sem;
-  return sem;
+      case 'member': {
+        acc.ids.add('rtdb.operator.member');
+        const member = node.property;
+        const recvSrc = source.slice(node.object.start, node.object.end);
+        if (recvSrc === 'auth' && (member === 'uid' || member === 'token')) {
+          acc.ids.add(`rtdb.binding.auth.${member}`);
+        } else if (recvSrc === 'auth.token' && !RTDB_STANDARD_TOKEN_FIELDS.has(member)) {
+          acc.ids.add('rtdb.binding.auth.token.custom-claim');
+        } else if (recvSrc === 'query' && RTDB_QUERY_FIELDS.has(member)) {
+          acc.ids.add(`rtdb.binding.query.${member}`);
+        } else if (member === 'length') {
+          acc.ids.add('rtdb.method.string.length');
+        }
+        stack.push(node.object);
+        break;
+      }
+      case 'index':
+        acc.ids.add('rtdb.operator.index');
+        stack.push(node.index, node.object);
+        break;
+      case 'array':
+        for (let i = node.elements.length - 1; i >= 0; i--) {
+          stack.push(node.elements[i]!);
+        }
+        break;
+      case 'regex':
+        acc.ids.add('rtdb.semantic.regex-literal');
+        break;
+      case 'identifier':
+        if (node.isPathVariable) acc.ids.add('rtdb.binding.path-variable');
+        else if (RTDB_BINDINGS.has(node.name)) acc.ids.add(`rtdb.binding.${node.name}`);
+        break;
+      case 'string':
+      case 'number':
+      case 'boolean':
+      case 'null':
+        break;
+    }
+  }
 }
 
 function rtdbWalkExpr(raw: string, out: AnalyzeResult): void {
   const matched = matchRtdbExpression(raw);
   if (!matched.ok) {
-    out.unresolved.push({ what: `expr`, reason: `rtdb expression failed to parse: ${raw}` });
+    out.unresolved.push({ what: 'expr', reason: `rtdb expression failed to parse: ${raw}` });
     return;
   }
-  (rtdbSemantics()(matched.match) as any).collectInto(out);
+  collectInto(matched.ast.root, matched.ast.source, out);
 }
 
 function rtdbWalkTree(node: unknown, out: AnalyzeResult): void {

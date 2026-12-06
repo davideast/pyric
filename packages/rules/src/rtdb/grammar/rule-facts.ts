@@ -10,10 +10,13 @@
  * `auth.token.<claim>` are null for a signed-out client without error
  * (corpus r49), so a rule over `auth` alone has a value in each case.
  */
-import type { Node, Semantics } from 'ohm-js';
-import { createRtdbExpressionSemantics, matchRtdbExpression } from '../expression-engine.js';
+import {
+  cacheRuleAst,
+  getCachedRuleAst,
+  matchRtdbExpression,
+  type RtdbAstNode,
+} from '../expression-engine.js';
 import type { RtdbRuleExpression } from '../types.js';
-import { isUnterminatedRtdbStringLiteral, unescapeRtdbStringLiteral } from './string-literal.js';
 
 /** What one parsed rule expression reads, as the checks need it. */
 export interface ExpressionFacts {
@@ -58,12 +61,7 @@ type ConstVal = boolean | number | string | null | typeof NON_NULL | undefined;
 
 /**
  * Which requests a fold assumes: any request, a signed-out one (`auth` is
- * null), or a signed-in one (`auth` and `auth.uid` are non-null). Signed out,
- * `auth` and the members r49 reads from it are null without error (r49: "SP-5:
- * auth.uid == null signed out", "SP-5: auth.token.admin != true signed out"
- * and "SP-5 control: auth == null signed out" all ALLOW), so a rule over
- * `auth` alone has a value in each case even where `X || true` would not
- * fold for an X that may error (r26).
+ * null), or a signed-in one (`auth` and `auth.uid` are non-null).
  */
 type AuthCase = 'any' | 'signed-out' | 'signed-in';
 
@@ -75,7 +73,6 @@ type AuthCase = 'any' | 'signed-out' | 'signed-in';
  */
 const AUTH_MEMBER_RECEIVER = /^auth(\s*\.\s*token)?$/;
 
-/** The `any` case folds as it always has: literals only. */
 function identValue(name: string, world: AuthCase): ConstVal {
   if (world === 'any') return undefined;
   if (name.startsWith('$')) return NON_NULL;
@@ -83,11 +80,13 @@ function identValue(name: string, world: AuthCase): ConstVal {
   return world === 'signed-out' ? null : NON_NULL;
 }
 
-function authMemberValue(receiver: Node, member: string, world: AuthCase): ConstVal {
-  if (!AUTH_MEMBER_RECEIVER.test(receiver.sourceString)) return undefined;
+function authMemberValue(receiver: RtdbAstNode, member: string, world: AuthCase, source: string): ConstVal {
+  const recvSource = source.slice(receiver.start, receiver.end);
+  if (!AUTH_MEMBER_RECEIVER.test(recvSource)) return undefined;
   if (world === 'signed-out') return null;
-  return world === 'signed-in' && member === 'uid' && receiver.sourceString === 'auth' ? NON_NULL : undefined;
+  return world === 'signed-in' && member === 'uid' && recvSource === 'auth' ? NON_NULL : undefined;
 }
+
 type DeleteVal = ConstVal | 'exists-false' | 'delete-guard';
 
 const NULL_FALSE_METHODS = new Set(['exists', 'isString', 'isNumber', 'isBoolean', 'hasChild', 'hasChildren']);
@@ -100,92 +99,40 @@ function isNullWhenDeleted(snapPath: string[], relSegments: string[]): boolean {
   return snapPath.length >= relSegments.length && relSegments.every((seg, i) => snapPath[i] === seg);
 }
 
-
-function isRootNewData(node: Node): boolean {
-  const rel = node.newDataRelPath() as string[] | undefined;
-  return rel !== undefined && rel.length === 0;
-}
-
-function collectNeq(this: Node, left: Node, _op: Node, right: Node): void {
-  const acc = this.args.acc as FactsAccumulator;
-  if (
-    (left.newDataRelPath()?.join('/') === '.val()' && right.constIn('any') === null) ||
-    (right.newDataRelPath()?.join('/') === '.val()' && left.constIn('any') === null)
-  ) {
-    acc.newDataExistsCalls++;
+function newDataRelPath(node: RtdbAstNode, source: string): string[] | undefined {
+  let current = node;
+  while (current.type === 'paren') current = current.expression;
+  if (current.type === 'identifier') {
+    return current.name === 'newData' ? [] : undefined;
   }
-  left.collect(acc);
-  right.collect(acc);
-}
-
-function constNumOp(calc: (l: number, r: number) => number | undefined) {
-  return function (this: Node, left: Node, _op: Node, right: Node): ConstVal {
-    const l = left.constIn(this.args.world) as ConstVal;
-    const r = right.constIn(this.args.world) as ConstVal;
-    if (typeof l !== 'number' || typeof r !== 'number') return undefined;
-    const res = calc(l, r);
-    return res !== undefined && Number.isFinite(res) ? res : undefined;
-  };
-}
-
-function constComparison(op: '>' | '>=' | '<' | '<=') {
-  return function (this: Node, left: Node, _op: Node, right: Node): ConstVal {
-    const l = left.constIn(this.args.world) as ConstVal;
-    const r = right.constIn(this.args.world) as ConstVal;
-    if (!((typeof l === 'number' && typeof r === 'number') || (typeof l === 'string' && typeof r === 'string'))) return undefined;
-    if (op === '>') return l > r;
-    if (op === '>=') return l >= r;
-    if (op === '<') return l < r;
-    return l <= r;
-  };
-}
-
-function constEquality(equal: boolean) {
-  return function (this: Node, left: Node, _op: Node, right: Node): ConstVal {
-    const l = left.constIn(this.args.world) as ConstVal;
-    const r = right.constIn(this.args.world) as ConstVal;
-    if (l === undefined || r === undefined) return undefined;
-    if (l === NON_NULL || r === NON_NULL) {
-      // A value known only to be non-null equals null never, and anything else unknowably.
-      if (l !== null && r !== null) return undefined;
-      return !equal;
+  if (current.type === 'call') {
+    const base = newDataRelPath(current.receiver, source);
+    if (base === undefined || base[0] === '.val()') return undefined;
+    if (current.method === 'val' && base.length === 0 && current.args.length === 0) return ['.val()'];
+    if (current.method === 'child') {
+      const argVal = current.args.length === 1 ? constIn(current.args[0]!, 'any', source) : undefined;
+      return typeof argVal === 'string' ? [...base, ...argVal.split('/').filter(Boolean)] : undefined;
     }
-    return equal ? l === r : l !== r;
-  };
-}
-
-function evalDeleteComparison(this: Node, left: Node, _op: Node, right: Node): ConstVal {
-  const relSegments = this.args.relSegments as string[];
-  if (left.evalOnDelete(relSegments) === null || right.evalOnDelete(relSegments) === null) return false;
-  return this.constIn('any');
-}
-
-function evalDeleteEq(this: Node, left: Node, _op: Node, right: Node): DeleteVal {
-  const relSegments = this.args.relSegments as string[];
-  const l = left.evalOnDelete(relSegments) as DeleteVal;
-  const r = right.evalOnDelete(relSegments) as DeleteVal;
-  if (l === null && r === null && (left.constIn('any') === null) !== (right.constIn('any') === null)) return 'delete-guard';
-  if (l !== undefined && r !== undefined) return l === r;
-  if ((l === null && left.constIn('any') !== null) || (r === null && right.constIn('any') !== null)) return false;
+    return current.method === 'parent' && base.length > 0 ? base.slice(0, -1) : undefined;
+  }
   return undefined;
 }
 
-function evalDeleteNeq(this: Node, left: Node, _op: Node, right: Node): ConstVal {
-  const relSegments = this.args.relSegments as string[];
-  const l = left.evalOnDelete(relSegments) as ConstVal;
-  const r = right.evalOnDelete(relSegments) as ConstVal;
-  return l !== undefined && r !== undefined ? l !== r : undefined;
+function isRootNewData(node: RtdbAstNode, source: string): boolean {
+  const rel = newDataRelPath(node, source);
+  return rel !== undefined && rel.length === 0;
 }
 
-/**
- * Folds a `||` or `&&` chain, which the grammar matches flat, left to right in
- * a loop: the value the left-nested pairs `((a || b) || c)` would give, at any
- * length. `step` sees the value so far and reads the next term only if it
- * needs it.
- */
-function foldChain<V>(first: Node, rest: Node, valueOf: (term: Node) => V, step: (left: V, right: () => V) => V): V {
-  let value = valueOf(first);
-  for (const term of rest.children) value = step(value, () => valueOf(term));
+function foldChain<V>(
+  terms: readonly RtdbAstNode[],
+  valueOf: (term: RtdbAstNode) => V,
+  step: (left: V, right: () => V) => V,
+): V {
+  let value = valueOf(terms[0]!);
+  for (let i = 1; i < terms.length; i++) {
+    const term = terms[i]!;
+    value = step(value, () => valueOf(term));
+  }
   return value;
 }
 
@@ -223,197 +170,256 @@ function deleteOr(l: DeleteVal, right: () => DeleteVal): DeleteVal {
   return isDeniedOrGuarded(l) && r === true ? true : undefined;
 }
 
-let factsSemantics: Semantics | undefined;
+type BinaryAstNode = Extract<RtdbAstNode, { type: 'binary' }>;
 
-function getFactsSemantics(): Semantics {
-  if (factsSemantics) return factsSemantics;
-  const semantics = createRtdbExpressionSemantics();
-  semantics.addOperation('newDataRelPath', {
-    _nonterminal(...children) { return children.length === 1 ? children[0]!.newDataRelPath() : undefined; },
-    _iter() { return undefined; },
-    _terminal() { return undefined; },
-    Primary_paren(_open, inner, _close) { return inner.newDataRelPath(); },
-    ident(_dollar, _start, _rest) { return this.sourceString === 'newData' ? [] : undefined; },
-    CallExpr_methodCall(receiver, _dot, methodName, _open, args, _close) {
-      const base = receiver.newDataRelPath() as string[] | undefined;
-      if (base === undefined || base[0] === '.val()') return undefined;
-      const method = methodName.sourceString;
-      if (method === 'val' && base.length === 0 && args.asIteration().children.length === 0) return ['.val()'];
-      if (method === 'child') {
-        const argList = args.asIteration().children;
-        const argVal = argList.length === 1 ? (argList[0]!.constIn('any') as ConstVal) : undefined;
-        return typeof argVal === 'string' ? [...base, ...argVal.split('/').filter(Boolean)] : undefined;
-      }
-      return method === 'parent' && base.length > 0 ? base.slice(0, -1) : undefined;
-    },
-  });
-  semantics.addOperation('collect(acc)', {
-    _nonterminal(...children) { children.forEach((c) => c.collect(this.args.acc)); },
-    _iter(...children) { children.forEach((c) => c.collect(this.args.acc)); },
-    _terminal() {},
-    CallExpr_methodCall(receiver, _dot, methodName, _open, args, _close) {
-      const acc = this.args.acc as FactsAccumulator;
-      if (isRootNewData(receiver)) {
-        const method = methodName.sourceString;
-        if (method === 'exists') acc.newDataExistsCalls++;
-        if (method === 'parent') acc.newDataEscapes++;
-        if (method === 'hasChild' || method === 'child') acc.checksNamedChildren = true;
-        if (method === 'hasChildren' && args.asIteration().children.length > 0) acc.checksNamedChildren = true;
-      }
-      receiver.collect(acc);
-      args.asIteration().children.forEach((a: Node) => a.collect(acc));
-    },
-    Equality_strictNeq: collectNeq,
-    Equality_looseNeq: collectNeq,
-    CallExpr_memberAccess(receiver, _dot, _member) { receiver.collect(this.args.acc); },
-    ident(_dollar, _start, _rest) {
-      const acc = this.args.acc as FactsAccumulator;
-      const name = this.sourceString;
-      if (name === 'auth') acc.readsAuth = true;
-      else if (name === 'data') acc.readsData = true;
-      else if (name === 'root') acc.readsRoot = true;
-      else if (name === 'newData') acc.newDataReads++;
-    },
-  });
-  semantics.addOperation('constIn(world)', {
-    _nonterminal(...children) { return children.length === 1 ? children[0]!.constIn(this.args.world) : undefined; },
-    _iter() { return undefined; },
-    _terminal() { return undefined; },
-    Primary_paren(_open, inner, _close) { return inner.constIn(this.args.world); },
-    ident(_dollar, _start, _rest) { return identValue(this.sourceString, this.args.world as AuthCase); },
-    CallExpr_memberAccess(receiver, _dot, member) {
-      return authMemberValue(receiver, member.sourceString, this.args.world as AuthCase);
-    },
-    bool_true(_true) { return true; },
-    bool_false(_false) { return false; },
-    null(_null) { return null; },
-    number(_n) {
-      const n = Number(this.sourceString);
-      return Number.isFinite(n) ? n : undefined;
-    },
-    string_single(_open, _chars, _close) {
-      return isUnterminatedRtdbStringLiteral(this.sourceString) ? undefined : unescapeRtdbStringLiteral(this.sourceString);
-    },
-    string_double(_open, _chars, _close) {
-      return isUnterminatedRtdbStringLiteral(this.sourceString) ? undefined : unescapeRtdbStringLiteral(this.sourceString);
-    },
-    UnaryExpr_not(_bang, operand) {
-      const value = operand.constIn(this.args.world) as ConstVal;
-      return typeof value === 'boolean' ? !value : undefined;
-    },
-    UnaryExpr_neg(_minus, operand) {
-      const value = operand.constIn(this.args.world) as ConstVal;
-      return typeof value === 'number' && Number.isFinite(-value) ? -value : undefined;
-    },
-    Multiplicative_mul: constNumOp((l, r) => l * r),
-    Multiplicative_div: constNumOp((l, r) => (r === 0 ? undefined : l / r)),
-    Multiplicative_mod: constNumOp((l, r) => (r === 0 ? undefined : l % r)),
-    Additive_sub: constNumOp((l, r) => l - r),
-    Additive_add(left, _op, right) {
-      const l = left.constIn(this.args.world) as ConstVal;
-      const r = right.constIn(this.args.world) as ConstVal;
+function applyConstBinary(op: BinaryAstNode['operator'], l: ConstVal, r: ConstVal): ConstVal {
+  switch (op) {
+    case '*':
+      return typeof l === 'number' && typeof r === 'number' && Number.isFinite(l * r) ? l * r : undefined;
+    case '/':
+      return typeof l === 'number' && typeof r === 'number' && r !== 0 && Number.isFinite(l / r) ? l / r : undefined;
+    case '%':
+      return typeof l === 'number' && typeof r === 'number' && r !== 0 && Number.isFinite(l % r) ? l % r : undefined;
+    case '-':
+      return typeof l === 'number' && typeof r === 'number' && Number.isFinite(l - r) ? l - r : undefined;
+    case '+':
       if (typeof l === 'number' && typeof r === 'number') return Number.isFinite(l + r) ? l + r : undefined;
       return typeof l === 'string' && typeof r === 'string' ? l + r : undefined;
-    },
-    Comparison_gt: constComparison('>'),
-    Comparison_gte: constComparison('>='),
-    Comparison_lt: constComparison('<'),
-    Comparison_lte: constComparison('<='),
-    Equality_strictEq: constEquality(true),
-    Equality_looseEq: constEquality(true),
-    Equality_strictNeq: constEquality(false),
-    Equality_looseNeq: constEquality(false),
-    LogicalAnd_and(first, _ops, rest) {
-      return foldChain(first, rest, (term) => term.constIn(this.args.world) as ConstVal, constAnd);
-    },
-    LogicalOr_or(first, _ops, rest) {
-      return foldChain(first, rest, (term) => term.constIn(this.args.world) as ConstVal, constOr);
-    },
-    Ternary_ternary(condition, _q, whenTrue, _c, whenFalse) {
-      const c = condition.constIn(this.args.world) as ConstVal;
-      if (c === true) return whenTrue.constIn(this.args.world);
-      if (c === false) return whenFalse.constIn(this.args.world);
+    case '>':
+    case '>=':
+    case '<':
+    case '<=':
+      if (!((typeof l === 'number' && typeof r === 'number') || (typeof l === 'string' && typeof r === 'string'))) {
+        return undefined;
+      }
+      if (op === '>') return l > r;
+      if (op === '>=') return l >= r;
+      if (op === '<') return l < r;
+      return l <= r;
+    case '===':
+    case '==':
+    case '!==':
+    case '!=': {
+      const equal = op === '===' || op === '==';
+      if (l === undefined || r === undefined) return undefined;
+      if (l === NON_NULL || r === NON_NULL) {
+        if (l !== null && r !== null) return undefined;
+        return !equal;
+      }
+      return equal ? l === r : l !== r;
+    }
+  }
+}
+
+function constIn(node: RtdbAstNode, world: AuthCase, source: string): ConstVal {
+  switch (node.type) {
+    case 'paren':
+      return constIn(node.expression, world, source);
+    case 'identifier':
+      return identValue(node.name, world);
+    case 'member':
+      return authMemberValue(node.object, node.property, world, source);
+    case 'boolean':
+      return node.value;
+    case 'null':
+      return null;
+    case 'number':
+      return Number.isFinite(node.value) ? node.value : undefined;
+    case 'string':
+      return node.hasRawNewline ? undefined : node.value;
+    case 'unary': {
+      const value = constIn(node.argument, world, source);
+      if (node.operator === '!') return typeof value === 'boolean' ? !value : undefined;
+      return typeof value === 'number' && Number.isFinite(-value) ? -value : undefined;
+    }
+    case 'binary': {
+      const spine: BinaryAstNode[] = [];
+      let cursor: RtdbAstNode = node;
+      while (cursor.type === 'binary') {
+        spine.push(cursor);
+        cursor = cursor.left;
+      }
+      let left = constIn(cursor, world, source);
+      for (let i = spine.length - 1; i >= 0; i--) {
+        const step = spine[i]!;
+        const right = constIn(step.right, world, source);
+        left = applyConstBinary(step.operator, left, right);
+      }
+      return left;
+    }
+    case 'logical':
+      return foldChain(
+        node.terms,
+        (term) => constIn(term, world, source),
+        node.operator === '&&' ? constAnd : constOr,
+      );
+    case 'ternary': {
+      const c = constIn(node.test, world, source);
+      if (c === true) return constIn(node.consequent, world, source);
+      if (c === false) return constIn(node.alternate, world, source);
       return undefined;
-    },
-  });
-  semantics.addOperation('constant(world)', {
-    _nonterminal() {
-      const v = this.constIn(this.args.world) as ConstVal;
-      return typeof v === 'boolean' ? v : undefined;
-    },
-    _iter() { return undefined; },
-    _terminal() { return undefined; },
-  });
-  semantics.addOperation('evalOnDelete(relSegments)', {
-    _nonterminal(...children) {
-      const c = this.constIn('any') as ConstVal;
-      if (c !== undefined) return c;
-      return children.length === 1 ? children[0]!.evalOnDelete(this.args.relSegments) : undefined;
-    },
-    _iter() { return undefined; },
-    _terminal() { return this.constIn('any'); },
-    Primary_paren(_open, inner, _close) { return inner.evalOnDelete(this.args.relSegments); },
-    CallExpr_methodCall(receiver, _dot, methodName, _open, args, _close) {
-      const relSegments = this.args.relSegments as string[];
-      const snapPath = receiver.newDataRelPath() as string[] | undefined;
-      const method = methodName.sourceString;
+    }
+    default:
+      return undefined;
+  }
+}
+
+function constantBool(node: RtdbAstNode, world: AuthCase, source: string): boolean | undefined {
+  const v = constIn(node, world, source);
+  return typeof v === 'boolean' ? v : undefined;
+}
+
+function collect(root: RtdbAstNode, acc: FactsAccumulator, source: string): void {
+  const stack: RtdbAstNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    switch (node.type) {
+      case 'paren':
+        stack.push(node.expression);
+        break;
+      case 'call':
+        if (isRootNewData(node.receiver, source)) {
+          const method = node.method;
+          if (method === 'exists') acc.newDataExistsCalls++;
+          if (method === 'parent') acc.newDataEscapes++;
+          if (method === 'hasChild' || method === 'child') acc.checksNamedChildren = true;
+          if (method === 'hasChildren' && node.args.length > 0) acc.checksNamedChildren = true;
+        }
+        for (let i = node.args.length - 1; i >= 0; i--) stack.push(node.args[i]!);
+        stack.push(node.receiver);
+        break;
+      case 'binary':
+        if (node.operator === '!==' || node.operator === '!=') {
+          if (
+            (newDataRelPath(node.left, source)?.join('/') === '.val()' && constIn(node.right, 'any', source) === null) ||
+            (newDataRelPath(node.right, source)?.join('/') === '.val()' && constIn(node.left, 'any', source) === null)
+          ) {
+            acc.newDataExistsCalls++;
+          }
+        }
+        stack.push(node.right, node.left);
+        break;
+      case 'logical':
+        for (let i = node.terms.length - 1; i >= 0; i--) stack.push(node.terms[i]!);
+        break;
+      case 'ternary':
+        stack.push(node.alternate, node.consequent, node.test);
+        break;
+      case 'unary':
+        stack.push(node.argument);
+        break;
+      case 'member':
+        stack.push(node.object);
+        break;
+      case 'index':
+        stack.push(node.index, node.object);
+        break;
+      case 'array':
+        for (let i = node.elements.length - 1; i >= 0; i--) stack.push(node.elements[i]!);
+        break;
+      case 'identifier':
+        if (node.name === 'auth') acc.readsAuth = true;
+        else if (node.name === 'data') acc.readsData = true;
+        else if (node.name === 'root') acc.readsRoot = true;
+        else if (node.name === 'newData') acc.newDataReads++;
+        break;
+      case 'string':
+      case 'number':
+      case 'regex':
+      case 'boolean':
+      case 'null':
+        break;
+    }
+  }
+}
+
+function evalOnDelete(node: RtdbAstNode, relSegments: string[], source: string): DeleteVal {
+  switch (node.type) {
+    case 'paren':
+      return evalOnDelete(node.expression, relSegments, source);
+    case 'call': {
+      const snapPath = newDataRelPath(node.receiver, source);
+      const method = node.method;
       if (snapPath !== undefined && snapPath[0] !== '.val()') {
         if (isNullWhenDeleted(snapPath, relSegments)) {
           if (method === 'exists') return 'exists-false';
           if (NULL_FALSE_METHODS.has(method)) return false;
           if (method === 'val' || method === 'getPriority') return null;
         }
-        const argList = args.asIteration().children;
-        let childArgs: Node[] = [];
-        if (method === 'hasChild' && argList.length === 1) childArgs = [argList[0]!];
-        else if (method === 'hasChildren' && argList.length === 1 && argList[0]!.ctorName === 'Array') {
-          childArgs = argList[0]!.children[1]!.asIteration().children;
+        let childArgs: readonly RtdbAstNode[] = [];
+        if (method === 'hasChild' && node.args.length === 1) {
+          childArgs = [node.args[0]!];
+        } else if (method === 'hasChildren' && node.args.length === 1 && node.args[0]!.type === 'array') {
+          childArgs = node.args[0]!.elements;
         }
         for (const el of childArgs) {
-          const elVal = el.constIn('any') as ConstVal;
+          const elVal = constIn(el, 'any', source);
           if (typeof elVal === 'string' && isNullWhenDeleted([...snapPath, ...elVal.split('/').filter(Boolean)], relSegments)) {
             return false;
           }
         }
       }
-      return receiver.evalOnDelete(relSegments) === null ? false : undefined;
-    },
-    CallExpr_memberAccess(receiver, _dot, _member) {
-      return receiver.evalOnDelete(this.args.relSegments) === null ? false : undefined;
-    },
-    UnaryExpr_not(_bang, operand) {
-      const v = operand.evalOnDelete(this.args.relSegments) as DeleteVal;
-      if (v === 'exists-false') return 'delete-guard';
-      if (v === 'delete-guard') return false;
-      return typeof v === 'boolean' ? !v : undefined;
-    },
-    Comparison_gt: evalDeleteComparison,
-    Comparison_gte: evalDeleteComparison,
-    Comparison_lt: evalDeleteComparison,
-    Comparison_lte: evalDeleteComparison,
-    Equality_strictEq: evalDeleteEq,
-    Equality_looseEq: evalDeleteEq,
-    Equality_strictNeq: evalDeleteNeq,
-    Equality_looseNeq: evalDeleteNeq,
-    LogicalAnd_and(first, _ops, rest) {
-      const relSegments = this.args.relSegments as string[];
-      return foldChain(first, rest, (term) => term.evalOnDelete(relSegments) as DeleteVal, deleteAnd);
-    },
-    LogicalOr_or(first, _ops, rest) {
-      const relSegments = this.args.relSegments as string[];
-      return foldChain(first, rest, (term) => term.evalOnDelete(relSegments) as DeleteVal, deleteOr);
-    },
-    Ternary_ternary(condition, _q, whenTrue, _c, whenFalse) {
-      const relSegments = this.args.relSegments as string[];
-      const c = condition.evalOnDelete(relSegments) as DeleteVal;
-      if (c === true) return whenTrue.evalOnDelete(relSegments);
-      if (c === false || c === 'exists-false') return whenFalse.evalOnDelete(relSegments);
-      if (isDeniedOrGuarded(whenTrue.evalOnDelete(relSegments)) && isDeniedOrGuarded(whenFalse.evalOnDelete(relSegments))) return false;
+      return evalOnDelete(node.receiver, relSegments, source) === null ? false : undefined;
+    }
+    case 'member':
+      return evalOnDelete(node.object, relSegments, source) === null ? false : undefined;
+    case 'unary': {
+      if (node.operator === '!') {
+        const v = evalOnDelete(node.argument, relSegments, source);
+        if (v === 'exists-false') return 'delete-guard';
+        if (v === 'delete-guard') return false;
+        return typeof v === 'boolean' ? !v : undefined;
+      }
+      return constIn(node, 'any', source);
+    }
+    case 'binary': {
+      const op = node.operator;
+      if (op === '>' || op === '>=' || op === '<' || op === '<=') {
+        if (evalOnDelete(node.left, relSegments, source) === null || evalOnDelete(node.right, relSegments, source) === null) {
+          return false;
+        }
+        return constIn(node, 'any', source);
+      }
+      if (op === '===' || op === '==') {
+        const l = evalOnDelete(node.left, relSegments, source);
+        const r = evalOnDelete(node.right, relSegments, source);
+        if (l === null && r === null && (constIn(node.left, 'any', source) === null) !== (constIn(node.right, 'any', source) === null)) {
+          return 'delete-guard';
+        }
+        if (l !== undefined && r !== undefined) return l === r;
+        if ((l === null && constIn(node.left, 'any', source) !== null) || (r === null && constIn(node.right, 'any', source) !== null)) {
+          return false;
+        }
+        return undefined;
+      }
+      if (op === '!==' || op === '!=') {
+        const l = evalOnDelete(node.left, relSegments, source);
+        const r = evalOnDelete(node.right, relSegments, source);
+        return l !== undefined && r !== undefined ? l !== r : undefined;
+      }
+      return constIn(node, 'any', source);
+    }
+    case 'logical':
+      return foldChain(
+        node.terms,
+        (term) => evalOnDelete(term, relSegments, source),
+        node.operator === '&&' ? deleteAnd : deleteOr,
+      );
+    case 'ternary': {
+      const c = evalOnDelete(node.test, relSegments, source);
+      if (c === true) return evalOnDelete(node.consequent, relSegments, source);
+      if (c === false || c === 'exists-false') return evalOnDelete(node.alternate, relSegments, source);
+      if (
+        isDeniedOrGuarded(evalOnDelete(node.consequent, relSegments, source)) &&
+        isDeniedOrGuarded(evalOnDelete(node.alternate, relSegments, source))
+      ) {
+        return false;
+      }
       return undefined;
-    },
-  });
-  factsSemantics = semantics;
-  return semantics;
+    }
+    default:
+      return constIn(node, 'any', source);
+  }
 }
 
 /**
@@ -423,13 +429,33 @@ function getFactsSemantics(): Semantics {
  */
 export function factsOf(rule: RtdbRuleExpression | undefined): ExpressionFacts | undefined {
   if (rule === undefined || !rule.parsed.valid || rule.parsed.errors.length > 0) return undefined;
-  const matched = matchRtdbExpression(rule.raw);
-  if (!matched.ok) return undefined;
-  const node = getFactsSemantics()(matched.match);
-  const acc: FactsAccumulator = { readsAuth: false, readsData: false, readsRoot: false, newDataReads: 0, newDataEscapes: 0, newDataExistsCalls: 0, checksNamedChildren: false };
-  node.collect(acc);
-  const signedOut = node.constant('signed-out') as boolean | undefined;
-  const signedIn = node.constant('signed-in') as boolean | undefined;
+  let ast = getCachedRuleAst(rule);
+  if (ast === undefined) {
+    const matched = matchRtdbExpression(rule.raw);
+    if (!matched.ok) return undefined;
+    ast = matched.ast;
+    cacheRuleAst(rule, ast);
+  }
+  const { root, source } = ast;
+  const acc: FactsAccumulator = {
+    readsAuth: false,
+    readsData: false,
+    readsRoot: false,
+    newDataReads: 0,
+    newDataEscapes: 0,
+    newDataExistsCalls: 0,
+    checksNamedChildren: false,
+  };
+  collect(root, acc, source);
+  const signedOut = constantBool(root, 'signed-out', source);
+  const signedIn = constantBool(root, 'signed-in', source);
   const constant = signedOut !== undefined && signedOut === signedIn ? signedOut : undefined;
-  return { constant, signedOut, signedIn, ...acc, canGrantOnDelete: (relSegments: string[]) => constant !== false && !isDeniedOrGuarded(node.evalOnDelete(relSegments) as DeleteVal) };
+  return {
+    constant,
+    signedOut,
+    signedIn,
+    ...acc,
+    canGrantOnDelete: (relSegments: string[]) =>
+      constant !== false && !isDeniedOrGuarded(evalOnDelete(root, relSegments, source)),
+  };
 }

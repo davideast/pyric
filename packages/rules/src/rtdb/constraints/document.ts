@@ -6,7 +6,7 @@ import {
 import type { SimulationInput, SimulateResult } from '../simulation/spec.js';
 import { structuralFindings } from '../structure.js';
 import type { RtdbNode, RtdbRuleExpression } from '../types.js';
-import { assertKnownPathKeys, ruleset } from './ruleset.js';
+import { assertKnownPathKeys, ruleset, serializeRulesetDefinition } from './ruleset.js';
 import type { PathDef, RulesetContext } from './types.js';
 import { safeErrorMessage } from '../../test/case-refusals.js';
 
@@ -324,7 +324,8 @@ class DefinedRtdbRulesDocument implements RtdbRulesDocumentInternal {
   }
 
   toJSON(): RtdbRulesJson {
-    return serializeRtdbRules(this.compile());
+    if (this.compiled !== undefined) return serializeRtdbRules(this.compiled);
+    return serializeRulesetDefinition(this.definition.paths);
   }
 
   check(): RtdbRulesCheckResult {
