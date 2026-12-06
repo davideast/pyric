@@ -1,4 +1,5 @@
-import { cleanupPortWithDisconnect, type HostCtx, type PortLike } from './host.js';
+import { cleanupPortWithDisconnect } from './host/dispatch.js';
+import type { HostCtx, PortLike } from './host-context.js';
 
 /**
  * SharedWorker port lifecycle manager.

@@ -43,26 +43,16 @@
  * SharedWorker approach depends on.
  */
 
-// SharedWorkerGlobalScope is not in the default TypeScript lib (it's in
-// lib.webworker.d.ts which conflicts with lib.dom.d.ts). This entry file is
-// browser-only and only bundled with esbuild (never compiled by tsc for
-// production). We declare the minimal interface we need so tsc can type-check
+// SharedWorkerGlobalScope and DedicatedWorkerGlobalScope are not in the default
+// TypeScript lib (they live in lib.webworker.d.ts which conflicts with
+// lib.dom.d.ts). This entry file is browser-only and only bundled with esbuild.
+// Minimal structural interfaces live in `worker-scope.ts` so tsc can type-check
 // without enabling the full webworker lib.
-interface SharedWorkerGlobalScope {
-  onconnect: ((e: MessageEvent) => void) | null;
-  close(): void;
-}
 
 import { createIndexedDBBackend } from 'pyric/sandbox';
 
-import {
-  handleMessage,
-  type HostCtx,
-} from './host.js';
-import { fail } from './host-context.js';
+import type { HostCtx } from './host.js';
 import { buildWorkerCtx, type EventSourceLike } from './serve-init.js';
-import { WORKER_PROTOCOL_VERSION, type InboundMessage } from './protocol.js';
-import { refuseInvalidInboundMessage } from './inbound-validation.js';
 import {
   SERVICE_WORKER_CHANNEL,
   type ServiceWorkerChannelMessage,
@@ -71,13 +61,13 @@ import { createServiceWorkerRelay } from './service-worker-relay.js';
 import { createWorkerRetirement } from './retirement.js';
 import { createContextResolver } from './context-resolver.js';
 import { createPortLifecycleManager } from './port-lifecycle.js';
-import { createClientMessageQueue } from './client-message-queue.js';
+import { attachWorkerHost, type WorkerGlobalScopeLike } from './worker-scope.js';
 
 declare const __PYRIC_WORKER_VERSION__: string;
 const workerEpoch = typeof __PYRIC_WORKER_VERSION__ !== 'undefined'
   ? __PYRIC_WORKER_VERSION__
   : 'dev';
-const workerScope = self as unknown as SharedWorkerGlobalScope;
+const workerScope = self as unknown as WorkerGlobalScopeLike;
 const contextResolver = createContextResolver(buildCtx);
 const portLifecycle = createPortLifecycleManager();
 const retirement = createWorkerRetirement({
@@ -130,90 +120,22 @@ async function buildCtx(): Promise<HostCtx> {
   return ctx;
 }
 
-// ─── SharedWorker connect handler ─────────────────────────────────────────
+// ─── SharedWorker / dedicated Worker scope binding ────────────────────────
 
 /**
- * `self` in a SharedWorker is `SharedWorkerGlobalScope`, not `Window`.
- * Each tab that opens the SharedWorker fires one `connect` event.
- * Each tab gets its own `MessagePort`; we start() it (required for
- * classic-mode workers to un-pause the message queue) and wire onmessage.
+ * `self` is `SharedWorkerGlobalScope` when opened with `new SharedWorker(...)`
+ * (each tab connects with its own `MessagePort` via `onconnect`) or
+ * `DedicatedWorkerGlobalScope` when opened with `new Worker(...)` (a single
+ * `PortLike` wrapping `self`). Both scopes share the exact same host pipeline.
  */
-workerScope.onconnect = (e: MessageEvent) => {
-  const port = e.ports[0];
-  port.start();
-  retirement.connect(port);
-  void getCtx().catch(() => undefined);
-
-  const enqueue = createClientMessageQueue({
-    async handle(message) {
-      const wasClosed = portLifecycle.isPortClosed(port);
-      if (wasClosed) return;
-      try {
-        const ctx = await getCtx();
-        const closedDuringInit = portLifecycle.isPortClosed(port);
-        if (closedDuringInit) return;
-        await handleMessage(ctx, port, message);
-      } catch (error) {
-        console.error('[pyric worker] message handler error:', error, 'msg:', message);
-        // A request whose handler threw, including a sandbox that failed to
-        // start, still gets its reply, so the page does not wait on it.
-        const canReply = 'id' in message && !portLifecycle.isPortClosed(port);
-        if (canReply) fail(port, message.id, error);
-      }
-    },
-    refuse(message, error) {
-      port.postMessage({
-        t: 'res', id: message.id, clientSessionId: message.clientSessionId, ok: false,
-        error,
-      });
-    },
-  });
-  port.onmessage = (ev: MessageEvent<InboundMessage>) => {
-    const message = ev.data;
-    const isRefused = refuseInvalidInboundMessage(port, message);
-    if (isRefused) return;
-    const readsEpoch = message.t === 'op' && message.method === 'getRuntimeEpoch';
-    if (readsEpoch) {
-      port.postMessage({
-        t: 'res',
-        id: message.id,
-        ok: true,
-        value: {
-          version: workerEpoch,
-          workerProtocol: WORKER_PROTOCOL_VERSION,
-        },
-      });
-      return;
-    }
-    const retiresWorker = message.t === 'op' && message.method === 'retireRuntime';
-    if (retiresWorker) {
-      void retirement.retire(port, message.id, message.targetEpoch);
-      return;
-    }
-    const isRetiring = !retirement.accepting();
-    if (isRetiring) {
-      const hasRequestId = 'id' in message;
-      if (hasRequestId) {
-        port.postMessage({
-          t: 'res', id: message.id, ok: false,
-          error: { code: 'pyric/worker-retiring', message: 'The Pyric worker is restarting.' },
-        });
-      }
-      return;
-    }
-    // A physical disconnect is a barrier across all this port's client queues.
-    // Track every accepted task: the latest client's tail cannot represent them all.
-    retirement.trackDetached(enqueue(message));
-  };
-
-  // Best-effort port cleanup on tab close/navigation.
-  // Chrome doesn't reliably fire 'close' on MessagePort — handled as
-  // best-effort; subscriptions also GC when the worker itself dies.
-  port.addEventListener('close', () => {
-    retirement.disconnect(port);
-    portLifecycle.onPortClosed(port, contextResolver.current());
-  });
-};
+attachWorkerHost({
+  scope: workerScope,
+  getCtx,
+  currentCtx: () => contextResolver.current(),
+  workerEpoch,
+  portLifecycle,
+  retirement,
+});
 
 // ServiceWorkerGlobalScope cannot construct a SharedWorker, but both worker
 // kinds share BroadcastChannel. Adapt each SW app connection to the host's

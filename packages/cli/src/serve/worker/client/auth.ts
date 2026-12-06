@@ -21,8 +21,9 @@ import {
   normalizeWorkerProfileUpdate,
   type SignInCredential,
 } from './auth-credential-wire.js';
-import { closeSubscription, isDisconnectedPort, nextId, nextSubId, openSnapshotSubscription, rpc, wirePort } from './core.js';
+import { closeSubscription, isDisconnectedPort, nextId, nextSubId, openSnapshotSubscription, rpc } from './core.js';
 import type { ClientDb, ClientPort, Unsubscribe } from './handles.js';
+import { openWorkerPort, type WorkerTransportOptions } from './worker-transport.js';
 import {
   applyClientUserSessionKey,
   applySerializedUserFields,
@@ -159,28 +160,13 @@ function reconcileClientUser(auth: ClientAuth, raw: SerializedUser | null): Clie
 /**
  * Get the worker-backed Auth handle.
  */
-export function getAuth(source: ClientDb | string | URL, name?: string): ClientAuth {
-  let port: ClientPort;
+export function getAuth(
+  source: ClientDb | string | URL,
+  name?: string,
+  options?: WorkerTransportOptions,
+): ClientAuth {
   const isWorkerSource = typeof source === 'string' || source instanceof URL;
-  if (isWorkerSource) {
-    const isSharedWorkerUnavailable = typeof SharedWorker === 'undefined';
-    if (isSharedWorkerUnavailable) {
-      throw new Error(
-        'SharedWorker is not available. ' +
-        'Open this page over http:// (not file://) and use a supported browser ' +
-        '(Chrome 4+, Firefox 29+, Safari 16.4+).',
-      );
-    }
-    const worker = new SharedWorker(source, {
-      type: 'classic',
-      name: name ?? 'pyric-shared-worker',
-    });
-    port = worker.port;
-    port.start();
-    wirePort(port);
-  } else {
-    port = source.port;
-  }
+  const port = isWorkerSource ? openWorkerPort(source, name, options) : source.port;
 
   let _tenantId: string | null = null;
   const auth: ClientAuth = {

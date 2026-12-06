@@ -43,6 +43,7 @@ describe('SharedWorker connection', () => {
     const errors: Error[] = [];
 
     getFirestore('/worker.js', 'test-worker', {
+      transport: 'shared',
       onError: (error) => errors.push(error),
     });
     emitError?.({ message: 'worker script failed' });

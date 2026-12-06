@@ -7,7 +7,7 @@ import {
 } from 'pyric/database/internal';
 import type { InboundMessage, RtdbQuerySpec } from '../protocol.js';
 import { dataRpc, isDisconnectedPort } from './core.js';
-import { getFirestore } from './connection.js';
+import { getFirestore, type WorkerTransportOptions } from './connection.js';
 import type { ClientDb, ClientPort, ClientRtdb, ClientRtdbInstance, RtdbRefHandle } from './handles.js';
 import { markWorkerDatabaseStarted, workerEmulatorLensFor } from './rtdb-controls.js';
 
@@ -18,11 +18,15 @@ export type RtdbQueryLike = {
 
 export type RtdbTarget = RtdbRefHandle | RtdbQueryLike;
 
-export function rtdbGetDatabase(source?: ClientDb | string | URL, name?: string): ClientRtdb {
+export function rtdbGetDatabase(
+  source?: ClientDb | string | URL,
+  name?: string,
+  options?: WorkerTransportOptions,
+): ClientRtdb {
   if (source && typeof source === 'object' && 'port' in source) {
     return { __kind: 'client-rtdb', port: (source as ClientDb).port };
   }
-  const firestore = getFirestore(source ?? '/__pyric/sdk/worker.js', name);
+  const firestore = getFirestore(source ?? '/__pyric/sdk/worker.js', name, options);
   return { __kind: 'client-rtdb', port: firestore.port };
 }
 

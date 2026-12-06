@@ -10,7 +10,6 @@ import type { WorkerOpPayload, WorkerSubPayload } from '../../../bridge/protocol
 import {
   nextId,
   nextSubId,
-  wirePort,
   rpc,
   rpcWithTimeout,
   rawRpc,
@@ -20,7 +19,15 @@ import {
 } from './core.js';
 import type { ClientDb } from './handles.js';
 import { normalizeClientDatabaseId } from './firestore-database.js';
-import { recordPeerWorkerProtocol, setPortHostUrl } from './protocol-version.js';
+import { recordPeerWorkerProtocol } from './protocol-version.js';
+import {
+  openWorkerPort,
+  type WorkerScriptType,
+  type WorkerTransportMode,
+  type WorkerTransportOptions,
+} from './worker-transport.js';
+
+export type { WorkerScriptType, WorkerTransportMode, WorkerTransportOptions };
 
 // ─── Public API ────────────────────────────────────────────────────────────
 
@@ -34,8 +41,7 @@ import { recordPeerWorkerProtocol, setPortHostUrl } from './protocol-version.js'
  * `getFirestore` mirrors `pyric/firestore`'s `getFirestore(sandbox)` shape
  * but returns a `ClientDb` backed by a `MessagePort` instead of a sandbox.
  */
-export interface SharedWorkerConnectionOptions {
-  onError?: (error: Error) => void;
+export interface SharedWorkerConnectionOptions extends WorkerTransportOptions {
   databaseId?: string;
 }
 
@@ -44,27 +50,7 @@ export function getFirestore(
   name?: string,
   options: SharedWorkerConnectionOptions = {},
 ): ClientDb {
-  if (typeof SharedWorker === 'undefined') {
-    throw new Error(
-      'SharedWorker is not available. ' +
-      'Open this page over http:// (not file://) and use a supported browser ' +
-      '(Chrome 4+, Firefox 29+, Safari 16.4+).',
-    );
-  }
-  const worker = new SharedWorker(workerUrl, {
-    type: 'classic',
-    name: name ?? 'pyric-shared-worker',
-  });
-  if (options.onError) {
-    worker.addEventListener('error', (event) => {
-      const detail = event.message || `failed to load ${String(workerUrl)}`;
-      options.onError?.(new Error(`Pyric SharedWorker error: ${detail}`));
-    });
-  }
-  const port = worker.port;
-  setPortHostUrl(port, String(workerUrl));
-  wirePort(port);
-  port.start();
+  const port = openWorkerPort(workerUrl, name, options);
   const normalizedDb = normalizeClientDatabaseId(options.databaseId);
   if (normalizedDb !== undefined) {
     return { __kind: 'client-db', type: 'firestore', port, databaseId: normalizedDb };

@@ -74,6 +74,10 @@ export {
   restoreWorkerCheckpoint,
   deleteWorkerCheckpoint,
   type WorkerCheckpoint,
+  type SharedWorkerConnectionOptions,
+  type WorkerTransportOptions,
+  type WorkerTransportMode,
+  type WorkerScriptType,
   type ClientDb,
   type ClientAuth,
   type ClientUser,
@@ -256,6 +260,7 @@ export {
   adminSubscribeRtdbValue,
 } from './client/rtdb-admin.js';
 export type {
+  ClientPort,
   ClientRtdb,
   RtdbRefHandle,
   RtdbDataSnapshot,
