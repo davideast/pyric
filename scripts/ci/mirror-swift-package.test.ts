@@ -392,23 +392,59 @@ describe('End-to-end bare-repo mirroring, idempotency, and tag immutability', ()
   test(
     'verifies SwiftPM manifest before pushing and blocks push on manifest failure',
     () => {
-    const harnessDir = allocTestDir('e2e-verify-');
-    const sourceRepo = join(harnessDir, 'source');
-    const bareMirror = join(harnessDir, 'mirror.git');
-    const { firstCommit } = createSyntheticSourceRepo(sourceRepo);
-    initBareRepo(bareMirror);
+      const harnessDir = allocTestDir('e2e-verify-');
+      const sourceRepo = join(harnessDir, 'source');
+      const bareMirror = join(harnessDir, 'mirror.git');
+      const { firstCommit } = createSyntheticSourceRepo(sourceRepo);
+      initBareRepo(bareMirror);
 
-    const seenCommands: string[] = [];
-    const failingSwiftRunner = (invocation: CommandInvocation): CommandResult => {
-      seenCommands.push(`${invocation.command} ${invocation.args.join(' ')}`);
-      if (invocation.command === 'swift' && invocation.args[0] === 'package') {
-        return { status: 1, stdout: Buffer.alloc(0), stderr: Buffer.from('manifest parse error\n') };
-      }
-      return defaultCommandRunner(invocation);
-    };
+      const seenCommands: string[] = [];
+      const failingSwiftRunner = (invocation: CommandInvocation): CommandResult => {
+        seenCommands.push(`${invocation.command} ${invocation.args.join(' ')}`);
+        if (invocation.command === 'swift' && invocation.args[0] === 'package') {
+          return { status: 1, stdout: Buffer.alloc(0), stderr: Buffer.from('manifest parse error\n') };
+        }
+        return defaultCommandRunner(invocation);
+      };
 
-    expect(() =>
-      mirrorSwiftPackage(
+      expect(() =>
+        mirrorSwiftPackage(
+          {
+            sourceRepo,
+            sourceRef: firstCommit,
+            tag: 'v0.1.0',
+            mirrorUrl: bareMirror,
+            mirrorBranch: 'main',
+            verifySwift: true,
+            runSwiftTests: false,
+            dryRun: false,
+          },
+          { runner: failingSwiftRunner },
+        ),
+      ).toThrow(/swift package dump-package failed/);
+
+      expect(seenCommands.some((cmd) => cmd.includes('push'))).toBe(false);
+      expect(listBareRefs(bareMirror)).toEqual([]);
+
+      const verifiedCommands: string[] = [];
+      const stubbedSwiftRunner = (invocation: CommandInvocation): CommandResult => {
+        verifiedCommands.push(`${invocation.command} ${invocation.args.join(' ')}`);
+        if (invocation.command === 'swift' && invocation.args[0] === 'package' && invocation.args[1] === 'dump-package') {
+          expect(invocation.cwd).toBeDefined();
+          expect(existsSync(join(invocation.cwd!, 'Package.swift'))).toBe(true);
+          expect(existsSync(join(invocation.cwd!, 'LICENSE'))).toBe(true);
+          expect(existsSync(join(invocation.cwd!, 'README.md'))).toBe(true);
+          expect(existsSync(join(invocation.cwd!, 'Sources/PyricFirestore/Core.swift'))).toBe(true);
+          return {
+            status: 0,
+            stdout: Buffer.from(JSON.stringify({ name: 'PyricFirestore', products: [{ name: 'PyricFirestore' }] })),
+            stderr: Buffer.alloc(0),
+          };
+        }
+        return defaultCommandRunner(invocation);
+      };
+
+      const verified = mirrorSwiftPackage(
         {
           sourceRepo,
           sourceRef: firstCommit,
@@ -419,67 +455,48 @@ describe('End-to-end bare-repo mirroring, idempotency, and tag immutability', ()
           runSwiftTests: false,
           dryRun: false,
         },
-        { runner: failingSwiftRunner },
-      ),
-    ).toThrow(/swift package dump-package failed/);
-
-    expect(seenCommands.some((cmd) => cmd.includes('push'))).toBe(false);
-    expect(listBareRefs(bareMirror)).toEqual([]);
-
-    const swiftProbe = probeSwiftPackageToolchain();
-    if (!swiftProbe.ok) {
-      if (process.env.PYRIC_REQUIRE_SWIFT_MIRROR_VERIFY === '1') {
-        throw new Error(`PYRIC_REQUIRE_SWIFT_MIRROR_VERIFY=1 requires runnable swift package: ${swiftProbe.detail}`);
-      }
-      const stubbedSwiftRunner = (invocation: CommandInvocation): CommandResult => {
-        if (invocation.command === 'swift' && invocation.args[0] === 'package' && invocation.args[1] === 'dump-package') {
-          expect(invocation.cwd).toBeDefined();
-          expect(existsSync(join(invocation.cwd!, 'Package.swift'))).toBe(true);
-          expect(existsSync(join(invocation.cwd!, 'LICENSE'))).toBe(true);
-          expect(existsSync(join(invocation.cwd!, 'README.md'))).toBe(true);
-          return {
-            status: 0,
-            stdout: Buffer.from(JSON.stringify({ name: 'PyricFirestore', products: [{ name: 'PyricFirestore' }] })),
-            stderr: Buffer.alloc(0),
-          };
-        }
-        return defaultCommandRunner(invocation);
-      };
-      const verified = mirrorSwiftPackage(
-        {
-          sourceRepo: REPO_ROOT,
-          sourceRef: 'HEAD',
-          tag: SAMPLE_TAG,
-          mirrorUrl: bareMirror,
-          mirrorBranch: 'main',
-          verifySwift: true,
-          runSwiftTests: false,
-          dryRun: false,
-        },
         { runner: stubbedSwiftRunner },
       );
       expect(verified.verifiedSwift).toBe(true);
       expect(verified.verifiedPackageName).toBe('PyricFirestore');
-      expect(verified.verifiedProducts).toContain('PyricFirestore');
-      return;
-    }
+      expect(verified.verifiedProducts).toEqual(['PyricFirestore']);
+      expect(verified.pushed).toBe(true);
 
-    const liveVerified = mirrorSwiftPackage({
-      sourceRepo: REPO_ROOT,
-      sourceRef: 'HEAD',
-      tag: SAMPLE_TAG,
-      mirrorUrl: bareMirror,
-      mirrorBranch: 'main',
-      verifySwift: true,
-      runSwiftTests: false,
-      dryRun: false,
-    });
-    expect(liveVerified.verifiedSwift).toBe(true);
-    expect(liveVerified.verifiedPackageName).toBe('PyricFirestore');
-    expect(liveVerified.verifiedProducts).toContain('PyricFirestore');
-    expect(liveVerified.verifiedProducts).toContain('FirebaseAuth');
+      const dumpIndex = verifiedCommands.findIndex((cmd) => cmd.startsWith('swift package dump-package'));
+      const pushIndex = verifiedCommands.findIndex((cmd) => cmd.includes(' push '));
+      expect(dumpIndex).toBeGreaterThan(-1);
+      expect(pushIndex).toBeGreaterThan(dumpIndex);
     },
     30_000,
+  );
+
+  test.if(process.env.PYRIC_REQUIRE_SWIFT_MIRROR_VERIFY === '1')(
+    'runs real swift package dump-package on mirrored root when PYRIC_REQUIRE_SWIFT_MIRROR_VERIFY=1',
+    () => {
+      const swiftProbe = probeSwiftPackageToolchain();
+      if (!swiftProbe.ok) {
+        throw new Error(`PYRIC_REQUIRE_SWIFT_MIRROR_VERIFY=1 requires runnable swift package: ${swiftProbe.detail}`);
+      }
+      const harnessDir = allocTestDir('e2e-live-swift-');
+      const bareMirror = join(harnessDir, 'mirror.git');
+      initBareRepo(bareMirror);
+
+      const liveVerified = mirrorSwiftPackage({
+        sourceRepo: REPO_ROOT,
+        sourceRef: 'HEAD',
+        tag: SAMPLE_TAG,
+        mirrorUrl: bareMirror,
+        mirrorBranch: 'main',
+        verifySwift: true,
+        runSwiftTests: false,
+        dryRun: false,
+      });
+      expect(liveVerified.verifiedSwift).toBe(true);
+      expect(liveVerified.verifiedPackageName).toBe('PyricFirestore');
+      expect(liveVerified.verifiedProducts).toContain('PyricFirestore');
+      expect(liveVerified.verifiedProducts).toContain('FirebaseAuth');
+    },
+    120_000,
   );
 });
 
