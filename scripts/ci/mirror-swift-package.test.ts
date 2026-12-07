@@ -493,16 +493,19 @@ describe('mirror-swift-package.yml workflow contract', () => {
       };
       permissions?: Record<string, string>;
       concurrency?: { group?: string };
+      jobs?: { mirror?: { 'runs-on'?: string } };
     };
 
     expect(parsed.permissions).toEqual({ contents: 'read' });
     expect(parsed.concurrency?.group).toBe('mirror-swift-package');
+    expect(parsed.jobs?.mirror?.['runs-on']).toBe('macos-latest');
     expect(parsed.on?.push?.tags).toEqual(['v[0-9]+.[0-9]+.[0-9]+*']);
     expect(Object.keys(parsed.on?.workflow_dispatch?.inputs ?? {}).sort()).toEqual([
       'dry_run',
       'source_ref',
       'tag',
     ]);
+    expect(workflowRaw).not.toContain('setup-swift');
     expect(workflowRaw).toContain('SWIFT_MIRROR_DEPLOY_KEY');
     expect(workflowRaw).toContain('StrictHostKeyChecking=yes');
     expect(workflowRaw).toContain('AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl');

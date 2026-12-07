@@ -214,7 +214,11 @@ function resolveOptionalGitCommit(runner: CommandRunner, repoDir: string, refSpe
 
 function extractTarArchive(runner: CommandRunner, tarBytes: Buffer, destDir: string): void {
   mkdirSync(destDir, { recursive: true });
-  runChecked(runner, { command: 'tar', args: ['-x', '-C', destDir], input: tarBytes }, `extract archive into ${destDir}`);
+  runChecked(
+    runner,
+    { command: 'tar', args: ['-x', '-f', '-', '-C', destDir], input: tarBytes },
+    `extract archive into ${destDir}`,
+  );
 }
 
 function verifySwiftManifest(runner: CommandRunner, packageDir: string): { packageName: string; products: string[] } {
