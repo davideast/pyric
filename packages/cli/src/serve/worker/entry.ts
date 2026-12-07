@@ -124,9 +124,9 @@ async function buildCtx(): Promise<HostCtx> {
       typeof EventSource !== 'undefined'
         ? (url) => new EventSource(url) as unknown as EventSourceLike
         : null,
+    // This worker runs in the browser: the gemini engine sends through the dev server.
+    aiRunsInBrowser: true,
   });
-  // This worker runs in the browser: the gemini engine sends through the dev server.
-  ctx.aiRunsInBrowser = true;
   return ctx;
 }
 

@@ -182,6 +182,20 @@ function ensureAiBroker(ctx: HostCtx, opEngine?: AiEngineConfigWire): AiBrokerLi
 }
 
 /**
+ * Eagerly bind the sandbox's `AiBroker` when the host has an explicit
+ * `ctx.aiEngine` config, so any surface method (`ai_logic.*`) or diagnostic
+ * inspecting the sandbox before the first `ai.*` op sees the configured
+ * engine instead of caching a bare default `scripted` broker.
+ *
+ * Leaves `brokersBySandbox` untouched when `ctx.aiEngine` is undefined so the
+ * app's first `getAI({ engine })` call can still select an engine.
+ */
+export function ensureConfiguredAiBroker(ctx: HostCtx): AiBrokerLike | undefined {
+  if (ctx.aiEngine === undefined) return undefined;
+  return ensureAiBroker(ctx);
+}
+
+/**
  * Fill in `runtime: 'server'` when a frame arrived from a remote Node host
  * connection (`node` / `admin` / `relay`) without specifying a caller runtime,
  * so the dev server terminal shows server App Check guidance rather than the

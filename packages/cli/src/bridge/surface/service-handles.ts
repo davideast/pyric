@@ -8,6 +8,7 @@
  * or enforces them (a uid, or unauthenticated).
  */
 import { getAI, type AI } from 'pyric/ai';
+import { getExistingSandboxAI } from 'pyric/ai/internal';
 import { getCrashlyticsBroker, type CrashlyticsBroker } from 'pyric/crashlytics/internal';
 import { getAdminDatabase, getDatabase, type Database } from 'pyric/database';
 import { getAdminFirestore, getFirestore, type Firestore } from 'pyric/firestore';
@@ -73,12 +74,32 @@ export function crashlyticsBrokerFor(ctx: SandboxSurfaceContext): CrashlyticsBro
 }
 
 /**
+ * The sandbox's already-resolved AI handle, or `undefined` when no broker has
+ * been created yet. Read-only inspection methods (`ai_logic.status`,
+ * `ai_logic.scripts`) use this so querying an unconfigured sandbox never locks
+ * `brokersBySandbox` to `scripted` ahead of the app's first `getAI({ engine })`.
+ */
+export function existingAiFor(ctx: SandboxSurfaceContext): AI | undefined {
+  return getExistingSandboxAI(ctx.sandbox);
+}
+
+/**
  * The sandbox's AI handle. AI Logic carries no rules identity of its own,
  * the way messaging does not, so this is not routed through the held
- * identity either.
+ * identity either. Returns the already-resolved broker when one exists
+ * (including a host-configured `gemini`, `openai`, or `scripted` broker), or
+ * quietly initializes the default `scripted` broker when none exists yet.
  */
 export function aiFor(ctx: SandboxSurfaceContext): AI {
-  return getAI(ctx.sandbox);
+  const existing = getExistingSandboxAI(ctx.sandbox);
+  if (existing !== undefined) return existing;
+  const originalInfo = console.info;
+  console.info = () => {};
+  try {
+    return getAI(ctx.sandbox);
+  } finally {
+    console.info = originalInfo;
+  }
 }
 
 /** Bytes for a base64 payload. */

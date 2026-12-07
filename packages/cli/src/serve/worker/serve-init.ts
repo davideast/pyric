@@ -30,6 +30,7 @@ import { decodeSnapshotMap } from 'pyric/sandbox/internal';
 import type { InitPayload } from '../namespace.js';
 import { avatarMintForPayload } from '../assets/avatar-url.js';
 import { ensureAuth, type HostCtx } from './host.js';
+import { ensureConfiguredAiBroker } from './host-ai.js';
 import { defaultInstanceNameOf, rtdbInstance } from './host/rtdb-instances.js';
 import { liveCallValues } from './host/observe.js';
 import {
@@ -286,6 +287,13 @@ export function applyServeInit(
     getMessagingBroker(ctx.sandbox);
     ctx.messagingEnabled = true;
     result.messagingEnabled = true;
+  }
+
+  if (ctx.aiEngine === undefined && payload.ai?.engine !== undefined) {
+    ctx.aiEngine = payload.ai.engine;
+  }
+  if (ctx.aiEngine !== undefined) {
+    ensureConfiguredAiBroker(ctx);
   }
 
   const avatarMint = avatarMintForPayload(payload.avatars);

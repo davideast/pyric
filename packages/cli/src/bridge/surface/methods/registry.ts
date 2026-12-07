@@ -31,7 +31,7 @@ function wrapSessionPersistence(method: Method): Method {
       ...method,
       async handler(args: Args, ctx: SandboxSurfaceContext) {
         syncHydratedAgentIdentity(ctx);
-        if (method.tool === 'ai_logic') {
+        if (method.tool === 'ai_logic' && method.effect !== 'read') {
           markAiLogicTouched(ctx.sandbox);
         }
         const result = await originalHandler(args, ctx);
