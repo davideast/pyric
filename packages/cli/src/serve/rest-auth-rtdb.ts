@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sandbox as authSandbox, type Auth, type MintedSession } from 'pyric/auth';
 import { normalizeTenantScope, resolveCustomTokenIdentity } from 'pyric/auth/internal';
-import { get as rawRtdbGet, getAdminDatabase as pyricGetAdminDatabase, getDatabase as pyricGetDatabase, ref as rtdbRef, remove as rawRtdbRemove, set as rawRtdbSet, update as rawRtdbUpdate, type Database } from 'pyric/database';
+import { get as rawRtdbGet, getAdminDatabase as pyricGetAdminDatabase, getDatabase as pyricGetDatabase, push as rawRtdbPush, ref as rtdbRef, remove as rawRtdbRemove, set as rawRtdbSet, update as rawRtdbUpdate, type Database } from 'pyric/database';
 import type { AuthState } from 'pyric/sandbox';
 import { authAccountsFor, checkIdToken, getClock, parseClaimJson, resolveDatabaseInstance, rulesTokenFromIdToken, SANDBOX_PROJECT_ID, sdkActivity, utf8FromBase64url, type AuthAccountStanding } from 'pyric/sandbox/internal';
 import { answerAndClose, collectRawBody, isBodyTooLarge } from '../bridge/server/peer.js';
@@ -34,23 +34,35 @@ type RestRoute = { readonly kind: 'signInWithIdp' } | { readonly kind: 'signInWi
 interface IdpProfile { readonly subjectUid: string; readonly email: string | null; readonly displayName: string | null; readonly photoURL: string | null; readonly emailVerified: boolean | undefined; }
 
 const refreshSessionsByCtx = new WeakMap<HostCtx, Map<string, MintedSession>>();
-const hostedRestBySession = new Map<string, RestAuthRtdbHandler>();
+const HOSTED_REST_BY_SESSION_KEY = Symbol.for('pyric.serve.hostedRestBySession');
+
+function hostedRestBySessionMap(): Map<string, RestAuthRtdbHandler> {
+  const holder = globalThis as unknown as Record<symbol, Map<string, RestAuthRtdbHandler> | undefined>;
+  const existing = holder[HOSTED_REST_BY_SESSION_KEY];
+  if (existing !== undefined) return existing;
+  const created = new Map<string, RestAuthRtdbHandler>();
+  holder[HOSTED_REST_BY_SESSION_KEY] = created;
+  return created;
+}
 
 export function matchesRestAuthRtdbPathname(pathname: string): boolean { return classifyRestRoute(pathname) !== null; }
+export function isRtdbRestPathname(pathname: string): boolean { return classifyRestRoute(pathname)?.kind === 'rtdb'; }
 export function hasExplicitRtdbRestSelector(req: IncomingMessage, url: URL): boolean {
   if (url.searchParams.has('ns') || url.searchParams.has('auth')) return true;
+  if (url.searchParams.get('shallow') === 'true') return true;
   if (getHeader(req, 'x-pyric-database-instance') !== undefined) return true;
   return getHeader(req, 'authorization') !== undefined;
 }
 export function registerHostedRestHandler(sessionToken: string | undefined, options: RestAuthRtdbOptions) {
   const handler = createRestAuthRtdbHandler(options);
+  const hostedRestBySession = hostedRestBySessionMap();
   const hasToken = typeof sessionToken === 'string' && sessionToken.length > 0;
   if (hasToken) hostedRestBySession.set(sessionToken, handler);
   return { handler, unregister() { if (hasToken && hostedRestBySession.get(sessionToken) === handler) hostedRestBySession.delete(sessionToken); } };
 }
 export function hostedRestHandlerForSession(sessionToken: string | undefined): RestAuthRtdbHandler | undefined {
   if (typeof sessionToken !== 'string' || sessionToken.length === 0) return undefined;
-  return hostedRestBySession.get(sessionToken);
+  return hostedRestBySessionMap().get(sessionToken);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && Array.isArray(value) === false; }
@@ -368,7 +380,7 @@ function databaseForAuthState(ctx: HostCtx, entry: HostRtdbInstance, state: Auth
 }
 async function handleRtdbRest(req: IncomingMessage, res: ServerResponse, url: URL, rawPath: string, options: RestAuthRtdbOptions): Promise<void> {
   const method = req.method ?? 'GET';
-  if (method !== 'GET' && method !== 'PUT' && method !== 'PATCH' && method !== 'DELETE') { sendJson(res, 405, { error: 'Method not allowed.' }, 'GET, PUT, PATCH, DELETE'); return; }
+  if (method !== 'GET' && method !== 'PUT' && method !== 'POST' && method !== 'PATCH' && method !== 'DELETE') { sendJson(res, 405, { error: 'Method not allowed.' }, 'GET, PUT, POST, PATCH, DELETE'); return; }
   if (method !== 'GET' && options.ownWriteRefusal !== undefined) {
     sendJson(res, 403, { error: options.ownWriteRefusal({ action: `rtdb.rest.${method.toLowerCase()}`, writer: 'page' }).message });
     return;
@@ -401,6 +413,12 @@ async function handleRtdbRest(req: IncomingMessage, res: ServerResponse, url: UR
       await sdkActivity.silence(() => rawRtdbUpdate(reference, parsedValue));
       await bestEffortFlush(options.ctx, 'rtdb.update');
       sendJson(res, 200, parsedValue);
+      return;
+    }
+    if (method === 'POST') {
+      const pushedRef = await sdkActivity.silence(() => rawRtdbPush(reference, parsedValue));
+      await bestEffortFlush(options.ctx, 'rtdb.push');
+      sendJson(res, 200, { name: pushedRef.key });
       return;
     }
     await sdkActivity.silence(() => rawRtdbSet(reference, parsedValue as never));

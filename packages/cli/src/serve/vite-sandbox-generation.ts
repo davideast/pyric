@@ -50,6 +50,10 @@ import {
   resolveViteGenerationFunctions,
 } from './vite-generation-functions.js';
 import { attachViteGenerationMiddleware } from './vite-generation-middleware.js';
+import {
+  attachViteHostedRestMiddleware,
+  type ViteHostedRestMiddlewareInput,
+} from './vite-hosted-rest-middleware.js';
 import { projectSessionToken } from './vite-generation-registry.js';
 import { registerLocalSessionToken, writeOwnedSessionFile } from './local-session-token.js';
 import { watchViteGenerationRules } from './vite-generation-rules-watch.js';
@@ -441,6 +445,16 @@ export async function createViteSandboxGeneration(
       attach: dependencies.attachFunctions,
     };
     functionsAttachment = attachViteGenerationFunctions(functionsAttachmentInput);
+    if (usesHostedSandbox) {
+      const hostedRestInput: ViteHostedRestMiddlewareInput = {
+        server,
+        sessionToken,
+        requireSessionToken,
+        allowedHosts,
+        remoteAccess: options.remoteAccess,
+      };
+      listenerDisposers.push(attachViteHostedRestMiddleware(hostedRestInput));
+    }
     if (options.remoteAccess !== undefined) {
       const startupLines = formatRemoteAccessStartupLines({
         remoteAccess: options.remoteAccess,
