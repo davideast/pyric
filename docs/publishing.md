@@ -528,6 +528,42 @@ bash scripts/deploy-site.sh
 The script rebuilds the packages, composes `dist/site`, verifies that the site
 entry point exists, and deploys Firebase Hosting only.
 
+## SwiftPM mirror (`davideast/pyric-swift`)
+
+Swift Package Manager requires `Package.swift` at the repository root, so
+`packages/swift-client` is mirrored to the public read-only repository
+`https://github.com/davideast/pyric-swift` alongside root `LICENSE` and a
+generated mirror `README.md`.
+
+- **Automatic release mirroring:** pushing any lockstep SemVer tag matching
+  `v[0-9]+.[0-9]+.[0-9]+*` (such as `v0.1.0-alpha.39`) triggers
+  `.github/workflows/mirror-swift-package.yml`. Independent `rules-v*` tags are
+  ignored. The workflow stages `packages/swift-client` via `git archive`,
+  validates `swift package dump-package` and `swift test` on the exported
+  commit, and atomically pushes `main` and the immutable SemVer tag. Re-running
+  for an existing tag pointing to the same commit is an idempotent no-op; trying
+  to move an existing tag to a different commit fails closed.
+- **Manual mirroring or rehearsal:** run the **Mirror SwiftPM package** workflow
+  via `workflow_dispatch` with `source_ref` (default `main`), optional `tag`,
+  and `dry_run` (`true` verifies without pushing), or run locally:
+
+```bash
+bun scripts/ci/mirror-swift-package.ts \
+  --source-ref "v${RELEASE_VERSION}" \
+  --tag "v${RELEASE_VERSION}" \
+  --verify-swift \
+  --dry-run
+```
+
+- **Rotating `SWIFT_MIRROR_DEPLOY_KEY`:** the workflow authenticates using a
+  least-privilege SSH deploy key scoped only to `davideast/pyric-swift` (stored
+  in `davideast/pyric` Actions secret `SWIFT_MIRROR_DEPLOY_KEY`). To rotate it,
+  generate a passphrase-less `ed25519` keypair outside the repo, register the
+  new `.pub` key with `gh repo deploy-key add ... --repo davideast/pyric-swift --allow-write`,
+  update `gh secret set SWIFT_MIRROR_DEPLOY_KEY --repo davideast/pyric < <key>`,
+  delete both local key files immediately, verify a `workflow_dispatch` run, and
+  remove the superseded deploy key from `davideast/pyric-swift`.
+
 ## If publishing stops part-way through
 
 Do not immediately rerun the publisher: npm versions are immutable, so an
