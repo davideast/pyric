@@ -260,7 +260,8 @@ struct PyricCrashlyticsUnitTests {
         await Crashlytics.evictInstance(for: appA)
         await Crashlytics.evictInstance(for: appB)
 
-        // Verify [DEFAULT] app omits appId on wire and AppCheck attaches appCheckToken
+        // Verify [DEFAULT] app with placeholder/empty googleAppID omits appId on wire,
+        // while [DEFAULT] app with a real googleAppID routes under that googleAppID.
         let defaultAppInstance = FirebaseApp(
             name: FirebaseApp.defaultAppName,
             options: FirebaseOptions(projectID: "demo-default-wire"),
@@ -276,6 +277,43 @@ struct PyricCrashlyticsUnitTests {
         #expect(defaultOps.count == 2)
         #expect(defaultOps[0].payload["appId"] == nil)
         await defaultCrashlytics.disconnect()
+
+        let emptyGoogleAppIDDefault = FirebaseApp(
+            name: FirebaseApp.defaultAppName,
+            options: FirebaseOptions(googleAppID: "   ", gcmSenderID: "123456"),
+            environment: [:]
+        )
+        let emptyChannel = MockCrashlyticsBridgeChannel()
+        let emptyDefaultCrashlytics = Crashlytics.crashlytics(app: emptyGoogleAppIDDefault, transport: emptyChannel)
+        #expect(emptyDefaultCrashlytics.wireAppID == nil)
+        await emptyDefaultCrashlytics.disconnect()
+
+        let configuredDefaultApp = FirebaseApp(
+            name: FirebaseApp.defaultAppName,
+            options: FirebaseOptions(
+                projectID: "demo-default-wire",
+                googleAppID: "  1:999999999999:ios:configureddefault  "
+            ),
+            environment: [:]
+        )
+        let configuredChannel = MockCrashlyticsBridgeChannel()
+        let configuredDefaultCrashlytics = Crashlytics.crashlytics(
+            app: configuredDefaultApp,
+            transport: configuredChannel
+        )
+        #expect(configuredDefaultCrashlytics.wireAppID == "1:999999999999:ios:configureddefault")
+        configuredDefaultCrashlytics.setUserID("configured-default-user")
+        configuredDefaultCrashlytics.record(
+            error: NSError(domain: "com.example.defaultapp", code: 10, userInfo: nil)
+        )
+        try await configuredDefaultCrashlytics.flush()
+        let configuredOps = configuredChannel.snapshotOps()
+        #expect(configuredOps.count == 3)
+        #expect(configuredOps[0].payload["appId"] == .string("1:999999999999:ios:configureddefault"))
+        let configuredState = try await configuredDefaultCrashlytics.getState()
+        #expect(configuredState.reports.count == 1)
+        #expect(configuredState.reports[0].appID == "1:999999999999:ios:configureddefault")
+        await configuredDefaultCrashlytics.disconnect()
 
         try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
             let appWithCheck = Self.makeIsolatedApp(prefix: "unit-appcheck")

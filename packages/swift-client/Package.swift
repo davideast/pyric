@@ -42,6 +42,43 @@ var products: [Product] = [
         name: "PyricDebugUI",
         targets: ["PyricDebugUI"]
     ),
+    // Upstream firebase-ios-sdk matching module products
+    .library(
+        name: "FirebaseCore",
+        targets: ["FirebaseCore"]
+    ),
+    .library(
+        name: "FirebaseFirestore",
+        targets: ["FirebaseFirestore"]
+    ),
+    .library(
+        name: "FirebaseDatabase",
+        targets: ["FirebaseDatabase"]
+    ),
+    .library(
+        name: "FirebaseAppCheck",
+        targets: ["FirebaseAppCheck"]
+    ),
+    .library(
+        name: "FirebaseStorage",
+        targets: ["FirebaseStorage"]
+    ),
+    .library(
+        name: "FirebaseAI",
+        targets: ["FirebaseAI"]
+    ),
+    .library(
+        name: "FirebaseFunctions",
+        targets: ["FirebaseFunctions"]
+    ),
+    .library(
+        name: "FirebaseMessaging",
+        targets: ["FirebaseMessaging"]
+    ),
+    .library(
+        name: "FirebaseCrashlytics",
+        targets: ["FirebaseCrashlytics"]
+    ),
 ]
 
 var targets: [Target] = [
@@ -87,6 +124,68 @@ var targets: [Target] = [
         name: "PyricCrashlytics",
         dependencies: ["PyricFirestore", "PyricAppCheck"],
         path: "Sources/PyricCrashlytics"
+    ),
+    // Thin upstream firebase-ios-sdk matching re-export targets
+    .target(
+        name: "FirebaseCore",
+        dependencies: ["PyricFirestore"],
+        path: "Sources/FirebaseCore"
+    ),
+    .target(
+        name: "FirebaseFirestore",
+        dependencies: ["PyricFirestore"],
+        path: "Sources/FirebaseFirestore"
+    ),
+    .target(
+        name: "FirebaseDatabase",
+        dependencies: ["PyricDatabase"],
+        path: "Sources/FirebaseDatabase"
+    ),
+    .target(
+        name: "FirebaseAppCheck",
+        dependencies: ["PyricAppCheck"],
+        path: "Sources/FirebaseAppCheck"
+    ),
+    .target(
+        name: "FirebaseStorage",
+        dependencies: ["PyricStorage"],
+        path: "Sources/FirebaseStorage"
+    ),
+    .target(
+        name: "FirebaseAI",
+        dependencies: ["PyricAI"],
+        path: "Sources/FirebaseAI"
+    ),
+    .target(
+        name: "FirebaseFunctions",
+        dependencies: ["PyricFunctions"],
+        path: "Sources/FirebaseFunctions"
+    ),
+    .target(
+        name: "FirebaseMessaging",
+        dependencies: ["PyricMessaging"],
+        path: "Sources/FirebaseMessaging"
+    ),
+    .target(
+        name: "FirebaseCrashlytics",
+        dependencies: ["PyricCrashlytics"],
+        path: "Sources/FirebaseCrashlytics"
+    ),
+    .testTarget(
+        name: "FirebaseParityTests",
+        dependencies: [
+            "FirebaseCore",
+            "FirebaseAuth",
+            "FirebaseFirestore",
+            "FirebaseDatabase",
+            "FirebaseAppCheck",
+            "FirebaseStorage",
+            "FirebaseAI",
+            "FirebaseFunctions",
+            "FirebaseMessaging",
+            "FirebaseCrashlytics",
+        ],
+        path: "Tests/FirebaseParityTests"
     ),
     .testTarget(
         name: "PyricLiveHostTests",

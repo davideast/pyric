@@ -489,8 +489,10 @@ struct AuthConformanceTests {
 
     @Test func `auth-swift#45: AuthTokenResult.claims returns claims dictionary`() {
         let now = Date()
-        let res = AuthTokenResult(token: "token-45", expirationDate: now, authDate: now, issuedAtDate: now, signInProvider: nil, claims: ["admin": .bool(true)])
-        #expect(res.claims["admin"]?.boolValue == true)
+        let res = AuthTokenResult(token: "token-45", expirationDate: now, authDate: now, issuedAtDate: now, signInProvider: nil, claims: ["admin": true, "tier": 3])
+        #expect(res.claims["admin"] as? Bool == true)
+        #expect(res.claims["tier"] as? Int == 3)
+        #expect(res.sendableClaims["admin"]?.boolValue == true)
     }
 
     @Test func `auth-swift#46: AuthTokenResult.expirationTime returns timestamp`() {
@@ -533,10 +535,18 @@ struct AuthConformanceTests {
         #expect(second == .admin)
     }
 
-    @Test func `auth-swift#51: FirebaseAuthBootstrap.initialize registers provider`() async {
-        await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+    @Test func `auth-swift#51: FirebaseAuthBootstrap.initialize registers provider`() async throws {
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            Auth.reset()
+            FirebaseApp.resetAppsForTesting()
+            defer {
+                Auth.reset()
+                FirebaseApp.resetAppsForTesting()
+            }
+            FirebaseApp.configure()
             FirebaseAuthBootstrap.initialize()
-            let provider = AuthCredentialProviderRegistry.resolve(app: FirebaseApp.app())
+            let defaultApp = try #require(FirebaseApp.app())
+            let provider = AuthCredentialProviderRegistry.resolve(app: defaultApp)
             #expect(provider != nil)
         }
     }

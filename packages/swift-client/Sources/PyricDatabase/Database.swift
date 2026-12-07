@@ -16,11 +16,11 @@ public final class Database: NSObject, @unchecked Sendable {
     nonisolated(unsafe) private static var instances: [InstanceKey: Database] = [:]
 
     public static func database() -> Database {
-        return database(app: FirebaseApp.app())
+        return database(app: FirebaseApp.defaultAppOrConfigure())
     }
 
     public static func database(url: String) -> Database {
-        return database(app: FirebaseApp.app(), url: url)
+        return database(app: FirebaseApp.defaultAppOrConfigure(), url: url)
     }
 
     public static func database(app: FirebaseApp) -> Database {

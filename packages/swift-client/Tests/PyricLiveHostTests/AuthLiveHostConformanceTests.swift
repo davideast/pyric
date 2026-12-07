@@ -76,7 +76,7 @@ struct AuthLiveHostConformanceTests {
             googleAppID: "1:101:ios:default"
         )
         FirebaseApp.configure(options: defaultOptions)
-        let defaultApp = FirebaseApp.app()
+        let defaultApp = try #require(FirebaseApp.app())
         let defaultAuth = Auth.auth()
         #expect(defaultAuth === Auth.auth())
         #expect(defaultAuth.app === defaultApp)
@@ -260,8 +260,8 @@ struct AuthLiveHostConformanceTests {
             #expect(tokenRefreshed.split(separator: ".").count == 3)
 
             let tokenResult = try await customAsync.user.getIDTokenResult()
-            #expect(tokenResult.claims["role"]?.stringValue == "ops")
-            #expect(tokenResult.claims["tier"]?.stringValue == "enterprise")
+            #expect(tokenResult.claims["role"] as? String == "ops")
+            #expect(tokenResult.claims["tier"] as? String == "enterprise")
 
             try auth.signOut()
             let customCb = try await awaitCompletion { done in
@@ -469,7 +469,8 @@ struct AuthLiveHostConformanceTests {
         #expect(richUser.claims["department"]?.stringValue == "compilers")
         #expect(richUser.claims["clearance"]?.doubleValue == 5.0)
         let tokenResult = try await richUser.getIDTokenResult()
-        #expect(tokenResult.claims["department"]?.stringValue == "compilers")
+        #expect(tokenResult.claims["department"] as? String == "compilers")
+        #expect(tokenResult.claims["clearance"] as? Int == 5)
 
         // Contrast unverified email account & anonymous account for isEmailVerified and isAnonymous
         try auth.signOut()

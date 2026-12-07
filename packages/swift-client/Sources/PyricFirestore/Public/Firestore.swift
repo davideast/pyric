@@ -20,7 +20,7 @@ public class Firestore: @unchecked Sendable {
             return shared
         }
         lock.unlock()
-        return firestore(app: FirebaseApp.app(), database: "(default)")
+        return firestore(app: FirebaseApp.defaultAppOrConfigure(), database: "(default)")
     }
 
     public static func firestore(app: FirebaseApp) -> Firestore {
@@ -28,7 +28,7 @@ public class Firestore: @unchecked Sendable {
     }
 
     public static func firestore(database: String) -> Firestore {
-        firestore(app: FirebaseApp.app(), database: database)
+        firestore(app: FirebaseApp.defaultAppOrConfigure(), database: database)
     }
 
     public static func firestore(app: FirebaseApp, database: String) -> Firestore {
@@ -270,28 +270,30 @@ public class Firestore: @unchecked Sendable {
         denialObservationTask?.cancel()
     }
 
-    public init(bridgeClient: PyricBridgeClient, app: FirebaseApp = FirebaseApp.app(), database: String = "(default)") {
-        self.app = app
+    public init(bridgeClient: PyricBridgeClient, app: FirebaseApp? = nil, database: String = "(default)") {
+        let resolvedApp = app ?? FirebaseApp.defaultAppOrConfigure()
+        self.app = resolvedApp
         self.database = database
         self._settings = FirestoreSettings()
-        self.lifecycle = FirestoreClientLifecycle(appName: app.name, database: database)
+        self.lifecycle = FirestoreClientLifecycle(appName: resolvedApp.name, database: database)
         self._bridgeClient = bridgeClient
         self.usesSharedAppBridge = false
     }
 
-    public init(app: FirebaseApp = FirebaseApp.app(), database: String = "(default)") {
-        self.app = app
+    public init(app: FirebaseApp? = nil, database: String = "(default)") {
+        let resolvedApp = app ?? FirebaseApp.defaultAppOrConfigure()
+        self.app = resolvedApp
         self.database = database
         let defaultSettings = FirestoreSettings()
-        if let configured = app.configuredBridgeHostSetting() {
+        if let configured = resolvedApp.configuredBridgeHostSetting() {
             defaultSettings.host = configured.host
             defaultSettings.sslEnabled = configured.sslEnabled
         }
         self._settings = defaultSettings
-        self.lifecycle = FirestoreClientLifecycle(appName: app.name, database: database)
-        self._bridgeClient = app.sharedBridgeClient()
+        self.lifecycle = FirestoreClientLifecycle(appName: resolvedApp.name, database: database)
+        self._bridgeClient = resolvedApp.sharedBridgeClient()
         self.usesSharedAppBridge = true
-        self.bridgeObserverId = app.addBridgeObserver { [weak self] nextClient in
+        self.bridgeObserverId = resolvedApp.addBridgeObserver { [weak self] nextClient in
             self?.applyBridgeClient(nextClient)
         }
     }

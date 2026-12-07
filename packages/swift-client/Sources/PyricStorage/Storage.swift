@@ -68,7 +68,7 @@ public final class Storage: NSObject, @unchecked Sendable {
 
     /// Returns the `Storage` instance for the default `FirebaseApp`.
     public static func storage() -> Storage {
-        storage(app: FirebaseApp.app())
+        storage(app: FirebaseApp.defaultAppOrConfigure())
     }
 
     /// Returns the `Storage` instance for the specified `FirebaseApp`.
@@ -85,7 +85,7 @@ public final class Storage: NSObject, @unchecked Sendable {
 
     /// Returns a `Storage` instance for the default `FirebaseApp` and custom `gs://` bucket URL.
     public static func storage(url: String) -> Storage {
-        storage(app: FirebaseApp.app(), url: url)
+        storage(app: FirebaseApp.defaultAppOrConfigure(), url: url)
     }
 
     /// Returns a `Storage` instance for the specified `FirebaseApp` and custom `gs://` bucket URL.
