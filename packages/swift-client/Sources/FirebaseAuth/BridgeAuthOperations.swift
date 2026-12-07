@@ -309,11 +309,33 @@ extension PyricBridgeClient {
         try await authRestorePortSession(turn: takeTurn(), uid: uid, tenantId: tenantId)
     }
 
-    package func authRestorePortSession(turn: OperationTurn, uid: String, tenantId: String?) async throws -> AnySendable {
+    package func authRestorePortSession(
+        turn: OperationTurn,
+        uid: String,
+        tenantId: String?,
+        sendNullTenant: Bool = false
+    ) async throws -> AnySendable {
         var params: [String: AnySendable] = ["uid": .string(uid)]
         if let tenantId {
             params["tenantId"] = .string(tenantId)
+        } else if sendNullTenant {
+            params["tenantId"] = .null
         }
         return try await op(turn: turn, method: "auth.restorePortSession", params: params)
+    }
+
+    public func authAdminCreateUser(request: [String: AnySendable]) async throws -> AnySendable {
+        try await authAdminCreateUser(turn: takeTurn(), request: request)
+    }
+
+    package func authAdminCreateUser(
+        turn: OperationTurn,
+        request: [String: AnySendable]
+    ) async throws -> AnySendable {
+        try await op(
+            turn: turn,
+            method: "auth.adminCreateUser",
+            params: ["request": .dictionary(request)]
+        )
     }
 }

@@ -277,4 +277,101 @@ struct PyricDebugManagerTests {
 
         await client.disconnect()
     }
+
+    @Test("Manager real session signIn(as:), createAndSignInUser, Admin Bypass distinctness, and signOut")
+    func testManagerRealSessionSwitchingAndSignOut() async throws {
+        let (manager, auth, client, channel) = try await setupHarness()
+        defer { Task { await client.disconnect() } }
+
+        let alice = SandboxUserRecord(
+            uid: "user-alice",
+            email: "alice@example.com",
+            displayName: "Alice",
+            customClaims: ["role": .string("admin")]
+        )
+
+        let signInTask = Task { try await manager.signIn(as: alice) }
+        let restoreFrame = try await channel.awaitNextSentMessage()
+        #expect(restoreFrame["op"]?["method"]?.stringValue == "auth.restorePortSession")
+        let restoreId = try #require(restoreFrame["id"]?.stringValue)
+        try channel.simulateServerMessage([
+            "type": "worker-res",
+            "id": restoreId,
+            "ok": true,
+            "res": [
+                "uid": "user-alice",
+                "email": "alice@example.com",
+                "displayName": "Alice",
+                "customClaims": ["role": "admin"],
+            ],
+        ])
+
+        let signedInUser = try await signInTask.value
+        #expect(signedInUser.uid == "user-alice")
+        #expect(await manager.currentUser?.uid == "user-alice")
+        #expect(await manager.hasActiveSession == true)
+        #expect(auth.currentUser?.uid == "user-alice")
+        #expect(await manager.activeLens == .asUser(uid: "user-alice", tenant: nil, token: ["role": .string("admin")]))
+
+        // Admin Bypass remains distinct from the active Auth session.
+        await manager.toggleAdminBypass(true)
+        try await until { await manager.isAdminBypass == true }
+        #expect(await manager.currentUser?.uid == "user-alice")
+        #expect(await manager.hasRulesLensOverride == true)
+
+        // Creating and signing in a new local user with custom claims updates manager state.
+        let createTask = Task {
+            try await manager.createAndSignInUser(
+                email: "bob@example.com",
+                displayName: "Bob",
+                customClaims: ["role": .string("editor")]
+            )
+        }
+        let createFrame = try await channel.awaitNextSentMessage()
+        #expect(createFrame["op"]?["method"]?.stringValue == "auth.adminCreateUser")
+        let createId = try #require(createFrame["id"]?.stringValue)
+        try channel.simulateServerMessage([
+            "type": "worker-res",
+            "id": createId,
+            "ok": true,
+            "res": [
+                "uid": "user-bob",
+                "email": "bob@example.com",
+                "displayName": "Bob",
+                "customClaims": ["role": "editor"],
+            ],
+        ])
+
+        let bobRestoreFrame = try await channel.awaitNextSentMessage()
+        #expect(bobRestoreFrame["op"]?["method"]?.stringValue == "auth.restorePortSession")
+        let bobRestoreId = try #require(bobRestoreFrame["id"]?.stringValue)
+        try channel.simulateServerMessage([
+            "type": "worker-res",
+            "id": bobRestoreId,
+            "ok": true,
+            "res": [
+                "uid": "user-bob",
+                "email": "bob@example.com",
+                "displayName": "Bob",
+                "customClaims": ["role": "editor"],
+            ],
+        ])
+
+        let (record, bobUser) = try await createTask.value
+        #expect(record.uid == "user-bob")
+        #expect(bobUser.uid == "user-bob")
+        #expect(await manager.currentUser?.uid == "user-bob")
+        #expect(await manager.isAdminBypass == true)
+        #expect(await manager.users.contains(where: { $0.uid == "user-bob" }))
+
+        await manager.clearRulesLensOverride()
+        try await until { await manager.isAdminBypass == false }
+        #expect(await manager.activeLens == .asUser(uid: "user-bob", tenant: nil, token: ["role": .string("editor")]))
+
+        try await manager.signOut()
+        #expect(await manager.currentUser == nil)
+        #expect(await manager.hasActiveSession == false)
+        #expect(auth.currentUser == nil)
+        #expect(await manager.activeLens == .anon)
+    }
 }
