@@ -16,8 +16,8 @@ public struct RulesDenialCardView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Header: Warning badge + citation
-            HStack {
+            // Header: Warning badge + engine + citation
+            HStack(spacing: 6) {
                 Label("PERMISSION_DENIED", systemImage: "shield.slash.fill")
                     .font(.caption.bold())
                     .foregroundColor(.red)
@@ -25,6 +25,14 @@ public struct RulesDenialCardView: View {
                     .padding(.vertical, 4)
                     .background(Color.red.opacity(0.12))
                     .cornerRadius(6)
+
+                Text(PyricDebugCopy.engineDisplayName(for: report.engine))
+                    .font(.caption2.bold())
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.secondary.opacity(0.1))
+                    .cornerRadius(4)
 
                 Spacer()
 
@@ -104,22 +112,18 @@ public struct RulesDenialCardView: View {
 
                     if let proposed = report.proposedData, !proposed.isEmpty {
                         dataBlock(
-                            title: report.isRtdb
-                                ? "Proposed Value (newData)"
-                                : "Proposed Data (request.resource.data)",
+                            title: PyricDebugCopy.proposedDataTitle(for: report),
                             dict: proposed
                         )
                     } else if let proposedValue = report.proposedValue {
                         valueBlock(
-                            title: report.isRtdb ? "Proposed Value (newData)" : "Proposed Value",
+                            title: PyricDebugCopy.proposedValueTitle(for: report),
                             value: proposedValue.description
                         )
                     }
                     if let existing = report.existingData, !existing.isEmpty {
                         dataBlock(
-                            title: report.isRtdb
-                                ? "Existing Data (data)"
-                                : "Existing Data (resource.data)",
+                            title: PyricDebugCopy.existingDataTitle(for: report),
                             dict: existing
                         )
                     }

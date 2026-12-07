@@ -230,6 +230,7 @@ let debugUISourceExcludes: [String] = [
     "PyricDebugOverlayModifier.swift",
     "PyricDebugPillView.swift",
     "PyricDebugSheetView.swift",
+    "PyricLocalSignInSheet.swift",
     "RulesDenialCardView.swift",
 ]
 let debugUITestExcludes: [String] = [
@@ -252,7 +253,7 @@ targets.append(contentsOf: [
     ),
     .testTarget(
         name: "PyricDebugUITests",
-        dependencies: ["PyricDebugUI", "PyricFirestore", "FirebaseAuth"],
+        dependencies: ["PyricDebugUI", "PyricFirestore", "FirebaseAuth", "PyricDatabase"],
         path: "Tests/PyricDebugUITests",
         // Captured wire envelopes, read from disk by path.
         exclude: debugUITestExcludes

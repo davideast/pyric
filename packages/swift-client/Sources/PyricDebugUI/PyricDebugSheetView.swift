@@ -1,11 +1,14 @@
 import Foundation
 import SwiftUI
 import PyricFirestore
+import FirebaseAuth
 
-/// Bottom sheet modal containing the Identity Switcher and Security Rules Denial Diagnostics.
+/// Bottom sheet modal containing real Auth Session Switching, Rules Lens controls,
+/// and Security Rules Denial Diagnostics (Firestore and Realtime Database).
 public struct PyricDebugSheetView: View {
     @ObservedObject public var manager: PyricDebugManager
     @State private var searchText: String = ""
+    @State private var showLocalSignInSheet: Bool = false
 
     public init(manager: PyricDebugManager = .shared) {
         self.manager = manager
@@ -61,6 +64,9 @@ public struct PyricDebugSheetView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showLocalSignInSheet) {
+                PyricLocalSignInSheet(manager: manager, dismissOnSignIn: true)
+            }
             .task {
                 if manager.users.isEmpty {
                     await manager.refreshUsers()
@@ -69,12 +75,99 @@ public struct PyricDebugSheetView: View {
         }
     }
 
-    // ─── Identity & Impersonation Tab ────────────────────────────────────────
+    // ─── Identity, Active Session & Rules Lens Tab ───────────────────────────
 
     private var identityView: some View {
         List {
+            if let signInError = manager.lastSignInError, !signInError.isEmpty {
+                Section {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.red)
+                        Text(signInError)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                        Spacer()
+                        Button {
+                            manager.lastSignInError = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            // Active Auth Session Section (real Auth.currentUser + Bearer ID token)
+            Section(header: Text("Active Auth Session")) {
+                if let user = manager.currentUser {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Label(PyricDebugCopy.sessionPrimaryLabel(for: user), systemImage: "person.crop.circle.fill")
+                                .font(.subheadline.bold())
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Text("Signed In")
+                                .font(.caption2.bold())
+                                .foregroundColor(.green)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.green.opacity(0.14))
+                                .cornerRadius(4)
+                        }
+                        Text(user.uid)
+                            .font(.caption2.monospaced())
+                            .foregroundColor(.secondary)
+                        if manager.hasRulesLensOverride {
+                            HStack {
+                                Text("Rules lens override: \(manager.activeIdentityTitle)")
+                                    .font(.caption2)
+                                    .foregroundColor(.purple)
+                                Spacer()
+                                Button("Use Session") {
+                                    manager.clearRulesLensOverride()
+                                }
+                                .font(.caption2.bold())
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Button {
+                            showLocalSignInSheet = true
+                        } label: {
+                            Label("Switch / Create Account", systemImage: "person.2.fill")
+                                .font(.caption.bold())
+                        }
+                        .buttonStyle(.bordered)
+
+                        Spacer()
+
+                        Button("Sign Out", role: .destructive) {
+                            try? manager.signOut()
+                        }
+                        .buttonStyle(.bordered)
+                        .font(.caption)
+                    }
+                } else {
+                    HStack {
+                        Label(PyricDebugCopy.signedOutSessionLabel, systemImage: "person.crop.circle.badge.xmark")
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Button {
+                            showLocalSignInSheet = true
+                        } label: {
+                            Label("Local Sign-In", systemImage: "person.badge.plus")
+                                .font(.caption.bold())
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+
             // Admin Bypass Section
-            Section {
+            Section(header: Text("Rules Lens & Admin Bypass")) {
                 Toggle(isOn: Binding(
                     get: { manager.isAdminBypass },
                     set: { manager.toggleAdminBypass($0) }
@@ -86,19 +179,16 @@ public struct PyricDebugSheetView: View {
                             Image(systemName: "shield.fill")
                                 .foregroundColor(.purple)
                         }
-                        Text("Bypasses all Firestore Security Rules")
+                        Text(PyricDebugCopy.adminBypassSubtitle)
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                 }
                 .tint(.purple)
-            }
 
-            // Quick Switching Modes
-            Section(header: Text("Quick Modes")) {
                 Button(action: { manager.selectAnon() }) {
                     HStack {
-                        Label("Anonymous", systemImage: "person.slash")
+                        Label("Anonymous (Rules Lens)", systemImage: "person.slash")
                         Spacer()
                         if manager.activeLens == .anon {
                             Image(systemName: "checkmark")
@@ -129,7 +219,13 @@ public struct PyricDebugSheetView: View {
                     }
                     .padding(.vertical, 8)
                 } else if filteredUsers.isEmpty {
-                    Text(manager.users.isEmpty ? "No sandbox users found. Create one in Pyric Studio." : "No users match '\(searchText)'.")
+                    let emptyMessage: String = {
+                        if manager.users.isEmpty {
+                            return PyricDebugCopy.emptyUsersHint
+                        }
+                        return "No users match '\(searchText)'."
+                    }()
+                    Text(emptyMessage)
                         .foregroundColor(.secondary)
                         .font(.caption)
                 } else {
@@ -137,102 +233,126 @@ public struct PyricDebugSheetView: View {
                         userRow(user)
                     }
                 }
+
+                Button {
+                    showLocalSignInSheet = true
+                } label: {
+                    Label("Create & Sign In Local User...", systemImage: "person.badge.plus")
+                        .font(.subheadline)
+                }
             }
         }
         .searchable(text: $searchText, prompt: "Search by email, name, or UID")
     }
 
     private var filteredUsers: [SandboxUserRecord] {
-        if searchText.isEmpty {
-            return manager.users
-        }
-        return manager.users.filter { user in
-            (user.email?.localizedCaseInsensitiveContains(searchText) ?? false) ||
-            (user.displayName?.localizedCaseInsensitiveContains(searchText) ?? false) ||
-            user.uid.localizedCaseInsensitiveContains(searchText)
-        }
+        PyricDebugCopy.filterUsers(manager.users, matching: searchText)
     }
 
     private func userRow(_ user: SandboxUserRecord) -> some View {
-        let isSelected: Bool = {
+        let isSignedInSession = manager.currentUser?.uid == user.uid
+        let isSelectedLens: Bool = {
             if case .asUser(let uid, _, _) = manager.activeLens {
                 return uid == user.uid
             }
             return false
         }()
+        let avatarFill: Color
+        if isSignedInSession {
+            avatarFill = Color.green
+        } else if isSelectedLens {
+            avatarFill = Color.accentColor
+        } else {
+            avatarFill = Color.secondary.opacity(0.2)
+        }
 
-        return Button(action: {
-            manager.selectUser(user)
-        }) {
-            HStack(spacing: 12) {
-                // Avatar circle
-                Circle()
-                    .fill(isSelected ? Color.accentColor : Color.secondary.opacity(0.2))
-                    .frame(width: 38, height: 38)
-                    .overlay(
-                        Text(userInitials(user))
+        let avatarTextColor: Color
+        if isSignedInSession || isSelectedLens {
+            avatarTextColor = .white
+        } else {
+            avatarTextColor = .primary
+        }
+
+        let claimBadges = PyricDebugCopy.sortedClaimBadges(for: user.customClaims, limit: 3)
+
+        return HStack(spacing: 12) {
+            Button {
+                Task {
+                    _ = try? await manager.signIn(as: user)
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Circle()
+                        .fill(avatarFill)
+                        .frame(width: 38, height: 38)
+                        .overlay(
+                            Text(PyricDebugCopy.userInitials(for: user))
+                                .font(.subheadline.bold())
+                                .foregroundColor(avatarTextColor)
+                        )
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(PyricDebugCopy.userPrimaryLabel(for: user))
                             .font(.subheadline.bold())
-                            .foregroundColor(isSelected ? .white : .primary)
-                    )
+                            .foregroundColor(.primary)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(user.displayName ?? user.email ?? user.uid)
-                        .font(.subheadline.bold())
-                        .foregroundColor(.primary)
-
-                    if let email = user.email, user.displayName != nil {
-                        Text(email)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-
-                    HStack(spacing: 4) {
-                        Text(user.uid)
-                            .font(.caption2.monospaced())
-                            .foregroundColor(.secondary)
-
-                        if let tenant = user.tenantId, !tenant.isEmpty {
-                            Text("• \(tenant)")
-                                .font(.caption2)
-                                .foregroundColor(.purple)
+                        if let email = user.email, user.displayName != nil {
+                            Text(email)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
                         }
-                    }
 
-                    // Claims chips
-                    if !user.customClaims.isEmpty {
                         HStack(spacing: 4) {
-                            ForEach(Array(user.customClaims.prefix(3)), id: \.key) { key, val in
-                                Text("\(key): \(val.description)")
-                                    .font(.system(size: 9))
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 2)
-                                    .background(Color.blue.opacity(0.1))
-                                    .cornerRadius(3)
+                            Text(user.uid)
+                                .font(.caption2.monospaced())
+                                .foregroundColor(.secondary)
+
+                            if let tenant = user.tenantId, !tenant.isEmpty {
+                                Text("• \(tenant)")
+                                    .font(.caption2)
+                                    .foregroundColor(.purple)
+                            }
+                        }
+
+                        if !claimBadges.isEmpty {
+                            HStack(spacing: 4) {
+                                ForEach(claimBadges) { badge in
+                                    Text(badge.formatted)
+                                        .font(.system(size: 9))
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 2)
+                                        .background(Color.blue.opacity(0.1))
+                                        .cornerRadius(3)
+                                }
                             }
                         }
                     }
-                }
 
-                Spacer()
+                    Spacer()
 
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.accentColor)
+                    if isSignedInSession {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                    } else if isSelectedLens {
+                        Text("Lens")
+                            .font(.caption2.bold())
+                            .foregroundColor(.accentColor)
+                    }
                 }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+            .buttonStyle(.plain)
+            .disabled(manager.isSigningIn || user.disabled)
 
-    private func userInitials(_ user: SandboxUserRecord) -> String {
-        if let name = user.displayName, let first = name.first {
-            return String(first).uppercased()
+            Button {
+                manager.selectUser(user)
+            } label: {
+                Image(systemName: "eyeglasses")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .help("Impersonate rules lens only")
         }
-        if let email = user.email, let first = email.first {
-            return String(first).uppercased()
-        }
-        return String(user.uid.prefix(2)).uppercased()
     }
 
     // ─── Rules Denials Tab ───────────────────────────────────────────────────
@@ -247,7 +367,7 @@ public struct PyricDebugSheetView: View {
                         .foregroundColor(.green)
                     Text("Zero Rules Denials")
                         .font(.headline)
-                    Text("All Firestore operations evaluated cleanly against security rules.")
+                    Text(PyricDebugCopy.emptyDenialsSubtitle)
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
