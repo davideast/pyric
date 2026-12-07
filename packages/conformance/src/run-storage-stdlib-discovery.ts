@@ -68,7 +68,7 @@ function printPlan(probes: ProbeId[]): void {
   console.log(`  ${formatInertPreviewFooter('packages/conformance/src/run-storage-stdlib-discovery.ts', '[--probe p0|p1|p2]')}`);
 }
 
-function observation(
+export function buildStorageStdlibDiscoveryObservation(
   name: string,
   description: string,
   scope: ProjectScope,
@@ -81,11 +81,22 @@ function observation(
     rowIds: [],
     description,
     observedAt: new Date().toISOString(),
+    oracleTier: 'live-firebase-backend',
     fbSdkVersion: resolvedFirebaseVersion(),
     projectId: scope.projectId,
     behavior,
     ...(Object.keys(diagnostics).length ? { diagnostics } : {}),
   };
+}
+
+function observation(
+  name: string,
+  description: string,
+  scope: ProjectScope,
+  behavior: Record<string, unknown>,
+  diagnostics: Record<string, Diagnostic>,
+): Record<string, unknown> {
+  return buildStorageStdlibDiscoveryObservation(name, description, scope, behavior, diagnostics);
 }
 
 function writeObservation(value: Record<string, unknown>): void {

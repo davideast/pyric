@@ -35,6 +35,7 @@ import { deleteApp, getApps } from 'firebase-admin/app';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { OracleTier } from '../observations/load.ts';
 import type { Probe } from '../rigs/types.ts';
 import {
   resolveProbeObservationLinkage,
@@ -110,6 +111,7 @@ interface ObservationEnvelope {
   rowIds: string[];
   description: string;
   observedAt: string;
+  oracleTier: OracleTier;
   adminSdkVersion: string;
   behavior: Record<string, unknown>;
 }
@@ -205,6 +207,7 @@ export async function writeAdminAppObservations(
       rowIds: linkage.rowIds,
       description: probe.description,
       observedAt: new Date().toISOString(),
+      oracleTier: probe.oracleTier ?? 'offline-sdk-bundle',
       adminSdkVersion: installedVersion,
       behavior,
     };

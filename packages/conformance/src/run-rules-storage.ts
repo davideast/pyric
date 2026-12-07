@@ -38,6 +38,7 @@ import { hasParityCredential, NO_CREDENTIAL_MESSAGE } from '../../../packages/py
 import type { ProjectScope } from '../../../packages/pyric/src/project-scope.ts';
 import { fileURLToPath } from 'node:url';
 import type { TestFirestoreRulesResult, TestResult } from '../../rules/src/test/spec.ts';
+import type { OracleTier } from '../observations/load.ts';
 import {
   ALL_RULES_STORAGE_SCENARIOS,
   RULES_STORAGE_OBSERVATION_PREFIX,
@@ -70,6 +71,7 @@ interface Observation {
   rowIds: string[];
   description: string;
   observedAt: string;
+  oracleTier: OracleTier;
   fbSdkVersion: string;
   projectId: string;
   inputDigest: StorageScenarioInputDigest;
@@ -239,6 +241,7 @@ async function capture(scenarios: StorageScenario[]): Promise<void> {
       rowIds: linkage.rowIds,
       description: `Storage Rules Test API verdicts for corpus scenario "${scenario.id}" (${scenario.fm}). ${scenario.rationale}`,
       observedAt: new Date().toISOString(),
+      oracleTier: 'live-firebase-backend',
       fbSdkVersion,
       projectId: scope.projectId,
       inputDigest: storageRulesTestInputDigest(scenario.rules, scenario.cases),

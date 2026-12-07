@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { OracleTier } from '../observations/load.ts';
 import type { Probe } from '../rigs/types.ts';
 import {
   formatInertPreviewFooter,
@@ -30,6 +31,7 @@ interface ObservationEnvelope {
   rowIds: string[];
   description: string;
   observedAt: string;
+  oracleTier: OracleTier;
   adminSdkVersion: string;
   behavior: Record<string, unknown>;
 }
@@ -94,6 +96,7 @@ async function capture(
     rowIds: linkage.rowIds,
     description: record.description,
     observedAt: new Date().toISOString(),
+    oracleTier: record.oracleTier ?? 'live-firebase-backend',
     adminSdkVersion,
     behavior: await record.observe(),
   };

@@ -14,6 +14,8 @@ import {
 import { writeAdminAppObservations } from '../../src/admin-app-probes.ts';
 import { writeAdminFirestoreObservation } from '../../src/admin-firestore-probes.ts';
 import { writeAppRegistryObservations } from '../../src/app-registry-probes.ts';
+import { captureClientStorageObservation } from '../../src/client-storage-probes.ts';
+import { buildStorageStdlibDiscoveryObservation } from '../../src/run-storage-stdlib-discovery.ts';
 import { createProbe as createAdminQueryIndexProbe } from '../../src/capture/rtdb-climb/admin-query-index.probe.ts';
 import { selectModularProbes, type LoadedModularProbe } from '../../src/sdk-probes.ts';
 import { resolveAdminStorageBucket, writeStorageAdminObservation } from '../../src/storage-admin-probes.ts';
@@ -122,6 +124,7 @@ describe('unattended probe recapture linkage and staged-probe filtering', () => 
       );
       const writtenAdmin = JSON.parse(readFileSync(adminObsPath, 'utf8'));
       expect(writtenAdmin.rowIds).toEqual(['auth-admin#1', 'firestore-admin#1']);
+      expect(writtenAdmin.oracleTier).toBe('offline-sdk-bundle');
       expect(writtenAdmin.behavior).toEqual({ fresh: true });
 
       const appObsPath = join(dir, 'app-registry-sample.json');
@@ -157,6 +160,7 @@ describe('unattended probe recapture linkage and staged-probe filtering', () => 
       const writtenApp = JSON.parse(readFileSync(appObsPath, 'utf8'));
       expect(writtenApp.rowIds).toEqual(['app#1']);
       expect(writtenApp.matrixRow).toBe('app#1');
+      expect(writtenApp.oracleTier).toBe('offline-sdk-bundle');
       expect(writtenApp.behavior).toEqual({ fresh: true });
 
       expect(observationLinkageOf(readObservationLinkage(adminObsPath))).toEqual({
@@ -263,6 +267,7 @@ describe('unattended probe recapture linkage and staged-probe filtering', () => 
       );
       const writtenFs = JSON.parse(readFileSync(fsObsPath, 'utf8'));
       expect(writtenFs.rowIds).toEqual(['firestore-admin#5']);
+      expect(writtenFs.oracleTier).toBe('live-firebase-backend');
       expect(writtenFs.behavior).toEqual({ fresh: true });
 
       const stObsPath = join(dir, 'admin-storage-metadata-download-url.json');
@@ -291,6 +296,7 @@ describe('unattended probe recapture linkage and staged-probe filtering', () => 
       const writtenSt = JSON.parse(readFileSync(stObsPath, 'utf8'));
       expect(writtenSt.matrixRow).toBe('storage-admin #1');
       expect(writtenSt.rowIds).toEqual(['storage-admin#1', 'storage#51']);
+      expect(writtenSt.oracleTier).toBe('live-firebase-backend');
 
       expect(
         await resolveAdminStorageBucket(
@@ -338,6 +344,43 @@ describe('unattended probe recapture linkage and staged-probe filtering', () => 
       expect(adminFirestoreRig.safety.unattendedSafe).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('every weekly re-capture writer emits oracleTier matching committed provenance', async () => {
+    const clientStorageObs = await captureClientStorageObservation(
+      {
+        description: 'client storage url parser',
+        matrixRow: 'storage#1',
+        rowIds: ['storage#1'],
+        observe: async () => ({ ok: true }),
+      },
+      '13.4.0',
+      'client-storage-sample',
+    );
+    expect(clientStorageObs.oracleTier).toBe('offline-sdk-bundle');
+
+    const discoveryObs = buildStorageStdlibDiscoveryObservation(
+      'stdlib-storage-discovery-sample',
+      'sample discovery',
+      { projectId: 'example-proj', resolveToken: async () => 'tok' },
+      { ok: true },
+      {},
+    );
+    expect(discoveryObs.oracleTier).toBe('live-firebase-backend');
+
+    const srcDir = join(import.meta.dir, '..', '..', 'src');
+    for (const file of ['run-rules.ts', 'run-rules-storage.ts', 'messaging-send-probes.ts', 'run.ts']) {
+      const source = readFileSync(join(srcDir, file), 'utf8');
+      expect(source).toContain('oracleTier:');
+    }
+
+    const runSource = readFileSync(join(srcDir, 'run.ts'), 'utf8');
+    for (const offlineProbe of ['auth-actioncodeurl-parse', 'auth-issigninwithemaillink-predicate']) {
+      const start = runSource.indexOf(`name: '${offlineProbe}'`);
+      expect(start).toBeGreaterThan(-1);
+      const snippet = runSource.slice(start, start + 300);
+      expect(snippet).toContain("oracleTier: 'offline-sdk-bundle'");
     }
   });
 });

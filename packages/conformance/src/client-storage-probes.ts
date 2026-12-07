@@ -22,6 +22,7 @@ import { deleteApp, getApps } from 'firebase/app';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { OracleTier } from '../observations/load.ts';
 import type { Probe } from '../rigs/types.ts';
 import { readObservationLinkage } from './observation-linkage.ts';
 import { resolvedFirebaseVersion } from './package-version.ts';
@@ -39,6 +40,7 @@ interface ObservationEnvelope {
   rowIds: string[];
   description: string;
   observedAt: string;
+  oracleTier: OracleTier;
   fbSdkVersion: string;
   behavior: Record<string, unknown>;
 }
@@ -119,6 +121,7 @@ export async function captureClientStorageObservation(
       rowIds,
       description: record.description,
       observedAt: new Date().toISOString(),
+      oracleTier: record.oracleTier ?? 'offline-sdk-bundle',
       fbSdkVersion,
       behavior,
     };
