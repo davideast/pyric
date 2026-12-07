@@ -8,6 +8,7 @@
  * so the sandbox core passes them through untouched in both directions.
  */
 import { AIError, getAI, type AI } from 'pyric/ai';
+import { getExistingSandboxAI } from 'pyric/ai/internal';
 import {
   clearScripts,
   script as scriptEngine,
@@ -228,23 +229,19 @@ function quietGetAI(sandbox: LocalSandbox): AI {
   }
 }
 
-/** Mark that `ai_logic` methods ran on `sandbox` so `captureAiLogicScripts` inspects its queue. */
+/** Mark that `ai_logic` write methods ran on `sandbox` so `captureAiLogicScripts` inspects its queue. */
 export function markAiLogicTouched(sandbox: LocalSandbox): void {
   touchedAiSandboxes.add(sandbox);
-  try {
-    quietGetAI(sandbox);
-  } catch (error) {
-    if (error instanceof AIError) return;
-    throw error;
-  }
 }
 
 /** Capture queued AI Logic scripts when `sandbox` has touched AI Logic. */
 export function captureAiLogicScripts(sandbox: LocalSandbox): PersistedAiLogicState | null {
   if (!touchedAiSandboxes.has(sandbox)) return null;
+  const ai = getExistingSandboxAI(sandbox);
+  if (ai === undefined) return null;
   let slots;
   try {
-    slots = scriptsEngine(quietGetAI(sandbox));
+    slots = scriptsEngine(ai);
   } catch (error) {
     if (error instanceof AIError) return null;
     throw error;

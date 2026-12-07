@@ -95,6 +95,8 @@ export interface WorkerBootEnv extends ServeInitEnv {
   persistenceKey?: string;
   makeEventSource?: ((url: string) => EventSourceLike) | null;
   sessionToken?: string;
+  /** The worker runs in a browser SharedWorker: gemini routes through `/__pyric/ai-proxy/gemini`. */
+  aiRunsInBrowser?: boolean;
 }
 
 /**
@@ -144,6 +146,9 @@ export async function buildWorkerCtx(bootEnv: WorkerBootEnv): Promise<HostCtx> {
   };
   if (resolvedToken) {
     ctx.sessionToken = resolvedToken;
+  }
+  if (bootEnv.aiRunsInBrowser === true) {
+    ctx.aiRunsInBrowser = true;
   }
 
   if (payload?.capture === true) {

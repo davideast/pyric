@@ -131,6 +131,15 @@ function sandboxAI(sandbox: Sandbox, options?: AIOptions, app?: FirebaseApp): AI
 }
 
 /**
+ * Return the sandbox's AI handle only when a broker has already been resolved
+ * for `sandbox`, without creating or caching a default `scripted` broker.
+ */
+export function getExistingSandboxAI(sandbox: Sandbox): AI | undefined {
+  if (!brokersBySandbox.has(sandbox)) return undefined;
+  return getAI(sandbox);
+}
+
+/**
  * Host-only configuration lifecycle: a new handle binds a new broker to the
  * SAME sandbox. Existing handles and in-flight requests keep their broker.
  * Does not alter getAI's per-owner cache or first-configuration-wins contract.

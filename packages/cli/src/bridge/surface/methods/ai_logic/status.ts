@@ -10,8 +10,8 @@
  * `scripts` are refused because there is no local queue to affect.
  */
 import { z } from 'zod';
-import { aiStatus } from 'pyric/ai/scripting';
-import { aiFor } from '../../service-handles.js';
+import { aiStatus, type AiEngineStatus } from 'pyric/ai/scripting';
+import { existingAiFor } from '../../service-handles.js';
 import type { MethodRecord } from '../../method-types.js';
 
 export default {
@@ -27,8 +27,17 @@ export default {
   operation: 'get_ai_logic_status',
   example: {},
   async handler(_args, ctx) {
-    const status = aiStatus(aiFor(ctx));
-    const pass = status.engine === 'gemini' ? ' Gemini API engine: script only affects the local scripted engine.' : '';
+    const ai = existingAiFor(ctx);
+    let status: AiEngineStatus;
+    if (ai === undefined) {
+      status = { engine: 'scripted', keyPresent: false };
+    } else {
+      status = aiStatus(ai);
+    }
+    let pass = '';
+    if (status.engine === 'gemini') {
+      pass = ' Gemini API engine: script only affects the local scripted engine.';
+    }
     return {
       ok: true,
       summary: `engine=${status.engine}${pass}`,

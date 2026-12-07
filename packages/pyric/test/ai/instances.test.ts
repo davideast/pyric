@@ -177,4 +177,16 @@ describe('ai: getAI ignored-options warning (diagnostics)', () => {
     });
     expect(warnings.length).toBe(0);
   });
+
+  test('getExistingSandboxAI returns undefined before initialization without locking brokersBySandbox, and returns the resolved handle afterwards', async () => {
+    seam = await aiSeam();
+    const { getExistingSandboxAI } = await import('pyric/ai/internal');
+    const isolated = seam.sandboxMod.initializeSandbox();
+    const warnings = await withWarnSpy(() => {
+      expect(getExistingSandboxAI(isolated)).toBeUndefined();
+      const configured = seam.ai.getAI(isolated, { engine: { kind: 'openai', baseUrl: 'http://x/v1' } });
+      expect(getExistingSandboxAI(isolated)).toBe(configured);
+    });
+    expect(warnings.length).toBe(0);
+  });
 });

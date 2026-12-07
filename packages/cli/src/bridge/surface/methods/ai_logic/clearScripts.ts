@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { AIError, AIErrorCode } from 'pyric/ai';
 import { clearScripts as clearScriptsEngine } from 'pyric/ai/scripting';
 import { operationFailure } from '../../sandbox-context.js';
-import { aiFor } from '../../service-handles.js';
+import { existingAiFor } from '../../service-handles.js';
 import type { MethodRecord } from '../../method-types.js';
 
 export default {
@@ -26,8 +26,12 @@ export default {
   operation: 'clear_ai_logic_scripts',
   example: {},
   async handler(_args, ctx) {
+    const ai = existingAiFor(ctx);
+    if (ai === undefined) {
+      return { ok: true, summary: 'Cleared the scripted response queue.', data: {} };
+    }
     try {
-      clearScriptsEngine(aiFor(ctx));
+      clearScriptsEngine(ai);
     } catch (error) {
       if (!(error instanceof AIError) || error.code !== AIErrorCode.UNSUPPORTED) throw error;
       return operationFailure(error.message);
