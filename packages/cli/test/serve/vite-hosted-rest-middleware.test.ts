@@ -55,7 +55,8 @@ function rawLoopbackRequest(opts: {
         port: opts.port,
         path: opts.path,
         method: opts.method ?? 'GET',
-        headers: opts.headers,
+        agent: false,
+        headers: { connection: 'close', ...(opts.headers ?? {}) },
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -136,6 +137,7 @@ async function startHostedViteNodeServer(root: string): Promise<{ port: number; 
   const ready = Promise.withResolvers<number>();
   const exited = Promise.withResolvers<number | null>();
   let stderr = '';
+  child.stdout?.resume();
   child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
     stderr += chunk;
   });
@@ -504,7 +506,7 @@ export default {
     const base = `http://127.0.0.1:${port}`;
 
     // Obtain the per-boot session token from the local HTML bootstrap response.
-    const htmlRes = await fetch(`${base}/`, { headers: { accept: 'text/html' } });
+    const htmlRes = await fetch(`${base}/`, { headers: { accept: 'text/html', connection: 'close' } });
     expect(htmlRes.status).toBe(200);
     const htmlBody = await htmlRes.text();
     const tokenMatch = htmlBody.match(/"sessionToken":"([^"]+)"/);
