@@ -2,6 +2,9 @@ import Foundation
 
 /// Configuration options for a `FirebaseApp` instance, mirroring `FirebaseCore.FirebaseOptions`.
 public final class FirebaseOptions: @unchecked Sendable, Equatable {
+    package static let defaultPlaceholderGoogleAppID = "1:000000000000:ios:0000000000000000"
+    private static let defaultFallbackBundleID = "dev.pyric.app"
+
     public var googleAppID: String
     public var gcmSenderID: String
     public var projectID: String?
@@ -19,7 +22,7 @@ public final class FirebaseOptions: @unchecked Sendable, Equatable {
         self.apiKey = nil
         self.storageBucket = nil
         self.clientID = nil
-        self.bundleID = "dev.pyric.app"
+        self.bundleID = Self.defaultFallbackBundleID
     }
 
     public init(
@@ -39,6 +42,58 @@ public final class FirebaseOptions: @unchecked Sendable, Equatable {
         self.storageBucket = storageBucket
         self.clientID = clientID
         self.bundleID = bundleID
+    }
+
+    /// Initializes options from a `GoogleService-Info.plist` file at `plistPath`,
+    /// mirroring `FirebaseCore.FirebaseOptions(contentsOfFile:)`.
+    ///
+    /// Returns `nil` when the file is missing, unreadable, malformed, not a plist
+    /// dictionary, or lacks required `GOOGLE_APP_ID` / `GCM_SENDER_ID` string keys.
+    public convenience init?(contentsOfFile plistPath: String) {
+        guard !plistPath.isEmpty else {
+            return nil
+        }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: plistPath, isDirectory: &isDirectory),
+              !isDirectory.boolValue else {
+            return nil
+        }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: plistPath)),
+              let rawPlist = try? PropertyListSerialization.propertyList(
+                  from: data,
+                  options: [],
+                  format: nil
+              ),
+              let plist = rawPlist as? [String: Any] else {
+            return nil
+        }
+        guard let googleAppID = Self.nonEmptyPlistString(plist, key: "GOOGLE_APP_ID"),
+              let gcmSenderID = Self.nonEmptyPlistString(plist, key: "GCM_SENDER_ID") else {
+            return nil
+        }
+
+        self.init(googleAppID: googleAppID, gcmSenderID: gcmSenderID)
+        self.projectID = Self.nonEmptyPlistString(plist, key: "PROJECT_ID")
+        self.databaseURL = Self.nonEmptyPlistString(plist, key: "DATABASE_URL")
+        self.apiKey = Self.nonEmptyPlistString(plist, key: "API_KEY")
+        self.clientID = Self.nonEmptyPlistString(plist, key: "CLIENT_ID")
+        self.storageBucket = Self.nonEmptyPlistString(plist, key: "STORAGE_BUCKET")
+        if let plistBundleID = Self.nonEmptyPlistString(plist, key: "BUNDLE_ID") {
+            self.bundleID = plistBundleID
+        } else if let mainBundleID = Bundle.main.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !mainBundleID.isEmpty {
+            self.bundleID = mainBundleID
+        } else {
+            self.bundleID = Self.defaultFallbackBundleID
+        }
+    }
+
+    private static func nonEmptyPlistString(_ plist: [String: Any], key: String) -> String? {
+        guard let value = plist[key] as? String else {
+            return nil
+        }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     public static func == (lhs: FirebaseOptions, rhs: FirebaseOptions) -> Bool {

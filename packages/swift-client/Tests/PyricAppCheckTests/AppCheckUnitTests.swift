@@ -119,7 +119,8 @@ struct AppCheckUnitTests {
             )
 
             let defaultCheck = AppCheck.appCheck()
-            let viaExplicitDefault = try #require(AppCheck.appCheck(app: FirebaseApp.app()))
+            let defaultApp = try #require(FirebaseApp.app())
+            let viaExplicitDefault = try #require(AppCheck.appCheck(app: defaultApp))
             #expect(defaultCheck === viaExplicitDefault)
 
             let secondaryOptions = FirebaseOptions(

@@ -34,6 +34,23 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
         fatalError("Crashlytics cannot be initialized directly with init().")
     }
 
+    /// Resolves the wire `appId` routed to `CrashlyticsBroker`.
+    ///
+    /// Named apps isolate under `app.name` so sibling apps that share `FirebaseOptions`
+    /// never collide. The default `[DEFAULT]` app sends its trimmed non-empty
+    /// `options.googleAppID` when explicitly configured, falling back to `nil` (broker
+    /// `"default"`) when empty or left at the synthetic placeholder.
+    package static func resolveWireAppID(for app: FirebaseApp) -> String? {
+        if app.name != FirebaseApp.defaultAppName {
+            return app.name
+        }
+        let configured = app.options.googleAppID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !configured.isEmpty && configured != FirebaseOptions.defaultPlaceholderGoogleAppID {
+            return configured
+        }
+        return nil
+    }
+
     package init(
         app: FirebaseApp,
         explicitBridgeClient: PyricBridgeClient? = nil,
@@ -43,7 +60,7 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
         }
     ) {
         self.app = app
-        self.wireAppID = (app.name == FirebaseApp.defaultAppName) ? nil : app.name
+        self.wireAppID = Self.resolveWireAppID(for: app)
         self.usesAppBridge = (explicitBridgeClient == nil)
         self.ownsInitialBridgeClient = ownsInitialBridgeClient
         self.clockMillis = clockMillis
@@ -72,7 +89,7 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
 
     /// Accesses the `Crashlytics` instance associated with the default `FirebaseApp`.
     public class func crashlytics() -> Crashlytics {
-        crashlytics(app: FirebaseApp.app())
+        crashlytics(app: FirebaseApp.defaultAppOrConfigure())
     }
 
     /// Accesses the `Crashlytics` instance isolated to `app`.
@@ -111,7 +128,7 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
             Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
         }
     ) -> Crashlytics {
-        let resolvedApp = app ?? FirebaseApp.app()
+        let resolvedApp = app ?? FirebaseApp.defaultAppOrConfigure()
         let dedicatedClient = PyricBridgeClient(channel: transport)
         return Crashlytics(
             app: resolvedApp,

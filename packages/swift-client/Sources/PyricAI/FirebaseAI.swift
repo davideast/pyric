@@ -53,7 +53,7 @@ public final class FirebaseAI: Sendable {
         backend: Backend = .googleAI(),
         useLimitedUseAppCheckTokens: Bool = false
     ) -> FirebaseAI {
-        let resolvedApp = app ?? FirebaseApp.app()
+        let resolvedApp = app ?? FirebaseApp.defaultAppOrConfigure()
         let key = InstanceKey(
             appName: resolvedApp.name,
             backend: backend,
@@ -95,7 +95,7 @@ public final class FirebaseAI: Sendable {
         bridgeClient: PyricBridgeClient? = nil,
         transport: (any WebSocketTransport)? = nil
     ) -> FirebaseAI {
-        let resolvedApp = app ?? FirebaseApp.app()
+        let resolvedApp = app ?? FirebaseApp.defaultAppOrConfigure()
         return FirebaseAI(
             app: resolvedApp,
             backend: backend,

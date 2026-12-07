@@ -51,7 +51,17 @@ public final class FirebaseApp: @unchecked Sendable, Equatable {
         previous?.disconnectSharedBridgeInBackground()
     }
 
-    public static func app() -> FirebaseApp {
+    /// Returns the configured default `FirebaseApp`, or `nil` if `FirebaseApp.configure()`
+    /// has not been called yet (matching `FirebaseCore.FirebaseApp.app()`).
+    public static func app() -> FirebaseApp? {
+        registryLock.lock()
+        defer { registryLock.unlock() }
+        return registeredApps[defaultAppName]
+    }
+
+    /// Returns the configured default `FirebaseApp`, lazily registering a default
+    /// sandbox app when a zero-argument service factory is called before `configure()`.
+    package static func defaultAppOrConfigure() -> FirebaseApp {
         registryLock.lock()
         defer { registryLock.unlock() }
         if let existing = registeredApps[defaultAppName] {

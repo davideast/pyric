@@ -24,7 +24,13 @@ public final class ExceptionModel: NSObject, @unchecked Sendable {
         }
     }
 
-    package var isFatal: Bool {
+    /// Sandbox-testing helper flag marking this `ExceptionModel` as a fatal crash report.
+    ///
+    /// Defaults to `false` (non-fatal, matching upstream `FirebaseCrashlytics.ExceptionModel`).
+    /// Set to `true` before calling `Crashlytics.record(exceptionModel:)` to exercise fatal
+    /// crash reporting and `didCrashDuringPreviousExecution()` flows against a local Pyric sandbox
+    /// without terminating the host process.
+    public var isFatal: Bool {
         get {
             lock.withLock { _isFatal }
         }
@@ -52,6 +58,13 @@ public final class ExceptionModel: NSObject, @unchecked Sendable {
         self.name = name
         self.reason = reason
         super.init()
+    }
+
+    /// Sandbox-testing convenience initializer that configures `isFatal` on creation so apps
+    /// can exercise fatal crash reporting against a local Pyric sandbox without crashing.
+    public convenience init(name: String, reason: String, isFatal: Bool) {
+        self.init(name: name, reason: reason)
+        self.isFatal = isFatal
     }
 
     package func snapshot() -> (name: String, reason: String, stackTrace: [StackFrame], isFatal: Bool, onDemand: Bool) {

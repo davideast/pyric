@@ -149,7 +149,7 @@ public final class Messaging: NSObject, @unchecked Sendable {
 
     /// Returns the `Messaging` instance associated with the default `FirebaseApp`.
     public class func messaging() -> Messaging {
-        messaging(app: FirebaseApp.app())
+        messaging(app: FirebaseApp.defaultAppOrConfigure())
     }
 
     /// Returns the `Messaging` instance isolated to `app`.
@@ -183,7 +183,7 @@ public final class Messaging: NSObject, @unchecked Sendable {
         autoInitEnabled: Bool = true,
         transport: (any WebSocketTransport)?
     ) -> Messaging {
-        let resolvedApp = app ?? FirebaseApp.app()
+        let resolvedApp = app ?? FirebaseApp.defaultAppOrConfigure()
         return Messaging(
             app: resolvedApp,
             registrationID: registrationID,

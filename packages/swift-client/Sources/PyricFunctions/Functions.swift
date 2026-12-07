@@ -75,7 +75,7 @@ open class Functions: NSObject, @unchecked Sendable {
     /// Returns a shared `Functions` instance for `FirebaseApp.app()` in `"us-central1"`.
     open class func functions() -> Functions {
         functions(
-            app: FirebaseApp.app(),
+            app: FirebaseApp.defaultAppOrConfigure(),
             region: FunctionsURLResolver.defaultRegion,
             customDomain: nil
         )
@@ -94,7 +94,7 @@ open class Functions: NSObject, @unchecked Sendable {
     open class func functions(region: String) -> Functions {
         let parsed = FunctionsURLResolver.parseRegionOrCustomDomain(region)
         return functions(
-            app: FirebaseApp.app(),
+            app: FirebaseApp.defaultAppOrConfigure(),
             region: parsed.region,
             customDomain: parsed.customDomain
         )
@@ -103,7 +103,7 @@ open class Functions: NSObject, @unchecked Sendable {
     /// Returns a shared `Functions` instance for `FirebaseApp.app()` and `customDomain`.
     open class func functions(customDomain: String) -> Functions {
         functions(
-            app: FirebaseApp.app(),
+            app: FirebaseApp.defaultAppOrConfigure(),
             region: FunctionsURLResolver.defaultRegion,
             customDomain: FunctionsURLResolver.normalizeCustomDomain(customDomain)
         )

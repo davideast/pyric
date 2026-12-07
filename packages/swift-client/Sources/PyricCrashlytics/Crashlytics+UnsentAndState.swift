@@ -10,7 +10,10 @@ extension Crashlytics {
         stateLock.withLock { _didPreviouslyCrash }
     }
 
-    package func simulatePreviousCrashForTesting(_ didCrash: Bool = true) {
+    /// Sandbox-testing helper that toggles the local `didCrashDuringPreviousExecution()` flag
+    /// without terminating the process, allowing apps and debug menus to exercise post-crash
+    /// recovery flows against a local Pyric sandbox.
+    public func simulatePreviousCrashForTesting(_ didCrash: Bool = true) {
         stateLock.withLock { _didPreviouslyCrash = didCrash }
     }
 

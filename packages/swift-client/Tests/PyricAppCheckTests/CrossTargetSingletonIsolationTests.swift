@@ -30,7 +30,8 @@ struct CrossTargetSingletonIsolationTests {
                         )
                         try await Task.sleep(nanoseconds: 1_000_000)
                         let defaultCheck = AppCheck.appCheck()
-                        let explicitCheck = try #require(AppCheck.appCheck(app: FirebaseApp.app()))
+                        let defaultApp = try #require(FirebaseApp.app())
+                        let explicitCheck = try #require(AppCheck.appCheck(app: defaultApp))
                         #expect(defaultCheck === explicitCheck)
                         #expect(defaultCheck.app.options.projectID == "demo-appcheck-unit-\(iteration)")
                     }

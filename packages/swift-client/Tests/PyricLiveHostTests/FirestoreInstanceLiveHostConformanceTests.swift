@@ -23,7 +23,7 @@ struct FirestoreInstanceLiveHostConformanceTests {
             )
         )
         Firestore.reset()
-        let defaultApp = FirebaseApp.app()
+        let defaultApp = try #require(FirebaseApp.app())
         let defaultDb = Firestore.firestore()
         #expect(defaultDb === Firestore.firestore())
         #expect(defaultDb.app === defaultApp)

@@ -169,7 +169,7 @@ public final class User: @unchecked Sendable, UserInfo {
                 throw AuthError(code: .internalError, message: "Malformed getIdTokenResult response")
             }
             let res = AuthTokenResult.fromWire(dict)
-            self.setClaims(res.claims)
+            self.setClaims(res.sendableClaims)
             if forcingRefresh {
                 auth.notifyIdTokenChanged(user: self)
             } else {

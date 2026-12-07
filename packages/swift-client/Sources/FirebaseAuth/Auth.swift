@@ -13,7 +13,7 @@ public final class Auth: @unchecked Sendable, AuthCredentialProvider {
 
     public static func auth() -> Auth {
         FirebaseAuthBootstrap.initialize()
-        return auth(app: FirebaseApp.app())
+        return auth(app: FirebaseApp.defaultAppOrConfigure())
     }
 
     package static func existingInstance(app: FirebaseApp) -> Auth? {
@@ -548,9 +548,9 @@ public final class Auth: @unchecked Sendable, AuthCredentialProvider {
         if let tokenWire = try? await client.authGetIdTokenResult(forcingRefresh: false),
            let tokenDict = tokenWire.dictionaryValue {
             let parsed = AuthTokenResult.fromWire(tokenDict)
-            if !parsed.claims.isEmpty {
+            if !parsed.sendableClaims.isEmpty {
                 var merged = user.claims
-                for (key, value) in parsed.claims {
+                for (key, value) in parsed.sendableClaims {
                     merged[key] = value
                 }
                 user.replaceClaims(merged)

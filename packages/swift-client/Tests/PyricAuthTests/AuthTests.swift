@@ -252,8 +252,9 @@ struct AuthTests {
 
         let tokenResult = try await resultTask.value
         #expect(tokenResult.token == "jwt-token-string-xyz")
-        #expect(tokenResult.claims["role"]?.stringValue == "admin")
-        #expect(tokenResult.claims["orgId"]?.stringValue == "org-42")
+        #expect(tokenResult.claims["role"] as? String == "admin")
+        #expect(tokenResult.claims["orgId"] as? String == "org-42")
+        #expect(tokenResult.sendableClaims["role"]?.stringValue == "admin")
         #expect(tokenResult.signInProvider == "password")
         #expect(user.claims["role"]?.stringValue == "admin")
     }

@@ -58,7 +58,7 @@ struct PyricCrashlyticsLiveHostTests {
 
             // Configure both [DEFAULT] and a UUID-named FirebaseApp against the live HostedRuntime
             FirebaseApp.configure(options: options)
-            let defaultApp = FirebaseApp.app()
+            let defaultApp = try #require(FirebaseApp.app())
             defaultApp.useEmulator(withHost: bridgeHost, port: bridgePort)
 
             let namedAppName = "live-swift-crashlytics-\(UUID().uuidString)"
@@ -204,11 +204,31 @@ struct PyricCrashlyticsLiveHostTests {
             #expect(finalNamedState.reports.count == 3)
             #expect(finalNamedState.unsentReports.isEmpty)
 
-            // 4. Verify [DEFAULT] app remained completely isolated
+            // 4. Verify [DEFAULT] app routes under googleAppID and remained completely isolated
             let defaultState = try await defaultCrashlytics.getState()
             #expect(defaultState.userID == "default-ios-user")
             #expect(defaultState.reports.isEmpty)
             #expect(defaultState.logs.isEmpty)
+
+            // 5. Verify public sandbox-testing fatal ExceptionModel + simulatePreviousCrashForTesting
+            defaultCrashlytics.simulatePreviousCrashForTesting()
+            #expect(defaultCrashlytics.didCrashDuringPreviousExecution() == true)
+            defaultCrashlytics.simulatePreviousCrashForTesting(false)
+            #expect(defaultCrashlytics.didCrashDuringPreviousExecution() == false)
+
+            let fatalException = ExceptionModel(
+                name: "SandboxFatalException",
+                reason: "Simulated fatal crash from public API",
+                isFatal: true
+            )
+            defaultCrashlytics.record(exceptionModel: fatalException)
+            #expect(defaultCrashlytics.didCrashDuringPreviousExecution() == true)
+            try await defaultCrashlytics.flush()
+            let defaultAfterFatal = try await defaultCrashlytics.getState()
+            #expect(defaultAfterFatal.reports.count == 1)
+            #expect(defaultAfterFatal.reports[0].fatal == true)
+            #expect(defaultAfterFatal.reports[0].appID == iosAppID)
+            #expect(defaultAfterFatal.didCrashOnPreviousExecution == true)
 
             print("PYRIC_SWIFT_CRASHLYTICS_LIVE_VERIFIED=1")
 

@@ -118,7 +118,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
 
     /// Returns the default `AppCheck` instance associated with `FirebaseApp.app()`.
     public static func appCheck() -> AppCheck {
-        let defaultApp = FirebaseApp.app()
+        let defaultApp = FirebaseApp.defaultAppOrConfigure()
         if let resolved = appCheck(app: defaultApp) {
             return resolved
         }

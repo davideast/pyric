@@ -51,7 +51,7 @@ describe('Wave 4 auth-swift iOS SDK 13.2.0 production observation replay over ho
     expect(obs.afterUseAppLanguageValid).toBe(true);
 
     expect(swiftAuthSource).toContain('public static func auth() -> Auth');
-    expect(swiftAuthSource).toContain('return auth(app: FirebaseApp.app())');
+    expect(swiftAuthSource).toContain('return auth(app: FirebaseApp.defaultAppOrConfigure())');
     expect(swiftAuthSource).toContain('public static func auth(app: FirebaseApp) -> Auth');
     expect(swiftAuthSource).toContain('public let app: FirebaseApp');
     expect(swiftParitySource).toContain('public var tenantID: String?');

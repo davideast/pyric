@@ -83,9 +83,9 @@ extension Auth {
            let tokenWire = try? await bridgeClient.authGetIdTokenResult(forcingRefresh: false),
            let tokenDict = tokenWire.dictionaryValue {
             let parsed = AuthTokenResult.fromWire(tokenDict)
-            if !parsed.claims.isEmpty {
+            if !parsed.sendableClaims.isEmpty {
                 var merged = user.claims
-                for (key, value) in parsed.claims {
+                for (key, value) in parsed.sendableClaims {
                     merged[key] = value
                 }
                 user.replaceClaims(merged)
