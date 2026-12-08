@@ -217,3 +217,13 @@ struct FirebaseMultiModuleParityTests {
         await app.delete()
     }
 }
+
+/// Serializes process-global FirebaseApp / singleton mutations from files in this
+/// test target that intentionally import only `FirebaseCore` (without `FirebaseFirestore`).
+func withExclusiveGlobalFirebaseState(
+    _ operation: @Sendable () async throws -> Void
+) async throws {
+    try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+        try await operation()
+    }
+}

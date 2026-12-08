@@ -15,38 +15,40 @@ struct FirebaseCoreOnlyImportTests {
 
     @Test("FirebaseApp.app() returns nil before configure(), non-nil after, and nil after delete/reset")
     func defaultAppOptionalityLifecycle() async throws {
-        FirebaseApp.resetAppsForTesting()
-        defer { FirebaseApp.resetAppsForTesting() }
+        try await withExclusiveGlobalFirebaseState {
+            FirebaseApp.resetAppsForTesting()
+            defer { FirebaseApp.resetAppsForTesting() }
 
-        #expect(FirebaseApp.app() == nil)
-        #expect(FirebaseApp.allApps == nil)
+            #expect(FirebaseApp.app() == nil)
+            #expect(FirebaseApp.allApps == nil)
 
-        // Standard firebase-ios-sdk idempotent guard pattern
-        if FirebaseApp.app() == nil {
-            let options = FirebaseOptions(
-                googleAppID: "1:1234567890:ios:abcdef123456",
-                gcmSenderID: "1234567890"
-            )
-            options.projectID = "demo-core-parity"
-            FirebaseApp.configure(options: options)
+            // Standard firebase-ios-sdk idempotent guard pattern
+            if FirebaseApp.app() == nil {
+                let options = FirebaseOptions(
+                    googleAppID: "1:1234567890:ios:abcdef123456",
+                    gcmSenderID: "1234567890"
+                )
+                options.projectID = "demo-core-parity"
+                FirebaseApp.configure(options: options)
+            }
+
+            let configured = try #require(FirebaseApp.app())
+            #expect(configured.name == FirebaseApp.defaultAppName)
+            #expect(configured.options.googleAppID == "1:1234567890:ios:abcdef123456")
+            #expect(configured.options.gcmSenderID == "1234567890")
+            #expect(configured.options.projectID == "demo-core-parity")
+
+            await configured.delete()
+            #expect(FirebaseApp.app() == nil)
+            #expect(FirebaseApp.allApps == nil)
+
+            FirebaseApp.configure()
+            let bareDefault = try #require(FirebaseApp.app())
+            #expect(bareDefault.name == "[DEFAULT]")
+
+            FirebaseApp.resetAppsForTesting()
+            #expect(FirebaseApp.app() == nil)
         }
-
-        let configured = try #require(FirebaseApp.app())
-        #expect(configured.name == FirebaseApp.defaultAppName)
-        #expect(configured.options.googleAppID == "1:1234567890:ios:abcdef123456")
-        #expect(configured.options.gcmSenderID == "1234567890")
-        #expect(configured.options.projectID == "demo-core-parity")
-
-        await configured.delete()
-        #expect(FirebaseApp.app() == nil)
-        #expect(FirebaseApp.allApps == nil)
-
-        FirebaseApp.configure()
-        let bareDefault = try #require(FirebaseApp.app())
-        #expect(bareDefault.name == "[DEFAULT]")
-
-        FirebaseApp.resetAppsForTesting()
-        #expect(FirebaseApp.app() == nil)
     }
 
     @Test("FirebaseOptions(contentsOfFile:) parses all GoogleService-Info.plist keys and defaults optional keys")

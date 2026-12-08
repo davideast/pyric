@@ -474,27 +474,29 @@ extension LiveHostConformanceTests {
         port: Int,
         body: (Auth, Database, [String: Database]) async throws -> Void
     ) async throws {
-        let app = FirebaseApp(name: "rtdb-live-\(UUID().uuidString)")
-        let mainDb = Database.database(app: app)
-        var shards: [String: Database] = [:]
-        for idx in 0...9 {
-            let name = String(format: "shard-%02d", idx)
-            shards[name] = Database.database(app: app, url: "https://\(name).firebaseio.com")
-        }
-        // Configure bridge exclusively via Database.useEmulator(withHost:port:) without touching Firestore.
-        mainDb.useEmulator(withHost: host, port: port)
-        let auth = Auth.auth(app: app)
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            let app = FirebaseApp(name: "rtdb-live-\(UUID().uuidString)")
+            let mainDb = Database.database(app: app)
+            var shards: [String: Database] = [:]
+            for idx in 0...9 {
+                let name = String(format: "shard-%02d", idx)
+                shards[name] = Database.database(app: app, url: "https://\(name).firebaseio.com")
+            }
+            // Configure bridge exclusively via Database.useEmulator(withHost:port:) without touching Firestore.
+            mainDb.useEmulator(withHost: host, port: port)
+            let auth = Auth.auth(app: app)
 
-        do {
-            try await body(auth, mainDb, shards)
-            await mainDb.bridgeClient.disconnect()
-            Auth.reset()
-            Database.reset()
-        } catch {
-            await mainDb.bridgeClient.disconnect()
-            Auth.reset()
-            Database.reset()
-            throw error
+            do {
+                try await body(auth, mainDb, shards)
+                await mainDb.bridgeClient.disconnect()
+                Auth.reset()
+                Database.reset()
+            } catch {
+                await mainDb.bridgeClient.disconnect()
+                Auth.reset()
+                Database.reset()
+                throw error
+            }
         }
     }
 
