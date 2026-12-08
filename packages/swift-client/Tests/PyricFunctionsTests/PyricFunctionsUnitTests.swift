@@ -37,40 +37,46 @@ struct PyricFunctionsUnitTests {
 
     @Test("Caches Functions instances by (app, region, customDomain) and normalizes emulator origins")
     func instanceCachingAndEmulatorNormalization() async throws {
-        let appName = "swift-fn-cache-\(UUID().uuidString)"
-        let options = FirebaseOptions(projectID: "demo-fn-cache")
-        FirebaseApp.configure(name: appName, options: options)
-        let app = try #require(FirebaseApp.app(name: appName))
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            let appName = "swift-fn-cache-\(UUID().uuidString)"
+            let options = FirebaseOptions(projectID: "demo-fn-cache")
+            FirebaseApp.configure(name: appName, options: options)
+            defer {
+                Functions.reset()
+                FirebaseApp.resetAppsForTesting()
+            }
+            let app = try #require(FirebaseApp.app(name: appName))
 
-        let defaultRegionA = Functions.functions(app: app)
-        let defaultRegionB = Functions.functions(app: app, region: "us-central1")
-        let europe = Functions.functions(app: app, region: "europe-west1")
-        let customA = Functions.functions(app: app, customDomain: "http://127.0.0.1:5005/api/")
-        let customB = Functions.functions(app: app, region: "http://127.0.0.1:5005/api")
+            let defaultRegionA = Functions.functions(app: app)
+            let defaultRegionB = Functions.functions(app: app, region: "us-central1")
+            let europe = Functions.functions(app: app, region: "europe-west1")
+            let customA = Functions.functions(app: app, customDomain: "http://127.0.0.1:5005/api/")
+            let customB = Functions.functions(app: app, region: "http://127.0.0.1:5005/api")
 
-        #expect(defaultRegionA === defaultRegionB)
-        #expect(defaultRegionA !== europe)
-        #expect(europe.region == "europe-west1")
-        #expect(customA === customB)
-        #expect(customA.region == "us-central1")
-        #expect(customA.customDomain == "http://127.0.0.1:5005/api")
+            #expect(defaultRegionA === defaultRegionB)
+            #expect(defaultRegionA !== europe)
+            #expect(europe.region == "europe-west1")
+            #expect(customA === customB)
+            #expect(customA.region == "us-central1")
+            #expect(customA.customDomain == "http://127.0.0.1:5005/api")
 
-        #expect(defaultRegionA.emulatorOrigin == nil)
-        defaultRegionA.useEmulator(withHost: "10.0.2.2", port: 5001)
-        #expect(defaultRegionA.emulatorOrigin == "http://127.0.0.1:5001")
+            #expect(defaultRegionA.emulatorOrigin == nil)
+            defaultRegionA.useEmulator(withHost: "10.0.2.2", port: 5001)
+            #expect(defaultRegionA.emulatorOrigin == "http://127.0.0.1:5001")
 
-        europe.useEmulator(withHost: "::1", port: 5002)
-        #expect(europe.emulatorOrigin == "http://[::1]:5002")
+            europe.useEmulator(withHost: "::1", port: 5002)
+            #expect(europe.emulatorOrigin == "http://[::1]:5002")
 
-        await app.delete()
+            await app.delete()
 
-        // Recreating a FirebaseApp under the same name must not return the stale instance.
-        FirebaseApp.configure(name: appName, options: options)
-        let recreatedApp = try #require(FirebaseApp.app(name: appName))
-        let freshInstance = Functions.functions(app: recreatedApp)
-        #expect(freshInstance !== defaultRegionA)
-        #expect(freshInstance.emulatorOrigin == nil)
-        await recreatedApp.delete()
+            // Recreating a FirebaseApp under the same name must not return the stale instance.
+            FirebaseApp.configure(name: appName, options: options)
+            let recreatedApp = try #require(FirebaseApp.app(name: appName))
+            let freshInstance = Functions.functions(app: recreatedApp)
+            #expect(freshInstance !== defaultRegionA)
+            #expect(freshInstance.emulatorOrigin == nil)
+            await recreatedApp.delete()
+        }
     }
 
     @Test("Routes local, cloudfunctions.net, customDomain, and run.app targets while refusing off-machine URLs before network I/O")
