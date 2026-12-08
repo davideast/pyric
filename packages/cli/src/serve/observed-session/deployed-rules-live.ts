@@ -27,10 +27,16 @@ import type {
 } from './deployed-rules-wire.js';
 import type { ObservedSessionDataStore } from './store.js';
 
+import {
+  isDeployedRulesOptInActive,
+  withDeployedRulesOptIn,
+} from './deployed-rules-opt-in.js';
+
+export { isDeployedRulesOptInActive, withDeployedRulesOptIn };
+
 const MAX_LOCAL_RULES_FILE_BYTES = 1024 * 1024;
 const RULES_SERVICES: ReadonlySet<string> = new Set(['firestore', 'rtdb', 'storage']);
 
-const deployedRulesOptInStorage = new AsyncLocalStorage<boolean>();
 const deployedEventDetailStorage = new AsyncLocalStorage<{ detail: DeployedRulesEventDetail | undefined }>();
 const sessionContextRegistry = new WeakMap<ObservedSessionDataStore, DeployedRulesLiveContext>();
 
@@ -43,19 +49,6 @@ export interface LiveRulesFilePaths {
 export interface DeployedRulesLiveContext {
   readonly store: DeployedRulesStore;
   readLocalRules(): LocalRulesTextMap;
-}
-
-/**
- * Runs `fn` inside an async context where live host state creation inherits
- * the explicit `deployedRules` opt-in (`pyricLive({ deployedRules: true })`).
- */
-export function withDeployedRulesOptIn<T>(enabled: boolean, fn: () => T): T {
-  return deployedRulesOptInStorage.run(enabled === true, fn);
-}
-
-/** Whether the current async call tree explicitly opted into deployed rules reading. */
-export function isDeployedRulesOptInActive(): boolean {
-  return deployedRulesOptInStorage.getStore() === true;
 }
 
 /** Runs `fn` with a single-use deployed-rules detail scoped to the current async context. */
