@@ -198,158 +198,164 @@ struct AppCheckUnitTests {
 
     @Test("Custom provider caches valid tokens, coalesces concurrent mints, supports forceRefresh, expiry, limitedUseToken, and notifications")
     func cachingForceRefreshExpiryLimitedUseAndNotifications() async throws {
-        let clock = MutableClock(Date(timeIntervalSince1970: 1_700_000_000))
-        let calls = AtomicCounter()
-        let center = NotificationCenter()
-        let observed = ObservedTokens()
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            defer { AppCheck.reset() }
+            let clock = MutableClock(Date(timeIntervalSince1970: 1_700_000_000))
+            let calls = AtomicCounter()
+            let center = NotificationCenter()
+            let observed = ObservedTokens()
 
-        let app = FirebaseApp(
-            name: "custom-cache-app",
-            options: FirebaseOptions(
-                projectID: "demo-appcheck-unit",
-                googleAppID: "1:333333333333:ios:customapp"
+            let app = FirebaseApp(
+                name: "custom-cache-app",
+                options: FirebaseOptions(
+                    projectID: "demo-appcheck-unit",
+                    googleAppID: "1:333333333333:ios:customapp"
+                )
             )
-        )
-        let appCheck = AppCheck.createForTesting(
-            app: app,
-            providerFactory: UpstreamStyleCustomFactory(counter: calls, clock: clock),
-            notificationCenter: center,
-            isTokenAutoRefreshEnabled: false,
-            clockNow: { clock.now() }
-        )
-        #expect(appCheck.isTokenAutoRefreshEnabled == false)
+            let appCheck = AppCheck.createForTesting(
+                app: app,
+                providerFactory: UpstreamStyleCustomFactory(counter: calls, clock: clock),
+                notificationCenter: center,
+                isTokenAutoRefreshEnabled: false,
+                clockNow: { clock.now() }
+            )
+            #expect(appCheck.isTokenAutoRefreshEnabled == false)
 
-        let observer = center.addObserver(
-            forName: .AppCheckTokenDidChange,
-            object: appCheck,
-            queue: nil
-        ) { notification in
-            let token = notification.userInfo?[AppCheckTokenNotificationKey] as? String ?? ""
-            let appName = notification.userInfo?[AppCheckAppNameNotificationKey] as? String ?? ""
-            observed.append(token: token, appName: appName)
-        }
-        defer { center.removeObserver(observer) }
+            let observer = center.addObserver(
+                forName: .AppCheckTokenDidChange,
+                object: appCheck,
+                queue: nil
+            ) { notification in
+                let token = notification.userInfo?[AppCheckTokenNotificationKey] as? String ?? ""
+                let appName = notification.userInfo?[AppCheckAppNameNotificationKey] as? String ?? ""
+                observed.append(token: token, appName: appName)
+            }
+            defer { center.removeObserver(observer) }
 
-        // Concurrent non-forced calls coalesce onto a single provider invocation.
-        async let concurrentA = appCheck.token(forcingRefresh: false)
-        async let concurrentB = appCheck.token(forcingRefresh: false)
-        let (firstA, firstB) = try await (concurrentA, concurrentB)
-        #expect(firstA.token == "custom-jwt-1")
-        #expect(firstB.token == "custom-jwt-1")
-        #expect(calls.get() == 1)
-        #expect(observed.snapshot().map(\.token) == ["custom-jwt-1"])
-        #expect(observed.snapshot().map(\.appName) == ["custom-cache-app"])
+            // Concurrent non-forced calls coalesce onto a single provider invocation.
+            async let concurrentA = appCheck.token(forcingRefresh: false)
+            async let concurrentB = appCheck.token(forcingRefresh: false)
+            let (firstA, firstB) = try await (concurrentA, concurrentB)
+            #expect(firstA.token == "custom-jwt-1")
+            #expect(firstB.token == "custom-jwt-1")
+            #expect(calls.get() == 1)
+            #expect(observed.snapshot().map(\.token) == ["custom-jwt-1"])
+            #expect(observed.snapshot().map(\.appName) == ["custom-cache-app"])
 
-        // Cached hit does not call provider or post another notification.
-        let cached = try await appCheck.token(forcingRefresh: false)
-        #expect(cached == firstA)
-        #expect(calls.get() == 1)
-        #expect(observed.snapshot().count == 1)
+            // Cached hit does not call provider or post another notification.
+            let cached = try await appCheck.token(forcingRefresh: false)
+            #expect(cached == firstA)
+            #expect(calls.get() == 1)
+            #expect(observed.snapshot().count == 1)
 
-        // Completion-handler overload returns the cached token when forcingRefresh is false.
-        let completionToken = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<AppCheckToken, Error>) in
-            appCheck.token(forcingRefresh: false) { token, error in
-                if let error {
-                    cont.resume(throwing: error)
-                } else if let token {
-                    cont.resume(returning: token)
+            // Completion-handler overload returns the cached token when forcingRefresh is false.
+            let completionToken = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<AppCheckToken, Error>) in
+                appCheck.token(forcingRefresh: false) { token, error in
+                    if let error {
+                        cont.resume(throwing: error)
+                    } else if let token {
+                        cont.resume(returning: token)
+                    }
                 }
             }
+            #expect(completionToken.token == "custom-jwt-1")
+            #expect(calls.get() == 1)
+
+            // forcingRefresh: true mints a new token and posts Notification.Name.AppCheckTokenDidChange.
+            let forced = try await appCheck.token(forcingRefresh: true)
+            #expect(forced.token == "custom-jwt-2")
+            #expect(calls.get() == 2)
+            #expect(observed.snapshot().map(\.token) == ["custom-jwt-1", "custom-jwt-2"])
+
+            // Advancing clock past expiration causes forcingRefresh: false to mint again.
+            clock.advance(seconds: 61.0)
+            let afterExpiry = try await appCheck.token(forcingRefresh: false)
+            #expect(afterExpiry.token == "custom-jwt-3")
+            #expect(calls.get() == 3)
+
+            // limitedUseToken falls back to getToken on custom providers without mutating cached session token or posting notifications.
+            let limited = try await appCheck.limitedUseToken()
+            #expect(limited.token == "custom-jwt-4")
+            #expect(calls.get() == 4)
+            let stillCached = try await appCheck.token(forcingRefresh: false)
+            #expect(stillCached.token == "custom-jwt-3")
+            #expect(calls.get() == 4)
+            #expect(observed.snapshot().map(\.token) == ["custom-jwt-1", "custom-jwt-2", "custom-jwt-3"])
         }
-        #expect(completionToken.token == "custom-jwt-1")
-        #expect(calls.get() == 1)
-
-        // forcingRefresh: true mints a new token and posts Notification.Name.AppCheckTokenDidChange.
-        let forced = try await appCheck.token(forcingRefresh: true)
-        #expect(forced.token == "custom-jwt-2")
-        #expect(calls.get() == 2)
-        #expect(observed.snapshot().map(\.token) == ["custom-jwt-1", "custom-jwt-2"])
-
-        // Advancing clock past expiration causes forcingRefresh: false to mint again.
-        clock.advance(seconds: 61.0)
-        let afterExpiry = try await appCheck.token(forcingRefresh: false)
-        #expect(afterExpiry.token == "custom-jwt-3")
-        #expect(calls.get() == 3)
-
-        // limitedUseToken falls back to getToken on custom providers without mutating cached session token or posting notifications.
-        let limited = try await appCheck.limitedUseToken()
-        #expect(limited.token == "custom-jwt-4")
-        #expect(calls.get() == 4)
-        let stillCached = try await appCheck.token(forcingRefresh: false)
-        #expect(stillCached.token == "custom-jwt-3")
-        #expect(calls.get() == 4)
-        #expect(observed.snapshot().map(\.token) == ["custom-jwt-1", "custom-jwt-2", "custom-jwt-3"])
     }
 
     @Test("Auto-refresh schedules background renewal when enabled and cancels when disabled")
     func autoRefreshRenewsExpiringToken() async throws {
-        let calls = AtomicCounter()
-        let center = NotificationCenter()
-        let observed = ObservedTokens()
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            defer { AppCheck.reset() }
+            let calls = AtomicCounter()
+            let center = NotificationCenter()
+            let observed = ObservedTokens()
 
-        final class ShortLivedProvider: NSObject, AppCheckProvider, @unchecked Sendable {
-            let calls: AtomicCounter
-            init(calls: AtomicCounter) { self.calls = calls }
-            func getToken(completion handler: @escaping @Sendable (AppCheckToken?, Error?) -> Void) {
-                let seq = calls.increment()
-                let ttl: TimeInterval = seq == 1 ? 0.12 : 3600.0
-                handler(
-                    AppCheckToken(
-                        token: "autorefresh-jwt-\(seq)",
-                        expirationDate: Date().addingTimeInterval(ttl)
-                    ),
-                    nil
+            final class ShortLivedProvider: NSObject, AppCheckProvider, @unchecked Sendable {
+                let calls: AtomicCounter
+                init(calls: AtomicCounter) { self.calls = calls }
+                func getToken(completion handler: @escaping @Sendable (AppCheckToken?, Error?) -> Void) {
+                    let seq = calls.increment()
+                    let ttl: TimeInterval = seq == 1 ? 0.12 : 3600.0
+                    handler(
+                        AppCheckToken(
+                            token: "autorefresh-jwt-\(seq)",
+                            expirationDate: Date().addingTimeInterval(ttl)
+                        ),
+                        nil
+                    )
+                }
+            }
+
+            final class ShortLivedFactory: NSObject, AppCheckProviderFactory, @unchecked Sendable {
+                let calls: AtomicCounter
+                init(calls: AtomicCounter) { self.calls = calls }
+                func createProvider(with app: FirebaseApp) -> (any AppCheckProvider)? {
+                    _ = app
+                    return ShortLivedProvider(calls: calls)
+                }
+            }
+
+            let app = FirebaseApp(
+                name: "autorefresh-ios-app",
+                options: FirebaseOptions(
+                    projectID: "demo-appcheck-unit",
+                    googleAppID: "1:444444444444:ios:autorefresh"
                 )
-            }
-        }
-
-        final class ShortLivedFactory: NSObject, AppCheckProviderFactory, @unchecked Sendable {
-            let calls: AtomicCounter
-            init(calls: AtomicCounter) { self.calls = calls }
-            func createProvider(with app: FirebaseApp) -> (any AppCheckProvider)? {
-                _ = app
-                return ShortLivedProvider(calls: calls)
-            }
-        }
-
-        let app = FirebaseApp(
-            name: "autorefresh-ios-app",
-            options: FirebaseOptions(
-                projectID: "demo-appcheck-unit",
-                googleAppID: "1:444444444444:ios:autorefresh"
             )
-        )
-        let appCheck = AppCheck.createForTesting(
-            app: app,
-            providerFactory: ShortLivedFactory(calls: calls),
-            notificationCenter: center,
-            isTokenAutoRefreshEnabled: true
-        )
-        let observer = center.addObserver(
-            forName: AppCheckTokenDidChangeNotification,
-            object: appCheck,
-            queue: nil
-        ) { notification in
-            let token = notification.userInfo?[AppCheckTokenNotificationKey] as? String ?? ""
-            let appName = notification.userInfo?[AppCheckAppNameNotificationKey] as? String ?? ""
-            observed.append(token: token, appName: appName)
+            let appCheck = AppCheck.createForTesting(
+                app: app,
+                providerFactory: ShortLivedFactory(calls: calls),
+                notificationCenter: center,
+                isTokenAutoRefreshEnabled: true
+            )
+            let observer = center.addObserver(
+                forName: AppCheckTokenDidChangeNotification,
+                object: appCheck,
+                queue: nil
+            ) { notification in
+                let token = notification.userInfo?[AppCheckTokenNotificationKey] as? String ?? ""
+                let appName = notification.userInfo?[AppCheckAppNameNotificationKey] as? String ?? ""
+                observed.append(token: token, appName: appName)
+            }
+            defer { center.removeObserver(observer) }
+
+            let initial = try await appCheck.token(forcingRefresh: false)
+            #expect(initial.token == "autorefresh-jwt-1")
+
+            // Wait up to 2s for background auto-refresh to renew into autorefresh-jwt-2.
+            let deadline = Date().addingTimeInterval(2.0)
+            while observed.snapshot().count < 2 && Date() < deadline {
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            #expect(observed.snapshot().map(\.token) == ["autorefresh-jwt-1", "autorefresh-jwt-2"])
+            let renewed = try await appCheck.token(forcingRefresh: false)
+            #expect(renewed.token == "autorefresh-jwt-2")
+
+            appCheck.isTokenAutoRefreshEnabled = false
+            #expect(appCheck.isTokenAutoRefreshEnabled == false)
         }
-        defer { center.removeObserver(observer) }
-
-        let initial = try await appCheck.token(forcingRefresh: false)
-        #expect(initial.token == "autorefresh-jwt-1")
-
-        // Wait up to 2s for background auto-refresh to renew into autorefresh-jwt-2.
-        let deadline = Date().addingTimeInterval(2.0)
-        while observed.snapshot().count < 2 && Date() < deadline {
-            try await Task.sleep(nanoseconds: 25_000_000)
-        }
-        #expect(observed.snapshot().map(\.token) == ["autorefresh-jwt-1", "autorefresh-jwt-2"])
-        let renewed = try await appCheck.token(forcingRefresh: false)
-        #expect(renewed.token == "autorefresh-jwt-2")
-
-        appCheck.isTokenAutoRefreshEnabled = false
-        #expect(appCheck.isTokenAutoRefreshEnabled == false)
     }
 
     @Test("Bridge providers send appCheck.getToken, appCheck.getLimitedUseToken, attach opWithAppCheck, and map errors to AppCheckErrorCode")
