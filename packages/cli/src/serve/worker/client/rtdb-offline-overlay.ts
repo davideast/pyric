@@ -7,6 +7,7 @@ import {
   normalizeNode,
   renderSnapshotVal,
   resolveSentinels,
+  setOwnProperty,
   writePriority,
   type Priority,
   type QuerySpec,
@@ -218,11 +219,11 @@ function writeSegments(
     if (k === key) {
       continue;
     }
-    out[k] = v;
+    setOwnProperty(out, k, v);
     count += 1;
   }
   if (nextChild !== null) {
-    out[key] = nextChild;
+    setOwnProperty(out, key, nextChild);
     count += 1;
   }
   if (count === 0) {
@@ -261,7 +262,7 @@ export function normalizeWorkerSentinels(value: unknown): unknown {
   }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    out[k] = normalizeWorkerSentinels(v);
+    setOwnProperty(out, k, normalizeWorkerSentinels(v));
   }
   return out;
 }
@@ -282,11 +283,12 @@ export function applySetToTreeAndPriorities(
   rawPriority: Priority,
   hasPriority: boolean,
   now: number,
+  dropOwnProto = false,
 ): OverlayJson {
   const canonical = normalizeRtdbPath(path);
   const currentRendered = coerceArrays(treeRead(tree, canonical) as never) as OverlayJson;
   const resolvedInput = resolveSentinels(normalizeWorkerSentinels(rawValue), now, currentRendered as never);
-  const normalized = normalizeNode(resolvedInput) as OverlayJson;
+  const normalized = normalizeNode(resolvedInput, { dropOwnProto }) as OverlayJson;
   let priorPrio: Priority = null;
   if (hasPriority && priorities.has(canonical)) {
     const got = priorities.get(canonical);
@@ -324,6 +326,7 @@ export function applyOverlaySetToScope(
   rawPriority: Priority,
   hasPriority: boolean,
   now: number,
+  dropOwnProto = false,
 ): void {
   scope.overlayTree = applySetToTreeAndPriorities(
     scope.overlayTree,
@@ -333,6 +336,7 @@ export function applyOverlaySetToScope(
     rawPriority,
     hasPriority,
     now,
+    dropOwnProto,
   );
 }
 
@@ -400,11 +404,15 @@ function renderExportValue(
   );
   const out: { [key: string]: OverlayJson } = {};
   for (const row of rows) {
-    out[row.key] = renderExportValue(
-      scope,
-      joinChildPath(nodePath, row.key),
-      row.value as OverlayJson,
-      true,
+    setOwnProperty(
+      out,
+      row.key,
+      renderExportValue(
+        scope,
+        joinChildPath(nodePath, row.key),
+        row.value as OverlayJson,
+        true,
+      ),
     );
   }
   if (prio !== null) {

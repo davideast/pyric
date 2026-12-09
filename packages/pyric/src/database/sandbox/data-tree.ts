@@ -28,20 +28,13 @@
 
 import { jsonEqual } from '@pyric/rules/internal/rtdb-runtime';
 import type { JsonValue } from '@pyric/rules/internal/rtdb-runtime';
-import { pathSegments } from '@pyric/rules/internal/rtdb-runtime';
 
-export { pathSegments };
 export type { JsonValue };
 
-const RESERVED_PATH_SEGMENTS: ReadonlySet<string> = new Set([
-  '__proto__',
-  'prototype',
-  'constructor',
-]);
-
-/** Whether `segment` is one of the prototype-chain keys `pathSegments` rejects. */
-export function isReservedSegment(segment: string): boolean {
-  return RESERVED_PATH_SEGMENTS.has(segment);
+/** Normalise a path to non-empty segments. `'/'` → `[]`. */
+export function pathSegments(path: string): string[] {
+  if (path === '' || path === '/') return [];
+  return path.split('/').filter((s) => s.length > 0);
 }
 
 /** Join segments back into a `/`-prefixed canonical path. `[]` → `'/'`. */

@@ -40,6 +40,7 @@ export { heldDatabaseInstances } from './sandbox/backend-for.js';
 export { assertGettablePath } from './info-read.js';
 export { isInfoPath, validateUpdatePaths, validateWritablePath } from './writable-path.js';
 export { valueAtChildPath, valueChildren, type ValueChild } from './internal/value-children.js';
+export { setOwnProperty } from './sandbox/data-tree.js';
 export {
   asSdkArray,
   coerceArrays,
@@ -52,6 +53,7 @@ export {
   withPriorities,
   writePriority,
   type InlinePriority,
+  type NormalizeNodeOptions,
 } from './sandbox/normalize.js';
 export { resolveSentinels } from './sandbox/sentinels.js';
 export { exportDatabaseVal } from './internal/export-val.js';

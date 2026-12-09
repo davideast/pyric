@@ -1,4 +1,4 @@
-import { isReservedSegment, joinPath, pathSegments, type JsonValue } from './data-tree.js';
+import { joinPath, pathSegments, type JsonValue } from './data-tree.js';
 import { priorityBucketIdForSegments } from '../../sandbox/persistence/rtdb-records.js';
 import type { Priority } from './query.js';
 
@@ -106,10 +106,7 @@ export class PriorityState {
 
   forChild(path: string): (key: string) => Priority {
     const base = pathSegments(path);
-    return (key) => {
-      if (isReservedSegment(key)) return null;
-      return this.get(joinPath([...base, key]));
-    };
+    return (key) => this.get(joinPath([...base, key]));
   }
 
   /** The priorities at and below `path`, by canonical path. */
@@ -118,7 +115,7 @@ export class PriorityState {
     const prefix = canonical === '/' ? '/' : `${canonical}/`;
     const out: PriorityRecord = {};
     for (const [key, priority] of this.values) {
-      if (key === canonical || key.startsWith(prefix)) out[key] = priority;
+      if (key === canonical || key.startsWith(prefix)) definePriority(out, key, priority);
     }
     return out;
   }

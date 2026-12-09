@@ -1,0 +1,28 @@
+{
+  "rules": {
+    ".read": true,
+    "path": {
+      ".write": true,
+      "$k": { ".validate": "newData.isNumber()" }
+    },
+    "value": {
+      ".write": true,
+      "$k": { ".validate": "newData.isNumber()" }
+    },
+    "patch": {
+      ".write": true,
+      "$k": { ".validate": "newData.isNumber()" }
+    },
+    "ctor": {
+      ".write": true,
+      "$k": { ".validate": "newData.isNumber()" }
+    },
+    "proto": {
+      ".write": true,
+      "$k": { ".validate": "newData.isNumber()" }
+    },
+    "items": {
+      ".write": true
+    }
+  }
+}

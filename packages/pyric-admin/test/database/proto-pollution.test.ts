@@ -1,18 +1,15 @@
 /**
  * Prototype-pollution regression — `pyric-admin/database` sandbox RTDB.
- * See issue #762 (twin of the `pyric/database` DataTree fixed in #760).
+ * See issues #762 and #1251.
  *
- * `writePath`/`readPath` walk caller-controlled `/`-separated segments into
- * a plain JS object tree via `pathSegments`. A path like
- * `/__proto__/polluted` (paths ride in via JSON/MCP transports) would
- * otherwise resolve `__proto__` to the shared `Object.prototype` and let a
- * rule-bypass admin write poison it process-wide. `pathSegments` now
- * rejects `__proto__`/`prototype`/`constructor`, and the walks read
- * own-only.
+ * Production RTDB stores `__proto__`, `prototype`, and `constructor` as
+ * ordinary keys (observation r52). The admin sandbox accepts these keys
+ * through own-property-safe storage so writes, updates, child navigation,
+ * and reads work without ever mutating or reading through `Object.prototype`.
  */
-import { afterEach, describe, test, expect } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { initializeSandbox } from 'pyric/sandbox';
-import { initializeApp, deleteApp, getApps } from '../../src/app/index.js';
+import { deleteApp, getApps, initializeApp } from '../../src/app/index.js';
 import { getDatabase } from '../../src/database/index.js';
 
 // Deregister the unnamed default app after each test (the registry is
@@ -27,32 +24,39 @@ function makeDb() {
 }
 
 describe('pyric-admin/database sandbox — prototype-pollution guard', () => {
-  test('set() through a `__proto__` segment does NOT pollute Object.prototype', () => {
+  test('set() through a `__proto__` segment stores an own property and does NOT pollute Object.prototype', async () => {
     const db = makeDb();
-    // `pathSegments` rejects the segment as the ref is built — the walk
-    // never reaches (let alone writes through) the shared prototype.
-    expect(() => db.ref('/__proto__/polluted').set(true)).toThrow(/__proto__/);
+    await db.ref('/__proto__/polluted').set(true);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
+
+    const snap = await db.ref('/__proto__/polluted').get();
+    expect(snap.val()).toBe(true);
+    const rootVal = (await db.ref('/').get()).val() as Record<string, unknown>;
+    expect(Object.hasOwn(rootVal, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(rootVal)).toBe(Object.prototype);
   });
 
-  test('update() through a `constructor` segment is rejected', async () => {
+  test('update() through a `constructor` segment stores safely without polluting Object.prototype', async () => {
     const db = makeDb();
-    // update() validates its keys synchronously, as firebase-admin does.
-    expect(() =>
-      db.ref('/users').update({ 'constructor/polluted': true }),
-    ).toThrow(/constructor/);
+    await db.ref('/users').update({ 'constructor/polluted': true });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect((await db.ref('/users/constructor/polluted').get()).val()).toBe(true);
   });
 
-  test('child() with a `prototype` segment is rejected', () => {
+  test('child() with a `prototype` segment navigates and stores safely', async () => {
     const db = makeDb();
-    expect(() => db.ref('/a').child('prototype')).toThrow(/prototype/);
+    const ref = db.ref('/a').child('prototype');
+    await ref.set({ ok: 1 });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect((await ref.get()).val()).toEqual({ ok: 1 });
   });
 
-  test('read of a `__proto__` path is rejected (never reaches the prototype)', () => {
+  test('read of an absent `__proto__` path returns null (never reads Object.prototype)', async () => {
     const db = makeDb();
-    expect(() => db.ref('/__proto__').get()).toThrow(/__proto__/);
+    const snap = await db.ref('/__proto__').get();
+    expect(snap.exists()).toBe(false);
+    expect(snap.val()).toBeNull();
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 

@@ -1,3 +1,4 @@
+import { setOwnProperty } from './sandbox/data-tree.js';
 import { normalizeNode } from './sandbox/normalize.js';
 
 export function pathSegments(path: string): string[] {
@@ -278,7 +279,7 @@ function overlayNodeValue(current: unknown, segments: readonly string[], replace
   const next: Record<string, unknown> = {};
   for (const [key, entryValue] of Object.entries(record)) {
     if (key.startsWith('.') || !hasDataContent(entryValue)) continue;
-    next[key] = structuredClone(entryValue);
+    setOwnProperty(next, key, structuredClone(entryValue));
   }
   let existingChild: unknown = null;
   if (Object.hasOwn(next, head)) {
@@ -286,7 +287,7 @@ function overlayNodeValue(current: unknown, segments: readonly string[], replace
   }
   const updatedChild = overlayNodeValue(existingChild, rest, replacement);
   if (hasDataContent(updatedChild)) {
-    next[head] = updatedChild;
+    setOwnProperty(next, head, updatedChild);
   } else {
     delete next[head];
   }
@@ -429,7 +430,7 @@ export function mergeUpdateValues(
   }
   const result: Record<string, unknown> = {};
   for (const [key, entry] of merged.entries()) {
-    result[key] = entry.value;
+    setOwnProperty(result, key, entry.value);
   }
   return result;
 }

@@ -25,6 +25,7 @@ import {
   isScalarLeafValue,
   loadsAllData,
   normalizeNode,
+  setOwnProperty,
   valueAtChildPath,
   type Priority,
   type QueryRow,
@@ -110,7 +111,7 @@ function exportFromRecordedPriorities(
   const out: Record<string, JsonValue> = {};
   for (const [key, childVal] of Object.entries(val as Record<string, JsonValue>)) {
     const childPath = path === '/' ? `/${key}` : `${path}/${key}`;
-    out[key] = exportFromRecordedPriorities(childPath, childVal, priorities);
+    setOwnProperty(out, key, exportFromRecordedPriorities(childPath, childVal, priorities));
   }
   if (priority !== null) {
     out['.priority'] = priority;
@@ -238,7 +239,7 @@ export function buildLocalQuerySnapshot(
   }
   const stored: Record<string, JsonValue> = {};
   for (const row of rows) {
-    stored[row.key] = row.value;
+    setOwnProperty(stored, row.key, row.value);
   }
   const fullExport = exportedLocalValueAt(adminDb, segs, stored);
   const exportedWindow: Record<string, unknown> = {};
@@ -253,7 +254,7 @@ export function buildLocalQuerySnapshot(
   for (const row of rows) {
     const rawChildExport = isExportRecord ? valueAtChildPath(fullExport, [row.key]) : null;
     const childExport = rawChildExport ?? row.value;
-    exportedWindow[row.key] = childExport;
+    setOwnProperty(exportedWindow, row.key, childExport);
     entries.push({
       key: row.key,
       value: row.value,

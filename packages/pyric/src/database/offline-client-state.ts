@@ -381,7 +381,7 @@ export function enqueueOfflineClientSet(
       if (canonical === '/') {
         normPath = '';
       }
-      const resolved = normalizeWrite(resolvedInput, normPath);
+      const resolved = normalizeWrite(resolvedInput, normPath, undefined, { dropOwnProto: true });
       let basePrio: Priority = null;
       if (hasPriority) {
         let priorPrio: Priority = null;
@@ -524,7 +524,7 @@ export function runOfflineClientTransaction<T, R>(
   if (canonical === '/') {
     normPath = '';
   }
-  const normalized0 = normalizeWrite(resolvedInput, normPath, TRANSACTION_ERROR_PREFIX);
+  const normalized0 = normalizeWrite(resolvedInput, normPath, TRANSACTION_ERROR_PREFIX, { dropOwnProto: true });
   const written0 = writePriority(resolvedInput, null);
   validatePriority(written0.priority);
   validateNestedPriorities(pathSegments(canonical), written0.nested);

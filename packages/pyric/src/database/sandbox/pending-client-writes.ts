@@ -1,7 +1,7 @@
 import type { AuthState } from 'pyric/sandbox';
 import type { BackendState } from './backend-state.js';
 import type { ChildListeners } from './child-listeners.js';
-import { joinPath, pathSegments, type JsonValue } from './data-tree.js';
+import { joinPath, pathSegments, setOwnProperty, type JsonValue } from './data-tree.js';
 import { fanOutAllListeners } from './listener-fanout.js';
 import { listenerReadDependsOnPaths } from './listener-read-dependency.js';
 import type { ChildListener, ValueListener } from './listener-types.js';
@@ -50,7 +50,7 @@ function applyOptimisticSet(
   if (path === '/') {
     normPath = '';
   }
-  const resolved = normalizeWrite(resolvedInput, normPath);
+  const resolved = normalizeWrite(resolvedInput, normPath, undefined, { dropOwnProto: true });
   const resolvedArgPriority = resolveSentinels(priority, now, state.priorities.get(path)) as Priority;
   validatePriority(resolvedArgPriority);
   let basePrio: Priority = null;
@@ -123,7 +123,7 @@ function applyOptimisticUpdate(
       for (const [absolute, val] of Object.entries(dataExpanded)) {
         const last = pathSegments(absolute).at(-1);
         if (last !== undefined) {
-          shallow[last] = val;
+          setOwnProperty(shallow, last, val);
         }
       }
       state.tree.shallowUpdate(path, shallow);

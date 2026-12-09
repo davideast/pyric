@@ -21,12 +21,14 @@ import {
   type Database,
 } from './index.js';
 import type { QuerySpec } from './internal/query-projection.js';
-import { isJsonObject, jsonValuesEqual } from './sandbox/data-tree.js';
-import { normalizeNode } from './sandbox/normalize.js';
+import { isJsonObject } from './sandbox/data-tree.js';
+import { rtdbStateDrift, withExportedPriorities } from './replay-state.js';
 import { resolveDatabaseInstance } from '../sandbox/internal/instances.js';
 import { isProductionServed } from '../sandbox/internal/observed-call.js';
 import { getOrCreateBackend } from './sandbox/backend-for.js';
 import type { RtdbBackend } from './sandbox/backend.js';
+
+export { rtdbStateDrift };
 
 export interface RtdbReplayOptions {
   rules: { rules: Record<string, unknown> };
@@ -145,50 +147,6 @@ export async function rewoundRtdbTree(
     priorities?: Record<string, string | number | null>;
   };
   return withExportedPriorities(exported.data ?? null, exported.priorities ?? {});
-}
-
-/** `tree` with each priority in `priorities` (by absolute path) set as a `.priority` key. */
-function withExportedPriorities(tree: unknown, priorities: Record<string, string | number | null>): unknown {
-  let out: unknown = structuredClone(tree);
-  for (const [path, priority] of Object.entries(priorities)) {
-    if (priority === null) continue;
-    const segments = path.split('/').filter(Boolean);
-    const attach = (node: unknown): unknown => {
-      if (node === null || node === undefined) return node;
-      if (isJsonObject(node)) return { ...node, '.priority': priority };
-      return { '.value': node, '.priority': priority };
-    };
-    if (segments.length === 0) {
-      out = attach(out);
-      continue;
-    }
-    let parent: unknown = out;
-    for (const segment of segments.slice(0, -1)) {
-      parent = isJsonObject(parent) ? parent[segment] : undefined;
-    }
-    const last = segments.at(-1)!;
-    if (isJsonObject(parent) && last in parent) (parent as Record<string, unknown>)[last] = attach(parent[last]);
-  }
-  return out;
-}
-
-/**
- * The paths where `actual` differs from `expected` in RTDB storage shape, as
- * `state-drift` divergences. Arrays and sparse `null` array holes from REST or
- * `DataSnapshot.val()` normalize to the same integer-keyed object shape as
- * `snapshotState`.
- */
-export function rtdbStateDrift(expected: unknown, actual: unknown): RtdbReplayDivergence[] {
-  const out: RtdbReplayDivergence[] = [];
-  const normalizedExpected = normalizeNode(expected);
-  const normalizedActual = normalizeNode(actual);
-  collectStateDrift(
-    rootComparableState(normalizedExpected, normalizedActual),
-    rootComparableState(normalizedActual, normalizedExpected),
-    '/',
-    out,
-  );
-  return out;
 }
 
 export async function replay(
@@ -614,33 +572,4 @@ function priorityDetail(
 
 function isRtdbCommit(event: SandboxEvent): event is SandboxCommitEvent {
   return event.kind === 'commit' && event.service === 'rtdb';
-}
-
-function rootComparableState(side: unknown, peer: unknown): unknown {
-  if (side === null && isJsonObject(peer)) return {};
-  return side;
-}
-
-function collectStateDrift(
-  expected: unknown,
-  actual: unknown,
-  path: string,
-  out: RtdbReplayDivergence[],
-): void {
-  if (jsonValuesEqual(expected, actual)) return;
-  if (!isJsonObject(expected) || !isJsonObject(actual)) {
-    out.push({
-      kind: 'state-drift',
-      path,
-      before: expected,
-      after: actual,
-    });
-    return;
-  }
-
-  const keys = new Set([...Object.keys(expected), ...Object.keys(actual)]);
-  for (const key of keys) {
-    const childPath = path === '/' ? `/${key}` : `${path}/${key}`;
-    collectStateDrift(expected[key], actual[key], childPath, out);
-  }
 }

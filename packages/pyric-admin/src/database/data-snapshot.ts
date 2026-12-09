@@ -6,6 +6,7 @@
 import {
   asSdkArray,
   executeQuery,
+  setOwnProperty,
   valueAtChildPath,
   type Priority,
 } from 'pyric/database/internal';
@@ -107,7 +108,7 @@ function renderSnapshotNode(
   }
   const rendered: Record<string, JsonValue> = {};
   for (const entry of defaultOrderedChildren(record, exported)) {
-    rendered[entry.key] = renderSnapshotNode(entry.value, entry.exportValue, exportFormat);
+    setOwnProperty(rendered, entry.key, renderSnapshotNode(entry.value, entry.exportValue, exportFormat));
   }
   if (!exportFormat) {
     return asSdkArray(rendered) ?? rendered;

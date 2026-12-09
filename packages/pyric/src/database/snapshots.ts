@@ -1,14 +1,10 @@
 import { asSdkArray } from './sandbox/normalize.js';
-import { isReservedSegment, setOwnProperty, type JsonValue } from './sandbox/data-tree.js';
+import { setOwnProperty, type JsonValue } from './sandbox/data-tree.js';
 import { executeQuery, isScalarLeafValue, type Priority, type QueryRow } from './internal/query-projection.js';
 import type { PriorityRecord } from './sandbox/priority-state.js';
 import type { SandboxLiveTarget, SandboxTarget } from './routing.js';
 import { DataSnapshot, type DatabaseReference, type DataSnapshotImplementation } from './types.js';
 import { child } from './references.js';
-
-function hasReservedSegment(path: string): boolean {
-  return path.split('/').some(isReservedSegment);
-}
 
 function canonicalSnapshotPath(path: string): string {
   const segments = path.split('/').filter((segment) => segment.length > 0);
@@ -56,8 +52,8 @@ function captureSubtreePriorities(
   readPriority: PriorityLookup,
 ): PriorityRecord {
   const captured: PriorityRecord = {};
-  const walk = (node: JsonValue, nodePath: string, reservedAncestor: boolean): void => {
-    if (node === null || reservedAncestor) return;
+  const walk = (node: JsonValue, nodePath: string): void => {
+    if (node === null) return;
     const canonical = canonicalSnapshotPath(nodePath);
     const ownPriority = readPriority(canonical);
     if (ownPriority !== null) {
@@ -65,11 +61,10 @@ function captureSubtreePriorities(
     }
     if (typeof node !== 'object' || Array.isArray(node)) return;
     for (const [key, childVal] of Object.entries(node as Record<string, JsonValue>)) {
-      if (isReservedSegment(key)) continue;
-      walk(childVal, childPathOf(canonical, key), false);
+      walk(childVal, childPathOf(canonical, key));
     }
   };
-  walk(val, basePath, hasReservedSegment(basePath));
+  walk(val, basePath);
   return captured;
 }
 
@@ -124,9 +119,8 @@ function snapshotWithPriorities(
   // (`child`/`forEach`/`hasChildren`/`numChildren`) walk it directly;
   // `val()`, `exportVal()` and `toJSON()` render from `priorityOf`.
   const childCount = countSnapshotChildren(val);
-  const refHasReserved = hasReservedSegment(refForSnap._path);
   let priority: Priority = null;
-  if (exists && !refHasReserved) {
+  if (exists) {
     priority = priorityOf(refForSnap._path);
   }
   const implementation: DataSnapshotImplementation = {
@@ -135,7 +129,7 @@ function snapshotWithPriorities(
     size: childCount,
     priority,
     exists(): boolean { return exists; },
-    val(): JsonValue { return renderNode(priorityOf, refForSnap._path, refHasReserved, val, false); },
+    val(): JsonValue { return renderNode(priorityOf, refForSnap._path, val, false); },
     child(p: string): DataSnapshot {
       const childRef = child(refForSnap, p);
       const cur = walkSnapshotSegments(val, p);
@@ -147,11 +141,11 @@ function snapshotWithPriorities(
     hasChildren(): boolean {
       return childCount > 0;
     },
-    exportVal(): JsonValue { return renderNode(priorityOf, refForSnap._path, refHasReserved, val, true); },
-    toJSON(): JsonValue { return renderNode(priorityOf, refForSnap._path, refHasReserved, val, true); },
+    exportVal(): JsonValue { return renderNode(priorityOf, refForSnap._path, val, true); },
+    toJSON(): JsonValue { return renderNode(priorityOf, refForSnap._path, val, true); },
     forEach(cb): boolean {
       if (val === null || typeof val !== 'object' || Array.isArray(val)) return false;
-      for (const { key, value } of childrenInPriorityOrder(priorityOf, refForSnap._path, refHasReserved, val)) {
+      for (const { key, value } of childrenInPriorityOrder(priorityOf, refForSnap._path, val)) {
         const childRef = child(refForSnap, key);
         const childSnap = snapshotWithPriorities(target, childRef, value, priorityOf);
         if (cb(childSnap) === true) return true;
@@ -194,7 +188,6 @@ export function buildSandboxQuerySnap(
     val = obj;
   }
   const exists = rows.length > 0;
-  const refHasReserved = hasReservedSegment(refForSnap._path);
   const captured = captureSubtreePriorities(
     val,
     refForSnap._path,
@@ -202,7 +195,7 @@ export function buildSandboxQuerySnap(
   );
   const priorityOf = recordPriorityLookup(captured);
   let priority: Priority = null;
-  if (exists && unfiltered && !refHasReserved) {
+  if (exists && unfiltered) {
     priority = priorityOf(refForSnap._path);
   }
   const implementation: DataSnapshotImplementation = {
@@ -213,7 +206,7 @@ export function buildSandboxQuerySnap(
     exists(): boolean { return exists; },
     // Like production, `val()` and `exportVal()` order the window's keys by
     // priority, then key; only `forEach` follows the query's order (RT-7).
-    val(): JsonValue { return renderNode(priorityOf, refForSnap._path, refHasReserved, val, false); },
+    val(): JsonValue { return renderNode(priorityOf, refForSnap._path, val, false); },
     child(p: string): DataSnapshot {
       const childRef = child(refForSnap, p);
       const cur = walkSnapshotSegments(val, p);
@@ -224,10 +217,10 @@ export function buildSandboxQuerySnap(
     },
     hasChildren(): boolean { return rows.length > 0; },
     exportVal(): JsonValue {
-      return renderNode(priorityOf, refForSnap._path, refHasReserved, val, true, unfiltered);
+      return renderNode(priorityOf, refForSnap._path, val, true, unfiltered);
     },
     toJSON(): JsonValue {
-      return renderNode(priorityOf, refForSnap._path, refHasReserved, val, true, unfiltered);
+      return renderNode(priorityOf, refForSnap._path, val, true, unfiltered);
     },
     forEach(cb): boolean {
       for (const { key, value } of rows) {
@@ -251,23 +244,19 @@ export function renderSnapshotVal(
   value: JsonValue,
   readPriority: (path: string) => Priority,
 ): JsonValue {
-  return renderNode(readPriority, nodePath, hasReservedSegment(nodePath), value, false);
+  return renderNode(readPriority, nodePath, value, false);
 }
 
 /** The children of a stored object in priority, then key order, as `forEach` walks them. */
 function childrenInPriorityOrder(
   priorityOf: PriorityLookup,
   basePath: string,
-  hasReservedAncestor: boolean,
   value: Record<string, JsonValue>,
 ): QueryRow[] {
   return executeQuery(
     value,
     { orderBy: null, bounds: [], limit: null },
-    (key) => {
-      if (hasReservedAncestor || isReservedSegment(key)) return null;
-      return priorityOf(childPathOf(basePath, key));
-    },
+    (key) => priorityOf(childPathOf(basePath, key)),
   );
 }
 
@@ -282,14 +271,13 @@ function childrenInPriorityOrder(
 function renderNode(
   priorityOf: PriorityLookup,
   nodePath: string,
-  hasReservedAncestor: boolean,
   value: JsonValue,
   exportFormat: boolean,
   includeOwnPriority = true,
 ): JsonValue {
   if (value === null) return null;
   let priority: Priority = null;
-  if (exportFormat && includeOwnPriority && !hasReservedAncestor) {
+  if (exportFormat && includeOwnPriority) {
     priority = priorityOf(nodePath);
   }
   if (typeof value !== 'object' || Array.isArray(value)) {
@@ -300,14 +288,11 @@ function renderNode(
   for (const { key, value: childValue } of childrenInPriorityOrder(
     priorityOf,
     nodePath,
-    hasReservedAncestor,
     value,
   )) {
-    const childReserved = hasReservedAncestor || isReservedSegment(key);
     const renderedChild = renderNode(
       priorityOf,
       childPathOf(nodePath, key),
-      childReserved,
       childValue,
       exportFormat,
     );

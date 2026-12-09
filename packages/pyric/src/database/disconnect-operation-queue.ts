@@ -1,3 +1,4 @@
+import { setOwnProperty } from './sandbox/data-tree.js';
 import {
   applyInlinePriority,
   effectiveSetPriority,
@@ -236,11 +237,11 @@ export class DisconnectOperationQueue<TMetadata extends object = Record<never, n
           batch = {};
           foldedBatches.set(coveringPath, batch);
         }
-        batch[relKey] = rawValue;
+        setOwnProperty(batch, relKey, rawValue);
         continue;
       }
       remainingTargets.push(targetPath);
-      remainingValues[segs.join('/')] = rawValue;
+      setOwnProperty(remainingValues, segs.join('/'), rawValue);
     }
     for (const targetPath of remainingTargets) {
       this.pruneCoveredByPath(targetPath, operation.path);

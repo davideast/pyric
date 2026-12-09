@@ -145,8 +145,8 @@ for (const admin of [false, true]) {
   });
 }
 
-for (const reservedKey of ['constructor', 'prototype', '__proto__']) {
-  it(`rejects set/adminSet/update/adminUpdate atomically before mutating state when nested .priority sits under '${reservedKey}'`, () => {
+for (const key of ['constructor', 'prototype', '__proto__']) {
+  it(`stores nested .priority safely under '${key}' across adminSet, update, and adminUpdate without polluting Object.prototype`, () => {
     const state = new BackendState();
     const values = new ValueListeners(state);
     const children = new ChildListeners(state);
@@ -154,33 +154,43 @@ for (const reservedKey of ['constructor', 'prototype', '__proto__']) {
     writes.setRules({ rules: { '.read': true, '.write': true } });
     writes.adminSet('/items', { intact: 1 });
 
-    const seen: unknown[] = [];
-    values.onValue({ uid: 'u1' }, '/items', (snap) => seen.push(snap.val));
-    seen.length = 0;
-
     const nestedPayload = JSON.parse(
-      `{"${reservedKey}":{"nested":{".value":2,".priority":5}},"other":99}`,
+      `{"${key}":{"nested":{".value":2,".priority":5}},"other":99}`,
     ) as JsonValue;
 
-    expect(() => writes.set({ uid: 'u1' }, '/items', nestedPayload)).toThrow();
-    expect(writes.adminGet('/items')).toEqual({ intact: 1 });
-    expect(seen).toEqual([]);
+    // Client set() drops own __proto__ (ChildrenNode.val() parity) while keeping constructor/prototype
+    writes.set({ uid: 'u1' }, '/items', nestedPayload);
+    const afterSet = writes.adminGet('/items') as Record<string, unknown>;
+    expect(afterSet.other).toBe(99);
+    if (key === '__proto__') {
+      expect(Object.hasOwn(afterSet, '__proto__')).toBe(false);
+    } else {
+      expect(afterSet[key]).toEqual({ nested: 2 });
+      expect(state.priorities.get(`/items/${key}/nested`)).toBe(5);
+    }
 
-    expect(() => writes.adminSet('/items', nestedPayload)).toThrow();
-    expect(writes.adminGet('/items')).toEqual({ intact: 1 });
-    expect(seen).toEqual([]);
+    // adminSet preserves all three keys and nested priorities losslessly
+    writes.adminSet('/items', nestedPayload);
+    const afterAdminSet = writes.adminGet('/items') as Record<string, unknown>;
+    expect(Object.hasOwn(afterAdminSet, key)).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(afterAdminSet, key)?.value).toEqual({ nested: 2 });
+    expect(state.priorities.get(`/items/${key}/nested`)).toBe(5);
 
+    // update() and adminUpdate() preserve all three keys including nested own __proto__
     const patchPayload: Record<string, JsonValue> = {
       safe: 7,
       nested: nestedPayload,
     };
+    writes.update({ uid: 'u1' }, '/patched', patchPayload);
+    const afterUpdate = writes.adminGet('/patched/nested') as Record<string, unknown>;
+    expect(Object.hasOwn(afterUpdate, key)).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(afterUpdate, key)?.value).toEqual({ nested: 2 });
+    expect(state.priorities.get(`/patched/nested/${key}/nested`)).toBe(5);
 
-    expect(() => writes.update({ uid: 'u1' }, '/items', patchPayload)).toThrow();
-    expect(writes.adminGet('/items')).toEqual({ intact: 1 });
-    expect(seen).toEqual([]);
-
-    expect(() => writes.adminUpdate('/items', patchPayload)).toThrow();
-    expect(writes.adminGet('/items')).toEqual({ intact: 1 });
-    expect(seen).toEqual([]);
+    writes.adminUpdate('/adminPatched', patchPayload);
+    const afterAdminUpdate = writes.adminGet('/adminPatched/nested') as Record<string, unknown>;
+    expect(Object.hasOwn(afterAdminUpdate, key)).toBe(true);
+    expect(state.priorities.get(`/adminPatched/nested/${key}/nested`)).toBe(5);
+    expect(Object.hasOwn(Object.prototype, 'nested')).toBe(false);
   });
 }

@@ -46,13 +46,14 @@ function buildCallerVisibleCommit(
   path: string,
   proposed: JsonValue | undefined,
   now: number,
+  dropOwnProto: boolean,
 ): { val: JsonValue; priorities: PriorityRecord } {
   const resolvedInput = resolveSentinels(proposed, now, null);
   let normPath = path;
   if (path === '/') {
     normPath = '';
   }
-  const val = normalizeWrite(resolvedInput, normPath, TRANSACTION_ERROR_PREFIX);
+  const val = normalizeWrite(resolvedInput, normPath, TRANSACTION_ERROR_PREFIX, { dropOwnProto });
   if (val === null) {
     return { val: null, priorities: {} };
   }
@@ -235,7 +236,9 @@ function commitTransactionCandidate(
       if (path === '/') {
         normPath = '';
       }
-      const resolved = normalizeWrite(resolvedInput, normPath, TRANSACTION_ERROR_PREFIX);
+      const resolved = normalizeWrite(resolvedInput, normPath, TRANSACTION_ERROR_PREFIX, {
+        dropOwnProto: !isAdmin,
+      });
       const written = writePriority(resolvedInput, currentPriority);
       validatePriority(written.priority);
       validateNestedPriorities(segments, written.nested);
@@ -351,7 +354,7 @@ function commitTransactionCandidate(
           priorities: committedPrio,
         };
       }
-      const redacted = buildCallerVisibleCommit(path, candidate, now);
+      const redacted = buildCallerVisibleCommit(path, candidate, now, true);
       return {
         committed: true,
         val: redacted.val,
