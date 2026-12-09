@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+### Changed
+
+- Replaced the `ohm-js` packrat parser for Realtime Database Security Rules expressions with a single-pass recursive-descent AST parser that reuses one parsed AST across validation, linting, rule fact extraction, and evaluation, removing `ohm-js` from the standalone RTDB runtime path (#3544).
+- Skipped redundant expression parsing during `defineRtdbRules().toJSON()`, added per-compilation AST caching, and supported `{ lint: false }` compilation so sandbox rules loading avoids unused lint passes while preserving all error findings (#3544).
+- Matched `RtdbExpr.ohm`'s built-in ASCII whitespace rule (`U+0000..U+0020`) in the recursive-descent RTDB parser and added Ohm-vs-recursive-descent differential parity test coverage (#3544).
+
 ## 0.1.2
 
 ### Changed
