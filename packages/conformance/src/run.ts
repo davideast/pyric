@@ -163,6 +163,7 @@ import {
   type Database,
 } from 'firebase/database';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import type { OracleTier } from '../observations/load.ts';
 import {
   assertDedicatedOracleRtdbUrl,
   assertWebConfigProject,
@@ -424,6 +425,7 @@ interface Observation {
   rowIds: string[];
   description: string;
   observedAt: string;
+  oracleTier: OracleTier;
   fbSdkVersion: string;
   projectId: string;
   behavior: Record<string, unknown>;
@@ -434,6 +436,7 @@ interface Probe {
   matrixRow: string;
   rowIds: string[];
   description: string;
+  oracleTier?: OracleTier;
   observe(): Promise<Record<string, unknown>>;
 }
 
@@ -7757,6 +7760,7 @@ const probes: Probe[] = [
     name: 'auth-actioncodeurl-parse',
     matrixRow: 'auth #150',
     rowIds: ['auth#150'],
+    oracleTier: 'offline-sdk-bundle',
     description: 'ActionCodeURL.parseLink / parseActionCodeURL — the PURE CLIENT-SIDE parse contract for an out-of-band action link. No network, no mailbox: fully capturable. Locks which query params become which fields, and what a link that is missing mode/oobCode parses to.',
     async observe() {
       const wellFormed =
@@ -7798,6 +7802,7 @@ const probes: Probe[] = [
     name: 'auth-issigninwithemaillink-predicate',
     matrixRow: 'auth #151',
     rowIds: ['auth#151'],
+    oracleTier: 'offline-sdk-bundle',
     description: 'isSignInWithEmailLink — pure client-side predicate over a link. Locks exactly which links prod accepts as an email-link sign-in link (mode=signIn + oobCode) and which it rejects.',
     async observe() {
       const signIn = 'https://example.com/x?mode=signIn&oobCode=C1&apiKey=K';
@@ -8835,6 +8840,7 @@ async function main(): Promise<void> {
           rowIds: probe.rowIds,
           description: probe.description,
           observedAt: new Date().toISOString(),
+          oracleTier: probe.oracleTier ?? 'live-firebase-backend',
           fbSdkVersion: FB_SDK_VERSION,
           projectId: config.projectId,
           behavior,
