@@ -19,8 +19,9 @@ import {
   storageLastComponent,
   validateListOptionsShape,
 } from 'pyric/storage/internal';
-import { dataRpc, nextId, wirePort } from './core.js';
+import { dataRpc, nextId } from './core.js';
 import type { ClientDb, ClientPort } from './handles.js';
+import { openWorkerPort, type WorkerTransportOptions } from './worker-transport.js';
 import {
   abortRouteUpload,
   afterRouteSettles,
@@ -165,28 +166,13 @@ export function getStorage(
   bucketUrl?: string,
   namedBucket = false,
   defaultBucket?: string,
+  options?: WorkerTransportOptions,
 ): ClientFirebaseStorage {
   let port: ClientPort;
   if (typeof source === 'object' && '__kind' in source && source.__kind === 'client-db') {
     port = source.port;
   } else {
-    if (typeof SharedWorker === 'undefined') {
-      throw new Error(
-        'SharedWorker is not available. ' +
-        'Open this page over http:// (not file://) and use a supported browser.',
-      );
-    }
-    let workerName = 'pyric-shared-worker';
-    if (name !== undefined) {
-      workerName = name;
-    }
-    const worker = new SharedWorker(source as string | URL, {
-      type: 'classic',
-      name: workerName,
-    });
-    port = worker.port;
-    port.start();
-    wirePort(port);
+    port = openWorkerPort(source as string | URL, name, options);
   }
   let resolvedBucket = 'pyric-default';
   if (bucketUrl !== undefined) {

@@ -38,3 +38,14 @@ export type { HostCtx, PortLike } from './host-context.js';
 export { INSTANCE_ID_KEY, randomUuid, getOrCreateInstanceId } from './host/connection.js';
 // The message dispatcher seam (entry.ts + tests) and per-port teardown.
 export { handleMessage, cleanupPort, cleanupPortWithDisconnect } from './host/dispatch.js';
+// Dual-scope (SharedWorker / dedicated Worker) host binding helper.
+export {
+  attachWorkerHost,
+  isDedicatedWorkerScope,
+  type AttachWorkerHostOptions,
+  type AttachedWorkerHost,
+  type DedicatedWorkerGlobalScopeLike,
+  type HostMessagePort,
+  type SharedWorkerGlobalScopeLike,
+  type WorkerGlobalScopeLike,
+} from './worker-scope.js';
