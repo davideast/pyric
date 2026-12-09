@@ -1,0 +1,329 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo, Socket } from 'node:net';
+import { resolve } from 'node:path';
+import { WebSocketServer } from 'ws';
+import { createMemoryBackend } from 'pyric/sandbox';
+import {
+  WORKER_PORT_CAPABILITY,
+  WORKER_RELAY_CAPABILITY,
+  type WorkerResFrame,
+} from '../../src/bridge/protocol.js';
+import { createBridge } from '../../src/bridge/server/bridge.js';
+import { attachPeer } from '../../src/bridge/server/peer.js';
+import { createHostedRuntime } from '../../src/serve/hosted/runtime.js';
+import type { RtdbRulesJson } from '../../src/serve/init-payload.js';
+import { buildKotlinAiScript, type RawReqShape } from './native-kotlin-ai-script.js';
+
+export const REPO_ROOT = resolve(import.meta.dir, '../../../..');
+export const KT_CLIENT_DIR = resolve(REPO_ROOT, 'packages/kt-client');
+export const PROJECT_ID = 'demo-kotlin-ai';
+export const STANDARD_APP_ID = '1:424242424242:android:aistandardcheck';
+export const LIMITED_APP_ID = '1:424242424242:android:ailimitedcheck';
+
+const LOCKED_FIRESTORE_RULES =
+  "rules_version = '2';\nservice cloud.firestore { match /databases/{database}/documents { match /{document=**} { allow read, write: if false; } } }";
+const LOCKED_RTDB_RULES: RtdbRulesJson = { rules: { '.read': false, '.write': false } };
+const TIMEOUT_HOLD_MARKER = 'SCRIPT_TIMEOUT_HOLD_';
+const TIMEOUT_HOLD_DELAY_MS = 1_500;
+
+function makeInMemoryHostedPersistence() {
+  const storageStub = {
+    scoped: () => storageStub,
+    reset: async () => {},
+    close: async () => {},
+    objectFile: async () => undefined,
+    uploadProgress: async () => undefined,
+    appendUpload: async () => ({ received: 0, size: 0 }),
+  };
+  return {
+    backend: createMemoryBackend(),
+    storage: storageStub,
+    checkpoints: {},
+    state: { seed: async () => false },
+    repairedObjects: [],
+    sweep: Promise.resolve({ removed: 0, bytesRemoved: 0 }),
+    close: () => {},
+    status: () => ({ state: 'healthy' as const }),
+    onFailure: () => () => {},
+    markUnhealthy: () => {},
+  };
+}
+
+function requestContainsMarker(rawRequest: unknown, marker: string): boolean {
+  if (rawRequest === null || typeof rawRequest !== 'object') {
+    return false;
+  }
+  const contents = (rawRequest as RawReqShape).contents;
+  if (!Array.isArray(contents)) {
+    return false;
+  }
+  for (const turn of contents) {
+    const parts = turn?.parts;
+    if (!Array.isArray(parts)) {
+      continue;
+    }
+    for (const part of parts) {
+      if (typeof part?.text === 'string' && part.text.includes(marker)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function readClaimToken(rawClaim: unknown): string | null | undefined {
+  if (rawClaim === undefined || rawClaim === null || typeof rawClaim !== 'object') {
+    return undefined;
+  }
+  const tokenVal = (rawClaim as { token?: unknown }).token;
+  if (typeof tokenVal === 'string' || tokenVal === null) {
+    return tokenVal;
+  }
+  return undefined;
+}
+
+export interface ObservedAiBridgeTraffic {
+  aiOpModels: string[];
+  aiStreamModels: string[];
+  aiStreamSubIds: string[];
+  aiStreamUnsubIds: string[];
+  aiAppCheckClaims: Array<string | null>;
+  aiStreamAppCheckClaims: Array<string | null>;
+  mintedLimitedUseTokens: string[];
+  verifiedInboundSpectrumCount: number;
+  delayedTimeoutOpCount: number;
+  delayedTimeoutStreamSubIds: string[];
+}
+
+export async function startLiveAiBridgeHost() {
+  const bridge = createBridge({ serverLabel: 'kotlin-ai-live-host' });
+  const sockets = new Set<Socket>();
+  const wss = new WebSocketServer({ noServer: true });
+  let baseOrigin = 'http://127.0.0.1:0';
+  const traffic: ObservedAiBridgeTraffic = {
+    aiOpModels: [],
+    aiStreamModels: [],
+    aiStreamSubIds: [],
+    aiStreamUnsubIds: [],
+    aiAppCheckClaims: [],
+    aiStreamAppCheckClaims: [],
+    mintedLimitedUseTokens: [],
+    verifiedInboundSpectrumCount: 0,
+    delayedTimeoutOpCount: 0,
+    delayedTimeoutStreamSubIds: [],
+  };
+  const pendingLimitedMintIds = new Set<string>();
+  const pendingDelayTimers = new Set<ReturnType<typeof setTimeout>>();
+  const pendingStreamTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const hostedRuntime = await createHostedRuntime(
+    {
+      rules: LOCKED_FIRESTORE_RULES,
+      rulesHash: null,
+      databaseRules: LOCKED_RTDB_RULES,
+      databaseRulesHash: null,
+      storageRules: null,
+      storageRulesHash: null,
+      bridgeUrl: null,
+      seed: null,
+      capture: false,
+      hosted: true,
+      projectKey: 'kotlin-ai-live-host',
+      permissive: false,
+      appOptions: { projectId: PROJECT_ID, appId: STANDARD_APP_ID },
+      ai: {
+        engine: {
+          kind: 'scripted',
+          script: buildKotlinAiScript(() => {
+            traffic.verifiedInboundSpectrumCount += 1;
+          }),
+        },
+      },
+    },
+    () => baseOrigin,
+    (message) => {
+      if (message.type === 'worker-res' && message.ok && pendingLimitedMintIds.has(message.id)) {
+        pendingLimitedMintIds.delete(message.id);
+        const payload = message.value as { token?: unknown } | null;
+        if (payload !== null && typeof payload === 'object' && typeof payload.token === 'string') {
+          traffic.mintedLimitedUseTokens.push(payload.token);
+        }
+      }
+      bridge.handleSandboxMessage(message);
+    },
+    REPO_ROOT,
+    { persistence: makeInMemoryHostedPersistence(), record: false },
+  );
+
+  const unregisterPeer = bridge.registerSandboxPeer(
+    (inbound) => {
+      if (inbound.type === 'worker-op') {
+        const opRecord = inbound.op as Record<string, unknown>;
+        const method = opRecord.method;
+        if (method === 'appCheck.getLimitedUseToken') {
+          pendingLimitedMintIds.add(inbound.id);
+        }
+        if (method === 'ai.generateContent' || method === 'ai.countTokens') {
+          if (typeof opRecord.model === 'string') {
+            traffic.aiOpModels.push(opRecord.model);
+          }
+          const opClaim = readClaimToken(opRecord.appCheck);
+          if (opClaim !== undefined) {
+            traffic.aiAppCheckClaims.push(opClaim);
+          }
+          if (requestContainsMarker(opRecord.request, TIMEOUT_HOLD_MARKER)) {
+            traffic.delayedTimeoutOpCount += 1;
+            const timer = setTimeout(() => {
+              pendingDelayTimers.delete(timer);
+              hostedRuntime.receive(inbound);
+            }, TIMEOUT_HOLD_DELAY_MS);
+            pendingDelayTimers.add(timer);
+            return;
+          }
+        }
+      } else if (inbound.type === 'worker-sub') {
+        const subRecord = inbound.sub as Record<string, unknown>;
+        const target = subRecord.target;
+        const isAiSub =
+          target !== undefined &&
+          target !== null &&
+          typeof target === 'object' &&
+          (target as { service?: unknown }).service === 'ai';
+        if (isAiSub) {
+          traffic.aiStreamSubIds.push(inbound.subId);
+          if (typeof subRecord.model === 'string') {
+            traffic.aiStreamModels.push(subRecord.model);
+          }
+          const subClaim = readClaimToken(subRecord.appCheck);
+          if (subClaim !== undefined) {
+            traffic.aiStreamAppCheckClaims.push(subClaim);
+          }
+          if (requestContainsMarker(subRecord.request, TIMEOUT_HOLD_MARKER)) {
+            traffic.delayedTimeoutStreamSubIds.push(inbound.subId);
+            const timer = setTimeout(() => {
+              pendingDelayTimers.delete(timer);
+              pendingStreamTimers.delete(inbound.subId);
+              hostedRuntime.receive(inbound);
+            }, TIMEOUT_HOLD_DELAY_MS);
+            pendingDelayTimers.add(timer);
+            pendingStreamTimers.set(inbound.subId, timer);
+            return;
+          }
+        }
+      } else if (inbound.type === 'worker-unsub' && traffic.aiStreamSubIds.includes(inbound.subId)) {
+        traffic.aiStreamUnsubIds.push(inbound.subId);
+        const heldTimer = pendingStreamTimers.get(inbound.subId);
+        if (heldTimer !== undefined) {
+          clearTimeout(heldTimer);
+          pendingStreamTimers.delete(inbound.subId);
+          pendingDelayTimers.delete(heldTimer);
+          return;
+        }
+      }
+      hostedRuntime.receive(inbound);
+    },
+    [],
+    'kotlin-ai-sandbox-peer',
+    [WORKER_RELAY_CAPABILITY, WORKER_PORT_CAPABILITY],
+    undefined,
+    hostedRuntime.instanceId,
+  );
+
+  const server = createServer((_req, res) => {
+    res.writeHead(404).end();
+  });
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  server.on('upgrade', (req, socket, head) => {
+    if (req.url === '/__pyric/sandbox') {
+      wss.handleUpgrade(req, socket, head, (ws) => attachPeer(bridge, ws, false));
+      return;
+    }
+    socket.destroy();
+  });
+
+  await new Promise<void>((resolveListen) => {
+    server.listen(0, '127.0.0.1', () => resolveListen());
+  });
+  const port = (server.address() as AddressInfo).port;
+  baseOrigin = `http://127.0.0.1:${port}`;
+  const bridgeUrl = `ws://127.0.0.1:${port}/__pyric/sandbox`;
+
+  return {
+    bridgeUrl,
+    traffic,
+    async close() {
+      for (const timer of pendingDelayTimers) {
+        clearTimeout(timer);
+      }
+      pendingDelayTimers.clear();
+      pendingStreamTimers.clear();
+      for (const client of wss.clients) {
+        client.terminate();
+      }
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolveWss) => wss.close(() => resolveWss()));
+      server.close();
+      unregisterPeer();
+      await hostedRuntime.close();
+    },
+  };
+}
+
+export function detectCompatibleJavaMajor(): number | null {
+  let javaBin = 'java';
+  const javaHome = process.env.JAVA_HOME;
+  if (typeof javaHome === 'string' && javaHome.length > 0) {
+    const candidate = resolve(javaHome, 'bin/java');
+    if (existsSync(candidate)) {
+      javaBin = candidate;
+    }
+  }
+  const probe = spawnSync(javaBin, ['-version'], { encoding: 'utf8' });
+  if (probe.error !== undefined) {
+    return null;
+  }
+  const combined = `${probe.stderr ?? ''}\n${probe.stdout ?? ''}`;
+  const match = /version "(\d+)(?:[."]|$)/.exec(combined);
+  if (match === null || match[1] === undefined) {
+    return null;
+  }
+  const major = Number.parseInt(match[1], 10);
+  if (Number.isNaN(major)) {
+    return null;
+  }
+  return major;
+}
+
+export function shouldSkipKotlinLiveGradleRun(
+  env: Record<string, string | undefined>,
+  javaMajor: number | null,
+): boolean {
+  if (env.PYRIC_REQUIRE_KOTLIN_LIVE === '1') {
+    return false;
+  }
+  const isGenericCi = env.CI === 'true';
+  const compatibleJdk = javaMajor !== null && javaMajor >= 21;
+  return isGenericCi || !compatibleJdk;
+}
+
+export function readJUnitReportXml(reportFileName: string): string {
+  const xmlPath = resolve(KT_CLIENT_DIR, 'build/test-results/test', reportFileName);
+  if (!existsSync(xmlPath)) {
+    throw new Error(`Missing JUnit XML report: ${xmlPath}`);
+  }
+  return readFileSync(xmlPath, 'utf8');
+}
+
+export function unwrapOkFrame(frame: WorkerResFrame, context: string): unknown {
+  if (!frame.ok) {
+    throw new Error(`Expected ${context} to succeed`);
+  }
+  return frame.value;
+}
