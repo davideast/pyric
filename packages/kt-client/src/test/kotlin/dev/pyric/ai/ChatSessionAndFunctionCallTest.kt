@@ -247,9 +247,56 @@ class ChatSessionAndFunctionCallTest {
         }
         assertTrue(concurrentErr.message!!.contains("ongoing request"))
 
+        val concurrentStreamErr = assertThrows<InvalidStateException> {
+            runBlocking { chat.sendMessageStream("overlapping stream during unary").toList() }
+        }
+        assertTrue(concurrentStreamErr.message!!.contains("ongoing request"))
+
         releaseOp.complete(Unit)
         assertEquals("ok", inFlight.await().text)
         assertEquals(2, chat.history.size)
+
+        // Overlapping sendMessage and sendMessageStream rejected while sendMessageStream is active.
+        val streamServer = MockAiStreamServer { transport, subId, _ ->
+            MockAiStreamServer.sendTextChunk(transport, subId, "stream-chunk-1 ", finishReason = null)
+            MockAiStreamServer.sendTextChunk(transport, subId, "stream-chunk-2", finishReason = "STOP")
+            MockAiStreamServer.sendDone(transport, subId)
+        }
+        ai.streamTransportFactory = streamServer.factory
+
+        val streamChunkSeen = CompletableDeferred<Unit>()
+        val releaseStream = CompletableDeferred<Unit>()
+        val inFlightStream = async {
+            val collected = mutableListOf<String>()
+            chat.sendMessageStream("first active stream").collect { chunk ->
+                collected.add(chunk.text.orEmpty())
+                if (!streamChunkSeen.isCompleted) {
+                    streamChunkSeen.complete(Unit)
+                    releaseStream.await()
+                }
+            }
+            collected.joinToString("")
+        }
+        streamChunkSeen.await()
+
+        val unaryDuringStreamErr = assertThrows<InvalidStateException> {
+            runBlocking { chat.sendMessage("overlapping unary during stream") }
+        }
+        assertTrue(unaryDuringStreamErr.message!!.contains("ongoing request"))
+
+        val streamDuringStreamErr = assertThrows<InvalidStateException> {
+            runBlocking { chat.sendMessageStream("overlapping stream during stream").toList() }
+        }
+        assertTrue(streamDuringStreamErr.message!!.contains("ongoing request"))
+
+        releaseStream.complete(Unit)
+        assertEquals("stream-chunk-1 stream-chunk-2", inFlightStream.await())
+        assertEquals(4, chat.history.size)
+
+        // Lock is released cleanly after completion.
+        val afterStream = chat.sendMessage("follow-up after stream")
+        assertEquals("ok", afterStream.text)
+        assertEquals(6, chat.history.size)
     }
 
     @Test

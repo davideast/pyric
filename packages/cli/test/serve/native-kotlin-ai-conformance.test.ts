@@ -237,11 +237,12 @@ describe('native Kotlin AI Logic live-host conformance', () => {
 
         assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostConformanceTest.xml', 6);
         assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostHardeningConformanceTest.xml', 4);
-        assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostConcurrencyConformanceTest.xml', 2);
+        assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostConcurrencyConformanceTest.xml', 4);
         assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostErrorsAndTimeoutsConformanceTest.xml', 3);
 
         expect(host.traffic.verifiedInboundSpectrumCount).toBe(1);
-        expect(host.traffic.delayedTimeoutOpCount).toBe(2);
+        expect(host.traffic.delayedTimeoutOpCount).toBe(3);
+        expect(host.traffic.heldChatGuardOpCount).toBe(4);
         expect(host.traffic.delayedTimeoutStreamSubIds.length).toBe(1);
         const timedOutSubId = host.traffic.delayedTimeoutStreamSubIds[0];
         if (timedOutSubId === undefined) {

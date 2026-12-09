@@ -27,6 +27,9 @@ const LOCKED_FIRESTORE_RULES =
 const LOCKED_RTDB_RULES: RtdbRulesJson = { rules: { '.read': false, '.write': false } };
 const TIMEOUT_HOLD_MARKER = 'SCRIPT_TIMEOUT_HOLD_';
 const TIMEOUT_HOLD_DELAY_MS = 1_500;
+const CHAT_GUARD_HOLD_MARKER = 'SCRIPT_CHAT_GUARD_HOLD_';
+const CHAT_GUARD_RELEASE_MARKER = 'SCRIPT_CHAT_GUARD_RELEASE';
+const CHAT_GUARD_SAFETY_TIMEOUT_MS = 5_000;
 
 function makeInMemoryHostedPersistence() {
   const storageStub = {
@@ -73,6 +76,27 @@ function requestContainsMarker(rawRequest: unknown, marker: string): boolean {
   return false;
 }
 
+function lastTurnContainsMarker(rawRequest: unknown, marker: string): boolean {
+  if (rawRequest === null || typeof rawRequest !== 'object') {
+    return false;
+  }
+  const contents = (rawRequest as RawReqShape).contents;
+  if (!Array.isArray(contents) || contents.length === 0) {
+    return false;
+  }
+  const lastTurn = contents[contents.length - 1];
+  const parts = lastTurn?.parts;
+  if (!Array.isArray(parts)) {
+    return false;
+  }
+  for (const part of parts) {
+    if (typeof part?.text === 'string' && part.text.includes(marker)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function readClaimToken(rawClaim: unknown): string | null | undefined {
   if (rawClaim === undefined || rawClaim === null || typeof rawClaim !== 'object') {
     return undefined;
@@ -95,6 +119,7 @@ export interface ObservedAiBridgeTraffic {
   verifiedInboundSpectrumCount: number;
   delayedTimeoutOpCount: number;
   delayedTimeoutStreamSubIds: string[];
+  heldChatGuardOpCount: number;
 }
 
 export async function startLiveAiBridgeHost() {
@@ -113,10 +138,15 @@ export async function startLiveAiBridgeHost() {
     verifiedInboundSpectrumCount: 0,
     delayedTimeoutOpCount: 0,
     delayedTimeoutStreamSubIds: [],
+    heldChatGuardOpCount: 0,
   };
   const pendingLimitedMintIds = new Set<string>();
   const pendingDelayTimers = new Set<ReturnType<typeof setTimeout>>();
   const pendingStreamTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const heldChatOps: Array<{
+    inbound: Parameters<typeof hostedRuntime.receive>[0];
+    timer: ReturnType<typeof setTimeout>;
+  }> = [];
 
   const hostedRuntime = await createHostedRuntime(
     {
@@ -157,6 +187,15 @@ export async function startLiveAiBridgeHost() {
     { persistence: makeInMemoryHostedPersistence(), record: false },
   );
 
+  const releaseHeldChatOps = (): void => {
+    const queued = heldChatOps.splice(0, heldChatOps.length);
+    for (const entry of queued) {
+      clearTimeout(entry.timer);
+      pendingDelayTimers.delete(entry.timer);
+      hostedRuntime.receive(entry.inbound);
+    }
+  };
+
   const unregisterPeer = bridge.registerSandboxPeer(
     (inbound) => {
       if (inbound.type === 'worker-op') {
@@ -180,6 +219,28 @@ export async function startLiveAiBridgeHost() {
               hostedRuntime.receive(inbound);
             }, TIMEOUT_HOLD_DELAY_MS);
             pendingDelayTimers.add(timer);
+            return;
+          }
+          if (lastTurnContainsMarker(opRecord.request, CHAT_GUARD_HOLD_MARKER)) {
+            traffic.heldChatGuardOpCount += 1;
+            const entry = {
+              inbound,
+              timer: setTimeout(() => {
+                pendingDelayTimers.delete(entry.timer);
+                const idx = heldChatOps.indexOf(entry);
+                if (idx !== -1) {
+                  heldChatOps.splice(idx, 1);
+                  hostedRuntime.receive(inbound);
+                }
+              }, CHAT_GUARD_SAFETY_TIMEOUT_MS),
+            };
+            pendingDelayTimers.add(entry.timer);
+            heldChatOps.push(entry);
+            return;
+          }
+          if (lastTurnContainsMarker(opRecord.request, CHAT_GUARD_RELEASE_MARKER)) {
+            hostedRuntime.receive(inbound);
+            releaseHeldChatOps();
             return;
           }
         }
@@ -262,6 +323,7 @@ export async function startLiveAiBridgeHost() {
       }
       pendingDelayTimers.clear();
       pendingStreamTimers.clear();
+      heldChatOps.length = 0;
       for (const client of wss.clients) {
         client.terminate();
       }

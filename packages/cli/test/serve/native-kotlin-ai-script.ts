@@ -322,5 +322,49 @@ export function buildKotlinAiScript(
         publicText('Verified public answer.', 'sig-conc-a'),
       ]),
     },
+    { match: 'SCRIPT_CHAT_GUARD_HOLD_OK', respond: { text: 'held-unary-ok' } },
+    errorEntry(
+      'SCRIPT_CHAT_GUARD_HOLD_ERR',
+      429,
+      'Held unary quota exceeded.',
+      'RESOURCE_EXHAUSTED',
+    ),
+    {
+      match: 'SCRIPT_CHAT_GUARD_HOLD_BLOCKED',
+      respond: safetyBlockedEnvelope('Held unary safety block.'),
+    },
+    { match: 'SCRIPT_CHAT_GUARD_HOLD_CANCEL', respond: { text: 'held-unary-cancelled' } },
+    { match: 'SCRIPT_CHAT_GUARD_RELEASE_SIBLING_1', respond: { text: 'sibling-chat-ok-1' } },
+    { match: 'SCRIPT_CHAT_GUARD_RELEASE_SIBLING_2', respond: { text: 'sibling-chat-ok-2' } },
+    { match: 'SCRIPT_CHAT_GUARD_RELEASE_SIBLING_3', respond: { text: 'sibling-chat-ok-3' } },
+    {
+      match: 'SCRIPT_CHAT_GUARD_RELEASE_AFTER_CANCEL',
+      respond: { text: 'recovered-after-unary-cancel' },
+    },
+    {
+      match: 'SCRIPT_CHAT_GUARD_STREAM_HOLD',
+      respond: { chunks: ['guard-stream-1|', 'guard-stream-2'] },
+    },
+    {
+      match: 'SCRIPT_CHAT_GUARD_STREAM_TAKE_ONE',
+      respond: { chunks: ['guard-take-1', 'guard-take-2'] },
+    },
+    {
+      match: 'SCRIPT_CHAT_GUARD_STREAM_CANCEL_JOB',
+      respond: { chunks: ['guard-cancel-1', 'guard-cancel-2'] },
+    },
+    {
+      match: 'SCRIPT_CHAT_GUARD_EMPTY_STREAM',
+      respond: { promptFeedback: { safetyRatings: [] } },
+    },
+    errorEntry(
+      'SCRIPT_CHAT_GUARD_STREAM_ERR',
+      429,
+      'Guard stream quota exceeded.',
+      'RESOURCE_EXHAUSTED',
+    ),
+    { match: 'SCRIPT_CHAT_GUARD_RECOVER_TIMEOUT', respond: { text: 'guard-lock-released-timeout' } },
+    { match: 'SCRIPT_CHAT_GUARD_RECOVER_SIBLING', respond: { text: 'guard-lock-released-sibling' } },
+    { match: 'SCRIPT_CHAT_GUARD_RECOVER_STREAM', respond: { text: 'guard-lock-released-stream' } },
   ];
 }
