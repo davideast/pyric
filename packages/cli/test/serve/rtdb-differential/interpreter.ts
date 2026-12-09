@@ -48,6 +48,8 @@ export interface PlaneSession {
   app: unknown;
   /** Deploy a ruleset to instance `db` as the plane's host deploys rules. */
   setRules(db: number, rules: { rules: Record<string, unknown> }): Promise<void>;
+  /** Pin the plane's sandbox clock to `epochMs` (frozen) so time-dependent rules agree across planes. */
+  setClock(epochMs: number): Promise<void>;
   /** The instance's whole tree, read past the rules. */
   dump(db: number): Promise<unknown>;
   /** Wait until every reply and event the last step caused has been delivered. */
@@ -137,6 +139,14 @@ function transactionUpdate(
 
 const ANON_UUID_SEED_MIX = 0x51a9e33d;
 
+/**
+ * Fixed epoch instant (2026-01-01T00:00:00.000Z) pinned on every plane's
+ * sandbox clock before a sequence runs, so `serverTimestamp()` and rules `now`
+ * comparisons (such as `newData.child('stamp').val() <= now`) never depend on
+ * inter-step wall-clock latency across in-page, SharedWorker, and Node planes.
+ */
+export const SEQUENCE_CLOCK_MS = Date.UTC(2026, 0, 1, 0, 0, 0);
+
 function seededUuidV4(rng: () => number): ReturnType<Crypto['randomUUID']> {
   const bytes = new Uint8Array(16);
   for (let i = 0; i < 16; i++) bytes[i] = Math.floor(rng() * 256);
@@ -178,6 +188,7 @@ export async function runSequence(sequence: Sequence, session: PlaneSession): Pr
     const url = INSTANCE_URLS[i];
     handles.push(url === undefined ? database.getDatabase(app) : database.getDatabase(app, url));
   }
+  await session.setClock(SEQUENCE_CLOCK_MS);
   for (let i = 0; i < sequence.instances; i++) {
     await session.setRules(i, RULES_POOL[sequence.initialRules[i]!]!);
   }
@@ -275,8 +286,8 @@ export async function runSequence(sequence: Sequence, session: PlaneSession): Pr
         return snapshot.exportVal();
       }
       case 'signIn': {
-        // Minted as createCustomToken mints one, for every plane's project, on the real clock the planes run.
-        const token = mintCustomToken({ uid: step.uid, claims: step.claims, projectId: PROJECT_ID, nowMs: Date.now() });
+        // Minted as createCustomToken mints one, for every plane's project, on the pinned sandbox clock.
+        const token = mintCustomToken({ uid: step.uid, claims: step.claims, projectId: PROJECT_ID, nowMs: SEQUENCE_CLOCK_MS });
         const credential = await authModule.signInWithCustomToken(auth, token);
         uid = credential.user.uid;
         return uid;
