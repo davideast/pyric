@@ -4,7 +4,7 @@
 // app at the end and then exits on its own, with no process.exit.
 import { initializeApp, deleteApp } from "firebase/app";
 import { getDatabase, ref, set, get, onValue, onDisconnect, goOffline, goOnline, runTransaction } from "firebase/database";
-import { getFirestore, doc, setDoc, getDoc, collection, query, limit, onSnapshot, serverTimestamp, deleteField, increment, Timestamp, getAggregateFromServer, count, sum, average } from "firebase/firestore";
+import { getFirestore, doc, setDoc, getDoc, collection, query, where, limit, onSnapshot, serverTimestamp, deleteField, increment, Timestamp, getAggregateFromServer, count, sum, average } from "firebase/firestore";
 import { getAuth, createUserWithEmailAndPassword, signOut } from "firebase/auth";
 import { getStorage, ref as storageRef, uploadString, uploadBytesResumable, getBytes, getMetadata, getDownloadURL, deleteObject } from "firebase/storage";
 import { getFunctions, httpsCallable } from "firebase/functions";
@@ -84,6 +84,9 @@ await outcome("database.reconnectAfterOnDisconnectRemoveTxn", async () => {
 });
 await outcome("firestore.setDoc", () => setDoc(doc(getFirestore(app), "server/client"), { from: "client sdk" }));
 await outcome("firestore.getDoc", async () => (await getDoc(doc(getFirestore(app), "server/fromAdmin"))).data() ?? null);
+await outcome("firestore.refusedEmptyInQuery", () => {
+  query(collection(getFirestore(app), "server"), where("a", "in", []));
+});
 function encodeAggregate(data) {
   const out = {};
   for (const [key, value] of Object.entries(data)) {

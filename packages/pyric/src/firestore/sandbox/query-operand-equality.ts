@@ -16,6 +16,8 @@ import { firestoreValuesEqual } from './value-equality.js';
 import { FirestoreCompatError } from './firestore-compat-error.js';
 import { activityValue } from './activity-query-value.js';
 import { registerActivityValue } from './activity-value-registry.js';
+import { FieldValue } from '../field-value-sentinels.js';
+import { canonicalFieldPath } from './update-fields.js';
 import { Timestamp } from '../timestamp.js';
 
 export type CapturedQueryOperand = {
@@ -56,6 +58,8 @@ function canonicalize(
   owner?: object,
   allowNestedArrays = false,
   parentIsArray = false,
+  methodName?: string,
+  fieldPath?: readonly string[],
 ): CanonicalQueryValue {
   const isSimpleScalar = value === null || typeof value === 'string' || typeof value === 'boolean';
   if (isSimpleScalar) {
@@ -70,6 +74,16 @@ function canonicalize(
   }
   const isNotObject = typeof value !== 'object';
   if (isNotObject) throw invalidOperand('Unsupported Firestore query value.');
+  if (value instanceof FieldValue) {
+    const label = value._methodName || 'FieldValue';
+    const fieldSuffix = fieldPath !== undefined && fieldPath.length > 0
+      ? ` (found in field ${canonicalFieldPath(fieldPath)})`
+      : '';
+    const fn = methodName ?? 'where';
+    throw invalidOperand(
+      `Function ${fn}() called with invalid data. ${label}() can only be used with update() and set()${fieldSuffix}`,
+    );
+  }
 
   const registered = registeredQueryValue(value);
   const isRegisteredValue = registered !== undefined;
@@ -196,6 +210,8 @@ function canonicalize(
         owner,
         allowNestedArrays,
         true,
+        methodName,
+        undefined,
       ));
       const execution = entries.map((entry) => entry.execution);
       registerActivityValue(execution, activityValue(value));
@@ -218,6 +234,8 @@ function canonicalize(
           owner,
           allowNestedArrays,
           false,
+          methodName,
+          fieldPath === undefined ? undefined : [...fieldPath, key],
         ),
       }));
     const execution = Object.fromEntries(
@@ -246,9 +264,10 @@ export function captureQueryOperand(
   value: unknown,
   owner?: object,
   allowNestedArrays = false,
+  methodName?: string,
 ): CapturedQueryOperand {
   try {
-    const captured = canonicalize(value, new Set(), owner, allowNestedArrays);
+    const captured = canonicalize(value, new Set(), owner, allowNestedArrays, false, methodName, []);
     return Object.freeze({
       kind: 'canonical' as const,
       value: captured.comparison,

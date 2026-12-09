@@ -1,6 +1,5 @@
 package dev.pyric.codecs
 
-import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Filter
@@ -111,7 +110,7 @@ object QueryCompiler {
                         )
                     }
                     if (orderBys[idx].fieldPath == FieldPath.documentId()) {
-                        encodeExplicitDocumentIdCursor(rawVal, isCollectionGroup)
+                        encodeExplicitDocumentIdCursor(cursor.kind.wireKind, rawVal, isCollectionGroup)
                     } else {
                         ValueCodec.encodeQueryOperand(rawVal)
                     }
@@ -129,25 +128,36 @@ object QueryCompiler {
         return TargetDescriptor.QueryTarget(source, constraints).toMap()
     }
 
-    private fun encodeExplicitDocumentIdCursor(rawVal: Any?, isCollectionGroup: Boolean): String {
-        return when (rawVal) {
-            is DocumentReference -> rawVal.path
-            is String -> {
-                require(rawVal.isNotEmpty()) {
-                    "Invalid query. When querying with FieldPath.documentId(), you must provide a valid non-empty document ID."
-                }
-                if (isCollectionGroup) {
-                    val segs = rawVal.trim('/').split('/').filter { it.isNotEmpty() }
-                    require(segs.isNotEmpty() && segs.size % 2 == 0) {
-                        "Invalid query. When querying a collection group by FieldPath.documentId(), the value provided must result in a valid document path, but '$rawVal' has ${segs.size} segment(s)."
-                    }
-                }
-                rawVal
-            }
-            else -> throw IllegalArgumentException(
-                "Invalid query. Expected a String or DocumentReference for a FieldPath.documentId() cursor value."
+    private fun encodeExplicitDocumentIdCursor(
+        methodName: String,
+        rawVal: Any?,
+        isCollectionGroup: Boolean
+    ): String {
+        if (rawVal !is String) {
+            throw IllegalArgumentException(
+                "Invalid query. Expected a string for document ID in $methodName(), but got $rawVal."
             )
         }
+        require(rawVal.isNotEmpty()) {
+            "Invalid query. When querying with FieldPath.documentId(), you must provide a valid non-empty document ID."
+        }
+        require(!rawVal.contains("//")) {
+            "Invalid segment ($rawVal). Paths must not contain // in them."
+        }
+        if (!isCollectionGroup && rawVal.contains('/')) {
+            throw IllegalArgumentException(
+                "Invalid query. When querying a collection and ordering by FieldPath.documentId(), " +
+                    "the value passed to $methodName() must be a plain document ID, but '$rawVal' contains a slash."
+            )
+        }
+        if (isCollectionGroup) {
+            val segs = rawVal.trim('/').split('/').filter { it.isNotEmpty() }
+            require(segs.isNotEmpty() && segs.size % 2 == 0) {
+                "Invalid query. When querying a collection group and ordering by FieldPath.documentId(), " +
+                    "the value passed to $methodName() must result in a valid document path, but '$rawVal' is not because it contains an odd number of segments."
+            }
+        }
+        return rawVal
     }
 
     private fun computeNormalizedOrders(

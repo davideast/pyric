@@ -18,17 +18,19 @@ import { clientDatabaseIdOf } from './firestore-database.js';
 import { createCollectionReference, createDocumentReference } from './firestore-reference.js';
 import { bindWorkerHandleOwner, resolveWorkerParentOwner } from './firestore-lifecycle.js';
 import { FirebaseError } from 'pyric/app';
+import { Query, validateWebFieldPath, type QueryScopeHint } from 'pyric/firestore/internal';
 import { encodeDocValue, DOC_VALUE_ENCODING } from 'pyric/firestore/internal/value-codec';
 import { normalizeQueryOrders } from 'pyric/firestore/internal/implicit-order';
 import {
-  fieldPathArgumentSegments,
   fieldPathKey,
   fieldPathKeySegments,
 } from 'pyric/firestore/internal/update-fields';
 import { generateAutoId } from 'pyric/sandbox/internal';
 import type { DocumentData, FieldPath, FirestoreDataConverter, QueryConstraintType } from 'pyric/firestore';
-import { createQueryConstraintValidator } from './firestore-query-validation.js';
-import { assertNoSentinelInWorkerQueryOperand } from './firestore-sentinels.js';
+import {
+  createQueryConstraintValidator,
+  recordPendingSentinelError,
+} from './firestore-query-validation.js';
 import { rawClientSnapshotForCursor, type RawCursorSnapshot } from './snapshots.js';
 
 // ─── Path factories (client-side only — no RPC) ──────────────────────────
@@ -185,14 +187,14 @@ function createQueryHandle<T = DocumentData>(
   function withConverter(next: FirestoreDataConverter<unknown> | null): QueryHandle<unknown> {
     return createQueryHandle(port, descriptor, next, rawQueryItems.get(handle), owner);
   }
-  const handle: QueryHandle<T> = {
-    __kind: 'query',
-    type: 'query',
+  const handle = Object.assign(Object.create(Query.prototype) as QueryHandle<T>, {
+    __kind: 'query' as const,
+    type: 'query' as const,
     descriptor,
     port,
     converter,
     withConverter,
-  };
+  });
   if (items !== undefined) rawQueryItems.set(handle, items);
   return bindWorkerHandleOwner(handle, owner);
 }
@@ -245,12 +247,15 @@ const INEQUALITY_OPERATORS = new Set(['<', '<=', '>', '>=', '!=', 'not-in']);
 const snapshotCursors = new WeakMap<QueryConstraintHandle, PendingSnapshotCursor>();
 const rawQueryItems = new WeakMap<QueryHandle, readonly RawConstraintItem[]>();
 
-function encodeConstraintField(field: string | FieldPath): {
+function encodeConstraintField(
+  methodName: 'where' | 'orderBy',
+  field: string | FieldPath,
+): {
   field: string;
   fieldSegments?: readonly string[];
 } {
+  const segments = validateWebFieldPath(methodName, field);
   if (typeof field === 'string') return { field };
-  const segments = fieldPathArgumentSegments(field) ?? field._internalPath.segments;
   return { field: fieldPathKey(segments), fieldSegments: [...segments] };
 }
 
@@ -292,11 +297,13 @@ function isDocumentSnapshotArg(args: readonly unknown[]): args is [object & { da
 
 function makeCursorConstraint(kind: CursorConstraintKind, args: readonly unknown[]): QueryConstraintHandle {
   if (!isDocumentSnapshotArg(args)) {
-    assertNoSentinelInWorkerQueryOperand(kind, args);
-    return {
-      type: kind,
-      _descriptor: { kind, values: args.map(encodeDocValue), valueEncoding: DOC_VALUE_ENCODING },
+    const descriptor: QueryConstraintDescriptor = {
+      kind,
+      values: args.map(encodeDocValue),
+      valueEncoding: DOC_VALUE_ENCODING,
     };
+    recordPendingSentinelError(descriptor, kind, args);
+    return { type: kind, _descriptor: descriptor };
   }
   const candidate = args[0] as {
     id?: unknown;
@@ -331,6 +338,7 @@ function isSnapshotCursor(item: RawConstraintItem): item is PendingSnapshotCurso
 function resolveQueryConstraints(
   items: readonly RawConstraintItem[],
   targetDatabaseId: string,
+  scope: QueryScopeHint,
 ): QueryConstraintDescriptor[] {
   const explicitOrders: Array<{ field: string; direction: 'asc' | 'desc' }> = [];
   const inequalityFields: string[] = [];
@@ -352,7 +360,7 @@ function resolveQueryConstraints(
   }
 
   const resolved: QueryConstraintDescriptor[] = [];
-  const validateConstraint = createQueryConstraintValidator(targetDatabaseId);
+  const validateConstraint = createQueryConstraintValidator(targetDatabaseId, scope);
 
   for (const item of items) {
     if (isSnapshotCursor(item)) {
@@ -395,9 +403,8 @@ function resolveQueryConstraints(
 }
 
 export function where(field: string | FieldPath, op: string, value: unknown): QueryConstraintHandle {
-  assertNoSentinelInWorkerQueryOperand('where', value);
+  const encodedField = encodeConstraintField('where', field);
   const encoded = encodeDocValue(value);
-  const encodedField = encodeConstraintField(field);
   const descriptor: Extract<QueryConstraintDescriptor, { kind: 'where' }> = {
     kind: 'where',
     field: encodedField.field,
@@ -408,6 +415,7 @@ export function where(field: string | FieldPath, op: string, value: unknown): Qu
   if (encodedField.fieldSegments !== undefined) {
     descriptor.fieldSegments = encodedField.fieldSegments;
   }
+  recordPendingSentinelError(descriptor, 'where', value);
   return {
     type: 'where',
     _descriptor: descriptor,
@@ -495,7 +503,7 @@ export function and(...filters: QueryConstraintHandle[]): QueryConstraintHandle 
 }
 
 export function orderBy(field: string | FieldPath, direction?: 'asc' | 'desc'): QueryConstraintHandle {
-  const encodedField = encodeConstraintField(field);
+  const encodedField = encodeConstraintField('orderBy', field);
   const descriptor: Extract<QueryConstraintDescriptor, { kind: 'orderBy' }> = {
     kind: 'orderBy',
     field: encodedField.field,
@@ -561,24 +569,21 @@ export function query(
     ...constraints.map((c) => snapshotCursors.get(c) ?? c._descriptor),
   ];
 
+  const baseSource = sourceDescriptor.__ref === 'query'
+    ? (sourceDescriptor as QueryDescriptor).source
+    : (sourceDescriptor as DocRef | CollRef | GroupRef);
+  const scope: QueryScopeHint = baseSource.__ref === 'group'
+    ? { kind: 'collection-group' }
+    : { kind: 'collection', path: baseSource.__ref === 'collection' ? baseSource.path : undefined };
+
   const descriptor: QueryDescriptor = {
     __ref: 'query',
-    source: sourceDescriptor.__ref === 'query'
-      ? (sourceDescriptor as QueryDescriptor).source
-      : (sourceDescriptor as DocRef | CollRef | GroupRef),
-    constraints: resolveQueryConstraints(allItems, clientDatabaseIdOf(source) ?? '(default)'),
+    source: baseSource,
+    constraints: resolveQueryConstraints(allItems, clientDatabaseIdOf(source) ?? '(default)', scope),
   };
   return createQueryHandle(source.port, descriptor, source.converter, allItems, owner);
 }
 
 // ─── Sentinel factories (client-side markers) ────────────────────────────
 
-export {
-  arrayRemove,
-  arrayUnion,
-  deleteField,
-  increment,
-  maximum,
-  minimum,
-  serverTimestamp,
-} from './firestore-sentinels.js';
+export { arrayRemove, arrayUnion, deleteField, increment, maximum, minimum, serverTimestamp } from './firestore-sentinels.js';

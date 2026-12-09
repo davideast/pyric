@@ -300,7 +300,7 @@ class FirestoreQueriesLiveHostConformanceTest {
         )
         assertEquals(listOf("doc-c", "doc-d"), lastTwo.documents.map { it.id })
 
-        // #32 startAt / startAfter & #33 endAt / endBefore with field values and DocumentReference
+        // #32 startAt / startAfter & #33 endAt / endBefore with field values and FieldPath.documentId()
         val valueWindow = Tasks.await(
             coll.orderBy("createdAt")
                 .startAt(Timestamp(1_700_000_200L, 0))
@@ -313,13 +313,21 @@ class FirestoreQueriesLiveHostConformanceTest {
 
         val docIdWindow = Tasks.await(
             coll.orderBy(FieldPath.documentId())
-                .startAfter(coll.document("doc-a"))
+                .startAfter("doc-a")
                 .endAt("doc-c")
                 .get(),
             10,
             TimeUnit.SECONDS
         )
         assertEquals(listOf("doc-b", "doc-c"), docIdWindow.documents.map { it.id })
+
+        // Upstream Android Query.boundFromFields rejects DocumentReference and slash paths for collection documentId() cursors.
+        assertThrows(IllegalArgumentException::class.java) {
+            coll.orderBy(FieldPath.documentId()).startAfter(coll.document("doc-a")).toTargetDescriptor()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            coll.orderBy(FieldPath.documentId()).startAfter("$path/doc-a").toTargetDescriptor()
+        }
 
         // #34 DocumentSnapshot cursors:
         // (a) Tie-breaking between doc-b (score=20) and doc-c (score=20) via implicit __name__ reference!

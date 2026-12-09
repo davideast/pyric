@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { getDatabase, ref, get } from "firebase/database";
-import { getFirestore, doc, getDoc, collection, getAggregateFromServer, count, sum, average } from "firebase/firestore";
+import { getFirestore, doc, getDoc, collection, query, where, getAggregateFromServer, count, sum, average } from "firebase/firestore";
 import { getStorage, ref as storageRef, deleteObject } from "firebase/storage";
 
 const app = initializeApp({
@@ -39,6 +39,14 @@ window.readBack = async () => ({
     () => "ok",
     (error) => error.code,
   ),
+  refusedEmptyInQuery: (() => {
+    try {
+      query(collection(firestore, "server"), where("a", "in", []));
+      return { threw: false, code: null, message: null };
+    } catch (error) {
+      return { threw: true, code: error?.code ?? null, message: String(error?.message ?? error) };
+    }
+  })(),
   aggregateSemantics: {
     countAndSumY: encodeAggregate(
       (await getAggregateFromServer(collection(firestore, "server/agg/sparse"), { n: count(), sy: sum("y") })).data(),

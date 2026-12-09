@@ -160,12 +160,25 @@ class FirestoreQueriesAndCursorsParityTest {
             base.startAt(FieldValue.serverTimestamp()).toTargetDescriptor()
         }
 
-        val docRef = harness.firestore.document("items/doc-2")
         val byId = harness.firestore.collection("items")
             .orderBy(FieldPath.documentId())
-            .startAt(docRef)
+            .startAt("doc-2")
         val idCursor = constraints(byId).single { it["kind"] == "startAt" }
-        assertEquals(listOf("items/doc-2"), idCursor["values"])
+        assertEquals(listOf("doc-2"), idCursor["values"])
+
+        val docRef = harness.firestore.document("items/doc-2")
+        assertThrows(IllegalArgumentException::class.java) {
+            harness.firestore.collection("items")
+                .orderBy(FieldPath.documentId())
+                .startAt(docRef)
+                .toTargetDescriptor()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            harness.firestore.collection("items")
+                .orderBy(FieldPath.documentId())
+                .startAt("items/doc-2")
+                .toTargetDescriptor()
+        }
 
         val cgById = harness.firestore.collectionGroup("items")
             .orderBy(FieldPath.documentId())
@@ -173,6 +186,12 @@ class FirestoreQueriesAndCursorsParityTest {
         assertThrows(IllegalArgumentException::class.java) {
             cgById.toTargetDescriptor()
         }
+
+        val cgValidById = harness.firestore.collectionGroup("items")
+            .orderBy(FieldPath.documentId())
+            .startAfter("orgs/o1/items/doc-2")
+        val cgCursor = constraints(cgValidById).single { it["kind"] == "startAfter" }
+        assertEquals(listOf("orgs/o1/items/doc-2"), cgCursor["values"])
     }
 
     @Test

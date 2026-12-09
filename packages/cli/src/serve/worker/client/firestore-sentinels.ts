@@ -123,35 +123,6 @@ function assertWorkerWriteValue(
   }
 }
 
-export function assertNoSentinelInWorkerQueryOperand(
-  methodName: string,
-  value: unknown,
-  seen = new WeakSet<object>(),
-): void {
-  if (value === null || typeof value !== 'object') return;
-  if (value instanceof FieldValue) {
-    const label = value._methodName || 'FieldValue';
-    throw new FirebaseError(
-      'invalid-argument',
-      `Function ${methodName}() called with invalid data. ${label}() can only be used with update() and set()`,
-    );
-  }
-  if (seen.has(value)) return;
-  seen.add(value);
-  if (Array.isArray(value)) {
-    for (const entry of value) {
-      assertNoSentinelInWorkerQueryOperand(methodName, entry, seen);
-    }
-    return;
-  }
-  const proto = Object.getPrototypeOf(value);
-  if (proto === Object.prototype || proto === null) {
-    for (const entry of Object.values(value)) {
-      assertNoSentinelInWorkerQueryOperand(methodName, entry, seen);
-    }
-  }
-}
-
 export function assertNoUndefinedInWorkerSentinels(
   methodName: string,
   documentPath: string,

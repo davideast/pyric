@@ -1,3 +1,4 @@
+import { CollectionReference, DocumentReference } from 'pyric/firestore/internal';
 import { registerReferenceQueryValue } from 'pyric/firestore/internal/value-codec';
 import type { FirestoreDataConverter, DocumentData } from 'pyric/firestore';
 import type { CollRef } from '../protocol.js';
@@ -44,23 +45,27 @@ export function createCollectionReference<T = DocumentData>(
     return createCollectionReference(port, path, next, effectiveOwner, ownerDb);
   }
   const descriptor: CollRef = { __ref: 'collection', path };
-  const collRef: CollRefHandle<T> = {
-    __kind: 'coll-ref',
-    type: 'collection',
+  const collRef = Object.assign(Object.create(CollectionReference.prototype) as CollRefHandle<T>, {
+    __kind: 'coll-ref' as const,
+    type: 'collection' as const,
     descriptor,
     port,
     id: lastSegment(path),
     path,
     converter,
-    get parent(): DocRefHandle | null {
+    withConverter,
+  });
+  Object.defineProperty(collRef, 'parent', {
+    get(): DocRefHandle | null {
       const docPath = parentDocumentPath(path);
       if (docPath === null) {
         return null;
       }
       return createDocumentReference(port, docPath, null, effectiveOwner, ownerDb);
     },
-    withConverter,
-  };
+    enumerable: true,
+    configurable: true,
+  });
   if (ownerDb !== undefined) {
     (collRef as { databaseId?: string }).databaseId = ownerDb;
   }
@@ -89,19 +94,23 @@ export function createDocumentReference<T = DocumentData>(
   function withConverter(next: FirestoreDataConverter<unknown> | null): DocRefHandle<unknown> {
     return createDocumentReference(port, path, next, effectiveOwner, ownerDb);
   }
-  const reference: DocRefHandle<T> = {
-    __kind: 'doc-ref',
-    type: 'document',
-    descriptor: { __ref: 'doc', path },
+  const reference = Object.assign(Object.create(DocumentReference.prototype) as DocRefHandle<T>, {
+    __kind: 'doc-ref' as const,
+    type: 'document' as const,
+    descriptor: { __ref: 'doc' as const, path },
     port,
     id: lastSegment(path),
     path,
     converter,
-    get parent(): CollRefHandle<T> {
+    withConverter,
+  });
+  Object.defineProperty(reference, 'parent', {
+    get(): CollRefHandle<T> {
       return createCollectionReference<T>(port, parentCollectionPath(path), converter, effectiveOwner, ownerDb);
     },
-    withConverter,
-  };
+    enumerable: true,
+    configurable: true,
+  });
   if (ownerDb !== undefined) {
     (reference as { databaseId?: string }).databaseId = ownerDb;
   }
