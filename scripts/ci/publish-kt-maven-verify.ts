@@ -99,7 +99,7 @@ export const PUBLISHED_ARTIFACTS: readonly MavenArtifactSpec[] = [
     forbidGmsTasksClasses: false,
     requiredClasses: [
       'com/google/android/gms/tasks/Task.class',
-      'kotlinx/coroutines/tasks/TaskAwaitKt.class',
+      'kotlinx/coroutines/tasks/TasksKt.class',
     ],
     javapSampleClasses: ['com.google.android.gms.tasks.Task'],
     maxBytecodeMajor: MAX_JVM_BYTECODE_MAJOR,

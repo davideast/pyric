@@ -27,6 +27,7 @@ import {
   verifyMavenRepository,
   type CommandRunner,
   type MavenVerificationReport,
+  type VerifiedClassReport,
 } from './publish-kt-maven-verify.ts';
 
 export const DEFAULT_SOURCE_REPO = resolve(import.meta.dir, '../..');
@@ -61,6 +62,7 @@ export interface PublishKtMavenSummary {
   readonly tag?: string;
   readonly tagStatus: 'none' | 'created' | 'unchanged';
   readonly verifiedArtifacts: readonly string[];
+  readonly checkedClasses: readonly VerifiedClassReport[];
   readonly ranSmoke: boolean;
   readonly dryRun: boolean;
   readonly pushed: boolean;
@@ -397,6 +399,7 @@ export function publishKtMaven(
             tag: options.tag,
             tagStatus: 'unchanged',
             verifiedArtifacts: verification.verifiedArtifacts,
+            checkedClasses: verification.checkedClasses,
             ranSmoke: options.runSmoke,
             dryRun: options.dryRun,
             pushed: false,
@@ -531,6 +534,7 @@ export function publishKtMaven(
       tag: options.tag,
       tagStatus,
       verifiedArtifacts: verification.verifiedArtifacts,
+      checkedClasses: verification.checkedClasses,
       ranSmoke: options.runSmoke,
       dryRun: options.dryRun,
       pushed,

@@ -184,7 +184,7 @@ function writeFakeMavenRepo(mavenRoot: string, version: string, stagingBase: str
     '{"dependencies":[]}',
     {
       'com/google/android/gms/tasks/Task.class': 'stub',
-      'kotlinx/coroutines/tasks/TaskAwaitKt.class': 'stub',
+      'kotlinx/coroutines/tasks/TasksKt.class': 'stub',
     },
   );
 }
