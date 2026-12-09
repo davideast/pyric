@@ -83,24 +83,55 @@ async function waitForStatus(name: string, expected: unknown, reason: string): P
 async function attachRelayClient(clientSessionId: string) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}`);
   clients.push(socket);
-  const replies = new Map<string, (frame: WorkerResFrame) => void>();
+  let resolveClose: (code: number) => void = () => {};
+  const closed = new Promise<number>((resolve) => { resolveClose = resolve; });
+  const replies = new Map<string, { resolve: (frame: WorkerResFrame) => void; reject: (error: Error) => void }>();
+  const pongs = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
   socket.on('message', (raw) => {
     const frame = JSON.parse(String(raw)) as BridgeMessage;
-    if (frame.type === 'worker-res') replies.get(frame.id)?.(frame);
+    if (frame.type === 'worker-res') {
+      const pending = replies.get(frame.id);
+      if (pending !== undefined) {
+        replies.delete(frame.id);
+        pending.resolve(frame);
+      }
+    } else if (frame.type === 'pong') {
+      const pending = pongs.get(frame.id);
+      if (pending !== undefined) {
+        pongs.delete(frame.id);
+        pending.resolve();
+      }
+    }
   });
-  await once(socket, 'open');
+  socket.on('close', (code) => {
+    resolveClose(code);
+    for (const [id, pending] of replies) {
+      replies.delete(id);
+      pending.reject(new Error(`relay socket closed (code ${code}) before op ${id} replied`));
+    }
+    for (const [id, pending] of pongs) {
+      pongs.delete(id);
+      pending.reject(new Error(`relay socket closed (code ${code}) before pong ${id} arrived`));
+    }
+  });
+  await withDeadline(once(socket, 'open'), `relay socket ${clientSessionId} did not open`);
   const acknowledged = once(socket, 'message');
   socket.send(JSON.stringify({ type: 'attach', protocol: 1, clientSessionId, clientInfo: { platform: 'kotlin' } } satisfies BridgeMessage));
-  await acknowledged;
+  await withDeadline(acknowledged, `relay socket ${clientSessionId} did not receive attach-ack`);
   async function op(fields: Record<string, unknown>): Promise<unknown> {
     const id = `${clientSessionId}-${++sequence}`;
-    const reply = new Promise<WorkerResFrame>((resolve) => replies.set(id, resolve));
+    const reply = new Promise<WorkerResFrame>((resolve, reject) => replies.set(id, { resolve, reject }));
     socket.send(JSON.stringify({ type: 'worker-op', id, op: { instance: undefined, ...fields } } as BridgeMessage));
-    const response = await reply;
+    const response = await withDeadline(reply, `relay op ${id} (${String(fields.method)}) did not reply`);
     assert.ok(response.ok, JSON.stringify(response));
     return response.value;
   }
-  return { socket, op };
+  function ping(id: string): Promise<void> {
+    const pong = new Promise<void>((resolve, reject) => pongs.set(id, { resolve, reject }));
+    socket.send(JSON.stringify({ type: 'ping', id } satisfies BridgeMessage));
+    return withDeadline(pong, `relay ping ${id} did not receive pong`);
+  }
+  return { socket, closed, op, ping };
 }
 
 /** Sign in, write `online`, and register `offline` as the onDisconnect value. Returns the uid. */
@@ -117,7 +148,7 @@ try {
   const phone = await attachRelayClient('phone');
   const uid = await goOnline('phone', phone.op);
   phone.socket.close(1000);
-  await once(phone.socket, 'close');
+  await withDeadline(phone.closed, 'the phone client did not close');
   await waitForStatus('phone', 'offline', 'onDisconnect did not run after a clean close');
 
   // (c) The session survived: re-attaching finds the same signed-in user.
@@ -128,9 +159,11 @@ try {
 
   // (b) A client that pings once and goes silent is terminated, and its onDisconnect runs.
   const silent = await attachRelayClient('silent');
-  silent.socket.send(JSON.stringify({ type: 'ping', id: 'hb-1' } satisfies BridgeMessage));
   await goOnline('silent', silent.op);
-  const [code] = await withDeadline(once(silent.socket, 'close') as Promise<[number]>, 'the silent client was not closed');
+  // Start the host liveness watch only after durable setup completes so
+  // SQLite flushes never race with the shortened test window.
+  await silent.ping('hb-1');
+  const code = await withDeadline(silent.closed, 'the silent client was not closed');
   assert.equal(code, 1006);
   await waitForStatus('silent', 'offline', 'onDisconnect did not run after the host closed a silent client');
 } finally {
