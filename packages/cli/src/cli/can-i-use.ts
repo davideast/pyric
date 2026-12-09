@@ -1,9 +1,9 @@
+import { createRequire } from 'node:module';
 import type { ParsedArgs } from './parse-args.js';
-import { canIUse } from '../conformance/index.js';
+import type { CanIUseResult, BrowserFeatureSupport } from '../conformance/browser.js';
+import type { FeatureSupport } from '../conformance/index.js';
 
-/** Query feature support. This is discovery, independent of rules-fixture
- * verification, so it owns a top-level CLI command. */
-export function runCanIUse(parsed: ParsedArgs): number {
+function validateCanIUseArgs(parsed: ParsedArgs): { feature: string; wantJson: boolean } | number {
   for (const [flag, value] of parsed.flags) {
     const validJsonValue = flag === 'json' && (value === true || value === 'true' || value === 'false');
     if (!validJsonValue) {
@@ -17,9 +17,16 @@ export function runCanIUse(parsed: ParsedArgs): number {
     process.stderr.write('pyric can-i-use: provide a developer feature name\n');
     return 1;
   }
-  const result = canIUse(feature);
   const jsonFlag = parsed.flags.get('json');
-  if (jsonFlag === true || jsonFlag === 'true') {
+  return { feature, wantJson: jsonFlag === true || jsonFlag === 'true' };
+}
+
+function writeCanIUseOutput(
+  feature: string,
+  wantJson: boolean,
+  result: CanIUseResult<BrowserFeatureSupport> | CanIUseResult<FeatureSupport>,
+): number {
+  if (wantJson) {
     process.stdout.write(JSON.stringify(result) + '\n');
     return result.match === 'exact' ? 0 : 1;
   }
@@ -47,4 +54,28 @@ export function runCanIUse(parsed: ParsedArgs): number {
     for (const caveat of support.caveats) process.stdout.write(`  caveat: ${caveat}\n`);
   }
   return result.match === 'exact' ? 0 : 1;
+}
+
+/** Query feature support asynchronously, loading the compact browser projection
+ * for human-readable output and the full Node projection only for `--json`. */
+export async function runCanIUseAsync(parsed: ParsedArgs): Promise<number> {
+  const checked = validateCanIUseArgs(parsed);
+  if (typeof checked === 'number') return checked;
+  const { feature, wantJson } = checked;
+  const mod = wantJson
+    ? await import('../conformance/index.js')
+    : await import('../conformance/browser.js');
+  return writeCanIUseOutput(feature, wantJson, mod.canIUse(feature));
+}
+
+/** Synchronous compatibility entrypoint for callers/tests that invoke `runCanIUse` directly. */
+export function runCanIUse(parsed: ParsedArgs): number {
+  const checked = validateCanIUseArgs(parsed);
+  if (typeof checked === 'number') return checked;
+  const { feature, wantJson } = checked;
+  const req = createRequire(import.meta.url);
+  const mod = (wantJson ? req('../conformance/index.js') : req('../conformance/browser.js')) as {
+    canIUse: (q: string) => CanIUseResult<BrowserFeatureSupport> | CanIUseResult<FeatureSupport>;
+  };
+  return writeCanIUseOutput(feature, wantJson, mod.canIUse(feature));
 }

@@ -7,9 +7,13 @@
  * startup module graph.
  */
 import { closest } from '../bridge/surface/closest-name.js';
-import { TOOL_DESCRIPTIONS } from '../bridge/surface/descriptions.generated.js';
-import { toJsonSchema } from '../bridge/surface/json-schema.js';
-import type { Method, MethodEffect, Tool } from '../bridge/surface/method-types.js';
+import {
+  TOOL_DESCRIPTIONS,
+  TOOL_HELP,
+  type ToolHelpMethod,
+  type ToolHelpRecord,
+} from '../bridge/surface/descriptions.generated.js';
+import type { MethodEffect } from '../bridge/surface/method-types.js';
 import { cliVersion } from '../pkg-version.js';
 import {
   MULTI_WORD_COMMANDS,
@@ -21,15 +25,10 @@ import {
 } from './help-catalog.js';
 import type { ParsedArgs } from './parse-args.js';
 import { formatSandboxAmbiguityError } from './sandbox-word-guard.js';
-import { argumentKind, FILE_FLAG_SUFFIX } from './surface-method-args.js';
 
 export interface HelpOutput {
   readonly text: string;
   readonly exitCode: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function firstSentence(text: string): string {
@@ -67,27 +66,6 @@ function effectSummary(effect: MethodEffect): string {
   return 'production (refused by default; pass --allow-production to enable)';
 }
 
-function formatJsonSchemaType(schema: unknown): string {
-  if (!isRecord(schema)) return 'json';
-  if (Array.isArray(schema.enum)) {
-    return schema.enum.map((v) => String(v)).join(' | ');
-  }
-  if (schema.const !== undefined) {
-    return JSON.stringify(schema.const);
-  }
-  if (Array.isArray(schema.anyOf)) {
-    const parts = schema.anyOf.map(formatJsonSchemaType);
-    return [...new Set(parts)].join(' | ');
-  }
-  if (schema.type === 'array') {
-    if (isRecord(schema.items)) return `${formatJsonSchemaType(schema.items)}[] (JSON)`;
-    return 'array (JSON)';
-  }
-  if (schema.type === 'object') return 'object (JSON)';
-  if (typeof schema.type === 'string') return schema.type;
-  return 'json';
-}
-
 function formatCliExampleValue(value: unknown): string {
   if (typeof value === 'string') {
     if (/^[A-Za-z0-9_./:@-]+$/.test(value)) return value;
@@ -98,7 +76,7 @@ function formatCliExampleValue(value: unknown): string {
   return `'${JSON.stringify(value)}'`;
 }
 
-function formatMethodExample(method: Method): string {
+function formatMethodExample(method: ToolHelpMethod): string {
   const parts: string[] = ['pyric', method.tool, method.method];
   for (const [key, value] of Object.entries(method.example)) {
     if (value === true) {
@@ -110,8 +88,7 @@ function formatMethodExample(method: Method): string {
   return parts.join(' ');
 }
 
-function renderMethodHelp(method: Method): string {
-  const argEntries = Object.entries(method.args.shape);
+function renderMethodHelp(method: ToolHelpMethod): string {
   const lines: string[] = [
     `pyric ${method.tool} ${method.method}`,
     '',
@@ -129,24 +106,14 @@ function renderMethodHelp(method: Method): string {
     'ARGUMENTS',
   ];
 
-  if (argEntries.length === 0) {
+  if (method.args.length === 0) {
     lines.push('  (none)');
   } else {
-    for (const [name, schema] of argEntries) {
-      const jsonSchema = toJsonSchema(schema);
-      const kind = argumentKind(schema);
-      let reqLabel = 'required';
-      if (schema.isOptional()) reqLabel = 'optional';
-      const typeLabel = formatJsonSchemaType(jsonSchema);
-      let desc = '';
-      if (typeof jsonSchema.description === 'string') desc = jsonSchema.description;
-      let fileHint = '';
-      if (kind === 'string' || kind === 'json') {
-        fileHint = ` (or --${name}${FILE_FLAG_SUFFIX} <path>)`;
-      }
-      lines.push(`  --${name} <${typeLabel}> [${reqLabel}]${fileHint}`);
-      if (desc.length > 0) {
-        lines.push(`      ${desc}`);
+    for (const arg of method.args) {
+      const reqLabel = arg.required ? 'required' : 'optional';
+      lines.push(`  --${arg.name} <${arg.typeLabel}> [${reqLabel}]${arg.fileHint}`);
+      if (arg.desc.length > 0) {
+        lines.push(`      ${arg.desc}`);
       }
     }
   }
@@ -167,7 +134,7 @@ function renderMethodHelp(method: Method): string {
   return `${lines.join('\n')}\n`;
 }
 
-function renderToolHelp(tool: Tool): string {
+function renderToolHelp(tool: ToolHelpRecord): string {
   const lines: string[] = [`pyric ${tool.name}`, '', tool.intro, '', 'USAGE'];
   if (tool.name === 'sandbox') {
     lines.push(
@@ -206,8 +173,12 @@ function isRegisteredToolName(name: string): boolean {
   return Object.prototype.hasOwnProperty.call(TOOL_DESCRIPTIONS, name);
 }
 
-async function loadMethodRegistry() {
-  return await import('../bridge/surface/methods/registry.js');
+function toolHelpByName(name: string): ToolHelpRecord | undefined {
+  return Object.prototype.hasOwnProperty.call(TOOL_HELP, name) ? TOOL_HELP[name] : undefined;
+}
+
+function methodHelpByName(tool: ToolHelpRecord, name: string): ToolHelpMethod | undefined {
+  return tool.methods.find((method) => method.method === name);
 }
 
 function introFromToolDescription(description: string): string {
@@ -222,13 +193,12 @@ function introFromToolDescription(description: string): string {
 export async function renderBareTool(toolName: string): Promise<string | null> {
   if (toolName === 'sandbox') return null;
   if (!isRegisteredToolName(toolName)) return null;
-  const { toolByName } = await loadMethodRegistry();
-  const tool = toolByName(toolName);
+  const tool = toolHelpByName(toolName);
   if (tool === undefined) return null;
   return renderToolHelp(tool);
 }
 
-function candidatesForTool(tool: Tool): string[] {
+function candidatesForTool(tool: ToolHelpRecord): string[] {
   const extra = TOOL_EXTRA_FIRST_WORDS[tool.name] ?? [];
   return [...tool.methods.map((method) => method.method), ...extra];
 }
@@ -238,8 +208,7 @@ export async function formatUnknownToolMethod(
   positional: readonly string[],
 ): Promise<string | null> {
   if (!isRegisteredToolName(toolName)) return null;
-  const { toolByName } = await loadMethodRegistry();
-  const tool = toolByName(toolName);
+  const tool = toolHelpByName(toolName);
   if (tool === undefined) return null;
   const attempted = positional[0];
   if (attempted === undefined) return null;
@@ -387,13 +356,12 @@ export async function renderHelp(parsed: ParsedArgs): Promise<HelpOutput> {
   }
 
   if (isRegisteredToolName(sub)) {
-    const { toolByName, methodByName } = await loadMethodRegistry();
-    const tool = toolByName(sub);
+    const tool = toolHelpByName(sub);
     if (tool !== undefined) {
       if (first === undefined) {
         return { text: renderToolHelp(tool), exitCode: 0 };
       }
-      const method = methodByName(tool, first);
+      const method = methodHelpByName(tool, first);
       if (method !== undefined) {
         return { text: renderMethodHelp(method), exitCode: 0 };
       }

@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { DepOptimizationOptions, ResolvedConfig, UserConfig } from 'vite';
-import { version as viteVersion } from 'vite';
 import {
   SDK_MODULES,
   defaultSdkEntries,
@@ -42,7 +42,6 @@ import {
   stopModuleExports,
   unaliasedSpecifier,
 } from './vite-ssr-routing.js';
-import { loadServerTarget } from './vite-ssr-loader.js';
 import {
   DIRECT_SDK_STOP_SPECIFIER,
   createViteSdkFileGate,
@@ -427,7 +426,7 @@ export function createViteModuleSwap(
     if (stop !== undefined) return loadStopModule(stop);
     const shim = load(id);
     if (shim !== null) return Promise.resolve(shim);
-    return loadRoutedModule(id, loadServerTarget);
+    return loadRoutedModule(id, async (target) => (await import('./vite-ssr-loader.js')).loadServerTarget(target));
   }
 
   function load(id: string): string | null {
@@ -526,6 +525,10 @@ export function createViteModuleSwap(
       if (options?.supplied !== undefined) {
         excludedModules.push(...LIVE_ROW_SDK_PACKAGES, ...passThroughSdkPackages(options.supplied.passThrough));
       }
+      const viteVersion = (() => {
+        try { return (createRequire(import.meta.url)('vite/package.json') as { version?: string }).version ?? '5'; }
+        catch { return '5'; }
+      })();
       const usesRolldown = Number(viteVersion.split('.')[0]) >= 8;
       let optimizeDeps: DepOptimizationOptions;
       if (usesRolldown) {

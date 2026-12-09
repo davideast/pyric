@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname } from 'node:path';
 import type { ViteDevServer } from 'vite';
@@ -19,13 +18,9 @@ import {
   isAllowedHost,
 } from './server.js';
 import { isRemoteClientRequest } from './project-key.js';
+import { currentViteHtmlPeerContext, viteHtmlPeerStorage } from './vite-html-peer-context.js';
 
-const viteHtmlPeerStorage = new AsyncLocalStorage<{ localPeer: boolean; remoteClient: boolean }>();
-
-/** Current Vite dev request peer context while `transformIndexHtml` runs, if inside a request. */
-export function currentViteHtmlPeerContext(): { localPeer: boolean; remoteClient: boolean } | undefined {
-  return viteHtmlPeerStorage.getStore();
-}
+export { currentViteHtmlPeerContext };
 
 /**
  * Wraps Vite dev page navigations in `viteHtmlPeerStorage` and sets the

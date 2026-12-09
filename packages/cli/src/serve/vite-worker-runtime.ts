@@ -1,12 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import {
-  bundleWorker,
-  workerSourceHash,
-  type WorkerBundleOptions,
-  type WorkerBundleResult,
-} from './bundler.js';
+import type { WorkerBundleOptions, WorkerBundleResult } from './bundler.js';
 import { disposeSaltedWorkerDir, markSaltedWorkerDir } from './bundle-cache-evict.js';
 
 export interface ViteWorkerRuntimeStatus {
@@ -34,17 +29,23 @@ export function createViteWorkerRuntime(
   options: ViteWorkerRuntimeOptions = {},
 ): ViteWorkerRuntime {
   const cacheRoot = options.cacheRoot ?? join(homedir(), '.pyric', 'vite-worker');
-  const cacheKey = options.cacheKey ?? workerSourceHash();
-  const defaultSdkDir = join(cacheRoot, cacheKey);
-  const bundle = options.bundle ?? bundleWorker;
+  let resolvedCacheKey = options.cacheKey;
+  let defaultSdkDir = resolvedCacheKey !== undefined ? join(cacheRoot, resolvedCacheKey) : '';
   let current: ViteWorkerRuntimeStatus = { sdkDir: defaultSdkDir, ready: false, epoch: null };
 
   return {
     async prepare(epochSalt) {
+      const needsBundler = resolvedCacheKey === undefined || options.bundle === undefined;
+      const bundler = needsBundler ? await import('./bundler.js') : null;
+      if (resolvedCacheKey === undefined) {
+        resolvedCacheKey = bundler!.workerSourceHash();
+        defaultSdkDir = join(cacheRoot, resolvedCacheKey);
+      }
+      const bundle = options.bundle ?? bundler!.bundleWorker;
       let sdkDir = defaultSdkDir;
       if (epochSalt !== undefined && epochSalt.length > 0) {
         const saltDigest = createHash('sha256').update(epochSalt).digest('hex').slice(0, 12);
-        sdkDir = join(cacheRoot, `${cacheKey}-${saltDigest}`);
+        sdkDir = join(cacheRoot, `${resolvedCacheKey}-${saltDigest}`);
       }
       current = { sdkDir, ready: false, epoch: null };
       const bundleOptions: WorkerBundleOptions = { outDir: sdkDir, evictCache: true };
@@ -67,7 +68,7 @@ export function createViteWorkerRuntime(
     dispose() {
       const activeDir = current.sdkDir;
       current = { sdkDir: defaultSdkDir, ready: false, epoch: null };
-      if (activeDir === defaultSdkDir) {
+      if (activeDir === defaultSdkDir || activeDir.length === 0) {
         return;
       }
       disposeSaltedWorkerDir(activeDir, options.allowCustomRootForTesting);

@@ -11,18 +11,7 @@
  * JSON string, and that any argument may instead be read from a file with
  * `--<arg>-file <path>`.
  */
-import { initializeSandbox } from 'pyric/sandbox';
-import {
-  IN_PROCESS_STATE_RELATIVE,
-  inProcessDefaultBucketName,
-  loadProjectRules,
-  loadSandboxSnapshot,
-  openPersistedServices,
-  saveSandboxSnapshot,
-} from '../bridge/server/in-process.js';
-import { loadStorageSidecar, saveStorageSidecar } from '../bridge/server/storage-sidecar.js';
-import { createSurfaceContext } from '../bridge/surface/context.js';
-import { validateArguments } from '../bridge/surface/method-validation.js';
+import { join } from 'node:path';
 import { methodByKey } from '../bridge/surface/methods/registry.js';
 import { markDenial, thrownFailure } from '../bridge/surface/rules-verdict.js';
 import type { OperationResult } from '../bridge/surface/types.js';
@@ -30,9 +19,10 @@ import { discoverServe, selectProjectHost } from '../serve/discovery.js';
 import { argumentsFromFlags } from './surface-method-args.js';
 import { selectAllowProduction } from './mcp-proxy.js';
 import { callHostedMethod } from './hosted-method.js';
-import { claimProjectState } from '../serve/hosted/project-ownership.js';
 import type { ParsedArgs } from './parse-args.js';
 import { formatPyricCommand } from './command-hint.js';
+
+const IN_PROCESS_STATE_RELATIVE = join('.pyric', 'state', 'in-process.json');
 
 /** Where output goes. A test supplies its own so it can read what was printed. */
 export interface SurfaceMethodDeps {
@@ -130,6 +120,27 @@ export async function runSurfaceMethod(
       return USAGE_ERROR;
     }
   }
+  const [
+    { initializeSandbox },
+    {
+      inProcessDefaultBucketName,
+      loadProjectRules,
+      loadSandboxSnapshot,
+      openPersistedServices,
+      saveSandboxSnapshot,
+    },
+    { loadStorageSidecar, saveStorageSidecar },
+    { createSurfaceContext },
+    { validateArguments },
+    { claimProjectState },
+  ] = await Promise.all([
+    import('pyric/sandbox'),
+    import('../bridge/server/in-process.js'),
+    import('../bridge/server/storage-sidecar.js'),
+    import('../bridge/surface/context.js'),
+    import('../bridge/surface/method-validation.js'),
+    import('../serve/hosted/project-ownership.js'),
+  ]);
   stderr.write(`pyric: in-process sandbox, ${IN_PROCESS_STATE_RELATIVE}\n`);
 
   const owner = await claimProjectState(cwd, 'in-process');

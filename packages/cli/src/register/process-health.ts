@@ -15,7 +15,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { isLoopbackAddress } from '../serve/peer.js';
-import { isAllowedLoopbackRequest } from '../serve/server.js';
+import { isAllowedLoopbackRequest } from '../serve/loopback-guard.js';
 
 export const PROCESS_HEALTH_PATH = '/__pyric/health';
 /** The request header that asks for this process's health rather than the app's. */

@@ -30,7 +30,7 @@
  * Each routed import loads through a shim that awaits
  * `@pyric/cli/vite/ssr-loader` (see that module for why).
  */
-import * as esbuild from 'esbuild';
+import type * as esbuild from 'esbuild';
 import { SDK_MODULES, type AiMode } from './firebase-module-swap.js';
 import { mapFirebaseSpecifier } from '../register/mapping.js';
 
@@ -129,6 +129,7 @@ const externalPackages: esbuild.Plugin = {
 export async function stopModuleExports(specifier: string, resolveDir: string): Promise<string[]> {
   const isAdmin = specifier === 'firebase-admin' || specifier.startsWith('firebase-admin/');
   try {
+    const esbuild = await import('esbuild');
     const result = await esbuild.build({
       entryPoints: [specifier],
       absWorkingDir: resolveDir,

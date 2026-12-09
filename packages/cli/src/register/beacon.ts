@@ -53,7 +53,7 @@
  * exactly why the watchdog on the other end is warn-only.
  */
 import { boundedRequest } from '../bounded-request.js';
-import { parsePyricSandbox, type PyricSandboxActivation } from 'pyric/sandbox/internal';
+import { parsePyricSandbox, type PyricSandboxActivation } from 'pyric/sandbox/internal/activation';
 
 /** The dev server route that receives beacons (`serve/beacon-route.ts`). */
 export const BEACON_PATH = '/__pyric/beacon';

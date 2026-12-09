@@ -6,7 +6,6 @@ import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import { indexEntryKey, needsCompositeIndex, shapeToIndexEntry } from 'pyric/rules/internal';
 import type { IndexesConfigEntry } from 'pyric/rules/internal';
-import { ExtractFirestoreIndexesHandler } from 'pyric/rules/internal/extract';
 import { indexQuery, queryShapeOf } from '../../arguments/firestore.js';
 import { realProjectPathWithin } from '../../arguments/project-real-path.js';
 import { failFor } from '../../method-validation.js';
@@ -77,6 +76,7 @@ export default {
     }
 
     if (resolvedPaths.length > 0) {
+      const { ExtractFirestoreIndexesHandler } = await import('pyric/rules/internal/extract');
       const extracted = new ExtractFirestoreIndexesHandler().execute({
         paths: resolvedPaths,
         projectDir: ctx.projectDir,

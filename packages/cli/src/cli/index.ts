@@ -387,8 +387,8 @@ export async function dispatch(parsed: ParsedArgs): Promise<number> {
       return await runVerify(parsed);
     }
     case 'can-i-use': {
-      const { runCanIUse } = await import('./can-i-use.js');
-      return runCanIUse(parsed);
+      const { runCanIUseAsync } = await import('./can-i-use.js');
+      return await runCanIUseAsync(parsed);
     }
     case 'mcp': {
       const { runMcpProxy } = await import('./mcp-proxy.js');

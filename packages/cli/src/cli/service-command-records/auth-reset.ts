@@ -1,3 +1,6 @@
-import { runAuthReset } from '../auth-identity.js';
 import type { ServiceCommandHandler } from '../service-commands.js';
-export default runAuthReset satisfies ServiceCommandHandler;
+const run: ServiceCommandHandler = async (parsed) => {
+  const { runAuthReset } = await import('../auth-identity.js');
+  return runAuthReset(parsed);
+};
+export default run;

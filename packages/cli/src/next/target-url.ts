@@ -3,7 +3,7 @@
  */
 import type { PyricNextOptions } from './types.js';
 import { readProjectPointer, readProjectPointerUrl, type ProjectPointer } from '../serve/discovery.js';
-import { parsePyricSandbox } from 'pyric/sandbox/internal';
+import { parsePyricSandbox } from 'pyric/sandbox/internal/activation';
 
 const DEFAULT_LOOPBACK_HOST = 'http://127.0.0.1';
 const DEFAULT_SANDBOX_PORT = 4000;

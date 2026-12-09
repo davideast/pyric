@@ -7,12 +7,12 @@
  */
 import { z } from 'zod';
 
-import { canIUse } from '../../../../conformance/index.js';
+import type { canIUse as canIUseFn } from '../../../../conformance/index.js';
 import type { MethodRecord } from '../../method-types.js';
 import type { OperationResult } from '../../types.js';
 
 /** The sentence one match produces, which is the registry's own where it has one. */
-function summaryFor(result: ReturnType<typeof canIUse>, feature: string): string {
+function summaryFor(result: ReturnType<typeof canIUseFn>, feature: string): string {
   if (result.match === 'none') return `No conformance feature matched '${feature}'.`;
   if (result.match === 'suggestions') {
     return `No conformance feature is spelled '${feature}'. The closest are ${result.supports
@@ -46,6 +46,7 @@ export default {
   example: { feature: 'setDoc' },
   async handler(args): Promise<OperationResult> {
     const feature = String(args.feature);
+    const { canIUse } = await import('../../../../conformance/index.js');
     const result = canIUse(feature);
     return {
       ok: result.match === 'exact',

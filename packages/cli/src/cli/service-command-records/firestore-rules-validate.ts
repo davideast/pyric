@@ -1,3 +1,6 @@
-import { runRulesValidate } from '../rules.js';
 import type { ServiceCommandHandler } from '../service-commands.js';
-export default runRulesValidate satisfies ServiceCommandHandler;
+const run: ServiceCommandHandler = async (parsed) => {
+  const { runRulesValidate } = await import('../rules.js');
+  return runRulesValidate(parsed);
+};
+export default run;
