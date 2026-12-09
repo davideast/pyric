@@ -26,6 +26,10 @@ import {
   presentedSessionTokenKind,
 } from './loopback-guard.js';
 import {
+  DOCS_ARCHIVE_FILENAME,
+  createLazyDocsArchive,
+} from './docs-archive.js';
+import {
   contentTypeFor,
   decodeStaticPathname,
   pipeFileToResponse,
@@ -130,6 +134,7 @@ export function createSiteTreeHandler(
   remoteAccess?: RemoteAccessOptions,
 ) {
   const studioRoutes = studioRoutesFromSite(root);
+  const getDocsArchive = createLazyDocsArchive(root);
   const allowPeers = parseAllowPeersSetting(remoteAccess?.allowPeers);
   const trustProxy = parseTrustProxySetting(remoteAccess?.trustProxy);
   const remoteAccessEnabled = remoteAccess !== undefined;
@@ -290,11 +295,18 @@ export function createSiteTreeHandler(
       return true;
     }
     const first = decodedSegments[0];
+    if (decodedSegments.length === 1 && first === DOCS_ARCHIVE_FILENAME) {
+      res.writeHead(404).end('not found');
+      return true;
+    }
     const studioRequest = first === undefined || studioRoutes.has(first);
+    const docsRequest = first === 'docs';
     const mayBeDirectory = !relativePath.endsWith('/') && extname(relativePath) === '';
     if (mayBeDirectory) {
       const dir = resolveStaticPath(root, relativePath);
-      const isDirectory = dir !== null && existsSync(dir) && statSync(dir).isDirectory();
+      const isDirectory =
+        (dir !== null && existsSync(dir) && statSync(dir).isDirectory()) ||
+        (docsRequest && (getDocsArchive()?.hasDirectory(decodedRel) ?? false));
       const proxiedStudioRoute = studioRequest && isRewrittenForwarderRequest(req);
       if (isDirectory && !proxiedStudioRoute) {
         res.writeHead(301, { location: `${rawPathname}/${rawSearch}` }).end();
@@ -303,6 +315,27 @@ export function createSiteTreeHandler(
     }
 
     let file = resolveStaticFile(root, relativePath);
+    if (file === null && docsRequest) {
+      const archived = getDocsArchive()?.lookup(decodedRel) ?? null;
+      if (archived !== null) {
+        if (requiresToken && !authenticated) {
+          res.writeHead(401, { 'content-type': 'text/plain' }).end('Unauthorized: invalid session capability token');
+          return true;
+        }
+        const archivedHeaders: Record<string, string> = {
+          'content-type': contentTypeFor(archived.path),
+          'content-length': String(archived.body.byteLength),
+          'cache-control': 'no-store',
+        };
+        res.writeHead(200, archivedHeaders);
+        if ((req.method ?? 'GET').toUpperCase() === 'HEAD') {
+          res.end();
+        } else {
+          res.end(archived.body);
+        }
+        return true;
+      }
+    }
     // Storage object names commonly contain extensions (logo.png), while the
     // other Studio routes reserve extension-bearing misses for static assets.
     const allowsDottedState = first === 'storage';

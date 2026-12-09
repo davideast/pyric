@@ -126,6 +126,10 @@ if $BUILD_SITE; then
   rm -rf packages/cli/dist/serve/site-ui
   mkdir -p packages/cli/dist/serve/site-ui
   cp -R packages/site-docs/dist/. packages/cli/dist/serve/site-ui/
+  if [ -d packages/cli/dist/serve/site-ui/docs ]; then
+    echo "▸ Packing embedded site docs → packages/cli/dist/serve/site-ui/docs-archive.br"
+    bun run packages/cli/scripts/pack-site-docs-archive.ts packages/cli/dist/serve/site-ui
+  fi
 else
   echo "▸ Skipped Studio rebuild; run the full build to create or refresh its assets"
 fi

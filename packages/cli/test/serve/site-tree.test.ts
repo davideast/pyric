@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { packSiteDocsArchive } from '../../scripts/pack-site-docs-archive.js';
+import { DOCS_ARCHIVE_FILENAME } from '../../src/serve/docs-archive.js';
 import { createSiteTreeHandler } from '../../src/serve/site-tree.js';
 import {
   silentServeLogger,
@@ -187,5 +189,92 @@ describe('Astro site tree hosted HTML stamps', () => {
       headers: { 'x-pyric-remote-peer': '1' },
     });
     expect(remoteRes.status).toBe(403);
+  });
+});
+
+describe('Astro site tree compressed docs archive', () => {
+  it('packs docs except docs/index.html deterministically and serves HTML, Markdown, JSON, HEAD, and 301 redirects', async () => {
+    const { publicDir, siteRoot } = siteFixture();
+    mkdirSync(join(siteRoot, 'docs', 'overview'), { recursive: true });
+    mkdirSync(join(siteRoot, 'docs', 'get-started', 'vite'), { recursive: true });
+    writeFileSync(join(siteRoot, 'docs', 'index.html'), '<!doctype html>DOCS-INDEX');
+    writeFileSync(join(siteRoot, 'docs', 'index.json'), JSON.stringify({ pages: [{ slug: 'overview' }] }));
+    writeFileSync(join(siteRoot, 'docs', 'overview', 'index.html'), '<!doctype html>OVERVIEW-HTML');
+    writeFileSync(join(siteRoot, 'docs', 'overview.md'), '# Overview\n');
+    writeFileSync(join(siteRoot, 'docs', 'get-started', 'vite', 'index.html'), '<!doctype html>VITE-HTML');
+
+    const stats = packSiteDocsArchive(siteRoot);
+    expect(stats.archivedFiles).toBe(4);
+    expect(existsSync(join(siteRoot, DOCS_ARCHIVE_FILENAME))).toBe(true);
+    expect(existsSync(join(siteRoot, 'docs', 'index.html'))).toBe(true);
+    expect(existsSync(join(siteRoot, 'docs', 'index.json'))).toBe(false);
+    expect(existsSync(join(siteRoot, 'docs', 'overview'))).toBe(false);
+    expect(existsSync(join(siteRoot, 'docs', 'get-started'))).toBe(false);
+
+    // Deterministic output across repeated packs of identical trees.
+    const firstArchive = readFileSync(join(siteRoot, DOCS_ARCHIVE_FILENAME));
+    const second = siteFixture();
+    mkdirSync(join(second.siteRoot, 'docs', 'overview'), { recursive: true });
+    mkdirSync(join(second.siteRoot, 'docs', 'get-started', 'vite'), { recursive: true });
+    writeFileSync(join(second.siteRoot, 'docs', 'index.html'), '<!doctype html>DOCS-INDEX');
+    writeFileSync(join(second.siteRoot, 'docs', 'index.json'), JSON.stringify({ pages: [{ slug: 'overview' }] }));
+    writeFileSync(join(second.siteRoot, 'docs', 'overview', 'index.html'), '<!doctype html>OVERVIEW-HTML');
+    writeFileSync(join(second.siteRoot, 'docs', 'overview.md'), '# Overview\n');
+    writeFileSync(join(second.siteRoot, 'docs', 'get-started', 'vite', 'index.html'), '<!doctype html>VITE-HTML');
+    packSiteDocsArchive(second.siteRoot);
+    expect(readFileSync(join(second.siteRoot, DOCS_ARCHIVE_FILENAME)).equals(firstArchive)).toBe(true);
+
+    const h = await startStaticServer({
+      publicDir,
+      port: 0,
+      host: '127.0.0.1',
+      portScanLimit: 200,
+      logger: silentServeLogger(),
+      namespaceHandler: createSiteTreeHandler(siteRoot, undefined, undefined, 'tok-docs', '127.0.0.1'),
+    });
+    handles.push(h);
+
+    // Direct access to the archive artifact is blocked.
+    expect((await fetch(`${h.url}/__pyric/ui/${DOCS_ARCHIVE_FILENAME}`)).status).toBe(404);
+
+    // On-disk docs/index.html still serves cleanly.
+    expect(await (await fetch(`${h.url}/__pyric/ui/docs/`)).text()).toBe('<!doctype html>DOCS-INDEX');
+
+    // HEAD /docs/index.json (Studio's useDocsAvailable probe) returns JSON headers & empty body.
+    const headIdx = await fetch(`${h.url}/__pyric/ui/docs/index.json`, { method: 'HEAD' });
+    expect(headIdx.status).toBe(200);
+    expect(headIdx.headers.get('content-type')).toContain('application/json');
+    expect(Number(headIdx.headers.get('content-length'))).toBeGreaterThan(0);
+    expect(await headIdx.text()).toBe('');
+
+    // Archived HTML, Markdown twin, nested route, and virtual directory 301 redirects.
+    const overview = await fetch(`${h.url}/__pyric/ui/docs/overview/`);
+    expect(overview.status).toBe(200);
+    expect(overview.headers.get('content-type')).toContain('text/html');
+    expect(await overview.text()).toBe('<!doctype html>OVERVIEW-HTML');
+
+    const md = await fetch(`${h.url}/__pyric/ui/docs/overview.md`);
+    expect(md.status).toBe(200);
+    expect(md.headers.get('content-type')).toContain('text/markdown');
+    expect(await md.text()).toBe('# Overview\n');
+
+    const nested = await fetch(`${h.url}/__pyric/ui/docs/get-started/vite/`);
+    expect(nested.status).toBe(200);
+    expect(await nested.text()).toBe('<!doctype html>VITE-HTML');
+
+    const redirect = await fetch(`${h.url}/__pyric/ui/docs/overview?q=search`, { redirect: 'manual' });
+    expect(redirect.status).toBe(301);
+    expect(redirect.headers.get('location')).toBe('/__pyric/ui/docs/overview/?q=search');
+
+    const parentRedirect = await fetch(`${h.url}/__pyric/ui/docs/get-started`, { redirect: 'manual' });
+    expect(parentRedirect.status).toBe(301);
+    expect(parentRedirect.headers.get('location')).toBe('/__pyric/ui/docs/get-started/');
+    expect((await fetch(`${h.url}/__pyric/ui/docs/get-started/`)).status).toBe(404);
+    expect((await fetch(`${h.url}/__pyric/ui/docs/missing`)).status).toBe(404);
+
+    // Traversal and session-token enforcement remain intact on archived docs.
+    const guardedHandler = createSiteTreeHandler(siteRoot, undefined, undefined, 'tok-docs', '127.0.0.1', undefined, undefined, true);
+    expect(invokeRawPath(guardedHandler, '/__pyric/ui/docs/%2e%2e/studio-routes.json').status).toBe(404);
+    expect(invokeRawPath(guardedHandler, '/__pyric/ui/docs/overview/').status).toBe(401);
   });
 });
