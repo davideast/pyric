@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RUNTIME_TS_PATH, renderConformanceVerdicts } from './conformance-verdicts.ts';
 import { renderBrowserQuery, renderCliQuery } from './can-i-use-template.ts';
-import { renderDocsProjectionModule } from './generate-docs.ts';
+import { renderCompactDocsProjectionModule } from './docs-projection.ts';
 import { deriveConformanceModel } from './conformance-model.ts';
 import {
   RULES_MODULE_CAPABILITIES_PATH,
@@ -62,7 +62,7 @@ if (import.meta.main) {
   const model = await deriveConformanceModel();
   const rendered = renderCliQuery(model);
   const browserRendered = renderBrowserQuery(model);
-  const docsRendered = renderDocsProjectionModule(model);
+  const docsRendered = renderCompactDocsProjectionModule(model);
   const verdicts = renderConformanceVerdicts(model.assuranceNodeVerdicts);
   const rulesModuleCapabilities = renderRulesModuleCapabilities();
   const entries: readonly ProjectionEntry[] = [
