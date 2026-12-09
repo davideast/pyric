@@ -1,6 +1,5 @@
 package dev.pyric.debug.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,9 +9,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import dev.pyric.auth.AuthLens
 import dev.pyric.debug.DebugTab
 import dev.pyric.debug.PyricDebugController
+import dev.pyric.debug.PyricDebugCopy
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +56,7 @@ fun PyricDebugBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val selectedTab by controller.selectedTab.collectAsState()
     val unviewedCount by controller.unviewedDenialsCount.collectAsState()
+    val isSignInSheetVisible by controller.isSignInSheetVisible.collectAsState()
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -130,26 +129,14 @@ fun PyricDebugBottomSheet(
             }
         }
     }
-}
 
-private val STANDARD_JWT_CLAIM_KEYS = setOf(
-    "firebase",
-    "uid",
-    "user_id",
-    "sub",
-    "iss",
-    "aud",
-    "iat",
-    "exp",
-    "auth_time",
-    "email",
-    "email_verified",
-    "phone_number",
-    "name",
-    "picture",
-    "nonce",
-    "provider_id"
-)
+    if (isSignInSheetVisible) {
+        PyricLocalSignInSheet(
+            controller = controller,
+            onDismissRequest = { controller.setSignInSheetVisible(false) }
+        )
+    }
+}
 
 internal fun formatLensDescription(activeLens: AuthLens, isImpersonating: Boolean): String =
     when (activeLens) {
@@ -165,13 +152,16 @@ internal fun formatLensDescription(activeLens: AuthLens, isImpersonating: Boolea
 
 internal fun filterCustomClaims(token: Map<String, Any?>?): Map<String, Any?> {
     if (token.isNullOrEmpty()) return emptyMap()
-    return token.filterKeys { it !in STANDARD_JWT_CLAIM_KEYS }
+    return token.filterKeys { it !in PyricDebugCopy.STANDARD_TOKEN_CLAIM_KEYS }
 }
 
 @Composable
 private fun IdentityTabContent(controller: PyricDebugController) {
+    val currentUser by controller.currentUser.collectAsState()
+    val isSessionBusy by controller.isSessionBusy.collectAsState()
+    val sessionError by controller.sessionError.collectAsState()
+    val hasRulesLensOverride by controller.hasRulesLensOverride.collectAsState()
     val activeLens by controller.activeLens.collectAsState()
-    val lensOverride by controller.auth.lensOverrideFlow.collectAsState()
     val isAdminBypass by controller.isAdminBypassActive.collectAsState()
     val users by controller.filteredUsers.collectAsState()
     val searchQuery by controller.userSearchQuery.collectAsState()
@@ -179,11 +169,24 @@ private fun IdentityTabContent(controller: PyricDebugController) {
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
-            // Admin Bypass Card
+            SignedInSessionCard(
+                currentUser = currentUser,
+                isSessionBusy = isSessionBusy,
+                sessionError = sessionError,
+                hasRulesLensOverride = hasRulesLensOverride,
+                onDismissError = { controller.clearSessionError() },
+                onOpenSignInSheet = { controller.setSignInSheetVisible(true) },
+                onSignOut = { controller.signOut() },
+                onResetRulesLens = { controller.resetToAppSession() }
+            )
+        }
+
+        item {
+            // Admin Bypass Card (Firestore & Realtime Database Security Rules)
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = if (isAdminBypass) {
@@ -204,10 +207,14 @@ private fun IdentityTabContent(controller: PyricDebugController) {
                                 text = "Admin Bypass",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isAdminBypass) PyricDebugColors.AdminPurpleLight else MaterialTheme.colorScheme.onSurface
+                                color = if (isAdminBypass) {
+                                    PyricDebugColors.AdminPurpleLight
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                             )
                             Text(
-                                text = if (isAdminBypass) "Bypassing security rules (actAs: admin)" else "Evaluate security rules normally",
+                                text = PyricDebugCopy.ADMIN_BYPASS_SUBTITLE,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -223,10 +230,11 @@ private fun IdentityTabContent(controller: PyricDebugController) {
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         item {
-            // Active Lens Preview Card
+            // Rules Evaluation Lens Card (distinct from FirebaseAuth.currentUser)
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -243,7 +251,7 @@ private fun IdentityTabContent(controller: PyricDebugController) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Current Auth Lens:",
+                            text = "Rules Evaluation Lens",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -256,11 +264,19 @@ private fun IdentityTabContent(controller: PyricDebugController) {
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = "Overrides Firestore and Realtime Database rules evaluation without changing FirebaseAuth.currentUser or Bearer ID tokens.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
                     Spacer(modifier = Modifier.height(6.dp))
 
                     val lensDescription = formatLensDescription(
                         activeLens = activeLens,
-                        isImpersonating = lensOverride != null
+                        isImpersonating = hasRulesLensOverride
                     )
 
                     Text(
@@ -354,7 +370,7 @@ private fun RulesDenialsTabContent(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "PERMISSION_DENIED responses from the sandbox will appear here with CEL line citations and data diffs.",
+                        text = PyricDebugCopy.EMPTY_DENIALS_SUBTITLE,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         fontSize = 12.sp

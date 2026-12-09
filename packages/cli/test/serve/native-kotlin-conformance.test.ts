@@ -305,6 +305,41 @@ const SHARED_BRIDGE_LIVE_HOST_SUITES: readonly string[] = [
   'dev.pyric.e2e.FirestoreTransactionsLiveHostConformanceTest',
 ];
 
+const DEBUG_COMPOSE_LIVE_HOST_SUITES: readonly string[] = [
+  'dev.pyric.debug.PyricDebugSessionLiveHostTest',
+];
+
+function verifySuiteReports(resultsDir: string, expectedSuites: readonly string[]): number {
+  expect(existsSync(resultsDir)).toBe(true);
+  const expectedReportFiles = expectedSuites.map((suiteName) => `TEST-${suiteName}.xml`).sort();
+  const actualReportFiles = readdirSync(resultsDir)
+    .filter((name) => name.startsWith('TEST-') && name.endsWith('.xml'))
+    .sort();
+  expect(actualReportFiles).toEqual(expectedReportFiles);
+
+  let totalTests = 0;
+  for (const fileName of expectedReportFiles) {
+    const reportPath = resolve(resultsDir, fileName);
+    expect(existsSync(reportPath)).toBe(true);
+    const xml = readFileSync(reportPath, 'utf8');
+    const countMatch = /\btests="(\d+)"/.exec(xml);
+    expect(countMatch).not.toBeNull();
+    if (countMatch !== null) {
+      const countRaw = countMatch[1];
+      if (countRaw !== undefined) {
+        const parsedCount = Number.parseInt(countRaw, 10);
+        expect(parsedCount).toBeGreaterThan(0);
+        totalTests += parsedCount;
+      }
+    }
+    expect(xml).toContain('skipped="0"');
+    expect(xml).toContain('failures="0"');
+    expect(xml).toContain('errors="0"');
+  }
+  expect(totalTests).toBeGreaterThanOrEqual(expectedSuites.length);
+  return totalTests;
+}
+
 const requireKotlinLive = process.env.PYRIC_REQUIRE_KOTLIN_LIVE === '1';
 const isGenericCiShard = process.env.CI === 'true' && !requireKotlinLive;
 const detectedJavaMajor = detectCompatibleJavaMajor();
@@ -409,6 +444,10 @@ describe('native Kotlin client live-host conformance', () => {
         for (const suiteName of SHARED_BRIDGE_LIVE_HOST_SUITES) {
           gradleArgs.push('--tests', suiteName);
         }
+        gradleArgs.push(':debug-compose:cleanTest', ':debug-compose:test');
+        for (const suiteName of DEBUG_COMPOSE_LIVE_HOST_SUITES) {
+          gradleArgs.push('--tests', suiteName);
+        }
         gradleArgs.push('--stacktrace', '--no-daemon');
         const proc = Bun.spawn(gradleArgs, {
           cwd: REPO_ROOT,
@@ -439,36 +478,14 @@ describe('native Kotlin client live-host conformance', () => {
           );
         }
 
-        const resultsDir = resolve(KT_CLIENT_DIR, 'build/test-results/test');
-        expect(existsSync(resultsDir)).toBe(true);
-        const expectedReportFiles = SHARED_BRIDGE_LIVE_HOST_SUITES.map(
-          (suiteName) => `TEST-${suiteName}.xml`,
-        ).sort();
-        const actualReportFiles = readdirSync(resultsDir)
-          .filter((name) => name.startsWith('TEST-') && name.endsWith('.xml'))
-          .sort();
-        expect(actualReportFiles).toEqual(expectedReportFiles);
-
-        let totalTests = 0;
-        for (const fileName of expectedReportFiles) {
-          const reportPath = resolve(resultsDir, fileName);
-          expect(existsSync(reportPath)).toBe(true);
-          const xml = readFileSync(reportPath, 'utf8');
-          const countMatch = /\btests="(\d+)"/.exec(xml);
-          expect(countMatch).not.toBeNull();
-          if (countMatch !== null) {
-            const countRaw = countMatch[1];
-            if (countRaw !== undefined) {
-              const parsedCount = Number.parseInt(countRaw, 10);
-              expect(parsedCount).toBeGreaterThan(0);
-              totalTests += parsedCount;
-            }
-          }
-          expect(xml).toContain('skipped="0"');
-          expect(xml).toContain('failures="0"');
-          expect(xml).toContain('errors="0"');
-        }
-        expect(totalTests).toBeGreaterThanOrEqual(SHARED_BRIDGE_LIVE_HOST_SUITES.length);
+        verifySuiteReports(
+          resolve(KT_CLIENT_DIR, 'build/test-results/test'),
+          SHARED_BRIDGE_LIVE_HOST_SUITES,
+        );
+        verifySuiteReports(
+          resolve(KT_CLIENT_DIR, 'debug-compose/build/test-results/test'),
+          DEBUG_COMPOSE_LIVE_HOST_SUITES,
+        );
       } finally {
         await host.close();
       }
