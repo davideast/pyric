@@ -39,16 +39,40 @@ class FirebaseCrashlytics internal constructor(
     private var previousExecutionCrashed: Boolean = false
     private val closed = AtomicBoolean(false)
 
+    @Volatile
+    private var overrideBridgeClient: PyricBridgeClient? = null
+
     val bridgeClient: PyricBridgeClient
-        get() = explicitBridgeClient ?: app.getOrCreateBridgeClient()
+        get() = overrideBridgeClient ?: explicitBridgeClient ?: app.getOrCreateBridgeClient()
 
     internal val wireAppId: String?
-        get() = if (app.name == FirebaseApp.DEFAULT_APP_NAME) null else app.name
+        get() = resolveWireAppId(app)
 
     init {
         if (explicitBridgeClient != null) {
             app.getOrCreateBridgeClient(explicitBridgeClient)
         }
+    }
+
+    /**
+     * Routes this [FirebaseCrashlytics] instance to the local Pyric sandbox emulator at
+     * `ws(s)://<host>:<port>/__pyric/sandbox`, delegating to [FirebaseApp.useEmulator]
+     * when bound to the shared app bridge.
+     */
+    @JvmOverloads
+    fun useEmulator(host: String, port: Int, sslEnabled: Boolean = false) {
+        if (explicitBridgeClient == null) {
+            app.useEmulator(host, port, sslEnabled)
+            return
+        }
+        val targetUrl = FirebaseApp.formatEmulatorBridgeUrl(host, port, sslEnabled)
+        val dedicated = PyricBridgeClient(url = targetUrl)
+        val stale = synchronized(stateLock) {
+            val prev = overrideBridgeClient
+            overrideBridgeClient = dedicated
+            prev
+        }
+        stale?.terminate()
     }
 
     private data class BreadcrumbEntry(
@@ -173,16 +197,48 @@ class FirebaseCrashlytics internal constructor(
     }
 
     fun recordException(throwable: Throwable) {
-        enqueueExceptionReport(throwable, extraKeys = emptyMap())
+        enqueueExceptionReport(throwable, extraKeys = emptyMap(), fatal = false)
     }
 
     fun recordException(throwable: Throwable, keysAndValues: CustomKeysAndValues) {
-        enqueueExceptionReport(throwable, extraKeys = keysAndValues.keysAndValues)
+        enqueueExceptionReport(throwable, extraKeys = keysAndValues.keysAndValues, fatal = false)
     }
 
-    private fun enqueueExceptionReport(throwable: Throwable, extraKeys: Map<String, Any>) {
+    @JvmOverloads
+    fun recordException(
+        throwable: Throwable,
+        isFatal: Boolean,
+        keysAndValues: CustomKeysAndValues? = null
+    ) {
+        enqueueExceptionReport(
+            throwable = throwable,
+            extraKeys = keysAndValues?.keysAndValues ?: emptyMap(),
+            fatal = isFatal
+        )
+    }
+
+    @JvmOverloads
+    fun recordFatalException(
+        throwable: Throwable,
+        keysAndValues: CustomKeysAndValues? = null
+    ) {
+        enqueueExceptionReport(
+            throwable = throwable,
+            extraKeys = keysAndValues?.keysAndValues ?: emptyMap(),
+            fatal = true
+        )
+    }
+
+    private fun enqueueExceptionReport(
+        throwable: Throwable,
+        extraKeys: Map<String, Any>,
+        fatal: Boolean
+    ) {
         val ts = clockMillis()
         val (enabledNow, mergedAttributes, breadcrumbSnapshot) = synchronized(stateLock) {
+            if (fatal) {
+                previousExecutionCrashed = true
+            }
             val enabled = collectionOverride ?: app.isDataCollectionDefaultEnabled
             val attrs = LinkedHashMap<String, Any?>()
             attrs.putAll(sessionCustomKeys)
@@ -204,7 +260,7 @@ class FirebaseCrashlytics internal constructor(
             if (causeSummary != null) {
                 params["cause"] = causeSummary
             }
-            params["fatal"] = false
+            params["fatal"] = fatal
             if (mergedAttributes.isNotEmpty()) {
                 params["attributes"] = mergedAttributes
             }
@@ -244,8 +300,13 @@ class FirebaseCrashlytics internal constructor(
 
     fun didCrashOnPreviousExecution(): Boolean = previousExecutionCrashed
 
-    fun simulatePreviousCrashForTest(didCrash: Boolean = true) {
+    @JvmOverloads
+    fun simulatePreviousCrashForTesting(didCrash: Boolean = true) {
         previousExecutionCrashed = didCrash
+    }
+
+    fun simulatePreviousCrashForTest(didCrash: Boolean = true) {
+        simulatePreviousCrashForTesting(didCrash)
     }
 
     fun flush(): Task<Void?> = launchTask {
@@ -299,6 +360,12 @@ class FirebaseCrashlytics internal constructor(
 
     fun close() {
         closed.set(true)
+        val owned = synchronized(stateLock) {
+            val prev = overrideBridgeClient
+            overrideBridgeClient = null
+            prev
+        }
+        owned?.terminate()
         scope.cancel()
     }
 
@@ -341,6 +408,26 @@ class FirebaseCrashlytics internal constructor(
             val created = FirebaseCrashlytics(app = app, explicitBridgeClient = bridgeClient)
             instances[app.name] = created
             return created
+        }
+
+        internal fun resolveWireAppId(app: FirebaseApp): String? {
+            if (app.name != FirebaseApp.DEFAULT_APP_NAME) {
+                return app.name
+            }
+            val configured = app.options.applicationId.trim()
+            if (configured.isNotEmpty() && configured != FirebaseApp.DEFAULT_PLACEHOLDER_APPLICATION_ID) {
+                return configured
+            }
+            return null
+        }
+
+        @Synchronized
+        internal fun onAppDeleted(app: FirebaseApp) {
+            val existing = instances[app.name]
+            if (existing != null && existing.app === app) {
+                instances.remove(app.name, existing)
+                existing.close()
+            }
         }
 
         @JvmStatic

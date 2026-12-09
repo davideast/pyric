@@ -26,9 +26,23 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class FirebaseAuth internal constructor(
     val app: FirebaseApp,
-    val bridgeClient: PyricBridgeClient,
-    dispatcher: CoroutineDispatcher = Dispatchers.IO
+    initialBridgeClient: PyricBridgeClient,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val usesSharedAppBridge: Boolean = false
 ) : CredentialsProvider {
+
+    private val bridgeSwitchLock = Any()
+
+    @Volatile
+    private var activeBridgeClient: PyricBridgeClient = initialBridgeClient
+
+    @Volatile
+    private var ownedOverrideBridge: PyricBridgeClient? = null
+
+    private var unregisterBridgeObserver: (() -> Unit)? = null
+
+    val bridgeClient: PyricBridgeClient
+        get() = activeBridgeClient
 
     private val scope = CoroutineScope(dispatcher)
     private val sync = FirebaseAuthBridgeSync(this, scope)
@@ -79,15 +93,90 @@ class FirebaseAuth internal constructor(
     private val idTokenListeners = CopyOnWriteArrayList<ActiveListenerEntry<IdTokenListener>>()
 
     init {
+        installAuthRestorer(activeBridgeClient)
+        if (usesSharedAppBridge) {
+            unregisterBridgeObserver = app.addBridgeObserver { nextClient ->
+                adoptBridgeClient(nextClient)
+            }
+        }
+        sync.startSubscriptions()
+    }
+
+    private fun installAuthRestorer(client: PyricBridgeClient) {
         // A replaced bridge host holds no user for this session. Sign the session
         // back in before the observers are re-sent.
-        bridgeClient.restoreAuth = { op ->
+        client.restoreAuth = { op ->
             val user = currentUser
             if (user != null) {
                 op("auth.restorePortSession", mapOf("uid" to user.uid, "tenantId" to user.tenantId))
             }
         }
-        sync.startSubscriptions()
+    }
+
+    private fun adoptBridgeClient(nextClient: PyricBridgeClient) {
+        val changed = synchronized(bridgeSwitchLock) {
+            if (activeBridgeClient === nextClient) {
+                false
+            } else {
+                activeBridgeClient = nextClient
+                true
+            }
+        }
+        if (changed) {
+            installAuthRestorer(nextClient)
+            sync.rebindSubscriptions()
+        }
+    }
+
+    /**
+     * Routes this [FirebaseAuth] instance to the local Pyric sandbox emulator at
+     * `ws://<host>:<port>/__pyric/sandbox`, delegating to [FirebaseApp.useEmulator]
+     * when bound to the shared app bridge.
+     */
+    fun useEmulator(host: String, port: Int) {
+        if (usesSharedAppBridge) {
+            app.useEmulator(host, port)
+            return
+        }
+        val targetUrl = FirebaseApp.formatEmulatorBridgeUrl(host, port, sslEnabled = false)
+        val standalone = PyricBridgeClient(url = targetUrl)
+        val stale = synchronized(bridgeSwitchLock) {
+            val prev = ownedOverrideBridge
+            ownedOverrideBridge = standalone
+            activeBridgeClient = standalone
+            prev
+        }
+        installAuthRestorer(standalone)
+        sync.rebindSubscriptions()
+        stale?.terminate()
+    }
+
+    /**
+     * Restores a real sandbox Auth session for [uid] in an explicit tenant scope
+     * (`null` targets the project-level user pool even when [tenantId] is set on this instance).
+     */
+    suspend fun restoreSession(uid: String, tenantId: String? = null): FirebaseUser? =
+        restoreAuthSession(this, sync, uid, tenantId)
+
+    internal fun dispose() {
+        unregisterBridgeObserver?.invoke()
+        unregisterBridgeObserver = null
+        sync.stopSubscriptions()
+        scope.cancel()
+        authStateListeners.forEach { it.active.set(false) }
+        authStateListeners.clear()
+        idTokenListeners.forEach { it.active.set(false) }
+        idTokenListeners.clear()
+        val owned = synchronized(bridgeSwitchLock) {
+            val prev = ownedOverrideBridge
+            ownedOverrideBridge = null
+            prev
+        }
+        owned?.terminate()
+        val current = activeBridgeClient
+        if (current !== owned && !app.ownsSharedBridgeClient(current)) {
+            current.terminate()
+        }
     }
 
     override fun getEffectiveLens(): AuthLens = sync.getEffectiveLens()
@@ -443,8 +532,15 @@ class FirebaseAuth internal constructor(
 
         @JvmStatic
         fun getInstance(app: FirebaseApp): FirebaseAuth {
+            val existing = instances[app.name]
+            if (existing != null && existing.app === app) {
+                return existing
+            }
+            if (existing != null && instances.remove(app.name, existing)) {
+                existing.dispose()
+            }
             return instances.computeIfAbsent(app.name) {
-                FirebaseAuth(app, app.getOrCreateBridgeClient())
+                FirebaseAuth(app, app.getOrCreateBridgeClient(), usesSharedAppBridge = true)
             }
         }
 
@@ -452,7 +548,7 @@ class FirebaseAuth internal constructor(
         fun getInstance(app: FirebaseApp, bridgeClient: PyricBridgeClient): FirebaseAuth {
             return instances.computeIfAbsent(app.name) {
                 app.getOrCreateBridgeClient(bridgeClient)
-                FirebaseAuth(app, bridgeClient)
+                FirebaseAuth(app, bridgeClient, usesSharedAppBridge = false)
             }
         }
 
@@ -464,17 +560,25 @@ class FirebaseAuth internal constructor(
         ): FirebaseAuth {
             return instances.computeIfAbsent(app.name) {
                 app.getOrCreateBridgeClient(bridgeClient)
-                FirebaseAuth(app, bridgeClient, dispatcher)
+                FirebaseAuth(app, bridgeClient, dispatcher, usesSharedAppBridge = false)
+            }
+        }
+
+        internal fun onAppDeleted(app: FirebaseApp) {
+            val existing = instances[app.name]
+            if (existing != null && existing.app === app && instances.remove(app.name, existing)) {
+                existing.dispose()
             }
         }
 
         @JvmStatic
         fun clearInstancesForTest() {
-            for (auth in instances.values) {
-                auth.scope.cancel()
+            val snapshot = instances.values.toList()
+            instances.clear()
+            for (auth in snapshot) {
+                auth.dispose()
                 auth.bridgeClient.terminate()
             }
-            instances.clear()
         }
     }
 }

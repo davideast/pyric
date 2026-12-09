@@ -3,7 +3,7 @@ package com.google.firebase.appcheck
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
-import com.google.android.gms.tasks.await
+import kotlinx.coroutines.tasks.await
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
@@ -375,6 +375,13 @@ open class FirebaseAppCheck internal constructor(
         internal fun onAppCleared(appName: String) {
             val removed = instances.remove(appName)
             removed?.dispose()
+        }
+
+        internal fun onAppDeleted(app: FirebaseApp) {
+            val existing = instances[app.name]
+            if (existing != null && existing.app === app && instances.remove(app.name, existing)) {
+                existing.dispose()
+            }
         }
 
         @JvmStatic

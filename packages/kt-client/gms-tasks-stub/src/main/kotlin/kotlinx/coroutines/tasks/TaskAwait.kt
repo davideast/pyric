@@ -9,10 +9,15 @@ import kotlin.coroutines.resumeWithException
 
 suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
     addOnCompleteListener { task ->
-        if (task.isSuccessful) {
-            cont.resume(task.getResult())
+        val e = task.exception
+        if (e == null) {
+            if (task.isCanceled) {
+                cont.cancel()
+            } else {
+                cont.resume(task.getResult())
+            }
         } else {
-            cont.resumeWithException(task.exception ?: RuntimeException("Task failed without exception"))
+            cont.resumeWithException(e)
         }
     }
 }

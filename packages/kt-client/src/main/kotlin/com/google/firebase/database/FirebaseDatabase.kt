@@ -167,10 +167,13 @@ class FirebaseDatabase(
         fun getInstance(app: FirebaseApp, url: String): FirebaseDatabase {
             val cleanUrl = normalizeUrl(url)
             return instances.computeIfAbsent(normalizeInstanceKey(app, cleanUrl)) {
-                val cachedBridge = appBridgeClients[app.name]
+                val appBridge = app.existingSharedBridgeClientOrNull()
+                val cachedBridge = appBridge ?: appBridgeClients[app.name]?.takeIf { !it.isDisposed }
                 val configuredBridgeUrl = resolveDefaultBridgeUrl()
                 val auth = runCatching {
-                    if (cachedBridge != null) {
+                    if (appBridge != null) {
+                        FirebaseAuth.getInstance(app)
+                    } else if (cachedBridge != null) {
                         FirebaseAuth.getInstance(app, cachedBridge)
                     } else if (configuredBridgeUrl != BridgeProtocol.DEFAULT_BRIDGE_URL) {
                         val candidate = PyricBridgeClient(url = configuredBridgeUrl)
@@ -185,7 +188,7 @@ class FirebaseDatabase(
                         FirebaseAuth.getInstance(app)
                     }
                 }.getOrNull()
-                val bridge = auth?.bridgeClient ?: appBridgeClients.computeIfAbsent(app.name) {
+                val bridge = appBridge ?: auth?.bridgeClient ?: appBridgeClients.computeIfAbsent(app.name) {
                     PyricBridgeClient(url = configuredBridgeUrl).also { created ->
                         ownedFallbackBridges.add(created)
                     }
@@ -212,6 +215,30 @@ class FirebaseDatabase(
                     FirebaseAuth.getInstance(app, bridgeClient)
                 }.getOrNull()
                 FirebaseDatabase(bridgeClient, app, cleanUrl, credentialsProvider = auth)
+            }
+        }
+
+        internal fun onAppDeleted(app: FirebaseApp) {
+            val toDispose = ArrayList<FirebaseDatabase>()
+            val iterator = instances.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.key.first == app.name && entry.value.app === app) {
+                    toDispose.add(entry.value)
+                    iterator.remove()
+                }
+            }
+            for (db in toDispose) {
+                db.valueListeners.values.forEach { it.cancel() }
+                db.valueListeners.clear()
+                db.childListeners.values.forEach { it.cancel() }
+                db.childListeners.clear()
+                db.infoHub.dispose()
+                db.databaseScope.cancel()
+            }
+            val cachedBridge = appBridgeClients.remove(app.name)
+            if (cachedBridge != null && ownedFallbackBridges.remove(cachedBridge)) {
+                runCatching { cachedBridge.terminate() }
             }
         }
 

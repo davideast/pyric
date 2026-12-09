@@ -2,7 +2,7 @@ package com.google.firebase.functions
 
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
-import com.google.android.gms.tasks.await
+import kotlinx.coroutines.tasks.await
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.auth.FirebaseAuth
@@ -488,6 +488,21 @@ class FirebaseFunctions internal constructor(
             val key = instanceKey(app, regionOrCustomDomain)
             return instances.computeIfAbsent(key) {
                 FirebaseFunctions(app = app, regionOrCustomDomain = regionOrCustomDomain)
+            }
+        }
+
+        internal fun onAppDeleted(app: FirebaseApp) {
+            val toDispose = ArrayList<FirebaseFunctions>()
+            val iterator = instances.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.value.app === app) {
+                    toDispose.add(entry.value)
+                    iterator.remove()
+                }
+            }
+            for (fn in toDispose) {
+                fn.dispose()
             }
         }
 

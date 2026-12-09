@@ -18,11 +18,15 @@ fun interface OnCanceledListener {
     fun onCanceled()
 }
 
+fun interface Continuation<TResult, TContinuationResult> {
+    @Throws(Exception::class)
+    fun then(task: Task<TResult>): TContinuationResult
+}
+
 abstract class Task<TResult> {
     abstract fun isComplete(): Boolean
     abstract fun isSuccessful(): Boolean
     abstract fun isCanceled(): Boolean
-    internal open fun isTerminalDispatchComplete(): Boolean = isComplete()
     abstract fun getResult(): TResult
     abstract fun <X : Throwable> getResult(exceptionType: Class<X>): TResult
     abstract fun getException(): Exception?
@@ -51,7 +55,9 @@ abstract class Task<TResult> {
     abstract fun addOnCanceledListener(listener: OnCanceledListener): Task<TResult>
     abstract fun addOnCanceledListener(executor: Executor, listener: OnCanceledListener): Task<TResult>
 
-    open fun <TContinuationResult> continueWith(continuation: (Task<TResult>) -> TContinuationResult): Task<TContinuationResult> {
+    open fun <TContinuationResult> continueWith(
+        continuation: Continuation<TResult, TContinuationResult>
+    ): Task<TContinuationResult> {
         val tcs = TaskCompletionSource<TContinuationResult>()
         addOnCompleteListener { task ->
             if (task.isCanceled) {
@@ -59,7 +65,27 @@ abstract class Task<TResult> {
                 return@addOnCompleteListener
             }
             try {
-                val res = continuation(task)
+                val res = continuation.then(task)
+                tcs.setResult(res)
+            } catch (e: Exception) {
+                tcs.setException(e)
+            }
+        }
+        return tcs.task
+    }
+
+    open fun <TContinuationResult> continueWith(
+        executor: Executor,
+        continuation: Continuation<TResult, TContinuationResult>
+    ): Task<TContinuationResult> {
+        val tcs = TaskCompletionSource<TContinuationResult>()
+        addOnCompleteListener(executor) { task ->
+            if (task.isCanceled) {
+                tcs.trySetCanceled()
+                return@addOnCompleteListener
+            }
+            try {
+                val res = continuation.then(task)
                 tcs.setResult(res)
             } catch (e: Exception) {
                 tcs.setException(e)

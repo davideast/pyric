@@ -148,6 +148,13 @@ class FirebaseAI internal constructor(
                 appBridgeClients[app.name] = explicitBridge
                 return app.getOrCreateBridgeClient(explicitBridge)
             }
+            val appBridge = app.existingSharedBridgeClientOrNull()
+            val aiOverrideUrl = System.getProperty("pyric.ai.bridge.url")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: System.getenv("PYRIC_LIVE_AI_BRIDGE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+            if (appBridge != null && aiOverrideUrl == null) {
+                appBridgeClients[app.name] = appBridge
+                return app.bindBridgeClient(appBridge)
+            }
             val cached = appBridgeClients[app.name]?.takeIf { !it.isDisposed }
             if (cached != null) {
                 return app.getOrCreateBridgeClient(cached)
@@ -196,6 +203,20 @@ class FirebaseAI internal constructor(
                     useLimitedUseAppCheckTokens = useLimitedUseAppCheckTokens,
                     explicitBridgeClient = explicitBridge
                 )
+            }
+        }
+
+        internal fun onAppDeleted(app: FirebaseApp) {
+            val iterator = instances.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.key.appName == app.name && entry.value.app === app) {
+                    iterator.remove()
+                }
+            }
+            val cachedBridge = appBridgeClients.remove(app.name)
+            if (cachedBridge != null && ownedBridges.remove(cachedBridge)) {
+                runCatching { cachedBridge.terminate() }
             }
         }
 

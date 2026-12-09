@@ -368,7 +368,7 @@ class FirebaseFirestore(
         fun getInstance(app: FirebaseApp, database: String): FirebaseFirestore {
             return instances.computeIfAbsent(Pair(app.name, database)) {
                 val bridge = app.getOrCreateBridgeClient()
-                val auth = runCatching { FirebaseAuth.getInstance(app, bridge) }.getOrNull()
+                val auth = runCatching { FirebaseAuth.getInstance(app) }.getOrNull()
                 FirebaseFirestore(bridge, app, database, credentialsProvider = auth)
             }
         }
@@ -379,6 +379,15 @@ class FirebaseFirestore(
                 app.getOrCreateBridgeClient(bridgeClient)
                 val auth = runCatching { FirebaseAuth.getInstance(app, bridgeClient) }.getOrNull()
                 FirebaseFirestore(bridgeClient, app, database, credentialsProvider = auth)
+            }
+        }
+
+        internal fun onAppDeleted(app: FirebaseApp) {
+            val matching = instances.entries
+                .filter { it.key.first == app.name && it.value.app === app }
+                .map { it.value }
+            for (firestore in matching) {
+                runCatching { firestore.terminate() }
             }
         }
 
