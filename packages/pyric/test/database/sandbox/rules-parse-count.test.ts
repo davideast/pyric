@@ -1,10 +1,7 @@
 /**
- * A deployed Realtime Database ruleset parses each rule expression at most
- * once for evaluation, not once per rules-checked request.
- *
- * Counts calls to the expression matcher the RTDB rules engine uses, after
- * the ruleset compiles, across sandbox writes, multi-path updates and reads,
- * and across repeated simulate() calls on one compiled ruleset.
+ * A deployed Realtime Database ruleset parses each unique rule expression
+ * strictly once at compile time and performs zero re-parses during evaluation,
+ * linting, or repeated simulation.
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 
@@ -27,7 +24,7 @@ const { initializeSandbox } = await import('pyric/sandbox');
 const { getDatabase, ref, set, update, get, sandbox } = await import('pyric/database');
 const { rtdbRules } = await import('pyric/rules');
 
-// Three rule expressions a write to /rooms/$room/{score,title} evaluates.
+// Four rule leaves spanning three unique rule expressions (`auth != null` is shared).
 const RULES = {
   rules: {
     rooms: {
@@ -46,49 +43,50 @@ beforeEach(() => {
 });
 
 describe('RTDB rules parsing', () => {
-  test('50 writes after setRules parse each evaluated rule once', async () => {
+  test('setRules parses each unique expression once and 50 writes perform zero re-parses', async () => {
     const box = initializeSandbox();
     sandbox.setRules(getDatabase(box.withAuth({ uid: 'admin' })), RULES);
+    expect(parses).toBe(3);
+
     const db = getDatabase(box.withAuth({ uid: 'u' }));
     parses = 0;
-    await set(ref(db, 'rooms/r1/score'), 0);
-    const afterFirst = parses;
-    expect(afterFirst).toBeLessThanOrEqual(2);
-    for (let i = 1; i < 50; i++) await set(ref(db, 'rooms/r1/score'), i);
-    expect(parses).toBe(afterFirst);
+    for (let i = 0; i < 50; i++) await set(ref(db, 'rooms/r1/score'), i);
+    expect(parses).toBe(0);
   });
 
-  test('multi-path updates and reads reuse the same parse', async () => {
+  test('multi-path updates and reads perform zero post-compile re-parses', async () => {
     const box = initializeSandbox();
     sandbox.setRules(getDatabase(box.withAuth({ uid: 'admin' })), RULES);
+    expect(parses).toBe(3);
+
     const db = getDatabase(box.withAuth({ uid: 'u' }));
     parses = 0;
-    await update(ref(db, 'rooms'), { 'r1/score': 1, 'r1/title': 'a', 'r2/score': 2 });
-    await get(ref(db, 'rooms/r1'));
-    const afterFirst = parses;
     for (let i = 0; i < 20; i++) {
       await update(ref(db, 'rooms'), { 'r1/score': i, 'r1/title': `t${i}`, 'r2/score': i });
       await get(ref(db, 'rooms/r1'));
     }
-    expect(parses).toBe(afterFirst);
+    expect(parses).toBe(0);
   });
 
-  test('a later setRules call parses the new ruleset for the next request', async () => {
+  test('a later setRules call parses the new ruleset once and subsequent requests perform zero parses', async () => {
     const box = initializeSandbox();
     const admin = getDatabase(box.withAuth({ uid: 'admin' }));
     const db = getDatabase(box.withAuth({ uid: 'u' }));
     sandbox.setRules(admin, RULES);
+    expect(parses).toBe(3);
     await set(ref(db, 'rooms/r1/score'), 1);
+
+    parses = 0;
     sandbox.setRules(admin, { rules: { rooms: { $room: { '.write': 'false' } } } });
+    expect(parses).toBe(1);
+
     parses = 0;
     await expect(set(ref(db, 'rooms/r1/score'), 2)).rejects.toThrow();
-    const afterFirst = parses;
-    expect(afterFirst).toBe(1);
     await expect(set(ref(db, 'rooms/r1/score'), 3)).rejects.toThrow();
-    expect(parses).toBe(afterFirst);
+    expect(parses).toBe(0);
   });
 
-  test('a compiled ruleset does not parse again when it simulates', () => {
+  test('rtdbRules parses each unique expression once across compile, lint, and repeated simulate calls', () => {
     const ruleset = rtdbRules(RULES);
     const cases = [{
       expectation: 'ALLOW' as const,
@@ -98,8 +96,11 @@ describe('RTDB rules parsing', () => {
       data: {},
       newData: 3,
     }];
-    ruleset.simulate(cases);
+    expect(ruleset.simulate(cases).cases[0].decision).toBe('ALLOW');
+    expect(parses).toBe(3);
+
     parses = 0;
+    ruleset.lint();
     for (let i = 0; i < 3; i++) {
       expect(ruleset.simulate(cases).cases[0].decision).toBe('ALLOW');
     }

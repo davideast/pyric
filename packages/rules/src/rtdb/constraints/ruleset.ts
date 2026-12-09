@@ -1,15 +1,29 @@
-import { buildRuleExpression } from '../compiled-rules.js';
-import type { CompiledRtdbRules } from '../compiled-rules.js';
+import {
+  buildRuleExpressionWithCache,
+  createRtdbCompileParseCache,
+  type CompiledRtdbRules,
+  type CompileRtdbRulesOptions,
+  type RtdbCompileParseCache,
+} from '../compiled-rules.js';
 import { closestKey } from '../../closest-key.js';
 import { all, expr } from './compose.js';
 import { schemaRules, type SchemaFieldRule } from './schema.js';
 import type { Expr, PathDef, RulesetContext } from './types.js';
-import type { RtdbNode, RtdbRuleExpression } from '../types.js';
+import type { RtdbNode } from '../types.js';
 
-/** Compile a declarative rules definition into an environment-independent tree. */
-export function ruleset(
+interface RawRuleNode {
+  path: string;
+  pathVariables: string[];
+  read?: string;
+  write?: string;
+  validate?: string;
+  indexOn?: string[];
+  children: RawRuleNode[];
+}
+
+function buildRawRulesTree(
   input: Record<string, PathDef> | ((ctx: RulesetContext) => void),
-): CompiledRtdbRules {
+): RawRuleNode {
   let pathDefs: Array<[string, PathDef]>;
 
   if (typeof input === 'function') {
@@ -32,13 +46,13 @@ export function ruleset(
   });
 
   // Pass 1: Build the path tree (nodes only, no rules)
-  const root: RtdbNode = { path: '/', pathVariables: [], children: [] };
+  const root: RawRuleNode = { path: '/', pathVariables: [], children: [] };
   for (const [pathStr] of flattened) {
     if (pathStr === '/') continue;
     ensurePath(root, pathStr);
   }
 
-  // Pass 2: Apply rules, schemas, and indexOn to each node
+  // Pass 2: Apply raw rule strings, schemas, and indexOn to each node
   for (const [pathStr, def] of flattened) {
     const node = findNode(root, pathStr);
     if (!node) continue;
@@ -48,9 +62,77 @@ export function ruleset(
   return root;
 }
 
+function compileRawNode(
+  raw: RawRuleNode,
+  options: CompileRtdbRulesOptions | undefined,
+  cache: RtdbCompileParseCache,
+): RtdbNode {
+  const node: RtdbNode = {
+    path: raw.path,
+    pathVariables: raw.pathVariables,
+    children: raw.children.map((child) => compileRawNode(child, options, cache)),
+  };
+  if (raw.read !== undefined) {
+    node.read = buildRuleExpressionWithCache(raw.read, 'read', raw.pathVariables, options, cache);
+  }
+  if (raw.write !== undefined) {
+    node.write = buildRuleExpressionWithCache(raw.write, 'write', raw.pathVariables, options, cache);
+  }
+  if (raw.validate !== undefined) {
+    node.validate = buildRuleExpressionWithCache(raw.validate, 'validate', raw.pathVariables, options, cache);
+  }
+  if (raw.indexOn !== undefined) {
+    node.indexOn = raw.indexOn;
+  }
+  return node;
+}
+
+function rawToRuleValue(raw: string): string | boolean {
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return raw;
+}
+
+function serializeRawNode(node: RawRuleNode): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  if (node.read !== undefined) result['.read'] = rawToRuleValue(node.read);
+  if (node.write !== undefined) result['.write'] = rawToRuleValue(node.write);
+  if (node.validate !== undefined) result['.validate'] = rawToRuleValue(node.validate);
+  if (node.indexOn !== undefined) result['.indexOn'] = [...node.indexOn];
+
+  for (const child of node.children) {
+    const segments = child.path.split('/').filter(Boolean);
+    const segment = segments[segments.length - 1];
+    if (segment === undefined) continue;
+    Object.defineProperty(result, segment, {
+      value: serializeRawNode(child),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return result;
+}
+
+/** Serialize a declarative rules definition directly to Firebase rules JSON without parsing expressions. */
+export function serializeRulesetDefinition(
+  input: Record<string, PathDef> | ((ctx: RulesetContext) => void),
+): { rules: Record<string, unknown> } {
+  return { rules: serializeRawNode(buildRawRulesTree(input)) };
+}
+
+/** Compile a declarative rules definition into an environment-independent tree. */
+export function ruleset(
+  input: Record<string, PathDef> | ((ctx: RulesetContext) => void),
+  options?: CompileRtdbRulesOptions,
+): CompiledRtdbRules {
+  const rawRoot = buildRawRulesTree(input);
+  return compileRawNode(rawRoot, options, createRtdbCompileParseCache());
+}
+
 // ---- Pass 1: Tree construction ----
 
-function ensurePath(root: RtdbNode, pathStr: string): void {
+function ensurePath(root: RawRuleNode, pathStr: string): void {
   const segments = pathStr.split('/').filter(Boolean);
   let current = root;
 
@@ -69,13 +151,13 @@ function ensurePath(root: RtdbNode, pathStr: string): void {
 
 // ---- Pass 2: Rule application ----
 
-function mergeValidate(node: RtdbNode, nextExpr: Expr, pathVars: string[]): void {
-  const combined = node.validate ? all(expr(node.validate.raw), nextExpr) : nextExpr;
-  node.validate = buildExpr(combined, 'validate', pathVars);
+function mergeValidate(node: RawRuleNode, nextExpr: Expr): void {
+  const combined = node.validate !== undefined ? all(expr(node.validate), nextExpr) : nextExpr;
+  node.validate = String(combined);
 }
 
 function applySchemaChildren(
-  parentNode: RtdbNode,
+  parentNode: RawRuleNode,
   children: Record<string, SchemaFieldRule>,
   basePathVars: string[],
 ): void {
@@ -87,7 +169,7 @@ function applySchemaChildren(
       fieldNode = { path: fieldPath, pathVariables: childVars, children: [] };
       parentNode.children.push(fieldNode);
     }
-    mergeValidate(fieldNode, fieldDef.validate, childVars);
+    mergeValidate(fieldNode, fieldDef.validate);
     if (fieldDef.children) {
       applySchemaChildren(fieldNode, fieldDef.children, childVars);
     }
@@ -131,7 +213,7 @@ function ruleText(pathStr: string, key: 'read' | 'write' | 'validate', value: un
   throw new Error(`The ${key} rule for "${pathStr}" must be a non-empty expression or a boolean, got ${JSON.stringify(value)}.`);
 }
 
-function applyRules(root: RtdbNode, node: RtdbNode, def: PathDef, pathStr: string): void {
+function applyRules(root: RawRuleNode, node: RawRuleNode, def: PathDef, pathStr: string): void {
   const segments = pathStr.split('/').filter(Boolean);
   const pathVars = segments.filter(s => s.startsWith('$'));
 
@@ -143,14 +225,14 @@ function applyRules(root: RtdbNode, node: RtdbNode, def: PathDef, pathStr: strin
   const read = ruleText(pathStr, 'read', def.read);
   const write = ruleText(pathStr, 'write', def.write);
   const validate = ruleText(pathStr, 'validate', def.validate);
-  if (read !== undefined) node.read = buildExpr(read, 'read', pathVars);
-  if (write !== undefined) node.write = buildExpr(write, 'write', pathVars);
-  if (validate !== undefined) mergeValidate(node, validate, pathVars);
+  if (read !== undefined) node.read = String(read);
+  if (write !== undefined) node.write = String(write);
+  if (validate !== undefined) mergeValidate(node, validate);
 
   // Schema generates parent validate + child validate rules
   if (def.schema) {
     const sr = schemaRules(def.schema, def.fieldConstraints);
-    mergeValidate(node, sr.validate, pathVars);
+    mergeValidate(node, sr.validate);
     applySchemaChildren(node, sr.children, pathVars);
   }
 
@@ -171,7 +253,7 @@ function applyRules(root: RtdbNode, node: RtdbNode, def: PathDef, pathStr: strin
 
 // ---- Helpers ----
 
-function resolveIndexOnTarget(root: RtdbNode, node: RtdbNode, segments: string[]): RtdbNode | null {
+function resolveIndexOnTarget(root: RawRuleNode, node: RawRuleNode, segments: string[]): RawRuleNode | null {
   const lastSegment = segments[segments.length - 1];
   if (lastSegment?.startsWith('$')) {
     const parentPath = '/' + segments.slice(0, -1).join('/');
@@ -225,11 +307,7 @@ function flattenChildren(defs: Array<[string, PathDef]>): Array<[string, PathDef
   return result;
 }
 
-function buildExpr(raw: Expr, context: 'read' | 'write' | 'validate', pathVariables: string[]): RtdbRuleExpression {
-  return buildRuleExpression(String(raw), context, pathVariables);
-}
-
-function findNode(root: RtdbNode, path: string): RtdbNode | null {
+function findNode(root: RawRuleNode, path: string): RawRuleNode | null {
   if (root.path === path) return root;
   for (const child of root.children) {
     const found = findNode(child, path);

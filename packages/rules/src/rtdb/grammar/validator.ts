@@ -1,8 +1,8 @@
-import type { Node, Semantics } from 'ohm-js';
 import {
   CHAINED_TERMS_MESSAGE,
-  createRtdbExpressionSemantics,
   matchRtdbExpression,
+  type RtdbAstNode,
+  type RtdbParsedAst,
 } from '../expression-engine.js';
 import type { RuleError } from '../types.js';
 import {
@@ -12,17 +12,13 @@ import {
   ROOT_VARIABLES,
   binaryResult,
   memberOf,
-  ternaryResult,
   operandsOf,
+  ternaryResult,
   typeError,
   type RtdbStaticType,
   type RtdbTypedValue,
 } from './types.js';
-import {
-  UNTERMINATED_STRING_LITERAL,
-  isUnterminatedRtdbStringLiteral,
-  unescapeRtdbStringLiteral,
-} from './string-literal.js';
+import { UNTERMINATED_STRING_LITERAL } from './string-literal.js';
 import {
   REGEX_FLAGS,
   isSupportedRegexFlags,
@@ -57,41 +53,14 @@ function use(ctx: ValidateContext, value: RtdbTypedValue): RtdbStaticType {
   return 'Error';
 }
 
-function typeOf(node: Node, ctx: ValidateContext): RtdbTypedValue {
-  return (node as any).typeOf(ctx) as RtdbTypedValue;
-}
-
-function binary(this: Node, left: Node, op: Node, right: Node): RtdbTypedValue {
-  const ctx = this.args.ctx as ValidateContext;
-  const operator = op.sourceString as TypedOperator;
-  const leftType = use(ctx, typeOf(left, ctx));
-  const rightType = use(ctx, typeOf(right, ctx));
-  const accepted = operandsOf(operator);
-  if (!accepted.has(leftType)) return report(ctx, typeError('INVALID_OPERAND', operandMessage(operator, 'left')));
-  if (!accepted.has(rightType)) return report(ctx, typeError('INVALID_OPERAND', operandMessage(operator, 'right')));
-  return typed(binaryResult(operator, leftType, rightType));
-}
-
 /**
- * Type a `||` or `&&` chain, which the grammar matches flat: `first` then each
- * operator and term of `rest`. Folds left in a loop, so it reports what the
- * left-nested pairs `((a || b) || c)` would, in the same order, at any length.
+ * The value of an expression that is only a string literal (parentheses
+ * allowed); undefined otherwise. `x['name']` reads the member `name`.
  */
-function logical(this: Node, first: Node, operators: Node, rest: Node): RtdbTypedValue {
-  const ctx = this.args.ctx as ValidateContext;
-  let leftType = use(ctx, typeOf(first, ctx));
-  rest.children.forEach((term, index) => {
-    const operator = operators.children[index]!.sourceString;
-    const rightType = use(ctx, typeOf(term, ctx));
-    if (!BOOLEAN_OPERANDS.has(leftType)) {
-      leftType = report(ctx, typeError('INVALID_OPERAND', `Left operand of ${operator} must be boolean.`)).type;
-    } else if (!BOOLEAN_OPERANDS.has(rightType)) {
-      leftType = report(ctx, typeError('INVALID_OPERAND', `Right operand of ${operator} must be boolean.`)).type;
-    } else {
-      leftType = leftType === 'Error' || rightType === 'Error' ? 'Error' : 'Boolean';
-    }
-  });
-  return typed(leftType);
+function literalString(node: RtdbAstNode): string | undefined {
+  let current = node;
+  while (current.type === 'paren') current = current.expression;
+  return current.type === 'string' ? current.value : undefined;
 }
 
 /** Resolve `receiver.name` as a value: a method read without a call is a `SnapshotMethod`. */
@@ -101,89 +70,90 @@ function property(ctx: ValidateContext, receiver: RtdbTypedValue, name: string):
   return typed(member.kind === 'method' ? 'SnapshotMethod' : member.type);
 }
 
-let validatorSemantics: Semantics | undefined;
+type BinaryAstNode = Extract<RtdbAstNode, { type: 'binary' }>;
 
-function getValidatorSemantics(): Semantics {
-  if (validatorSemantics) return validatorSemantics;
-  const semantics = createRtdbExpressionSemantics();
-  // The value of an expression that is only a string literal (parentheses
-  // allowed); undefined otherwise. `x['name']` reads the member `name`.
-  semantics.addOperation('literalString', {
-    _nonterminal(...children) {
-      return children.length === 1 ? (children[0] as any).literalString() : undefined;
-    },
-    _iter() {
-      return undefined;
-    },
-    _terminal() {
-      return undefined;
-    },
-    Primary_paren(_open, inner, _close) {
-      return (inner as any).literalString();
-    },
-    string(_literal) {
-      return unescapeRtdbStringLiteral(this.sourceString);
-    },
-  });
-  semantics.addOperation('typeOf(ctx)', {
-    _nonterminal(...children) {
-      return children.length === 1 ? typeOf(children[0]!, this.args.ctx) : ERROR;
-    },
-    _iter() {
-      return ERROR;
-    },
-    _terminal() {
-      return ERROR;
-    },
+/**
+ * Fold a left-nested chain of binary operators iteratively so long arithmetic
+ * or comparison chains stay off the host call stack while reporting diagnostics
+ * in exact left-to-right order.
+ */
+function typeBinary(node: BinaryAstNode, ctx: ValidateContext): RtdbTypedValue {
+  const spine: BinaryAstNode[] = [];
+  let cursor: RtdbAstNode = node;
+  while (cursor.type === 'binary') {
+    spine.push(cursor);
+    cursor = cursor.left;
+  }
+  let leftType = use(ctx, typeOf(cursor, ctx));
+  for (let i = spine.length - 1; i >= 0; i--) {
+    const step = spine[i]!;
+    const operator = step.operator as TypedOperator;
+    const rightType = use(ctx, typeOf(step.right, ctx));
+    const accepted = operandsOf(operator);
+    if (!accepted.has(leftType)) {
+      leftType = report(ctx, typeError('INVALID_OPERAND', operandMessage(operator, 'left'))).type;
+    } else if (!accepted.has(rightType)) {
+      leftType = report(ctx, typeError('INVALID_OPERAND', operandMessage(operator, 'right'))).type;
+    } else {
+      leftType = binaryResult(operator, leftType, rightType);
+    }
+  }
+  return typed(leftType);
+}
 
-    Ternary_ternary(condition, _q, consequent, _c, alternate) {
-      const ctx = this.args.ctx as ValidateContext;
-      const conditionType = use(ctx, typeOf(condition, ctx));
-      const consequentType = use(ctx, typeOf(consequent, ctx));
-      const alternateType = use(ctx, typeOf(alternate, ctx));
+function typeOf(node: RtdbAstNode, ctx: ValidateContext): RtdbTypedValue {
+  switch (node.type) {
+    case 'paren':
+      return typeOf(node.expression, ctx);
+
+    case 'ternary': {
+      const conditionType = use(ctx, typeOf(node.test, ctx));
+      const consequentType = use(ctx, typeOf(node.consequent, ctx));
+      const alternateType = use(ctx, typeOf(node.alternate, ctx));
       if (!BOOLEAN_OPERANDS.has(conditionType)) {
         return report(ctx, typeError('INVALID_OPERAND', 'condition of ? must be boolean.'));
       }
       if (consequentType === 'Error' || alternateType === 'Error') return ERROR;
       return typed(ternaryResult(consequentType, alternateType));
-    },
+    }
 
-    LogicalAnd_and: logical,
-    LogicalOr_or: logical,
+    case 'logical': {
+      const { operator, terms } = node;
+      let leftType = use(ctx, typeOf(terms[0]!, ctx));
+      for (let i = 1; i < terms.length; i++) {
+        const rightType = use(ctx, typeOf(terms[i]!, ctx));
+        if (!BOOLEAN_OPERANDS.has(leftType)) {
+          leftType = report(ctx, typeError('INVALID_OPERAND', `Left operand of ${operator} must be boolean.`)).type;
+        } else if (!BOOLEAN_OPERANDS.has(rightType)) {
+          leftType = report(ctx, typeError('INVALID_OPERAND', `Right operand of ${operator} must be boolean.`)).type;
+        } else {
+          leftType = leftType === 'Error' || rightType === 'Error' ? 'Error' : 'Boolean';
+        }
+      }
+      return typed(leftType);
+    }
 
-    Equality_strictEq: binary,
-    Equality_strictNeq: binary,
-    Comparison_gte: binary,
-    Comparison_lte: binary,
-    Comparison_gt: binary,
-    Comparison_lt: binary,
-    Equality_looseEq: binary,
-    Equality_looseNeq: binary,
-    Additive_add: binary,
-    Additive_sub: binary,
-    Multiplicative_mul: binary,
-    Multiplicative_div: binary,
-    Multiplicative_mod: binary,
+    case 'binary':
+      return typeBinary(node, ctx);
 
-    UnaryExpr_not(_op, operand) {
-      const ctx = this.args.ctx as ValidateContext;
-      const type = use(ctx, typeOf(operand, ctx));
-      if (!BOOLEAN_OPERANDS.has(type)) return report(ctx, typeError('INVALID_OPERAND', '! only operates on booleans.'));
-      return typed(type === 'Error' ? 'Error' : 'Boolean');
-    },
-
-    UnaryExpr_neg(_op, operand) {
-      const ctx = this.args.ctx as ValidateContext;
-      const type = use(ctx, typeOf(operand, ctx));
-      if (!NUMERIC_OPERANDS.has(type)) return report(ctx, typeError('INVALID_OPERAND', '- only operates on numbers.'));
+    case 'unary': {
+      const type = use(ctx, typeOf(node.argument, ctx));
+      if (node.operator === '!') {
+        if (!BOOLEAN_OPERANDS.has(type)) {
+          return report(ctx, typeError('INVALID_OPERAND', '! only operates on booleans.'));
+        }
+        return typed(type === 'Error' ? 'Error' : 'Boolean');
+      }
+      if (!NUMERIC_OPERANDS.has(type)) {
+        return report(ctx, typeError('INVALID_OPERAND', '- only operates on numbers.'));
+      }
       return typed(type === 'Error' ? 'Error' : 'Number');
-    },
+    }
 
-    CallExpr_methodCall(receiver, _dot, methodName, _open, args, _close) {
-      const ctx = this.args.ctx as ValidateContext;
-      const receiverType = use(ctx, typeOf(receiver, ctx));
-      const argValues = args.asIteration().children.map((arg) => typeOf(arg, ctx));
-      const name = methodName.sourceString;
+    case 'call': {
+      const receiverType = use(ctx, typeOf(node.receiver, ctx));
+      const argValues = node.args.map((arg) => typeOf(arg, ctx));
+      const name = node.method;
       const member = memberOf(receiverType, name);
       if (member.kind === 'error') return member.error ? report(ctx, member.error) : ERROR;
       if (member.kind === 'property') {
@@ -196,20 +166,17 @@ function getValidatorSemantics(): Semantics {
       if (checked.some((value) => value.type === 'Error')) return ERROR;
       const failure = member.method.check(name, checked);
       return failure ? report(ctx, failure) : typed(member.method.returns);
-    },
+    }
 
-    CallExpr_memberAccess(receiver, _dot, member) {
-      const ctx = this.args.ctx as ValidateContext;
-      return property(ctx, typeOf(receiver, ctx), member.sourceString);
-    },
+    case 'member':
+      return property(ctx, typeOf(node.object, ctx), node.property);
 
-    CallExpr_indexAccess(receiver, _open, index, _close) {
-      const ctx = this.args.ctx as ValidateContext;
-      const receiverValue = typeOf(receiver, ctx);
-      const name = (index as any).literalString() as string | undefined;
+    case 'index': {
+      const receiverValue = typeOf(node.object, ctx);
+      const name = literalString(node.index);
       if (name !== undefined) return property(ctx, receiverValue, name);
       const receiverType = use(ctx, receiverValue);
-      const indexType = use(ctx, typeOf(index, ctx));
+      const indexType = use(ctx, typeOf(node.index, ctx));
       if (receiverType === 'Error' || indexType === 'Error') return ERROR;
       if (receiverType === 'Auth') {
         if (!AUTH_INDEX_OPERANDS.has(indexType)) {
@@ -218,49 +185,42 @@ function getValidatorSemantics(): Semantics {
         return typed('Auth');
       }
       return report(ctx, typeError('INVALID_PROPERTY_ACCESS', 'Invalid property access.'));
-    },
+    }
 
-    Primary_paren(_open, inner, _close) {
-      return typeOf(inner, this.args.ctx);
-    },
+    case 'array': {
+      const elements = node.elements.map((element) => use(ctx, typeOf(element, ctx)));
+      return { type: 'Array', elements };
+    }
 
-    Array(_open, elements, _close) {
-      const ctx = this.args.ctx as ValidateContext;
-      const types = elements.asIteration().children.map((element) => use(ctx, typeOf(element, ctx)));
-      const array: RtdbTypedValue = { type: 'Array', elements: types };
-      return array;
-    },
-
-    number(_n) {
+    case 'number':
       return typed('Number');
-    },
-    string(_s) {
-      if (isUnterminatedRtdbStringLiteral(this.sourceString)) {
-        return report(this.args.ctx as ValidateContext, typeError('PARSE_ERROR', UNTERMINATED_STRING_LITERAL));
+
+    case 'string':
+      if (node.hasRawNewline) {
+        return report(ctx, typeError('PARSE_ERROR', UNTERMINATED_STRING_LITERAL));
       }
       return typed('String');
-    },
-    regex(_open, body, _close, flags) {
-      const bodyError = rtdbRegexError(body.sourceString);
+
+    case 'regex': {
+      const bodyError = rtdbRegexError(node.body);
       if (bodyError !== null) {
-        return report(this.args.ctx as ValidateContext, typeError('INVALID_REGEX', bodyError));
+        return report(ctx, typeError('INVALID_REGEX', bodyError));
       }
-      if (!isSupportedRegexFlags(flags.sourceString)) {
-        return report(this.args.ctx as ValidateContext, typeError('INVALID_REGEX', REGEX_FLAGS));
+      if (!isSupportedRegexFlags(node.flags)) {
+        return report(ctx, typeError('INVALID_REGEX', REGEX_FLAGS));
       }
       return typed('Regex');
-    },
-    bool(_b) {
-      return typed('Boolean');
-    },
-    null(_n) {
-      return typed('Null');
-    },
+    }
 
-    ident(_dollar, _start, _rest) {
-      const ctx = this.args.ctx as ValidateContext;
-      const name = this.sourceString;
-      if (_dollar.sourceString === '$') {
+    case 'boolean':
+      return typed('Boolean');
+
+    case 'null':
+      return typed('Null');
+
+    case 'identifier': {
+      const { name, isPathVariable } = node;
+      if (isPathVariable) {
         if (ctx.pathVars.has(name.slice(1))) return typed('String');
         return report(ctx, typeError('UNKNOWN_IDENTIFIER', unknownVariableMessage(name)));
       }
@@ -270,10 +230,35 @@ function getValidatorSemantics(): Semantics {
       const type = ROOT_VARIABLES.get(name);
       if (!type) return report(ctx, typeError('UNKNOWN_IDENTIFIER', unknownVariableMessage(name)));
       return typed(type);
-    },
-  });
-  validatorSemantics = semantics;
-  return semantics;
+    }
+  }
+}
+
+/** Type-check an already-parsed RTDB rule expression AST without re-parsing. */
+export function validateAst(
+  ast: RtdbParsedAst,
+  context: 'read' | 'write' | 'validate',
+  pathVariables: string[] = [],
+): RuleError[] {
+  const ctx: ValidateContext = {
+    errors: [],
+    context,
+    pathVars: new Set(pathVariables.map((v) => (v.startsWith('$') ? v.slice(1) : v))),
+  };
+
+  let result: RtdbStaticType;
+  try {
+    result = use(ctx, typeOf(ast.root, ctx));
+  } catch (error) {
+    if (error instanceof RangeError) {
+      return [typeError('PARSE_ERROR', CHAINED_TERMS_MESSAGE)];
+    }
+    throw error;
+  }
+  if (!BOOLEAN_OPERANDS.has(result)) {
+    report(ctx, typeError('NOT_BOOLEAN', 'Expression must evaluate to a boolean.'));
+  }
+  return ctx.errors;
 }
 
 /**
@@ -290,25 +275,5 @@ export function validateExpression(
 ): RuleError[] {
   const matched = matchRtdbExpression(raw);
   if (!matched.ok) return [];
-  const { match } = matched;
-
-  const ctx: ValidateContext = {
-    errors: [],
-    context,
-    pathVars: new Set(pathVariables.map(v => v.startsWith('$') ? v.slice(1) : v)),
-  };
-
-  let result: RtdbStaticType;
-  try {
-    result = use(ctx, (getValidatorSemantics()(match) as any).typeOf(ctx) as RtdbTypedValue);
-  } catch (error) {
-    if (error instanceof RangeError) {
-      return [typeError('PARSE_ERROR', CHAINED_TERMS_MESSAGE)];
-    }
-    throw error;
-  }
-  if (!BOOLEAN_OPERANDS.has(result)) {
-    report(ctx, typeError('NOT_BOOLEAN', 'Expression must evaluate to a boolean.'));
-  }
-  return ctx.errors;
+  return validateAst(matched.ast, context, pathVariables);
 }

@@ -1,22 +1,20 @@
-import type { Semantics } from 'ohm-js';
 import {
-  createRtdbExpressionSemantics,
+  cacheRuleAst,
+  getCachedRuleAst,
   matchRtdbExpression,
+  type RtdbAstBinaryOperator,
+  type RtdbAstNode,
 } from '../expression-engine.js';
 import type { RtdbRuleExpression } from '../types.js';
-import {
-  UNTERMINATED_STRING_LITERAL,
-  isUnterminatedRtdbStringLiteral,
-  unescapeRtdbStringLiteral,
-} from './string-literal.js';
+import { UNTERMINATED_STRING_LITERAL } from './string-literal.js';
 import {
   HAS_CHILDREN_ARGUMENT_COUNT,
-  MATCHES_REGEX_LITERAL,
-  REGEX_FLAGS,
-  isSupportedRegexFlags,
   HAS_CHILDREN_ARRAY,
   HAS_CHILDREN_STRINGS,
+  MATCHES_REGEX_LITERAL,
+  REGEX_FLAGS,
   argumentCountMessage,
+  isSupportedRegexFlags,
   operandMessage,
   replaceArgumentMessage,
   stringArgumentMessage,
@@ -78,49 +76,6 @@ export interface EvalContext {
   query?: SimulatedQuery | null;
 }
 
-class RtdbString {
-  constructor(private value: string) {}
-
-  matches(pattern: RtdbRegex): boolean {
-    return pattern.test(this.value);
-  }
-
-  contains(other: string): boolean {
-    return this.value.includes(other);
-  }
-
-  beginsWith(prefix: string): boolean {
-    return this.value.startsWith(prefix);
-  }
-
-  endsWith(suffix: string): boolean {
-    return this.value.endsWith(suffix);
-  }
-
-  /** Production's String.replace substitutes EVERY occurrence of the substring;
-   *  JavaScript's `String.prototype.replace` given a STRING pattern substitutes
-   *  only the first, so delegating to it straight silently diverged. Confirmed by
-   *  the r11-string-validation capture: production ALLOWS the write whose rule is
-   *  `newData.val().replace('_', '-') === 'a-b-c'` for the value `a_b_c`, which
-   *  only holds under replace-all. */
-  replace(from: string, to: string): string {
-    if (from === '') return this.value;
-    return this.value.split(from).join(to);
-  }
-
-  toLowerCase(): string {
-    return this.value.toLowerCase();
-  }
-
-  toUpperCase(): string {
-    return this.value.toUpperCase();
-  }
-
-  get length(): number {
-    return this.value.length;
-  }
-}
-
 /** The methods the rules language defines on a data snapshot. */
 const SNAPSHOT_METHODS = new Set([
   'val', 'exists', 'hasChild', 'hasChildren', 'isString', 'isNumber',
@@ -180,23 +135,42 @@ function isInvalidOperand(operator: TypedOperator, value: unknown): boolean {
   return typeof value !== 'number' && typeof value !== 'string';
 }
 
-/**
- * Both operands of a typed operator. A snapshot is not a value an operator
- * reads; production refuses to deploy such a rule, and the evaluator fails it.
- * Null, booleans, strings, and objects fail arithmetic or ordering operators
- * whose operand types do not include them, `|| true` included (captures
- * r27-stdlib-core-patterns, r33-null-operands, r36-runtime-arithmetic-types,
- * and r37-runtime-comparison-and-length-types); `==` and `!=` compare values
- * without type conversion.
- */
-function evalBinaryPair(operator: TypedOperator, left: any, right: any, ctx: unknown): [any, any] {
-  const l = left.eval(ctx);
-  if (isInvalidOperand(operator, l)) throw new RtdbRuleRuntimeError(operandMessage(operator, 'left'));
-  const r = right.eval(ctx);
-  if (isInvalidOperand(operator, r) || (ORDERING_OPERATORS.has(operator) && typeof l !== typeof r)) {
+function applyBinary(operator: RtdbAstBinaryOperator, leftVal: unknown, rightNode: RtdbAstNode, ctx: EvalContext): unknown {
+  if (isInvalidOperand(operator, leftVal)) {
+    throw new RtdbRuleRuntimeError(operandMessage(operator, 'left'));
+  }
+  const rightVal = evaluateRtdbAst(rightNode, ctx);
+  if (isInvalidOperand(operator, rightVal) || (ORDERING_OPERATORS.has(operator) && typeof leftVal !== typeof rightVal)) {
     throw new RtdbRuleRuntimeError(operandMessage(operator, 'right'));
   }
-  return [l, r];
+  switch (operator) {
+    // RTDB `==` and `!=` do not convert types: the number 5 does not equal the
+    // string '5', and the number 1 does not equal true.
+    case '===':
+    case '==':
+      return leftVal === rightVal;
+    case '!==':
+    case '!=':
+      return leftVal !== rightVal;
+    case '>=':
+      return (leftVal as number) >= (rightVal as number);
+    case '<=':
+      return (leftVal as number) <= (rightVal as number);
+    case '>':
+      return (leftVal as number) > (rightVal as number);
+    case '<':
+      return (leftVal as number) < (rightVal as number);
+    case '+':
+      return (leftVal as number) + (rightVal as number);
+    case '-':
+      return (leftVal as number) - (rightVal as number);
+    case '*':
+      return (leftVal as number) * (rightVal as number);
+    case '/':
+      return (rightVal as number) === 0 ? Number.NaN : (leftVal as number) / (rightVal as number);
+    case '%':
+      return (leftVal as number) % (rightVal as number);
+  }
 }
 
 /** The rules type name of a value that is neither a snapshot nor a string. */
@@ -206,94 +180,90 @@ function runtimeTypeName(value: unknown): string {
   return typeof value;
 }
 
-let evalSemantics: Semantics | undefined;
+type BinaryAstNode = Extract<RtdbAstNode, { type: 'binary' }>;
 
-function getEvalSemantics(): Semantics {
-  if (evalSemantics) return evalSemantics;
-  const semantics = createRtdbExpressionSemantics();
-  semantics.addOperation<unknown>('eval(ctx)', {
-    Expr(node) { return (node as any).eval(this.args.ctx); },
+/**
+ * Evaluate a pre-parsed RTDB AST node against `ctx`.
+ *
+ * Logical chains (`||`, `&&`) and left-nested binary chains fold iteratively
+ * in loops with exact left-to-right short-circuiting and error propagation
+ * (`RtdbRuleRuntimeError` is never swallowed into a raw boolean).
+ */
+export function evaluateRtdbAst(node: RtdbAstNode, ctx: EvalContext): unknown {
+  switch (node.type) {
+    case 'paren':
+      return evaluateRtdbAst(node.expression, ctx);
 
-    Ternary_ternary(cond, _q, then, _c, els) {
-      const c = (cond as any).eval(this.args.ctx);
+    case 'ternary': {
+      const c = evaluateRtdbAst(node.test, ctx);
       if (typeof c !== 'boolean') throw new RtdbRuleRuntimeError('condition of ? must be boolean.');
-      return c ? (then as any).eval(this.args.ctx) : (els as any).eval(this.args.ctx);
-    },
-    Ternary(node) { return (node as any).eval(this.args.ctx); },
+      return c ? evaluateRtdbAst(node.consequent, ctx) : evaluateRtdbAst(node.alternate, ctx);
+    }
 
-    // A chain matches flat (`first`, then each term of `rest`) and is folded
-    // in a loop: left to right, stopping at the first deciding term, exactly
-    // as the left-nested pairs `((a || b) || c)` evaluate.
-    LogicalOr_or(first, _ops, rest) {
-      const l = (first as any).eval(this.args.ctx);
-      if (typeof l !== 'boolean') throw new RtdbRuleRuntimeError('Left operand of || must be boolean.');
-      if (l) return true;
-      for (const term of rest.children) {
-        const r = (term as any).eval(this.args.ctx);
-        if (typeof r !== 'boolean') throw new RtdbRuleRuntimeError('Right operand of || must be boolean.');
-        if (r) return true;
+    case 'logical': {
+      const { operator, terms } = node;
+      const first = evaluateRtdbAst(terms[0]!, ctx);
+      if (typeof first !== 'boolean') {
+        throw new RtdbRuleRuntimeError(`Left operand of ${operator} must be boolean.`);
       }
-      return false;
-    },
-    LogicalOr(node) { return (node as any).eval(this.args.ctx); },
-
-    LogicalAnd_and(first, _ops, rest) {
-      const l = (first as any).eval(this.args.ctx);
-      if (typeof l !== 'boolean') throw new RtdbRuleRuntimeError('Left operand of && must be boolean.');
-      if (!l) return false;
-      for (const term of rest.children) {
-        const r = (term as any).eval(this.args.ctx);
-        if (typeof r !== 'boolean') throw new RtdbRuleRuntimeError('Right operand of && must be boolean.');
-        if (!r) return false;
+      if (operator === '||') {
+        if (first) return true;
+        for (let i = 1; i < terms.length; i++) {
+          const next = evaluateRtdbAst(terms[i]!, ctx);
+          if (typeof next !== 'boolean') {
+            throw new RtdbRuleRuntimeError('Right operand of || must be boolean.');
+          }
+          if (next) return true;
+        }
+        return false;
+      }
+      if (!first) return false;
+      for (let i = 1; i < terms.length; i++) {
+        const next = evaluateRtdbAst(terms[i]!, ctx);
+        if (typeof next !== 'boolean') {
+          throw new RtdbRuleRuntimeError('Right operand of && must be boolean.');
+        }
+        if (!next) return false;
       }
       return true;
-    },
-    LogicalAnd(node) { return (node as any).eval(this.args.ctx); },
+    }
 
-    Equality_strictEq(left, _op, right) { const [l, r] = evalBinaryPair('===', left, right, this.args.ctx); return l === r; },
-    Equality_strictNeq(left, _op, right) { const [l, r] = evalBinaryPair('!==', left, right, this.args.ctx); return l !== r; },
-    // RTDB `==` and `!=` do not convert types: the number 5 does not equal the
-    // string '5', and the number 1 does not equal true.
-    Equality_looseEq(left, _op, right) { const [l, r] = evalBinaryPair('==', left, right, this.args.ctx); return l === r; },
-    Equality_looseNeq(left, _op, right) { const [l, r] = evalBinaryPair('!=', left, right, this.args.ctx); return l !== r; },
-    Equality(node) { return (node as any).eval(this.args.ctx); },
-
-    Comparison_gte(left, _op, right) { const [l, r] = evalBinaryPair('>=', left, right, this.args.ctx); return l >= r; },
-    Comparison_lte(left, _op, right) { const [l, r] = evalBinaryPair('<=', left, right, this.args.ctx); return l <= r; },
-    Comparison_gt(left, _op, right) { const [l, r] = evalBinaryPair('>', left, right, this.args.ctx); return l > r; },
-    Comparison_lt(left, _op, right) { const [l, r] = evalBinaryPair('<', left, right, this.args.ctx); return l < r; },
-    Comparison(node) { return (node as any).eval(this.args.ctx); },
-
-    Additive_add(left, _op, right) { const [l, r] = evalBinaryPair('+', left, right, this.args.ctx); return (l as number) + (r as number); },
-    Additive_sub(left, _op, right) { const [l, r] = evalBinaryPair('-', left, right, this.args.ctx); return (l as number) - (r as number); },
-    Additive(node) { return (node as any).eval(this.args.ctx); },
-
-    Multiplicative_mul(left, _op, right) { const [l, r] = evalBinaryPair('*', left, right, this.args.ctx); return (l as number) * (r as number); },
-    Multiplicative_div(left, _op, right) {
-      const [l, r] = evalBinaryPair('/', left, right, this.args.ctx);
-      return (r as number) === 0 ? Number.NaN : (l as number) / (r as number);
-    },
-    Multiplicative_mod(left, _op, right) { const [l, r] = evalBinaryPair('%', left, right, this.args.ctx); return (l as number) % (r as number); },
-    Multiplicative(node) { return (node as any).eval(this.args.ctx); },
-
-    UnaryExpr_not(_op, expr) {
-      const val = (expr as any).eval(this.args.ctx);
-      if (typeof val !== 'boolean') {
-        throw new RtdbRuleRuntimeError('! only operates on booleans.');
+    case 'binary': {
+      if (node.left.type !== 'binary') {
+        return applyBinary(node.operator, evaluateRtdbAst(node.left, ctx), node.right, ctx);
       }
-      return !val;
-    },
-    UnaryExpr_neg(_op, expr) {
-      const value = (expr as any).eval(this.args.ctx);
-      if (typeof value !== 'number') throw new RtdbRuleRuntimeError('Invalid unary - expression: operand is not a number.');
-      return -value;
-    },
-    UnaryExpr(node) { return (node as any).eval(this.args.ctx); },
+      const spine: BinaryAstNode[] = [];
+      let cursor: RtdbAstNode = node;
+      while (cursor.type === 'binary') {
+        spine.push(cursor);
+        cursor = cursor.left;
+      }
+      let value = evaluateRtdbAst(cursor, ctx);
+      for (let i = spine.length - 1; i >= 0; i--) {
+        const step = spine[i]!;
+        value = applyBinary(step.operator, value, step.right, ctx);
+      }
+      return value;
+    }
 
-    CallExpr_methodCall(receiver, _dot, methodName, _open, args, _close) {
-      const recv = (receiver as any).eval(this.args.ctx);
-      const method = methodName.sourceString;
-      const argValues = (args as any).asIteration().children.map((a: any) => (a as any).eval(this.args.ctx));
+    case 'unary': {
+      const val = evaluateRtdbAst(node.argument, ctx);
+      if (node.operator === '!') {
+        if (typeof val !== 'boolean') {
+          throw new RtdbRuleRuntimeError('! only operates on booleans.');
+        }
+        return !val;
+      }
+      if (typeof val !== 'number') {
+        throw new RtdbRuleRuntimeError('Invalid unary - expression: operand is not a number.');
+      }
+      return -val;
+    }
+
+    case 'call': {
+      const recv = evaluateRtdbAst(node.receiver, ctx);
+      const method = node.method;
+      const argValues = node.args.length === 0 ? [] : node.args.map((a) => evaluateRtdbAst(a, ctx));
 
       if (recv instanceof DataSnapshot) {
         switch (method) {
@@ -312,15 +282,18 @@ function getEvalSemantics(): Semantics {
       }
 
       if (typeof recv === 'string') {
-        const str = new RtdbString(recv);
         switch (method) {
-          case 'matches': return str.matches(regexArgument(argValues));
-          case 'contains': return str.contains(oneStringArgument(method, argValues));
-          case 'beginsWith': return str.beginsWith(oneStringArgument(method, argValues));
-          case 'endsWith': return str.endsWith(oneStringArgument(method, argValues));
-          case 'replace': return str.replace(...replaceArguments(argValues));
-          case 'toLowerCase': return str.toLowerCase();
-          case 'toUpperCase': return str.toUpperCase();
+          case 'matches': return regexArgument(argValues).test(recv);
+          case 'contains': return recv.includes(oneStringArgument(method, argValues));
+          case 'beginsWith': return recv.startsWith(oneStringArgument(method, argValues));
+          case 'endsWith': return recv.endsWith(oneStringArgument(method, argValues));
+          case 'replace': {
+            // Production's String.replace substitutes EVERY occurrence of the substring (r11).
+            const [from, to] = replaceArguments(argValues);
+            return from === '' ? recv : recv.split(from).join(to);
+          }
+          case 'toLowerCase': return recv.toLowerCase();
+          case 'toUpperCase': return recv.toUpperCase();
           default:
             if (SNAPSHOT_METHODS.has(method)) {
               throw new RtdbRuleRuntimeError(`Method '${method}' is not defined on a string.`);
@@ -338,81 +311,58 @@ function getEvalSemantics(): Semantics {
         throw new RtdbRuleRuntimeError(`Method '${method}' is not defined on ${runtimeTypeName(recv)}.`);
       }
 
-      // No generic method-call fallback. Dispatching to an arbitrary JS
-      // method on an arbitrary receiver (`recv[method].apply(recv, ...)`)
-      // is a sandbox-escape primitive: e.g. `(0).constructor.constructor(...)`
-      // reaches the `Function` constructor and executes attacker-supplied
-      // code. Only the RTDB-rules methods explicitly allowlisted above
-      // (DataSnapshot and string methods) may be called.
+      // No generic method-call fallback: only allowlisted DataSnapshot and string methods may be called.
       throw new Error(`Unknown method '${method}' for the given value.`);
-    },
+    }
 
-    CallExpr_memberAccess(receiver, _dot, member) {
-      const recv = (receiver as any).eval(this.args.ctx);
-      const prop = member.sourceString;
+    case 'member': {
+      const recv = evaluateRtdbAst(node.object, ctx);
+      const prop = node.property;
       if (prop === 'length') {
         if (typeof recv === 'string') return recv.length;
         throw new RtdbRuleRuntimeError("No such method/property 'length'.");
       }
       if (recv === null || recv === undefined) return null;
       return safeMemberRead(recv, prop);
-    },
+    }
 
-    CallExpr_indexAccess(receiver, _open, index, _close) {
-      const recv = (receiver as any).eval(this.args.ctx);
-      const idx = (index as any).eval(this.args.ctx);
-      if (typeof idx !== 'string' && typeof idx !== 'number') throw new RtdbRuleRuntimeError('Invalid property access.');
+    case 'index': {
+      const recv = evaluateRtdbAst(node.object, ctx);
+      const idx = evaluateRtdbAst(node.index, ctx);
+      if (typeof idx !== 'string' && typeof idx !== 'number') {
+        throw new RtdbRuleRuntimeError('Invalid property access.');
+      }
       if (recv === null || recv === undefined) return null;
       return safeMemberRead(recv, String(idx));
-    },
+    }
 
-    CallExpr(node) { return (node as any).eval(this.args.ctx); },
+    case 'array':
+      return node.elements.map((e) => evaluateRtdbAst(e, ctx));
 
-    Primary_paren(_open, expr, _close) { return (expr as any).eval(this.args.ctx); },
-    Primary(node) { return (node as any).eval(this.args.ctx); },
+    case 'number':
+      return node.value;
 
-    Array(_open, elems, _close) {
-      return (elems as any).asIteration().children.map((e: any) => (e as any).eval(this.args.ctx));
-    },
-
-    literal(node) { return (node as any).eval(this.args.ctx); },
-
-    number_float(_int, _dot, _frac, _exp) { return parseFloat(this.sourceString); },
-    number_exp(_digits, _exp) { return parseFloat(this.sourceString); },
-    number_int(_digits) { return parseInt(this.sourceString, 10); },
-    number(node) { return (node as any).eval(this.args.ctx); },
-
-    string_double(_open, _chars, _close) {
-      if (isUnterminatedRtdbStringLiteral(this.sourceString)) {
+    case 'string':
+      if (node.hasRawNewline) {
         throw new SyntaxError(UNTERMINATED_STRING_LITERAL);
       }
-      return unescapeRtdbStringLiteral(this.sourceString);
-    },
-    string_single(_open, _chars, _close) {
-      if (isUnterminatedRtdbStringLiteral(this.sourceString)) {
-        throw new SyntaxError(UNTERMINATED_STRING_LITERAL);
-      }
-      return unescapeRtdbStringLiteral(this.sourceString);
-    },
-    string(node) { return (node as any).eval(this.args.ctx); },
+      return node.value;
 
-    regex(_slash1, body, _slash2, flags) {
-      if (!isSupportedRegexFlags(flags.sourceString)) throw new RtdbRuleRuntimeError(REGEX_FLAGS);
-      return compileRtdbRegex(body.sourceString, flags.sourceString);
-    },
+    case 'regex':
+      if (!isSupportedRegexFlags(node.flags)) throw new RtdbRuleRuntimeError(REGEX_FLAGS);
+      return compileRtdbRegex(node.body, node.flags);
 
-    bool_true(_lit) { return true; },
-    bool_false(_lit) { return false; },
-    bool(node) { return (node as any).eval(this.args.ctx); },
+    case 'boolean':
+      return node.value;
 
-    null(_lit) { return null; },
+    case 'null':
+      return null;
 
-    ident(_dollar, _start, _rest) {
-      const ctx = this.args.ctx as EvalContext;
-      const name = this.sourceString;
+    case 'identifier': {
+      const { name, isPathVariable } = node;
       // Only a `$` name reads a path variable, so a `$data` wildcard never
       // shadows the built-in `data` snapshot.
-      if (_dollar.sourceString === '$') {
+      if (isPathVariable) {
         const bindings = ctx?.pathVariableBindings;
         if (bindings !== undefined) {
           if (Object.hasOwn(bindings, name)) return bindings[name];
@@ -430,44 +380,25 @@ function getEvalSemantics(): Semantics {
         case 'query': return ctx?.query ?? null;
         default: return undefined;
       }
-    },
-  });
-  evalSemantics = semantics;
-  return semantics;
-}
-
-/** A parsed expression wrapped for the evaluation semantics. */
-interface EvaluationTree {
-  eval(ctx: EvalContext): unknown;
-}
-
-/** The parsed tree of `raw`, wrapped for the evaluation semantics. */
-function parseForEvaluation(raw: string): EvaluationTree {
-  const matched = matchRtdbExpression(raw);
-  if (!matched.ok) throw new Error(matched.message);
-  return getEvalSemantics()(matched.match) as unknown as EvaluationTree;
+    }
+  }
 }
 
 /** Evaluates expression text, parsing it on every call. */
 export function evaluateRtdbExpression(raw: string, ctx: EvalContext): unknown {
-  return parseForEvaluation(raw).eval(ctx);
+  const matched = matchRtdbExpression(raw);
+  if (!matched.ok) throw new Error(matched.message);
+  return evaluateRtdbAst(matched.ast.root, ctx);
 }
 
-/**
- * Each compiled rule's parsed tree, made on its first evaluation. Keyed by
- * the rule object, so a parse lives exactly as long as the compiled ruleset
- * holding it. The wrapped tree keeps its child wrappers between evaluations,
- * and each evaluation passes its context as an operation argument, so one
- * tree serves every evaluation, nested ones included.
- */
-const parsedRules = new WeakMap<RtdbRuleExpression, EvaluationTree>();
-
-/** Evaluates a compiled rule, parsing its text once for the life of the rule. */
+/** Evaluates a compiled rule, reusing the AST cached during compilation (zero re-parses). */
 export function evaluateRtdbRule(rule: RtdbRuleExpression, ctx: EvalContext): unknown {
-  let parsed = parsedRules.get(rule);
-  if (parsed === undefined) {
-    parsed = parseForEvaluation(rule.raw);
-    parsedRules.set(rule, parsed);
+  let ast = getCachedRuleAst(rule);
+  if (ast === undefined) {
+    const matched = matchRtdbExpression(rule.raw);
+    if (!matched.ok) throw new Error(matched.message);
+    ast = matched.ast;
+    cacheRuleAst(rule, ast);
   }
-  return parsed.eval(ctx);
+  return evaluateRtdbAst(ast.root, ctx);
 }

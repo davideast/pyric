@@ -203,7 +203,7 @@ export class RulesEvaluator {
       this.compiled = null;
       return;
     }
-    this.compiled = compileRtdbRules(rulesJson);
+    this.compiled = compileRtdbRules(rulesJson, { lint: false });
   }
 
   /** True when rules have been deployed via `setRules`. */
