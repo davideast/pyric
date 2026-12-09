@@ -564,6 +564,19 @@ bun scripts/ci/mirror-swift-package.ts \
   delete both local key files immediately, verify a `workflow_dispatch` run, and
   remove the superseded deploy key from `davideast/pyric-swift`.
 
+## Kotlin / Android Maven mirror (`davideast/pyric-kt`)
+
+Kotlin and Android artifacts from `packages/kt-client` are published to the zero-auth static GitHub Pages Maven repository `https://davideast.github.io/pyric-kt/maven` (served from the `maven` branch of `https://github.com/davideast/pyric-kt`). Published coordinates are `dev.pyric:pyric-android:<version>` (Android AAR compiled against real `play-services-tasks`), `dev.pyric:pyric-debug-compose:<version>` (Jetpack Compose Android AAR), `dev.pyric:pyric-kt:<version>` (pure-JVM JAR), and `dev.pyric:pyric-gms-tasks-stub:<version>` (pure-JVM stub JAR depended on only by `pyric-kt`).
+
+- **Automatic release publishing:** pushing any lockstep SemVer tag matching `v[0-9]+.[0-9]+.[0-9]+*` (ignoring `rules-v*`) triggers `.github/workflows/publish-kt-maven.yml` on `ubuntu-latest` (Java 17, Gradle 8.11.1, Android SDK). The script `scripts/ci/publish-kt-maven.ts` builds all four artifacts via `packages/kt-client/android/`, fails closed if `pyric-android`, `pyric-debug-compose`, or `pyric-kt` bundle GMS/Coroutines Tasks classes or exceed Java 17 / Kotlin `mv=[2,0,0]` metadata, compiles and assembles the standalone consumer smoke app (`packages/kt-client/android-consumer-smoke/`), and atomically pushes `maven` plus the immutable SemVer tag.
+- **Manual rehearsal:** trigger **Publish Kotlin/Android Maven** via `workflow_dispatch` with `source_ref`, optional `tag`, and `dry_run: true`, or run locally with an Android SDK + Gradle 8.11:
+
+```bash
+bun scripts/ci/publish-kt-maven.ts --source-ref "v${RELEASE_VERSION}" --tag "v${RELEASE_VERSION}" --dry-run
+```
+
+- **Rotating `KT_MAVEN_DEPLOY_KEY`:** generate a passphrase-less `ed25519` keypair outside the repo, register the `.pub` key on `davideast/pyric-kt` with `--allow-write`, update `gh secret set KT_MAVEN_DEPLOY_KEY --repo davideast/pyric < <key>`, delete both local key files, verify a `workflow_dispatch` run, and remove the superseded key.
+
 ## If publishing stops part-way through
 
 Do not immediately rerun the publisher: npm versions are immutable, so an

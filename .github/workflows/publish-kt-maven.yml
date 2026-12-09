@@ -1,0 +1,186 @@
+# Builds, verifies, smoke-tests, and publishes Kotlin & Android Maven artifacts
+# from `packages/kt-client` into the public GitHub Pages Maven repository
+# `davideast/pyric-kt` (branch `maven`, URL `https://davideast.github.io/pyric-kt/maven`).
+#
+# Runs automatically on every lockstep `v<semver>` release tag push (ignoring
+# `rules-v*` tags), on manual `workflow_dispatch`, and in read-only `--dry-run`
+# mode on pull requests that touch `packages/kt-client/**` or this publisher.
+
+name: Publish Kotlin/Android Maven
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+  pull_request:
+    paths:
+      - 'packages/kt-client/**'
+      - 'scripts/ci/publish-kt-maven*.ts'
+      - '.github/workflows/publish-kt-maven.yml'
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: 'Source git ref in davideast/pyric to publish'
+        required: false
+        default: 'main'
+        type: string
+      tag:
+        description: 'Optional SemVer tag (for example v0.1.0-alpha.41) to publish to davideast/pyric-kt'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Build, verify, and smoke-test without pushing to davideast/pyric-kt'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-kt-maven-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BUN_VERSION: '1.3.11'
+
+jobs:
+  publish:
+    name: Build, verify, and publish Kotlin/Android Maven artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Check toolchain and accept Android SDK licenses
+        run: |
+          set -euo pipefail
+          java -version
+          gradle --version
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$ANDROID_SDK" ]; then
+            echo "::error::ANDROID_HOME / ANDROID_SDK_ROOT is not set on runner." >&2
+            exit 1
+          fi
+          echo "ANDROID_SDK=${ANDROID_SDK}"
+          yes | "${ANDROID_SDK}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Test Kotlin/Android Maven publisher script
+        run: bun test scripts/ci/publish-kt-maven.test.ts
+
+      - name: Resolve publish parameters
+        id: params
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            SOURCE_REF="$REF_NAME"
+            TAG="$REF_NAME"
+            DRY_RUN="false"
+          elif [ "$EVENT_NAME" = "pull_request" ]; then
+            SOURCE_REF="HEAD"
+            TAG=""
+            DRY_RUN="true"
+          else
+            SOURCE_REF="${INPUT_SOURCE_REF:-main}"
+            TAG="${INPUT_TAG:-}"
+            if [ "${INPUT_DRY_RUN:-false}" = "true" ]; then
+              DRY_RUN="true"
+            else
+              DRY_RUN="false"
+            fi
+          fi
+
+          if ! git rev-parse --verify --quiet "${SOURCE_REF}^{commit}" >/dev/null; then
+            if git rev-parse --verify --quiet "origin/${SOURCE_REF}^{commit}" >/dev/null; then
+              SOURCE_REF="origin/${SOURCE_REF}"
+            fi
+          fi
+
+          if [ "$DRY_RUN" = "true" ]; then
+            MIRROR_URL="https://github.com/davideast/pyric-kt.git"
+          else
+            MIRROR_URL="git@github.com:davideast/pyric-kt.git"
+          fi
+
+          {
+            echo "source_ref=${SOURCE_REF}"
+            echo "tag=${TAG}"
+            echo "dry_run=${DRY_RUN}"
+            echo "mirror_url=${MIRROR_URL}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Configure SSH deploy key and pinned GitHub host keys
+        if: steps.params.outputs.dry_run != 'true'
+        env:
+          KT_MAVEN_DEPLOY_KEY: ${{ secrets.KT_MAVEN_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KT_MAVEN_DEPLOY_KEY:-}" ]; then
+            echo "::error::Missing required secret KT_MAVEN_DEPLOY_KEY for non-dry-run Maven publish." >&2
+            exit 1
+          fi
+
+          KNOWN_HOSTS="$RUNNER_TEMP/github_known_hosts"
+          cat > "$KNOWN_HOSTS" <<'EOF'
+          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+          github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+          EOF
+          chmod 600 "$KNOWN_HOSTS"
+
+          eval "$(ssh-agent -s)" >/dev/null
+          printf '%s\n' "$KT_MAVEN_DEPLOY_KEY" | ssh-add - >/dev/null
+          {
+            echo "SSH_AUTH_SOCK=${SSH_AUTH_SOCK}"
+            echo "SSH_AGENT_PID=${SSH_AGENT_PID}"
+            echo "GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${KNOWN_HOSTS} -o BatchMode=yes"
+          } >> "$GITHUB_ENV"
+
+      - name: Build, verify, smoke-test, and publish Kotlin/Android Maven artifacts
+        env:
+          SOURCE_REF: ${{ steps.params.outputs.source_ref }}
+          TAG: ${{ steps.params.outputs.tag }}
+          DRY_RUN: ${{ steps.params.outputs.dry_run }}
+          MIRROR_URL: ${{ steps.params.outputs.mirror_url }}
+        run: |
+          set -euo pipefail
+          args=(
+            --source-ref "$SOURCE_REF"
+            --mirror-url "$MIRROR_URL"
+            --run-smoke
+          )
+          if [ -n "$TAG" ]; then
+            args+=(--tag "$TAG")
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          bun scripts/ci/publish-kt-maven.ts "${args[@]}"
+
+      - name: Tear down SSH agent
+        if: always() && env.SSH_AGENT_PID != ''
+        run: |
+          ssh-agent -k >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/github_known_hosts"
