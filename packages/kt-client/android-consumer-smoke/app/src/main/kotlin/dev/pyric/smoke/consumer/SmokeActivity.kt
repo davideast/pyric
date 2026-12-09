@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package dev.pyric.smoke.consumer
 
 import android.os.Bundle
@@ -41,7 +43,6 @@ class SmokeActivity : ComponentActivity() {
 
     private lateinit var debugController: PyricDebugController
 
-    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 

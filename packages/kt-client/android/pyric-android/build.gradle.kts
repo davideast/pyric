@@ -12,6 +12,8 @@ plugins {
 val syncSharedKtClientSources by tasks.registering(Sync::class) {
     from(layout.projectDirectory.dir("../../src/main/kotlin"))
     exclude("com/google/firebase/storage/CancellableTask.kt")
+    // Supplied by com.google.android.gms:play-services-basement on Android to avoid duplicate-class conflicts.
+    exclude("com/google/firebase/FirebaseException.kt")
     into(layout.buildDirectory.dir("generated/pyricSharedSources"))
 }
 
@@ -56,6 +58,7 @@ tasks.withType<KotlinCompile>().configureEach {
 }
 
 dependencies {
+    api("com.google.android.gms:play-services-basement:18.4.0")
     api("com.google.android.gms:play-services-tasks:18.2.0")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")

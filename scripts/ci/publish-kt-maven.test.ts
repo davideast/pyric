@@ -112,6 +112,7 @@ function createZipArchive(outputPath: string, files: Record<string, Buffer | str
 
 interface FakeRepoOptions {
   readonly bundleForbiddenGmsInAndroid?: boolean;
+  readonly bundleForbiddenFirebaseExceptionInAndroid?: boolean;
   readonly referenceStubInAndroidPom?: boolean;
   readonly bytecodeMajor?: number;
   readonly kotlinMetadataVersion?: string;
@@ -125,6 +126,9 @@ function writeFakeMavenRepo(mavenRoot: string, version: string, stagingBase: str
   };
   if (opts.bundleForbiddenGmsInAndroid) {
     androidClasses['com/google/android/gms/tasks/Task.class'] = 'forbidden';
+  }
+  if (opts.bundleForbiddenFirebaseExceptionInAndroid) {
+    androidClasses['com/google/firebase/FirebaseException.class'] = 'forbidden';
   }
   createZipArchive(androidClassesJar, androidClasses, stagingBase);
 
@@ -304,6 +308,17 @@ describe('javap metadata parsing and Maven verification gates', () => {
         runner: makeJavapRunner(() => 55),
       }),
     ).toThrow(/bundled forbidden GMS\/Coroutines Tasks classes/);
+
+    const badFbExMaven = join(dir, 'bad-fbex-maven');
+    writeFakeMavenRepo(badFbExMaven, SAMPLE_VERSION, dir, { bundleForbiddenFirebaseExceptionInAndroid: true });
+    expect(() =>
+      verifyMavenRepository({
+        mavenRoot: badFbExMaven,
+        version: SAMPLE_VERSION,
+        inspectDir: join(dir, 'inspect-fbex'),
+        runner: makeJavapRunner(() => 55),
+      }),
+    ).toThrow(/bundled forbidden play-services-basement classes/);
 
     const badPomMaven = join(dir, 'bad-pom-maven');
     writeFakeMavenRepo(badPomMaven, SAMPLE_VERSION, dir, { referenceStubInAndroidPom: true });

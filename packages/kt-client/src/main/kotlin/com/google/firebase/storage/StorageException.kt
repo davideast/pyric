@@ -13,7 +13,13 @@ class StorageException internal constructor(
     detailMessage: String = getErrorMessageForCode(errorCode),
     val httpResultCode: Int = 0,
     cause: Throwable? = null
-) : FirebaseException(detailMessage, cause) {
+) : FirebaseException(detailMessage.ifEmpty { getErrorMessageForCode(errorCode) }) {
+
+    init {
+        if (cause != null) {
+            initCause(cause)
+        }
+    }
 
     val isRecoverableException: Boolean
         get() = errorCode == ERROR_RETRY_LIMIT_EXCEEDED

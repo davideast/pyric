@@ -23,6 +23,11 @@ export const FORBIDDEN_CLASS_PREFIXES = [
   'kotlinx/coroutines/tasks/',
 ] as const;
 
+export const FORBIDDEN_ANDROID_CLASSES = [
+  'com/google/firebase/FirebaseException.class',
+  'com/google/firebase/FirebaseApiNotAvailableException.class',
+] as const;
+
 export const MAX_ANDROID_BYTECODE_MAJOR = 61; // Java 17
 export const MAX_JVM_BYTECODE_MAJOR = 55; // Java 11
 export const EXPECTED_KOTLIN_METADATA_VERSION = [2, 0, 0] as const;
@@ -326,6 +331,16 @@ export function verifyMavenRepository(input: {
       if (forbidden.length > 0) {
         throw new Error(
           `${spec.artifactId} bundled forbidden GMS/Coroutines Tasks classes: ${forbidden.slice(0, 10).join(', ')}`,
+        );
+      }
+    }
+    if (spec.packaging === 'aar') {
+      const forbiddenAndroid = entries.filter((entry) =>
+        (FORBIDDEN_ANDROID_CLASSES as readonly string[]).includes(entry),
+      );
+      if (forbiddenAndroid.length > 0) {
+        throw new Error(
+          `${spec.artifactId} bundled forbidden play-services-basement classes: ${forbiddenAndroid.join(', ')}`,
         );
       }
     }
