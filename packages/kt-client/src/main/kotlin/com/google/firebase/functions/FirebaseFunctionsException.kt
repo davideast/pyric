@@ -7,7 +7,7 @@ class FirebaseFunctionsException : FirebaseException {
     val code: Code
     val details: Any?
 
-    constructor(message: String, code: Code, details: Any?) : super(message) {
+    constructor(message: String, code: Code, details: Any?) : super(message.ifEmpty { code.name }) {
         this.code = code
         this.details = details
     }
@@ -17,9 +17,12 @@ class FirebaseFunctionsException : FirebaseException {
         code: Code,
         details: Any?,
         cause: Throwable?
-    ) : super(message, cause) {
+    ) : super(message.ifEmpty { code.name }) {
         this.code = code
         this.details = details
+        if (cause != null) {
+            initCause(cause)
+        }
     }
 
     enum class Code(internal val statusValue: Int) {

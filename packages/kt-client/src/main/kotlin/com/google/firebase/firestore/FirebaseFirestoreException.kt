@@ -12,7 +12,13 @@ open class FirebaseFirestoreException @JvmOverloads constructor(
     val denialContext: Any? = null,
     val wireCode: String? = null,
     val aiEnvelope: Map<String, Any?>? = null
-) : FirebaseException(message, cause) {
+) : FirebaseException(message.ifEmpty { code.name }) {
+
+    init {
+        if (cause != null) {
+            initCause(cause)
+        }
+    }
 
     enum class Code(val value: Int) {
         OK(0),
