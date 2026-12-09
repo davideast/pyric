@@ -18,7 +18,10 @@ import {
   openFirestoreSnapshotSubscription,
 } from './firestore-database.js';
 import type { ClientDb, DocRefHandle, CollRefHandle, QueryHandle, Unsubscribe } from './handles.js';
-import { assertExecutableQueryDescriptor } from './firestore-query-validation.js';
+import {
+  assertExecutableQueryDescriptor,
+  assertHasExplicitOrderByForLimitToLast,
+} from './firestore-query-validation.js';
 import { pageListenerOwners } from './listener-owners.js';
 import { deliverWithRegions } from './listener-delivery.js';
 import { makeDocSnapshot, makeQuerySnapshot, makeSnapshot } from './snapshots.js';
@@ -77,6 +80,7 @@ export async function readDocumentAs<T = DocumentData>(ref: DocRefHandle<T>, met
 }
 
 export function getDocs(source: CollRefHandle | QueryHandle): Promise<ClientQuerySnapshot> {
+  if (source.__kind === 'query') assertHasExplicitOrderByForLimitToLast(source.descriptor.constraints);
   return readQueryAs(source, 'getDocs');
 }
 
@@ -333,6 +337,7 @@ export function onSnapshot(
 ): Unsubscribe {
   assertWorkerFirestoreActive(target);
   assertExecutableTarget(target);
+  if (target.__kind === 'query') assertHasExplicitOrderByForLimitToLast(target.descriptor.constraints);
   const { options: listenOptions, next: callback, error: errorCallback } = listenerArguments(second, third, fourth);
   const reportError = errorCallback ?? reportUncaughtListenError;
   // Derived before the message is built: `captureCreationFrame` reads the

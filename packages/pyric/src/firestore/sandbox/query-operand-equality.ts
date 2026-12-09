@@ -1,6 +1,9 @@
 import {
   Bytes as InternalBytes,
+  LatLng as InternalLatLng,
   Reference as InternalReference,
+  Timestamp as InternalTimestamp,
+  Vector as InternalVector,
 } from '@pyric/rules/internal/firestore-runtime';
 import {
   registeredQueryValue,
@@ -130,6 +133,36 @@ function canonicalize(
     return {
       comparison: { type: 'bytes', values: Array.from(copy) },
       execution: copy,
+    };
+  }
+  if (value instanceof InternalLatLng) {
+    return {
+      comparison: {
+        type: 'registered-firestore-value',
+        value: Object.freeze({ type: 'geo-point', latitude: value.lat, longitude: value.lng }),
+      },
+      execution: new InternalLatLng(value.lat, value.lng),
+    };
+  }
+  if (value instanceof InternalVector) {
+    const values = value.value.slice();
+    return {
+      comparison: {
+        type: 'registered-firestore-value',
+        value: Object.freeze({ type: 'vector', values: Object.freeze(values) }),
+      },
+      execution: new InternalVector(values),
+    };
+  }
+  if (value instanceof InternalTimestamp) {
+    const nanoseconds = Math.floor(value.nanos / 1_000) * 1_000;
+    const timestamp = new Timestamp(value.seconds, nanoseconds);
+    return {
+      comparison: {
+        type: 'registered-firestore-value',
+        value: Object.freeze({ type: 'timestamp', seconds: timestamp.seconds, nanoseconds }),
+      },
+      execution: timestamp,
     };
   }
   if (value instanceof InternalReference) {

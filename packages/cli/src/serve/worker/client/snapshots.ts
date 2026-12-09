@@ -446,12 +446,20 @@ export function makeQuerySnapshot(
   const docs = raw.docs.map(snapshotOf);
   const rows = raw.docs.map((doc) => ({ path: doc.path ?? doc.id, doc }));
   const previous = baseline.previous?.map((doc) => ({ path: doc.path ?? doc.id, doc }));
+  const removedByPath = new Map<string, ClientDocSnapshot>();
+  const memoizedRemovedSnapshot = (row: { path: string; doc: RawDocResult }): ClientDocSnapshot => {
+    const existing = removedByPath.get(row.path);
+    if (existing !== undefined) return existing;
+    const built = removedSnapshotOf(row.doc);
+    removedByPath.set(row.path, built);
+    return built;
+  };
   const changes = computeDocumentChanges(
     previous,
     rows,
     docs,
     (before, after) => serializedDocDataEqual(before.doc.data, after.doc.data),
-    (row) => removedSnapshotOf(row.doc),
+    memoizedRemovedSnapshot,
   );
   let changesWithMetadata: typeof changes | undefined;
   if (!baseline.excludesMetadataChanges) {
@@ -463,7 +471,7 @@ export function makeQuerySnapshot(
         serializedDocDataEqual(before.doc.data, after.doc.data)
         && Boolean(before.doc.hasPendingWrites) === Boolean(after.doc.hasPendingWrites)
         && Boolean(before.doc.fromCache) === Boolean(after.doc.fromCache),
-      (row) => removedSnapshotOf(row.doc),
+      memoizedRemovedSnapshot,
     );
   }
   return {

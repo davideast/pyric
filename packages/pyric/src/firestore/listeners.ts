@@ -26,6 +26,7 @@ import {
   sandboxLiveRebuild,
   underlyingOf,
   converterOf,
+  assertHasExplicitOrderByForLimitToLast,
   type Target,
   type SandboxTarget,
   type SandboxLiveTarget,
@@ -90,6 +91,7 @@ export function listenAs(
   arg4?: (error: unknown) => void,
 ): Unsubscribe {
   const target = targetOf(ref);
+  assertHasExplicitOrderByForLimitToLast(ref as object);
   const clientState = clientStateFor(target);
   let refPath: string | undefined;
   if (typeof (ref as { path?: unknown }).path === 'string') {
