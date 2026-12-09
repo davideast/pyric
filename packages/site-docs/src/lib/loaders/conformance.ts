@@ -36,7 +36,7 @@ export function conformanceLoader(): Loader {
       let order = 0;
       for (const page of pages) {
         order += 10;
-        const body = transformCompatTables(rewriteConformanceLinks(page.markdown));
+        const markdown = rewriteConformanceLinks(page.markdown);
         store.set({
           id: page.slug,
           data: {
@@ -48,8 +48,8 @@ export function conformanceLoader(): Loader {
             kind: 'page',
             internal: false,
           },
-          body,
-          rendered: await renderMarkdown(body),
+          body: markdown,
+          rendered: await renderMarkdown(transformCompatTables(markdown)),
         });
       }
     },
