@@ -219,10 +219,10 @@ function assertValidInlinePriorities(value: unknown, skipRoot = false): void {
   }
 }
 
-export function validateWrite(
+function validateWriteWithPrefix(
   value: unknown,
   path: string,
-  prefix = errorPrefix('set', 'value'),
+  prefix: string,
   options?: WriteValidationOptions,
 ): void {
   validateData(value, pathSegments(path), prefix);
@@ -232,6 +232,33 @@ export function validateWrite(
   if (options?.checkServerValues === true) {
     assertValidServerValues(value);
   }
+}
+
+/**
+ * Validate `value` against RTDB's SDK write rules (`validateFirebaseData`),
+ * naming `fnName` (`set`, `update`, `push`, etc.) in any thrown error.
+ */
+export function validateWriteFor(
+  fnName: string,
+  value: unknown,
+  path: string,
+  options?: WriteValidationOptions,
+): void {
+  const argName = fnName === 'update' || fnName.endsWith('.update') ? 'values' : 'value';
+  validateWriteWithPrefix(value, path, errorPrefix(fnName, argName), options);
+}
+
+export function validateWrite(
+  value: unknown,
+  path: string,
+  prefix?: string,
+  options?: WriteValidationOptions,
+): void {
+  if (prefix === undefined) {
+    validateWriteFor('set', value, path, options);
+    return;
+  }
+  validateWriteWithPrefix(value, path, prefix, options);
 }
 
 /** The start of the SDK's error for a refused transaction result. */
