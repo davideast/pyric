@@ -245,4 +245,50 @@ describe('both pyric-admin arms refuse the writes firebase-admin refuses (#1121)
       }
     }
   });
+
+  test('enforces 768-byte key path, depth 32 / cycle, and 10 MB string write limits identically to firebase-admin (#1372)', async () => {
+    const prodApp = initializeProdApp(
+      { projectId: 'demo-refused-1372', databaseURL: 'https://demo-refused-1372-default-rtdb.firebaseio.com' },
+      `prod-refused-${++prodSeq}`,
+    );
+    const prodDb = getProdDatabase(prodApp);
+    prodDb.goOffline();
+    type AnyDb = { ref: (path?: string) => Reference | ProdReference };
+
+    const makeDeep = (depth: number): Record<string, unknown> => {
+      let node: unknown = 1;
+      for (let i = 0; i < depth; i += 1) node = { [`k${i}`]: node };
+      return node as Record<string, unknown>;
+    };
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    const overTenMb = 'x'.repeat(10 * 1024 * 1024 + 1);
+
+    const cases: Array<{ name: string; invoke: (db: AnyDb) => unknown }> = [
+      { name: 'set.deep32', invoke: (db) => db.ref('node').set(makeDeep(32)) },
+      { name: 'set.cycle', invoke: (db) => db.ref('node').set(cycle) },
+      { name: 'set.longPath769', invoke: (db) => db.ref('node').set({ ['b'.repeat(763)]: 1 }) },
+      { name: 'set.bigString', invoke: (db) => db.ref('node').set(overTenMb) },
+      { name: 'update.deep31', invoke: (db) => db.ref('node').update({ b: makeDeep(31) }) },
+      { name: 'update.longPath769', invoke: (db) => db.ref('node').update({ ['b'.repeat(763)]: 1 }) },
+      { name: 'onDisconnect.set.deep32', invoke: (db) => db.ref('node').onDisconnect().set(makeDeep(32)) },
+      { name: 'onDisconnect.update.deep31', invoke: (db) => db.ref('node').onDisconnect().update({ b: makeDeep(31) }) },
+    ];
+
+    for (const entry of cases) {
+      const prodErr = syncError(() => entry.invoke(prodDb as unknown as AnyDb));
+      expect(prodErr).toBeInstanceOf(Error);
+      for (const [arm, makeApp] of ARMS) {
+        const db: Database = getDatabase(makeApp());
+        await db.ref('node').set({ intact: 1 });
+        const armErr = syncError(() => entry.invoke(db as unknown as AnyDb));
+        expect({ arm, case: entry.name, message: armErr?.message }).toEqual({
+          arm,
+          case: entry.name,
+          message: prodErr?.message,
+        });
+        expect((await db.ref('node').get()).val()).toEqual({ intact: 1 });
+      }
+    }
+  });
 });

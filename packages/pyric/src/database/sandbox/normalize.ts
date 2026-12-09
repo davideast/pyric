@@ -33,11 +33,11 @@
 import {
   errorPrefix,
   isInvalidJSONNumber,
-  validateData,
   type InlinePriority,
 } from '@pyric/rules/internal/rtdb-runtime';
 import { validateUpdatePaths } from '../writable-path.js';
 import { pathSegments, setOwnProperty, type JsonValue } from './data-tree.js';
+import { validateFirebaseData } from './write-limits.js';
 
 export { inlinePriorities, writePriority } from '@pyric/rules/internal/rtdb-runtime';
 export type { InlinePriority } from '@pyric/rules/internal/rtdb-runtime';
@@ -225,7 +225,7 @@ export function validateWrite(
   prefix = errorPrefix('set', 'value'),
   options?: WriteValidationOptions,
 ): void {
-  validateData(value, pathSegments(path), prefix);
+  validateFirebaseData(value, pathSegments(path), prefix);
   if (options?.checkInlinePriorities === true) {
     assertValidInlinePriorities(value, false);
   }
@@ -307,7 +307,7 @@ export function validateUpdate(
   const patch = values as Record<string, unknown>;
   for (const [key, value] of Object.entries(patch)) {
     const keySegments = pathSegments(key);
-    validateData(value, [...pathSegments(path), ...keySegments], prefix);
+    validateFirebaseData(value, [...pathSegments(path), ...keySegments], prefix);
     const isPriorityKey = keySegments[keySegments.length - 1] === '.priority';
     if (isPriorityKey && !isValidPriority(value)) {
       throw new Error(

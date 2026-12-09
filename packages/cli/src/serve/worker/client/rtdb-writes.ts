@@ -177,6 +177,7 @@ export function rtdbPush(
   if (value === undefined) {
     promise = Promise.resolve(settledRef);
   } else {
+    validateRtdbValue('set', value, pushed.path);
     abortWorkerColdTransactionsOnWrite(ref, [pushed.path]);
     markWorkerPathsWarm(ref, [pushed.path]);
     const send = () =>

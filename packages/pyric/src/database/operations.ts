@@ -20,7 +20,7 @@ import { beginDatabaseActivity } from './sdk-activity.js';
 import type { DataSnapshot, DatabaseReference, Query, ThenableReference } from './types.js';
 import { buildSandboxRef } from './references.js';
 import { assertGettablePath } from './info-read.js';
-import { validateUpdatePaths, validateWritablePath } from './writable-path.js';
+import { validateWritablePath } from './writable-path.js';
 import { errorPrefix, validatePriorityArg, validateUpdate, validateWrite } from './sandbox/normalize.js';
 import { loadsAllData } from './internal/query-projection.js';
 import { buildSandboxQuerySnap, buildSandboxSnap } from './snapshots.js';
@@ -193,10 +193,6 @@ export function update(
   values: Record<string, unknown>,
 ): Promise<void> {
   const target = targetOf(r as unknown as object);
-  if (values === null || typeof values !== 'object' || Array.isArray(values)) {
-    throw new Error(`${errorPrefix('update', 'values')} must be an object containing the children to replace.`);
-  }
-  validateUpdatePaths(values);
   validateUpdate(values, r._path, 'update', {
     checkInlinePriorities: !isAdminFor(target),
     checkServerValues: true,
@@ -293,6 +289,10 @@ export function push(r: DatabaseReference, value?: unknown): ThenableReference {
   if (value === undefined) {
     promise = Promise.resolve(pushRef);
   } else {
+    validateWrite(value, childPath, errorPrefix('set', 'value'), {
+      checkInlinePriorities: !isAdminFor(target),
+      checkServerValues: true,
+    });
     abortColdTransactionsOnClientWrite(target, [childPath]);
     markClientPathsWarm(target, [childPath]);
     promise = runSdkWrite(beginDatabaseActivity(pushRef, 'push', 'operation'), async () => {
