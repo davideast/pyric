@@ -5,11 +5,9 @@ import dev.pyric.auth.AuthLens
 import dev.pyric.auth.BridgeAuthOperations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 internal class FirebaseAuthBridgeSync(
     private val auth: FirebaseAuth,
@@ -75,50 +73,30 @@ internal class FirebaseAuthBridgeSync(
         }
     }
 
+    private val subscriptions = AuthBridgeSubscriptionBindings(
+        scope = scope,
+        onRemoteLens = ::setAuthLens,
+        onAuthStateSnapshot = ::updateUserFromBridge,
+        onIdTokenSnapshot = ::handleIdTokenSnapshot
+    )
+
+    fun stopSubscriptions() {
+        subscriptions.stop()
+    }
+
+    fun rebindSubscriptions() {
+        subscriptions.stop()
+        synchronized(authStateLock) {
+            lastAuthoritativeWireSeq = 0L
+            lastTokenWireSeq = 0L
+            initialBridgeSnapshotReceived = false
+            initialIdTokenSnapshotReceived = false
+        }
+        subscriptions.start(auth.bridgeClient)
+    }
+
     fun startSubscriptions() {
-        // Register authState, idToken, and remoteLens synchronously before FirebaseAuth()
-        // returns (D7). authState and idToken keep independent unlimited channels because
-        // both suspend on auth.getIdTokenResult enrichment and order updates via wireSeq.
-        val authSub = runCatching { auth.bridgeClient.openSequencedSubscription("authState") }.getOrNull()
-        val idTokenSub = runCatching { auth.bridgeClient.openSequencedSubscription("idToken") }.getOrNull()
-        val unregisterRemoteLens = auth.bridgeClient.addRemoteLensObserver { remoteLens ->
-            if (remoteLens is AuthLens.AppSession) {
-                setAuthLens(null)
-            } else {
-                setAuthLens(remoteLens)
-            }
-        }
-        scope.coroutineContext[Job]?.invokeOnCompletion {
-            unregisterRemoteLens()
-            authSub?.cancel()
-            idTokenSub?.cancel()
-        }
-        if (authSub != null) {
-            scope.launch {
-                try {
-                    for (snap in authSub.channel) {
-                        @Suppress("UNCHECKED_CAST")
-                        updateUserFromBridge(snap.value as? Map<String, Any?>, snap.wireSeq)
-                    }
-                } catch (_: Throwable) {
-                } finally {
-                    authSub.cancel()
-                }
-            }
-        }
-        if (idTokenSub != null) {
-            scope.launch {
-                try {
-                    for (snap in idTokenSub.channel) {
-                        @Suppress("UNCHECKED_CAST")
-                        handleIdTokenSnapshot(snap.value as? Map<String, Any?>, snap.wireSeq)
-                    }
-                } catch (_: Throwable) {
-                } finally {
-                    idTokenSub.cancel()
-                }
-            }
-        }
+        subscriptions.start(auth.bridgeClient)
     }
 
     private suspend fun handleIdTokenSnapshot(rawSnap: Map<String, Any?>?, wireSeq: Long) {
@@ -356,6 +334,34 @@ internal class FirebaseAuthBridgeSync(
             auth.notifyAuthStateChanged()
             auth.notifyIdTokenChanged()
         }
+    }
+
+    fun applyRestoredSession(
+        user: FirebaseUser?,
+        wireSeq: Long,
+        uidBeforeRestore: String?
+    ): FirebaseUser? {
+        var notifyAuthState = false
+        var notifyIdToken = false
+        val resultUser = synchronized(authStateLock) {
+            if (isStaleInboundWireSeq(wireSeq)) return@synchronized sessionState.user
+            val prevUid = sessionState.user?.uid
+            authStateEpoch += 1
+            lastAuthoritativeWireSeq = maxOf(lastAuthoritativeWireSeq, wireSeq)
+            lastTokenWireSeq = maxOf(lastTokenWireSeq, wireSeq)
+            commitSessionStateLocked(user = user)
+            if (user == null) {
+                notifyAuthState = prevUid != null
+                notifyIdToken = prevUid != null
+            } else {
+                notifyAuthState = prevUid != user.uid || uidBeforeRestore == user.uid
+                notifyIdToken = true
+            }
+            user
+        }
+        if (notifyAuthState) auth.notifyAuthStateChanged()
+        if (notifyIdToken) auth.notifyIdTokenChanged()
+        return resultUser
     }
 
     fun handleAuthSuccess(

@@ -1,6 +1,6 @@
 package com.google.firebase.ai.internal
 
-import com.google.android.gms.tasks.await
+import kotlinx.coroutines.tasks.await
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import com.google.firebase.ai.type.APINotConfiguredException

@@ -178,6 +178,40 @@ object BridgeAuthOperations {
         return list ?: emptyList()
     }
 
+    suspend fun restorePortSession(
+        client: PyricBridgeClient,
+        uid: String,
+        tenantId: String? = null,
+        sendNullTenant: Boolean = false
+    ): Map<String, Any?>? = restorePortSessionSequenced(client, uid, tenantId, sendNullTenant).data
+
+    internal suspend fun restorePortSessionSequenced(
+        client: PyricBridgeClient,
+        uid: String,
+        tenantId: String? = null,
+        sendNullTenant: Boolean = false
+    ): SequencedAuthSnapshot {
+        val params = LinkedHashMap<String, Any?>()
+        params["uid"] = uid
+        if (tenantId != null) {
+            params["tenantId"] = tenantId
+        } else if (sendNullTenant) {
+            params["tenantId"] = null
+        }
+        val res = client.opSequenced("auth.restorePortSession", params)
+        @Suppress("UNCHECKED_CAST")
+        return SequencedAuthSnapshot(res.value as? Map<String, Any?>, res.wireSeq)
+    }
+
+    suspend fun adminCreateUser(
+        client: PyricBridgeClient,
+        request: Map<String, Any?>
+    ): Map<String, Any?> {
+        @Suppress("UNCHECKED_CAST")
+        return client.op("auth.adminCreateUser", mapOf("request" to request)) as? Map<String, Any?>
+            ?: emptyMap()
+    }
+
     suspend fun updateProfile(
         client: PyricBridgeClient,
         displayName: String?,

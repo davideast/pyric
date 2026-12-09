@@ -254,10 +254,13 @@ class FirebaseStorage internal constructor(
                 return explicitBridge to auth
             }
 
-            val cachedBridge = appBridgeClients[app.name]?.takeIf { !it.isDisposed }
+            val appBridge = app.existingSharedBridgeClientOrNull()
+            val cachedBridge = appBridge ?: appBridgeClients[app.name]?.takeIf { !it.isDisposed }
             val configuredBridgeUrl = resolveBridgeUrl()
             val auth = runCatching {
-                if (cachedBridge != null) {
+                if (appBridge != null) {
+                    FirebaseAuth.getInstance(app)
+                } else if (cachedBridge != null) {
                     FirebaseAuth.getInstance(app, cachedBridge)
                 } else if (configuredBridgeUrl != BridgeProtocol.DEFAULT_BRIDGE_URL) {
                     val candidate = PyricBridgeClient(url = configuredBridgeUrl)
@@ -273,7 +276,7 @@ class FirebaseStorage internal constructor(
                 }
             }.getOrNull()
 
-            val bridge = auth?.bridgeClient ?: appBridgeClients.computeIfAbsent(app.name) {
+            val bridge = appBridge ?: auth?.bridgeClient ?: appBridgeClients.computeIfAbsent(app.name) {
                 PyricBridgeClient(url = configuredBridgeUrl).also { created ->
                     ownedFallbackBridges.add(created)
                 }
@@ -281,6 +284,25 @@ class FirebaseStorage internal constructor(
             appBridgeClients[app.name] = bridge
             app.getOrCreateBridgeClient(bridge)
             return bridge to (explicitCredentials ?: auth)
+        }
+
+        internal fun onAppDeleted(app: FirebaseApp) {
+            val toDispose = ArrayList<FirebaseStorage>()
+            val iterator = instances.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.key.appName == app.name && entry.value.app === app) {
+                    toDispose.add(entry.value)
+                    iterator.remove()
+                }
+            }
+            for (storage in toDispose) {
+                storage.storageScope.cancel()
+            }
+            val cachedBridge = appBridgeClients.remove(app.name)
+            if (cachedBridge != null && ownedFallbackBridges.remove(cachedBridge)) {
+                runCatching { cachedBridge.terminate() }
+            }
         }
 
         @JvmStatic

@@ -31,9 +31,6 @@ object Tasks {
 
     @JvmStatic
     fun <T> await(task: Task<T>): T {
-        if (task.isTerminalDispatchComplete()) {
-            return unwrapCompleted(task)
-        }
         val latch = CountDownLatch(1)
         task.addOnCompleteListener { latch.countDown() }
         latch.await()
@@ -42,9 +39,6 @@ object Tasks {
 
     @JvmStatic
     fun <T> await(task: Task<T>, timeout: Long, unit: TimeUnit): T {
-        if (task.isTerminalDispatchComplete()) {
-            return unwrapCompleted(task)
-        }
         val latch = CountDownLatch(1)
         task.addOnCompleteListener { latch.countDown() }
         if (!latch.await(timeout, unit)) {

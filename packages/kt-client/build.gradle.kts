@@ -1,4 +1,5 @@
 plugins {
+    `java-library`
     kotlin("jvm") version "2.1.20"
 }
 
@@ -11,6 +12,9 @@ repositories {
 }
 
 dependencies {
+    // Pure-JVM GMS Tasks & coroutine await stubs (Android AAR builds supply real play-services-tasks)
+    api(project(":gms-tasks-stub"))
+
     // WebSocket Transport & Protocol
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
@@ -31,6 +35,8 @@ java {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
         // Compile against the Java 11 API too, so a newer JDK call fails here
         // rather than on an Android module's Java 11 or 17 test JVM.
         freeCompilerArgs.add("-Xjdk-release=11")

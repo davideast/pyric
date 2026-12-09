@@ -25,3 +25,12 @@ fun FirebaseCrashlytics.recordException(
     builder.init()
     recordException(throwable, builder.build())
 }
+
+fun FirebaseCrashlytics.recordFatalException(
+    throwable: Throwable,
+    init: KeyValueBuilder.() -> Unit
+) {
+    val builder = KeyValueBuilder()
+    builder.init()
+    recordFatalException(throwable, builder.build())
+}

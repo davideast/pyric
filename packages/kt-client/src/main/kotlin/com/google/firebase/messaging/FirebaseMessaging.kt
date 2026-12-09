@@ -490,6 +490,15 @@ class FirebaseMessaging internal constructor(
             return created
         }
 
+        @Synchronized
+        internal fun onAppDeleted(app: FirebaseApp) {
+            val existing = instances[app.name]
+            if (existing != null && existing.app === app) {
+                instances.remove(app.name, existing)
+                existing.close()
+            }
+        }
+
         @JvmStatic
         @Synchronized
         fun clearInstancesForTest() {

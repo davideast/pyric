@@ -59,12 +59,6 @@ abstract class StorageTask<TResult : StorageTask.ProvideError> internal construc
                     settlingThread === Thread.currentThread())
         }
 
-    internal override fun isTerminalDispatchComplete(): Boolean =
-        synchronized(stateLock) {
-            internalState.isTerminal &&
-                (settlingThread == null || settlingThread === Thread.currentThread())
-        }
-
     override fun isSuccessful(): Boolean =
         synchronized(stateLock) { internalState == StorageTaskInternalState.SUCCESS }
 
