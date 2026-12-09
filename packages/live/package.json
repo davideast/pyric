@@ -1,6 +1,6 @@
 {
   "name": "@pyric/live",
-  "version": "0.1.0-alpha.40",
+  "version": "0.1.0-alpha.41",
   "type": "module",
   "bin": {
     "pyric-live": "./dist/cli.js"
