@@ -28,6 +28,7 @@ export {
 export { sendTenantPasswordResetEmail } from './action-codes.js';
 export { effectiveSessionClaimsFor, mintCustomTokenFor, resolveCustomTokenIdentity } from './tokens.js';
 export { isFederatedProviderId } from './providers.js';
+export { isTrustedGmailGoogleSignIn } from './sandbox/gmail-account-overwrite.js';
 export {
   decodeOidcIdTokenClaims,
   resolveOidcJwtIdentity,
