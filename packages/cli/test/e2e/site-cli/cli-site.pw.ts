@@ -220,3 +220,34 @@ test('the runtime chip link reaches the Listeners tab without losing its query',
   expect(consoleErrors).toEqual([]);
   await context.close();
 });
+
+test('embedded landing page loads all images and background assets without 404s', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const failedAssets: string[] = [];
+  page.on('response', (res) => {
+    const url = res.url();
+    if (url.includes('/__pyric/ui/') && res.status() >= 400) {
+      failedAssets.push(`${res.status()} ${url}`);
+    }
+  });
+
+  const response = await page.goto('/__pyric/ui/');
+  expect(response?.ok()).toBeTruthy();
+  await page.waitForLoadState('networkidle').catch(() => {});
+
+  const imgs = await page.locator('img').evaluateAll((els) =>
+    els.map((el) => {
+      const img = el as HTMLImageElement;
+      return { src: img.getAttribute('src'), complete: img.complete, naturalWidth: img.naturalWidth };
+    }),
+  );
+  expect(imgs.length).toBeGreaterThanOrEqual(3);
+  for (const img of imgs) {
+    expect(img.complete, `image ${img.src} did not finish loading`).toBe(true);
+    expect(img.naturalWidth, `image ${img.src} has zero naturalWidth`).toBeGreaterThan(0);
+  }
+  expect((await context.request.get('/__pyric/ui/hero-charcoal.webp')).status()).toBe(200);
+  expect(failedAssets).toEqual([]);
+  await context.close();
+});
