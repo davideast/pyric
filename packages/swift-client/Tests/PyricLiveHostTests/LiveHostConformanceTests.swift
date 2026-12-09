@@ -178,27 +178,29 @@ struct LiveHostConformanceTests {
         port: Int,
         body: (Auth, Database, Database, Database, Database) async throws -> Void
     ) async throws {
-        let app = FirebaseApp(name: "swift-live-\(UUID().uuidString)")
-        let firestore = Firestore.firestore(app: app)
-        firestore.useEmulator(host: host, port: port)
-        let configuredEndpoint = await firestore.bridgeClient.endpoint
-        #expect(configuredEndpoint.port == port)
-        let auth = Auth.auth(app: app)
-        let mainDb = Database.database(app: app)
-        let shard00 = Database.database(app: app, url: "https://shard-00.firebaseio.com")
-        let shard01 = Database.database(app: app, url: "https://shard-01.firebaseio.com")
-        let shard09 = Database.database(app: app, url: "https://shard-09.firebaseio.com")
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            let app = FirebaseApp(name: "swift-live-\(UUID().uuidString)")
+            let firestore = Firestore.firestore(app: app)
+            firestore.useEmulator(host: host, port: port)
+            let configuredEndpoint = await firestore.bridgeClient.endpoint
+            #expect(configuredEndpoint.port == port)
+            let auth = Auth.auth(app: app)
+            let mainDb = Database.database(app: app)
+            let shard00 = Database.database(app: app, url: "https://shard-00.firebaseio.com")
+            let shard01 = Database.database(app: app, url: "https://shard-01.firebaseio.com")
+            let shard09 = Database.database(app: app, url: "https://shard-09.firebaseio.com")
 
-        do {
-            try await body(auth, mainDb, shard00, shard01, shard09)
-            await firestore.bridgeClient.disconnect()
-            Auth.reset()
-            Database.reset()
-        } catch {
-            await firestore.bridgeClient.disconnect()
-            Auth.reset()
-            Database.reset()
-            throw error
+            do {
+                try await body(auth, mainDb, shard00, shard01, shard09)
+                await firestore.bridgeClient.disconnect()
+                Auth.reset()
+                Database.reset()
+            } catch {
+                await firestore.bridgeClient.disconnect()
+                Auth.reset()
+                Database.reset()
+                throw error
+            }
         }
     }
 

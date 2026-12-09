@@ -166,6 +166,7 @@ extension LiveHostConformanceTests {
             return
         }
 
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
         let opts = FirebaseOptions(googleAppID: "1:200:ios:s57", gcmSenderID: "200")
         opts.projectID = "demo-swift-live"
         opts.databaseURL = "https://demo-swift-live-default-rtdb.firebaseio.com"
@@ -334,6 +335,7 @@ extension LiveHostConformanceTests {
             Database.reset()
             FirebaseApp.resetAppsForTesting()
             throw error
+        }
         }
     }
 
