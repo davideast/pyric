@@ -167,7 +167,6 @@ const MAX_UNARY_DEPTH = 512;
 const MAX_TERNARY_DEPTH = 256;
 
 const UNICODE_LETTER_RE = /^\p{L}$/u;
-const UNICODE_SPACE_RE = /^\s$/;
 
 function isAsciiDigit(c: number): boolean {
   return c >= 48 && c <= 57;
@@ -275,21 +274,13 @@ class RtdbParser {
     }
   }
 
+  /** Matches Ohm's built-in `space = "\x00".." "` rule inherited by `RtdbExpr.ohm`. */
   private skipSpace(): void {
     const src = this.source;
     const len = this.len;
     let i = this.pos;
-    while (i < len) {
-      const c = src.charCodeAt(i);
-      if (c === 32 || (c >= 9 && c <= 13)) {
-        i++;
-        continue;
-      }
-      if (c >= 0xa0 && UNICODE_SPACE_RE.test(src[i]!)) {
-        i++;
-        continue;
-      }
-      break;
+    while (i < len && src.charCodeAt(i) <= 32) {
+      i++;
     }
     this.pos = i;
   }
