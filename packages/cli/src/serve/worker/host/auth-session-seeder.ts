@@ -13,6 +13,7 @@ import {
   absoluteProviderPhotoUrls,
   assertMatchingTenant,
   isFederatedProviderId,
+  isTrustedGmailGoogleSignIn,
   normalizeTenantScope,
   sessionKeyOf,
 } from 'pyric/auth/internal';
@@ -291,9 +292,17 @@ export function resolveOAuthCredentialUser(
         'The user account has been disabled by an administrator.',
       );
     }
-    // A caller's flag leaves an existing account's flag as stored.
+    // A caller's flag leaves an existing account's flag as stored, except a
+    // trusted @gmail.com Google sign-in with emailVerified: true, which
+    // overwrites an unverified account (#1814, matching resolveBlockedFederatedIdentity).
+    const shouldVerifyEmail =
+      !callerDecidesVerification ||
+      (credential.emailVerified === true &&
+        isTrustedGmailGoogleSignIn(credential.providerId, existing.email));
     authSandboxOps.createSignInCredential(auth, {
-      providerId: credential.providerId, uid: targetUid, verifyEmail: !callerDecidesVerification,
+      providerId: credential.providerId,
+      uid: targetUid,
+      verifyEmail: shouldVerifyEmail,
     });
     if (options?.preserveExistingProfile !== true) {
       authSandboxOps.updateUser(auth, targetUid, {
