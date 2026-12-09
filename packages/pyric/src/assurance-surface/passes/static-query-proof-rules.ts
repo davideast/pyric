@@ -456,6 +456,7 @@ export function projectCollectionGroupAst(
   ast: FirestoreRules,
   collectionId: string,
 ): FirestoreRules | null {
+  if (ast.version !== '2' && ast.version !== '2+modules') return null;
   indexRulesetScopes(ast);
   const service = firestoreServiceBlock(ast);
   if (!service || !rootGovernsEveryDocument(ast)) return null;
