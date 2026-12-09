@@ -18,13 +18,10 @@
  * entry here refuses to run. `pyric sandbox` never reads this module, and no
  * flag, config key or environment variable reaches it.
  */
-import { readLiveHostStatus } from 'pyric/sandbox/internal';
-import { isLoopbackHost } from '../assurance/attachment.js';
 import { boundedRequest } from '../bounded-request.js';
 import { findFirebaseProjectDir, resolveFirebaseProject, type FirebaseProjectResolution } from '../cli/firebase-project.js';
 import { parseArgs } from '../cli/parse-args.js';
 import { viteConfigIn } from '../cli/public-dir-hint.js';
-import { runServe } from '../cli/serve.js';
 import { UNSUPPORTED_RUNTIME_CODE, detectUnsupportedRuntime } from '../cli/unsupported-runtime.js';
 import { liveResolutionRoot } from '../register/live-package.js';
 import {
@@ -44,9 +41,30 @@ import {
 } from './local-session-token.js';
 import { ADMIN_PASS_THROUGH, passThroughSet } from './vite-supplied-rows.js';
 
-export { livePassThroughLine } from 'pyric/sandbox/internal';
 export { LiveProjectMissingError, liveProjectId } from './live-project.js';
-export { withDeployedRulesOptIn } from './observed-session/deployed-rules-live.js';
+export { withDeployedRulesOptIn } from './observed-session/deployed-rules-opt-in.js';
+
+/**
+ * The start line for one passed-through import, matching
+ * `livePassThroughLine` in `pyric/sandbox/internal` without eagerly importing
+ * the full sandbox barrel during `pyric-live run` startup.
+ */
+export function livePassThroughLine(specifier: string): string {
+  return `${specifier} passes through to production: its calls are not observed and still bill.`;
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const normalized = hostname.toLowerCase().replace(/\.$/, '');
+  if (normalized === 'localhost' || normalized === '[::1]' || normalized === '::1') {
+    return true;
+  }
+  const parts = normalized.split('.');
+  return (
+    parts.length === 4 &&
+    parts[0] === '127' &&
+    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+  );
+}
 
 /** The `@pyric/live` export whose presence opens this seam: the package's own command. */
 const LIVE_COMMAND_SUBPATH = 'register';
@@ -150,6 +168,7 @@ export async function runLiveHost(argv: readonly string[], start: LiveHostStart 
   parsed.flags.set('project', requireLiveProject(project, projectRoot));
   parsed.flags.set('hosted', true);
   const refusal = await loadInstalledLiveExport(from, WRITE_REFUSAL_SUBPATH, 'liveWriteRefusal', 'The live host did not start.');
+  const { runServe } = await import('../cli/serve.js');
   return runServe(parsed, {
     liveHost: {
       project,
@@ -277,7 +296,11 @@ async function probeLiveHostAtBase(input: {
   }
   const sandboxConnected = (body as { sandboxConnected?: unknown }).sandboxConnected;
   const hasFullHealth = typeof (body as { version?: unknown }).version === 'string';
-  const live = readLiveHostStatus(body);
+  const rawLive = (body as { live?: unknown }).live;
+  const live =
+    rawLive !== undefined && rawLive !== null
+      ? (await import('pyric/sandbox/internal')).readLiveHostStatus(body)
+      : null;
   if (live === null) {
     // Full bridge health (`version` present) with no `live` report is definitively a sandbox host,
     // even when no browser peer has connected yet (`sandboxConnected: false`).

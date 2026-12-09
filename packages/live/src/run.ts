@@ -9,12 +9,9 @@ import Module from 'node:module';
 import { constants as osConstants } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import {
-  checkLiveRunRuntime,
-  discoverLiveHost,
-  probeLiveHostUrl,
-  type LiveHostProbeAnswer,
-  type LiveHostTarget,
+import type {
+  LiveHostProbeAnswer,
+  LiveHostTarget,
 } from '@pyric/cli/serve/internal/live-host';
 import { LIVE_PINNED_PROJECT_VARIABLE } from './admin/project-gate.js';
 
@@ -450,6 +447,11 @@ export async function runLiveRun(
     return 1;
   }
 
+  const {
+    checkLiveRunRuntime,
+    discoverLiveHost,
+    probeLiveHostUrl,
+  } = await import('@pyric/cli/serve/internal/live-host');
   const unsupported = checkLiveRunRuntime(invocation.plan.argv, cwd, { liveRoot: LIVE_ROOT });
   if (unsupported !== null) {
     writeErr(formatLiveUnsupportedRuntimeStop(unsupported.runtime, unsupported.code, invocation.plan.label));
