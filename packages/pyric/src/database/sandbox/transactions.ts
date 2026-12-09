@@ -39,12 +39,14 @@ function callerVisibleCommit(
   path: string,
   proposed: JsonValue | undefined,
   now: number,
+  dropOwnProto: boolean,
 ): { val: JsonValue; priorities: PriorityRecord } {
   const resolvedInput = resolveSentinels(proposed, now, null);
   const val = normalizeWrite(
     resolvedInput,
     path === '/' ? '' : path,
     TRANSACTION_ERROR_PREFIX,
+    { dropOwnProto },
   );
   if (val === null) return { val: null, priorities: {} };
   const written = writePriority(resolvedInput, null);
@@ -107,7 +109,7 @@ export class Transactions {
         priorities: outcome.val === null ? {} : undefined,
       };
     }
-    const redacted = callerVisibleCommit(path, outcome.proposed, outcome.now);
+    const redacted = callerVisibleCommit(path, outcome.proposed, outcome.now, true);
     return {
       committed: true,
       val: redacted.val,
@@ -184,6 +186,7 @@ export class Transactions {
       resolvedInput,
       normPath,
       TRANSACTION_ERROR_PREFIX,
+      { dropOwnProto: !isAdmin },
     );
     const written = writePriority(resolvedInput, currentPriority);
     validatePriority(written.priority);

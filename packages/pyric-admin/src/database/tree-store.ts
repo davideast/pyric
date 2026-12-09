@@ -6,6 +6,7 @@
 import {
   errorPrefix,
   inlinePriorities,
+  setOwnProperty,
   validatePriorityArg,
   validateUpdate,
   validateWrite,
@@ -16,7 +17,6 @@ import type { JsonValue } from './types.js';
 
 const INTERNAL_ASSERT_PREFIX = 'Firebase Database (12.19.0) INTERNAL ASSERT FAILED: ';
 
-const UNSAFE_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
 const INVALID_PATH_CHARS = /[.#$[\]\u0000-\u001F\u007F]/;
 
 function assertValidPathString(fnName: string, path: unknown): asserts path is string {
@@ -77,20 +77,10 @@ export function validateSnapshotChildPath(
   return candidate;
 }
 
-/** Normalise a path to non-empty segments. `'/'` -> `[]`.
- *  Throws if any segment is a prototype-pollution vector. */
+/** Normalise a path to non-empty segments. `'/'` -> `[]`. */
 export function pathSegments(path: string): string[] {
   if (path === '' || path === '/') return [];
-  const segs = path.split('/').filter((s) => s.length > 0);
-  for (const seg of segs) {
-    if (UNSAFE_SEGMENTS.has(seg)) {
-      throw new Error(
-        `Invalid RTDB path segment '${seg}': the keys __proto__, prototype, ` +
-          'and constructor are reserved and cannot appear in a path.',
-      );
-    }
-  }
-  return segs;
+  return path.split('/').filter((s) => s.length > 0);
 }
 
 /** Join segments back into a `/`-prefixed canonical path. `[]` -> `'/'`. */
@@ -258,7 +248,7 @@ export function preserveNormalizedWithPriorities(
     }
     const normChild = preserveNormalizedWithPriorities(child, false);
     if (normChild !== null) {
-      out[key] = normChild;
+      setOwnProperty(out, key, normChild);
     }
   }
   if (Object.keys(out).length === 0) {

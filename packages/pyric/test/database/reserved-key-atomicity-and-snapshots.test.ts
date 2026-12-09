@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { initializeSandbox } from 'pyric/sandbox';
 import {
   get,
+  getAdminDatabase,
   getDatabase,
+  goOffline,
   onChildAdded,
   onDisconnect,
   onValue,
@@ -19,39 +21,39 @@ import {
 
 const OPEN_RULES = { rules: { '.read': true, '.write': true } };
 
-describe('reserved prototype keys in writes and snapshot rendering', () => {
-  for (const reservedKey of ['constructor', 'prototype', '__proto__']) {
-    test(`rejects set() atomically when nested .priority sits under '${reservedKey}'`, async () => {
+describe('prototype-named keys in writes and snapshot rendering (#1251)', () => {
+  for (const key of ['constructor', 'prototype', '__proto__']) {
+    test(`stores nested .priority under '${key}' safely via update() and direct path set() without polluting Object.prototype`, async () => {
       const box = initializeSandbox();
       const db = getDatabase(box);
       rtdbSandbox.setRules(db, OPEN_RULES);
-      await set(ref(db, 'items'), { intact: 1 });
 
       const observed: unknown[] = [];
       const unsubscribe = onValue(ref(db, 'items'), (snap) => {
         observed.push(snap.val());
       });
-      const initialCount = observed.length;
 
-      let threw = false;
       try {
-        const payload = JSON.parse(
-          `{"${reservedKey}":{"nested":{".value":2,".priority":5}},"other":99}`,
-        );
-        await set(ref(db, 'items'), payload);
-      } catch {
-        threw = true;
+        await set(ref(db, `items/${key}`), { nested: { '.value': 2, '.priority': 5 } });
+        const snap = await get(ref(db, 'items'));
+        const val = snap.val() as Record<string, unknown>;
+        const exported = snap.exportVal() as Record<string, Record<string, unknown>>;
+
+        expect(Object.hasOwn(val, key)).toBe(true);
+        expect(Object.getOwnPropertyDescriptor(val, key)?.value).toEqual({ nested: 2 });
+        expect(Object.getPrototypeOf(val)).toBe(Object.prototype);
+        expect(Object.getOwnPropertyDescriptor(exported, key)?.value).toEqual({
+          nested: { '.value': 2, '.priority': 5 },
+        });
+        expect(observed.length).toBeGreaterThan(0);
       } finally {
         unsubscribe();
       }
 
-      expect(threw).toBe(true);
-      expect(observed.length).toBe(initialCount);
-      expect((await get(ref(db, 'items/intact'))).val()).toBe(1);
-      expect((await get(ref(db, 'items/other'))).val()).toBeNull();
+      expect(Object.hasOwn(Object.prototype, 'nested')).toBe(false);
     });
 
-    test(`rejects runTransaction() atomically for nested .priority and plain '${reservedKey}' payloads`, async () => {
+    test(`supports runTransaction() on '${key}' paths and object payloads cleanly`, async () => {
       const box = initializeSandbox();
       const db = getDatabase(box);
       rtdbSandbox.setRules(db, OPEN_RULES);
@@ -73,32 +75,32 @@ describe('reserved prototype keys in writes and snapshot rendering', () => {
       ];
 
       try {
-        const plainBefore = plainObserved.length;
-        const queryBefore = queryObserved.length;
-        const childBefore = childKeys.length;
+        const directTx = await runTransaction(ref(db, `items/${key}`), () => ({
+          nested: { '.value': 2, '.priority': 5 },
+        }));
+        expect(directTx.committed).toBe(true);
+        expect(directTx.snapshot.val()).toEqual({ nested: 2 });
+        expect(directTx.snapshot.child('nested').priority).toBe(5);
+        expect(childKeys).toContain(key);
 
-        const withPriority = JSON.parse(
-          `{"${reservedKey}":{"nested":{".value":2,".priority":5}},"other":99}`,
-        );
-        expect(() =>
-          runTransaction(ref(db, 'items'), () => withPriority),
-        ).toThrow(`Invalid RTDB path segment '${reservedKey}'`);
-
-        const plainPayload = JSON.parse(`{"${reservedKey}":1,"other":99}`);
-        expect(() =>
-          runTransaction(ref(db, 'items'), () => plainPayload),
-        ).toThrow(`Invalid RTDB path segment '${reservedKey}'`);
-
-        expect((await get(ref(db, 'items'))).val()).toEqual({ intact: 1 });
-        expect(plainObserved.length).toBe(plainBefore);
-        expect(queryObserved.length).toBe(queryBefore);
-        expect(childKeys.length).toBe(childBefore);
+        const payload = JSON.parse(`{"${key}":1,"other":99}`);
+        const objTx = await runTransaction(ref(db, 'objTx'), () => payload);
+        expect(objTx.committed).toBe(true);
+        const objVal = objTx.snapshot.val() as Record<string, unknown>;
+        expect(objVal.other).toBe(99);
+        if (key === '__proto__') {
+          expect(Object.hasOwn(objVal, '__proto__')).toBe(false);
+        } else {
+          expect(objVal[key]).toBe(1);
+        }
+        expect(plainObserved.length).toBeGreaterThan(0);
+        expect(queryObserved.length).toBeGreaterThan(0);
       } finally {
         for (const unsub of unsubs) unsub();
       }
     });
 
-    test(`keeps set() atomic with active query and child listeners and keeps reads and forEach healthy for '${reservedKey}'`, async () => {
+    test(`keeps reads, queries, and forEach healthy with '${key}' stored`, async () => {
       const box = initializeSandbox();
       const db = getDatabase(box);
       rtdbSandbox.setRules(db, OPEN_RULES);
@@ -116,80 +118,49 @@ describe('reserved prototype keys in writes and snapshot rendering', () => {
       ];
 
       try {
-        const queryBefore = queryVals.length;
-        const childBefore = childEvents.length;
-
-        const payload = JSON.parse(`{"${reservedKey}":1,"other":99}`);
-        expect(() => set(ref(db, 'items'), payload)).toThrow(
-          `Invalid RTDB path segment '${reservedKey}'`,
-        );
-
-        expect(queryVals.length).toBe(queryBefore);
-        expect(childEvents.length).toBe(childBefore);
-        expect((await get(ref(db, 'items'))).val()).toEqual({ intact: 1 });
-
-        const rootSnap = await get(ref(db));
-        expect(rootSnap.val()).toEqual({ items: { intact: 1 } });
-        expect(rootSnap.exportVal()).toEqual({ items: { intact: 1 } });
-        const rootChildren: Array<string | null> = [];
-        rootSnap.forEach((childSnap) => {
-          rootChildren.push(childSnap.key);
-        });
-        expect(rootChildren).toEqual(['items']);
+        await update(ref(db, 'items'), JSON.parse(`{"${key}":1,"other":99}`));
+        expect(childEvents).toContain(key);
+        expect(childEvents).toContain('other');
 
         const querySnap = await get(query(ref(db, 'items'), orderByKey()));
-        expect(querySnap.val()).toEqual({ intact: 1 });
+        const queryVal = querySnap.val() as Record<string, unknown>;
+        expect(Object.hasOwn(queryVal, key)).toBe(true);
+        expect(queryVal.intact).toBe(1);
+        expect(queryVal.other).toBe(99);
         const queryChildren: Array<string | null> = [];
         querySnap.forEach((childSnap) => {
           queryChildren.push(childSnap.key);
         });
-        expect(queryChildren).toEqual(['intact']);
-
-        await set(ref(db, 'items/added'), 2);
-        expect(queryVals.at(-1)).toEqual({ intact: 1, added: 2 });
-        expect(childEvents.at(-1)).toBe('added');
+        expect(queryChildren).toContain(key);
+        expect(queryVals.length).toBeGreaterThan(0);
       } finally {
         for (const unsub of unsubs) unsub();
       }
     });
 
-    test(`rejects '${reservedKey}' across setWithPriority, update, push, and onDisconnect without mutating existing data`, async () => {
+    test(`handles '${key}' across setWithPriority, update, push, and onDisconnect without polluting Object.prototype`, async () => {
       const box = initializeSandbox();
       const db = getDatabase(box);
       rtdbSandbox.setRules(db, OPEN_RULES);
-      await set(ref(db, 'items'), { intact: 1 });
 
-      const reservedOnly = JSON.parse(`{"${reservedKey}":{"a":1}}`);
-      const withNestedPriority = JSON.parse(
-        `{"${reservedKey}":{"nested":{".value":2,".priority":5}}}`,
-      );
+      const nested = JSON.parse(`{"${key}":{"a":1}}`);
+      await setWithPriority(ref(db, `direct/${key}`), { a: 1 }, 7);
+      expect((await get(ref(db, `direct/${key}`))).priority).toBe(7);
 
-      expect(() => set(ref(db, 'items'), reservedOnly)).toThrow(
-        `Invalid RTDB path segment '${reservedKey}'`,
-      );
-      expect(() => setWithPriority(ref(db, 'items'), reservedOnly, 7)).toThrow(
-        `Invalid RTDB path segment '${reservedKey}'`,
-      );
-      expect(() => push(ref(db, 'items'), reservedOnly)).toThrow(
-        `Invalid RTDB path segment '${reservedKey}'`,
-      );
-      expect(() => update(ref(db, 'items'), { other: 99, branch: reservedOnly })).toThrow(
-        `Invalid RTDB path segment '${reservedKey}'`,
-      );
-      expect(() => update(ref(db, 'items'), { other: 99, branch: withNestedPriority })).toThrow(
-        `Invalid RTDB path segment '${reservedKey}'`,
-      );
-      expect(() => onDisconnect(ref(db, 'items')).set(reservedOnly)).toThrow(
-        `Invalid RTDB path segment '${reservedKey}'`,
-      );
-      expect(() => onDisconnect(ref(db, 'items')).setWithPriority(reservedOnly, 7)).toThrow(
-        `Invalid RTDB path segment '${reservedKey}'`,
-      );
-      expect(() => onDisconnect(ref(db, 'items')).update({ branch: reservedOnly })).toThrow(
-        `Invalid RTDB path segment '${reservedKey}'`,
-      );
+      const pushed = await push(ref(db, `pushed/${key}`), { a: 1 });
+      expect((await get(pushed)).val()).toEqual({ a: 1 });
 
-      expect((await get(ref(db, 'items'))).val()).toEqual({ intact: 1 });
+      await update(ref(db, 'updated'), { other: 99, branch: nested });
+      expect((await get(ref(db, `updated/branch/${key}/a`))).val()).toBe(1);
+
+      await onDisconnect(ref(db, `od/${key}`)).setWithPriority({ a: 2 }, 7);
+      await onDisconnect(ref(db, 'odPatch')).update({ branch: nested });
+      goOffline(db);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      const adminDb = getAdminDatabase(box);
+      expect((await get(ref(adminDb, `od/${key}/a`))).val()).toBe(2);
+      expect((await get(ref(adminDb, `odPatch/branch/${key}/a`))).val()).toBe(1);
       expect((Object.prototype as Record<string, unknown>).a).toBeUndefined();
     });
   }

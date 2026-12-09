@@ -5,16 +5,14 @@ const KEY_SUFFIX = 'Keys must be non-empty strings and can\'t contain ".", "#", 
 const plainSegments = (path: string): string[] => path.split('/').filter(Boolean);
 
 describe('validateUpdatePaths', () => {
-  test('the default splitter refuses what the sandbox refused before', () => {
+  test('the default splitter accepts prototype-named keys and refuses invalid keys and overlap (#1251)', () => {
     expect(() => validateUpdatePaths({ 'a.b': 1 })).toThrow(
       `update failed: values argument contains an invalid key (a.b) in path /a.b. ${KEY_SUFFIX}`,
     );
     expect(() => validateUpdatePaths({ a: 1, 'a/b': 2 })).toThrow(
       'update failed: values argument contains a path /a that is ancestor of another path /a/b',
     );
-    expect(() => validateUpdatePaths(JSON.parse('{"__proto__":1}') as Record<string, unknown>)).toThrow(
-      "Invalid RTDB path segment '__proto__'",
-    );
+    expect(() => validateUpdatePaths(JSON.parse('{"__proto__":1}') as Record<string, unknown>)).not.toThrow();
     expect(() => validateUpdatePaths({ a: 1, 'b/.priority': 2, 'c/d': 3 })).not.toThrow();
   });
 

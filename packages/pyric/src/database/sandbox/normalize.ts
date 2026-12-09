@@ -33,16 +33,110 @@
 import {
   errorPrefix,
   isInvalidJSONNumber,
-  normalizeNode,
   validateData,
-  validateWrite as validateRuleWrite,
+  type InlinePriority,
 } from '@pyric/rules/internal/rtdb-runtime';
 import { validateUpdatePaths } from '../writable-path.js';
-import { isReservedSegment, pathSegments, type JsonValue } from './data-tree.js';
+import { pathSegments, setOwnProperty, type JsonValue } from './data-tree.js';
 
-export { normalizeNode, inlinePriorities, writePriority, withPriorities } from '@pyric/rules/internal/rtdb-runtime';
+export { inlinePriorities, writePriority } from '@pyric/rules/internal/rtdb-runtime';
 export type { InlinePriority } from '@pyric/rules/internal/rtdb-runtime';
 export { errorPrefix } from '@pyric/rules/internal/rtdb-runtime';
+
+export interface NormalizeNodeOptions {
+  /**
+   * Drop own `__proto__` object keys during normalization. Client PUT-based
+   * writes (`set`, `setWithPriority`, `push`, `runTransaction`,
+   * `onDisconnect.set`) serialize through `@firebase/database`'s
+   * `ChildrenNode.val()`, which drops own `__proto__` keys inside object
+   * payloads before reaching the server (observation r52 case 3). MERGE-based
+   * writes (`update`, `onDisconnect.update`), snapshots, and admin seeds keep
+   * them intact.
+   */
+  readonly dropOwnProto?: boolean;
+}
+
+/**
+ * Own-property-safe RTDB node normalization: arrays become integer-keyed
+ * objects, `-0` normalizes to `0`, `.value` wrappers unwrap, `.priority`
+ * strips out, and `null`/empty subtrees prune away. Uses `setOwnProperty` so
+ * an own `__proto__` key is preserved without mutating `Object.prototype`
+ * unless `options.dropOwnProto` is `true`.
+ */
+export function normalizeNode(value: unknown, options?: NormalizeNodeOptions): JsonValue {
+  if (value === null || value === undefined) return null;
+  if (value === 0) return 0;
+  if (typeof value !== 'object') return value as JsonValue;
+
+  if (Array.isArray(value)) {
+    const out: Record<string, JsonValue> = {};
+    for (let i = 0; i < value.length; i += 1) {
+      if (!(i in value)) continue;
+      const child = normalizeNode(value[i], options);
+      if (child === null) continue;
+      out[String(i)] = child;
+    }
+    return Object.keys(out).length === 0 ? null : out;
+  }
+
+  if (Object.hasOwn(value as object, '.value')) {
+    return normalizeNode((value as Record<string, unknown>)['.value'], options);
+  }
+  const dropOwnProto = options?.dropOwnProto === true;
+  const out: Record<string, JsonValue> = {};
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (key === '.priority') continue;
+    if (dropOwnProto && key === '__proto__') continue;
+    if (key === '.sv') {
+      setOwnProperty(out, key, child as JsonValue);
+      continue;
+    }
+    const normalized = normalizeNode(child, options);
+    if (normalized === null) continue;
+    setOwnProperty(out, key, normalized);
+  }
+  return Object.keys(out).length === 0 ? null : out;
+}
+
+function withOwnPriority(node: unknown, priority: string | number): unknown {
+  if (typeof node === 'object' && node !== null && !Array.isArray(node)) {
+    return { ...node, '.priority': priority };
+  }
+  return { '.value': node, '.priority': priority };
+}
+
+/**
+ * Own-property-safe variant of `withPriorities`: attaches non-null `.priority`
+ * metadata onto surviving nodes using `Object.hasOwn` and `setOwnProperty` so
+ * paths containing `__proto__`, `prototype`, or `constructor` stay intact.
+ */
+export function withPriorities(value: JsonValue, entries: readonly InlinePriority[]): JsonValue {
+  const present = entries.filter((entry) => entry.priority !== null);
+  if (present.length === 0 || value === null) return value;
+  let root: unknown = structuredClone(value);
+  for (const { segments, priority } of present) {
+    if (segments.length === 0) {
+      root = withOwnPriority(root, priority!);
+      continue;
+    }
+    let parent: unknown = root;
+    for (const segment of segments.slice(0, -1)) {
+      const isNode =
+        typeof parent === 'object'
+        && parent !== null
+        && !Array.isArray(parent)
+        && !Object.hasOwn(parent, '.value')
+        && Object.hasOwn(parent, segment);
+      parent = isNode ? (parent as Record<string, unknown>)[segment] : undefined;
+    }
+    const last = segments[segments.length - 1]!;
+    if (typeof parent !== 'object' || parent === null || !Object.hasOwn(parent, last)) continue;
+    const container = parent as Record<string, unknown>;
+    if (container[last] === null) continue;
+    setOwnProperty(container, last, withOwnPriority(container[last], priority!));
+  }
+  return root as JsonValue;
+}
 
 /**
  * Matches `@firebase/util`'s `assertionError` prefix (`CONSTANTS.SDK_VERSION`
@@ -55,29 +149,6 @@ const INVALID_TRANSACTION_PRIORITY_ERROR =
 interface WriteValidationOptions {
   readonly checkServerValues?: boolean;
   readonly checkInlinePriorities?: boolean;
-}
-
-/**
- * Reject reserved prototype-chain keys (`__proto__`, `prototype`, `constructor`)
- * anywhere inside a write payload before normalization, rules evaluation, or
- * listener fanout runs. Reuses `pathSegments` for the canonical error text so
- * writes cannot store keys that refs, queries, or snapshots cannot address.
- */
-function assertNoReservedKeys(value: unknown): void {
-  if (value === null || typeof value !== 'object') return;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) {
-      if (i in value) assertNoReservedKeys(value[i]);
-    }
-    return;
-  }
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (key === '.priority' || key === '.sv') continue;
-    if (key !== '.value' && isReservedSegment(key)) {
-      pathSegments(key);
-    }
-    assertNoReservedKeys(child);
-  }
 }
 
 function assertValidServerValueObject(container: Record<string, unknown>): void {
@@ -154,8 +225,7 @@ export function validateWrite(
   prefix = errorPrefix('set', 'value'),
   options?: WriteValidationOptions,
 ): void {
-  validateRuleWrite(value, path, prefix);
-  assertNoReservedKeys(value);
+  validateData(value, pathSegments(path), prefix);
   if (options?.checkInlinePriorities === true) {
     assertValidInlinePriorities(value, false);
   }
@@ -238,7 +308,6 @@ export function validateUpdate(
   for (const [key, value] of Object.entries(patch)) {
     const keySegments = pathSegments(key);
     validateData(value, [...pathSegments(path), ...keySegments], prefix);
-    assertNoReservedKeys(value);
     const isPriorityKey = keySegments[keySegments.length - 1] === '.priority';
     if (isPriorityKey && !isValidPriority(value)) {
       throw new Error(
@@ -275,9 +344,14 @@ export function validateUpdate(
  * Leaf primitives (string / number / boolean) pass through unchanged --
  * including at the root (DB-B13: `set(ref(db), 'hello')` is legal).
  */
-export function normalizeWrite(value: unknown, pathPrefix: string, prefix = errorPrefix('set', 'value')): JsonValue {
+export function normalizeWrite(
+  value: unknown,
+  pathPrefix: string,
+  prefix = errorPrefix('set', 'value'),
+  options?: NormalizeNodeOptions,
+): JsonValue {
   validateWrite(value, pathPrefix, prefix);
-  return normalizeNode(value) as JsonValue;
+  return normalizeNode(value, options);
 }
 
 /**
@@ -299,7 +373,7 @@ export function coerceArrays(value: JsonValue): JsonValue {
   }
   const out: Record<string, JsonValue> = {};
   for (const [k, v] of Object.entries(value as Record<string, JsonValue>)) {
-    out[k] = coerceArrays(v);
+    setOwnProperty(out, k, coerceArrays(v));
   }
   return asSdkArray(out) ?? out;
 }

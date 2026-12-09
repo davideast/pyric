@@ -178,6 +178,7 @@ function reconcileServerSetOnScope(
   hasPriority: boolean,
   now: number,
   sinceEpoch: number,
+  dropOwnProto: boolean,
 ): void {
   const canonical = normalizeRtdbPath(path);
   if (sinceEpoch < scope.lastDisconnectEpoch || wasRefreshedByWireSince(scope, canonical, sinceEpoch)) {
@@ -203,6 +204,7 @@ function reconcileServerSetOnScope(
     rawPriority,
     hasPriority,
     now,
+    dropOwnProto,
   );
   scope.authoritativePaths.add(canonical);
   restoreRefreshedDescendants(scope, refreshedDescendants);
@@ -317,12 +319,12 @@ export function sendWorkerOnlineSet(
     containsIncrementSentinel(value) || (hasPriority && containsIncrementSentinel(priority));
   const entry: WorkerOnlineInFlightEntry = {
     ops: [{ path: canonical, overwritesSubtree: true, hasIncrement }],
-    apply: (sc) => applyOverlaySetToScope(sc, canonical, value, priority, hasPriority, now),
+    apply: (sc) => applyOverlaySetToScope(sc, canonical, value, priority, hasPriority, now, true),
   };
   return trackOnlineWrite(
     ref,
     entry,
-    (sc, sinceEpoch) => reconcileServerSetOnScope(sc, canonical, value, priority, hasPriority, now, sinceEpoch),
+    (sc, sinceEpoch) => reconcileServerSetOnScope(sc, canonical, value, priority, hasPriority, now, sinceEpoch, true),
     send,
   );
 }
@@ -409,7 +411,7 @@ export function sendWorkerOnlineUpdate(
         if (segs.at(-1) === '.priority') {
           prioOps.push({ nodePath: normalizeRtdbPath(`/${segs.slice(0, -1).join('/')}`), rawVal });
         } else {
-          reconcileServerSetOnScope(sc, normalizeRtdbPath(`/${segs.join('/')}`), rawVal, null, false, now, sinceEpoch);
+          reconcileServerSetOnScope(sc, normalizeRtdbPath(`/${segs.join('/')}`), rawVal, null, false, now, sinceEpoch, false);
         }
       }
       for (const prioOp of prioOps) {

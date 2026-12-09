@@ -3,7 +3,7 @@
  * controller snapshots) into lossless `SandboxSnapshot` and `LocalFirebaseTarget`
  * service maps without mutating any live state.
  */
-import { withPriorities, type InlinePriority } from "pyric/rules/internal/rtdb";
+import { withPriorities, type InlinePriority } from "pyric/database/internal";
 import {
   DEFAULT_SNAPSHOT_RESOURCE,
   decodeImportBundle,

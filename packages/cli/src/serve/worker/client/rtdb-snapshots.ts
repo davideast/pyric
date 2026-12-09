@@ -1,6 +1,6 @@
 /** RTDB snapshot wire shape and Firebase-compatible client hydration. */
 import type { RtdbDataSnapshot, RtdbRefHandle } from './handles.js';
-import { executeQuery, valueChildren } from 'pyric/database/internal';
+import { executeQuery, setOwnProperty, valueChildren } from 'pyric/database/internal';
 import { rtdbChild } from './rtdb-references.js';
 
 export interface RtdbWireEntry {
@@ -152,7 +152,7 @@ export function restoreArrayHoles(value: unknown): unknown {
     return restored;
   }
   const restored: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value)) restored[key] = restoreArrayHoles(child);
+  for (const [key, child] of Object.entries(value)) setOwnProperty(restored, key, restoreArrayHoles(child));
   return restored;
 }
 

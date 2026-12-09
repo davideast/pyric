@@ -1,92 +1,26 @@
-import type { AuthState, RtdbDenialContext } from 'pyric/sandbox';
+import type { AuthState } from 'pyric/sandbox';
 import type { BackendState } from './backend-state.js';
 import type { ChildListeners } from './child-listeners.js';
 import { joinPath, pathSegments, type JsonValue } from './data-tree.js';
 import { fanOutAllListeners } from './listener-fanout.js';
-import { listenerReadDependsOnPaths } from './listener-read-dependency.js';
-import type { ChildListener, ValueListener } from './listener-types.js';
 import { errorPrefix, normalizeWrite, withPriorities, writePriority, type InlinePriority } from './normalize.js';
-import { canonicalPath, denyResultFor, rtdbDenialContext, rtdbRulesDetail } from './operation-events.js';
+import { canonicalPath, denyResultFor, rtdbDenialContext } from './operation-events.js';
 import { validateNestedPriorities, validatePriority } from './priority-state.js';
 import { PriorityWrites } from './priority-writes.js';
 import { evaluateQueryRead, type Priority, type QueryReadResult, type QuerySpec } from '../internal/query-projection.js';
 import { indexNotDefined } from './query-index.js';
 import { permissionDenied, type RuleEvaluationDetails } from './rules-eval.js';
 import { resolveSentinels } from './sentinels.js';
-import { listenerPermissionDenied, type ValueListeners } from './value-listeners.js';
+import type { ValueListeners } from './value-listeners.js';
+import {
+  applyExpandedUpdateToState,
+  cancelDeniedListenersOnState,
+  captureRewindDetail,
+  selectUpdateDenial,
+  storeNestedPriorities,
+} from './write-plane-helpers.js';
 
-function updateDenialRank(evaluation: RuleEvaluationDetails): 0 | 1 | 2 | 3 | null {
-  if (evaluation.check === 'allow') return null;
-  const isValidate = evaluation.trace?.some((t) => t.kind === 'validate') ?? false;
-  if (!isValidate) return evaluation.check !== 'unsupported' ? 0 : 2;
-  return evaluation.check !== 'unsupported' ? 1 : 3;
-}
-
-/**
- * Select the highest-precedence non-allow result across an atomic multi-path
- * update: confirmed `.write` deny > confirmed `.validate` deny > `.write`
- * unsupported > `.validate` unsupported, breaking ties by first occurrence and
- * short-circuiting immediately on a confirmed `.write` deny.
- */
-function selectUpdateDenial<T extends { evaluation: RuleEvaluationDetails }>(entries: Iterable<T>): T | null {
-  let best: T | null = null;
-  let bestRank = 4;
-  for (const entry of entries) {
-    const rank = updateDenialRank(entry.evaluation);
-    if (rank === null) continue;
-    if (rank === 0) return entry;
-    if (rank < bestRank) {
-      best = entry;
-      bestRank = rank;
-    }
-  }
-  return best;
-}
-
-/**
- * Capture the pre-write metadata needed to rewind a commit at `path` when
- * simple `set(path, priorState)` would lose descendant `.priority` metadata or
- * an ancestor scalar primitive overwritten by a deeper path write.
- */
-export function captureRewindDetail(
-  state: BackendState,
-  path: string,
-  before: JsonValue,
-  priorNodePriority: Priority,
-  includeOwnPriority = false,
-): Record<string, unknown> {
-  const segments = pathSegments(path);
-  const ancestorPriorities: Array<{ path: string; priority: Priority }> = [];
-  for (let depth = 0; depth < segments.length; depth++) {
-    const ancestorPath = joinPath(segments.slice(0, depth));
-    const ancestorVal = state.tree.read(ancestorPath);
-    const ancestorPriority = state.priorities.get(ancestorPath);
-    if (ancestorVal !== null && typeof ancestorVal !== 'object') {
-      return {
-        overwrittenAncestor: {
-          path: ancestorPath,
-          state: withPriorities(ancestorVal, [{ segments: [], priority: ancestorPriority }]),
-        },
-        ...(ancestorPriorities.length > 0 ? { ancestorPriorities } : {}),
-      };
-    }
-    if (ancestorPriority !== null) {
-      ancestorPriorities.push({ path: ancestorPath, priority: ancestorPriority });
-    }
-  }
-  const extra = ancestorPriorities.length > 0 ? { ancestorPriorities } : {};
-  const below = state.prioritiesBelow(path);
-  if (below.length > 0) {
-    return {
-      priorExport: withPriorities(before, [{ segments: [], priority: priorNodePriority }, ...below]),
-      ...extra,
-    };
-  }
-  if (includeOwnPriority && priorNodePriority !== null) {
-    return { priorPriority: priorNodePriority, ...extra };
-  }
-  return extra;
-}
+export { captureRewindDetail };
 
 export class WritePlane {
   private readonly priorityWrites: PriorityWrites;
@@ -99,7 +33,13 @@ export class WritePlane {
     this.priorityWrites = new PriorityWrites(state, children, (paths, priors) => this.changed(paths, priors));
   }
 
-  private resolveSetWrite(path: string, value: unknown, priority: Priority, now: number): {
+  private resolveSetWrite(
+    path: string,
+    value: unknown,
+    priority: Priority,
+    now: number,
+    dropOwnProto: boolean,
+  ): {
     priorNodePriority: Priority;
     resolved: JsonValue;
     priority: Priority;
@@ -108,7 +48,7 @@ export class WritePlane {
   } {
     const priorNodePriority = this.state.priorities.get(path);
     const resolvedInput = resolveSentinels(value, now, this.state.rulesSnapshotAt(path));
-    const resolved = normalizeWrite(resolvedInput, path === '/' ? '' : path);
+    const resolved = normalizeWrite(resolvedInput, path === '/' ? '' : path, undefined, { dropOwnProto });
     const resolvedArgPriority = resolveSentinels(priority, now, priorNodePriority) as Priority;
     validatePriority(resolvedArgPriority);
     const written = writePriority(resolvedInput, resolvedArgPriority);
@@ -129,10 +69,10 @@ export class WritePlane {
     this.state.priorities.clear();
     const now = this.state.clock.now();
     for (const [path, value] of Object.entries(seed)) {
-      const { resolved, priority, nested } = this.resolveSetWrite(path, value, null, now);
+      const { resolved, priority, nested } = this.resolveSetWrite(path, value, null, now, false);
       this.state.tree.write(path, resolved);
       this.state.priorities.replace(path, this.state.tree.read(path) === null ? null : priority);
-      this.storeNestedPriorities(path, nested);
+      storeNestedPriorities(this.state, path, nested);
     }
     this.state.mutations.mark('/');
     this.cancelDeniedListeners(['/']);
@@ -217,7 +157,7 @@ export class WritePlane {
   ): void {
     const now = this.state.clock.now();
     const before = this.state.tree.read(path);
-    const written = this.resolveSetWrite(path, value, priority, now);
+    const written = this.resolveSetWrite(path, value, priority, now, false);
     const { priorNodePriority, resolved } = written;
     priority = written.priority;
     prioritySupplied ||= written.inline;
@@ -232,7 +172,7 @@ export class WritePlane {
     const rewindDetail = captureRewindDetail(this.state, path, before, priorNodePriority);
     this.state.tree.write(path, resolved);
     this.state.priorities.replace(path, resolved === null ? null : priority, (p) => this.state.tree.read(p) !== null);
-    this.storeNestedPriorities(path, written.nested);
+    storeNestedPriorities(this.state, path, written.nested);
     this.changed([path], priors);
     const after = this.state.tree.read(path);
     const hasPriority = prioritySupplied || priorNodePriority !== null;
@@ -263,7 +203,7 @@ export class WritePlane {
         : { admin: true, multiPath: false, keys: Object.keys(patch) },
     });
     const priors = this.children.snapshotParents();
-    const changedPaths = this.applyExpandedUpdate(path, expanded, multiPath, inline);
+    const changedPaths = applyExpandedUpdateToState(this.state, path, expanded, multiPath, inline);
     this.changed(changedPaths, priors);
     const detail = multiPath
       ? { admin: true, multiPath: true, paths: Object.keys(expanded), ...rewindDetail }
@@ -411,7 +351,7 @@ export class WritePlane {
 
   private setCheck(auth: AuthState, path: string, value: unknown, priority: Priority) {
     const now = this.state.clock.now();
-    const written = this.resolveSetWrite(path, value, priority, now);
+    const written = this.resolveSetWrite(path, value, priority, now, true);
     const newData = withPriorities(written.resolved, [{ segments: [], priority: written.priority }, ...written.nested]);
     return { evaluation: this.writeEvaluation(auth, path, newData, now), resolved: written.resolved };
   }
@@ -500,7 +440,7 @@ export class WritePlane {
     const priorNodePriority = this.state.priorities.get(path);
     const rewindDetail = captureRewindDetail(this.state, path, before, priorNodePriority, true);
     const priors = this.children.snapshotParents();
-    const changedPaths = this.applyExpandedUpdate(path, expanded, multiPath, inline);
+    const changedPaths = applyExpandedUpdateToState(this.state, path, expanded, multiPath, inline);
     this.changed(changedPaths, priors);
     const after = this.state.tree.read(path);
     this.state.events.commit(auth, 'update', path, {
@@ -525,7 +465,7 @@ export class WritePlane {
   ): void {
     const now = this.state.clock.now();
     const before = this.state.tree.read(path);
-    const written = this.resolveSetWrite(path, value, priority, now);
+    const written = this.resolveSetWrite(path, value, priority, now, true);
     const { priorNodePriority, resolved } = written;
     priority = written.priority;
     prioritySupplied ||= written.inline;
@@ -549,7 +489,7 @@ export class WritePlane {
     const rewindDetail = captureRewindDetail(this.state, path, before, priorNodePriority);
     this.state.tree.write(path, resolved);
     this.state.priorities.replace(path, resolved === null ? null : priority, (p) => this.state.tree.read(p) !== null);
-    this.storeNestedPriorities(path, written.nested);
+    storeNestedPriorities(this.state, path, written.nested);
     this.changed([path], priors);
     const after = this.state.tree.read(path);
     const effectiveOp = after === null ? 'remove' : op;
@@ -611,47 +551,6 @@ export class WritePlane {
     return { expanded, inline };
   }
 
-  private applyExpandedUpdate(
-    path: string,
-    expanded: Record<string, JsonValue>,
-    multiPath: boolean,
-    inline: ReadonlyMap<string, readonly InlinePriority[]>,
-  ): string[] {
-    const dataExpanded: Record<string, JsonValue> = {};
-    const priorityUpdates: Array<{ nodePath: string; priority: Priority }> = [];
-    const changedPaths: string[] = [];
-    for (const [writePath, value] of Object.entries(expanded)) {
-      const segs = pathSegments(writePath);
-      if (segs.at(-1) === '.priority') {
-        const nodePath = joinPath(segs.slice(0, -1));
-        priorityUpdates.push({ nodePath, priority: value as Priority });
-        changedPaths.push(nodePath);
-      } else {
-        dataExpanded[writePath] = value;
-        changedPaths.push(writePath);
-      }
-    }
-    if (Object.keys(dataExpanded).length > 0) {
-      if (multiPath) {
-        this.state.tree.multiUpdate(dataExpanded);
-      } else {
-        this.state.tree.shallowUpdate(path, Object.fromEntries(
-          Object.entries(dataExpanded).map(([absolute, value]) => [pathSegments(absolute).at(-1)!, value]),
-        ));
-      }
-    }
-    const hasNode = (p: string): boolean => this.state.tree.read(p) !== null;
-    this.state.priorities.applyUpdate(
-      Object.entries(dataExpanded).map(([writePath, value]) => ({ path: writePath, value })),
-      hasNode,
-    );
-    this.storePatchPriorities(inline);
-    for (const { nodePath, priority } of priorityUpdates) {
-      this.state.priorities.set(nodePath, hasNode(nodePath) ? priority : null);
-    }
-    return Array.from(new Set(changedPaths));
-  }
-
   /**
    * Publish a data write already applied to the tree at `paths`: mark it for
    * transaction conflict checks, revoke the listeners whose `.read` it now
@@ -676,81 +575,7 @@ export class WritePlane {
   }
 
   cancelDeniedListeners(changedPaths?: readonly string[]): void {
-    if (this.state.valueListeners.size === 0 && this.state.childListeners.size === 0) return;
-    let candidateValues: ValueListener[];
-    let candidateChildren: ChildListener[];
-    if (changedPaths !== undefined) {
-      if (this.state.activeRules === null) return;
-      const canonicalChanged = changedPaths.map((path) => joinPath(pathSegments(path)));
-      if (canonicalChanged.length === 0) return;
-      const rulesRoot = this.state.activeRules.rules;
-      candidateValues = [...this.state.valueListeners].filter(
-        (listener) => !listener.admin && listenerReadDependsOnPaths(rulesRoot, listener.path, canonicalChanged),
-      );
-      candidateChildren = [...this.state.childListeners].filter(
-        (listener) => !listener.admin && listenerReadDependsOnPaths(rulesRoot, listener.path, canonicalChanged),
-      );
-    } else {
-      candidateValues = [...this.state.valueListeners].filter((listener) => !listener.admin);
-      candidateChildren = [...this.state.childListeners].filter((listener) => !listener.admin);
-    }
-    if (candidateValues.length === 0 && candidateChildren.length === 0) return;
-    const mockData = this.state.rulesSnapshot();
-    const deniedValues: ValueListener[] = [];
-    const contexts = new Map<ValueListener | ChildListener, RtdbDenialContext>();
-    for (const listener of candidateValues) {
-      const evaluation = this.state.rules.evaluate('read', listener.path, {
-        auth: listener.auth, mockData, querySpec: listener.query,
-      });
-      if (evaluation.check === 'allow') continue;
-      this.state.valueListeners.delete(listener);
-      // A revocation: the rules no longer allow a listener that was attached.
-      // It follows from a write or a rules change, not from a request.
-      this.state.events.operation(listener.auth, 'listen', listener.path, denyResultFor(evaluation.check), evaluation, {
-        origin: 'listener', request: listener.query ? { query: listener.query } : undefined, detail: { revoked: true },
-      });
-      const rulesObj = rtdbRulesDetail(evaluation);
-      this.state.events.listener('errored', listener, listener.auth, {
-        event: 'value', result: 'deny',
-        error: { code: 'PERMISSION_DENIED', message: 'PERMISSION_DENIED: Permission denied', reasons: evaluation.reasons },
-        reasons: evaluation.reasons,
-        rules: rulesObj,
-      });
-      contexts.set(listener, rtdbDenialContext(evaluation, listener.auth, 'listen', listener.path));
-      deniedValues.push(listener);
-    }
-    const deniedChildren: ChildListener[] = [];
-    for (const listener of candidateChildren) {
-      const evaluation = this.state.rules.evaluate('read', listener.path, {
-        auth: listener.auth, mockData, querySpec: listener.spec,
-      });
-      if (evaluation.check === 'allow') continue;
-      this.state.childListeners.delete(listener);
-      this.state.events.operation(listener.auth, 'listen', listener.path, denyResultFor(evaluation.check), evaluation, {
-        origin: 'listener', request: listener.spec ? { query: listener.spec } : undefined, detail: { event: listener.event, revoked: true },
-      });
-      const rulesObj = rtdbRulesDetail(evaluation);
-      this.state.events.listener('errored', listener, listener.auth, {
-        event: listener.event, result: 'deny',
-        error: { code: 'PERMISSION_DENIED', message: 'PERMISSION_DENIED: Permission denied', reasons: evaluation.reasons },
-        reasons: evaluation.reasons,
-        rules: rulesObj,
-      });
-      contexts.set(listener, rtdbDenialContext(evaluation, listener.auth, 'listen', listener.path));
-      deniedChildren.push(listener);
-    }
-    for (const listener of [...deniedValues, ...deniedChildren]) {
-      try {
-        if (listener.onCanceled) {
-          listener.onCanceled();
-        }
-      } catch { /* isolated teardown */ }
-      try {
-        if (listener.cancelCallback) {
-          listener.cancelCallback(listenerPermissionDenied(listener.path, contexts.get(listener)!));
-        }
-      } catch { /* isolated callback */ }
-    }
+    cancelDeniedListenersOnState(this.state, changedPaths);
   }
 
   private readEvaluation(auth: AuthState, path: string, spec?: QuerySpec) {
@@ -766,22 +591,5 @@ export class WritePlane {
     return this.state.rules.evaluate('write', path === '/' ? '/' : path, {
       auth, mockData: this.state.rulesSnapshot(), newData, now,
     });
-  }
-
-  /** Store the priorities a written value carries below `base`, on nodes the write kept. */
-  private storeNestedPriorities(base: string, nested: readonly InlinePriority[]): void {
-    for (const { segments, priority } of nested) {
-      const path = joinPath([...pathSegments(base), ...segments]);
-      this.state.priorities.set(path, this.state.tree.read(path) === null ? null : priority);
-    }
-  }
-
-  /** Store the priorities an update patch carries, after the update is applied. */
-  private storePatchPriorities(inline: ReadonlyMap<string, readonly InlinePriority[]>): void {
-    for (const [path, entries] of inline) {
-      const own = entries.find((entry) => entry.segments.length === 0);
-      if (own) this.state.priorities.set(path, this.state.tree.read(path) === null ? null : own.priority);
-      this.storeNestedPriorities(path, entries.filter((entry) => entry.segments.length > 0));
-    }
   }
 }

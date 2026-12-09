@@ -18,7 +18,7 @@ import { pathSegments, type JsonValue } from '../../database/sandbox/data-tree.j
 import {
   withPriorities,
   type InlinePriority,
-} from '../../rules/internal/rtdb.js';
+} from '../../database/sandbox/normalize.js';
 import type { FirebaseStorage } from '../../storage/index.js';
 import {
   DEFAULT_BUCKET,

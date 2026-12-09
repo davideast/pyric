@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sandbox as authSandbox, type Auth, type MintedSession } from 'pyric/auth';
 import { normalizeTenantScope, resolveCustomTokenIdentity } from 'pyric/auth/internal';
 import { get as rawRtdbGet, getAdminDatabase as pyricGetAdminDatabase, getDatabase as pyricGetDatabase, push as rawRtdbPush, ref as rtdbRef, remove as rawRtdbRemove, set as rawRtdbSet, update as rawRtdbUpdate, type Database } from 'pyric/database';
+import { setOwnProperty } from 'pyric/database/internal';
 import type { AuthState } from 'pyric/sandbox';
 import { authAccountsFor, checkIdToken, getClock, parseClaimJson, resolveDatabaseInstance, rulesTokenFromIdToken, SANDBOX_PROJECT_ID, sdkActivity, utf8FromBase64url, type AuthAccountStanding } from 'pyric/sandbox/internal';
 import { answerAndClose, collectRawBody, isBodyTooLarge } from '../bridge/server/peer.js';
@@ -368,7 +369,7 @@ function decodeRtdbTargetPath(rawPath: string): string | null {
 function shallowProjection(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value;
   const projected: Record<string, true> = {};
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) { if (child !== undefined) projected[key] = true; }
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) { if (child !== undefined) setOwnProperty(projected, key, true); }
   return projected;
 }
 function databaseForAuthState(ctx: HostCtx, entry: HostRtdbInstance, state: AuthState): Database {

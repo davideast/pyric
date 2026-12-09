@@ -7,6 +7,7 @@
 import {
   normalizeNode,
   resolveSentinels,
+  setOwnProperty,
   writePriority,
   type Priority,
 } from 'pyric/database/internal';
@@ -92,7 +93,7 @@ function writeAtSegments(
   if (updatedChild === null) {
     delete baseRecord[key];
   } else {
-    baseRecord[key] = updatedChild;
+    setOwnProperty(baseRecord, key, updatedChild);
   }
   if (Object.keys(baseRecord).length === 0) {
     return null;
@@ -448,7 +449,7 @@ export class AdminPathCache {
       if (path !== '/') {
         childPath = `${path}/${key}`;
       }
-      out[key] = this.buildExportAt(childPath, childVal);
+      setOwnProperty(out, key, this.buildExportAt(childPath, childVal));
     }
     if (ownPrio !== null) {
       out['.priority'] = ownPrio;

@@ -244,7 +244,7 @@ export function enqueueWorkerOfflineSet(
   const now = sandboxNow();
   const overlay: WorkerWriteOverlay = {
     paths: [canonical],
-    apply: (sc) => applyOverlaySetToScope(sc, canonical, value, priority, hasPriority, now),
+    apply: (sc) => applyOverlaySetToScope(sc, canonical, value, priority, hasPriority, now, true),
   };
   return enqueueWorkerWriteOverlay(ref, overlay, [canonical], sendOnline);
 }
@@ -364,7 +364,7 @@ export function runWorkerOfflineTransaction<T, R>(
   if (applyLocally) {
     overlay = {
       paths: [canonical],
-      apply: (sc) => applyOverlaySetToScope(sc, canonical, proposed0, null, false, now),
+      apply: (sc) => applyOverlaySetToScope(sc, canonical, proposed0, null, false, now, true),
     };
     scope.coveringWritePaths.add(canonical);
     scope.pendingOverlays.push(overlay);
