@@ -365,6 +365,7 @@ function hasCollidingMarkerKeys(map: Record<string, unknown>): boolean {
     Object.hasOwn(map, '__type') ||
     Object.hasOwn(map, 'type') ||
     Object.hasOwn(map, '__type__') ||
+    Object.hasOwn(map, '__sentinel') ||
     Object.hasOwn(map, '_methodName') ||
     Object.hasOwn(map, 'typeName') ||
     (Object.hasOwn(map, 'id') && Object.hasOwn(map, 'path'))

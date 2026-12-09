@@ -9,6 +9,10 @@ import {
   vector,
 } from 'pyric/firestore';
 import { FirebaseError } from 'pyric/app';
+import {
+  copyUnescapedUserMapTag,
+  isUnescapedUserMap,
+} from 'pyric/firestore/internal/value-codec';
 import { isSentinelMarker, type SentinelMarker } from '../protocol.js';
 
 function resolveSentinel(marker: SentinelMarker): unknown {
@@ -17,8 +21,8 @@ function resolveSentinel(marker: SentinelMarker): unknown {
     case 'increment':       return increment(marker.n);
     case 'maximum':         return maximum(marker.n);
     case 'minimum':         return minimum(marker.n);
-    case 'arrayUnion':      return arrayUnion(...marker.values);
-    case 'arrayRemove':     return arrayRemove(...marker.values);
+    case 'arrayUnion':      return arrayUnion(...marker.values.map(resolveSentinels));
+    case 'arrayRemove':     return arrayRemove(...marker.values.map(resolveSentinels));
     case 'deleteField':     return deleteField();
     case 'vector': {
       const isNumberList =
@@ -41,7 +45,7 @@ function resolveSentinel(marker: SentinelMarker): unknown {
  * corresponding pyric/firestore FieldValue sentinel or VectorValue object.
  */
 export function resolveSentinels(value: unknown): unknown {
-  if (isSentinelMarker(value)) {
+  if (!isUnescapedUserMap(value) && isSentinelMarker(value)) {
     return resolveSentinel(value);
   }
   if (Array.isArray(value)) {
@@ -55,9 +59,14 @@ export function resolveSentinels(value: unknown): unknown {
     const obj = value as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(obj)) {
-      out[k] = resolveSentinels(v);
+      Object.defineProperty(out, k, {
+        value: resolveSentinels(v),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
-    return out;
+    return copyUnescapedUserMapTag(obj, out);
   }
   return value;
 }

@@ -27,7 +27,7 @@ import { generateAutoId } from '../../../firestore/sandbox/auto-id.js';
 import { registerReferenceQueryValue } from '../../../firestore/sandbox/query-value-registry.js';
 import { armOp, type RemoteArm } from './channel.js';
 import { invalidArgument } from './errors.js';
-import { encodeUpdateFields, encodeWriteData } from './value-codec.js';
+import { DOC_VALUE_ENCODING, encodeUpdateFields, encodeWriteData } from './value-codec.js';
 import { parseAdminUpdateArguments } from '../../../firestore/sandbox/admin-compat/field-path.js';
 import { makeDocumentSnapshot } from './snapshots.js';
 import { makeQuery } from './query.js';
@@ -72,6 +72,7 @@ export function makeCollectionRef(arm: RemoteArm, path: string): CollectionRefer
         method: 'addDoc',
         collectionPath: path,
         data: encodeWriteData(data),
+        valueEncoding: DOC_VALUE_ENCODING,
       })) as { id: string; path: string };
       return makeDocRef(arm, res.path);
     },
@@ -103,14 +104,21 @@ export function makeDocRef(arm: RemoteArm, path: string): DocumentReference {
     async create(data: DocumentData, _opts?: OperationOptions): Promise<void> {
       await armOp(arm, {
         method: 'batchCommit',
-        writes: [{ method: 'create', path, data: encodeWriteData(data) }],
+        writes: [{ method: 'create', path, data: encodeWriteData(data), valueEncoding: DOC_VALUE_ENCODING }],
       });
     },
     async set(data: DocumentData, options?: SetOptions): Promise<void> {
-      const op: { method: 'setDoc'; path: string; data: unknown; options?: WireSetOptions } = {
+      const op: {
+        method: 'setDoc';
+        path: string;
+        data: unknown;
+        valueEncoding: typeof DOC_VALUE_ENCODING;
+        options?: WireSetOptions;
+      } = {
         method: 'setDoc',
         path,
         data: encodeWriteData(data),
+        valueEncoding: DOC_VALUE_ENCODING,
       };
       const wireOptions = setOptionsForWire(options);
       if (wireOptions !== undefined) {
@@ -122,7 +130,9 @@ export function makeDocRef(arm: RemoteArm, path: string): DocumentReference {
     update(dataOrField: unknown, ...preconditionOrValues: unknown[]): Promise<void> {
       const { fields } = parseAdminUpdateArguments(dataOrField, preconditionOrValues);
       const encoded = encodeUpdateFields(fields);
-      return armOp(arm, { method: 'updateDoc', path, fields: encoded }).then(() => undefined);
+      return armOp(arm, { method: 'updateDoc', path, fields: encoded, valueEncoding: DOC_VALUE_ENCODING }).then(
+        () => undefined,
+      );
     },
     async delete(_opts?: OperationOptions): Promise<void> {
       await armOp(arm, { method: 'deleteDoc', path });

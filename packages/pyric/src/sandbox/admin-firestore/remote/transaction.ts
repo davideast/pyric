@@ -26,7 +26,7 @@ import type {
 } from 'pyric/sandbox/admin-compat';
 import { READ_AFTER_WRITE_MESSAGE } from '../../../firestore/sandbox/transaction-types.js';
 import { armOp, type RemoteArm } from './channel.js';
-import { encodeUpdateFields, encodeWriteData } from './value-codec.js';
+import { DOC_VALUE_ENCODING, encodeUpdateFields, encodeWriteData } from './value-codec.js';
 import { parseAdminUpdateArguments } from '../../../firestore/sandbox/admin-compat/field-path.js';
 import { makeDocumentSnapshot, makeQuerySnapshot } from './snapshots.js';
 import { buildDescriptor, queryStateOf, validateExecutable, type QueryState } from './query.js';
@@ -82,11 +82,11 @@ export async function runRemoteTransaction<R>(
         return txGetDoc(refOrQuery as DocumentReference) as Promise<never>;
       },
       create(ref: DocumentReference, data: DocumentData): Transaction {
-        writes.push({ method: 'create', path: ref.path, data: encodeWriteData(data) });
+        writes.push({ method: 'create', path: ref.path, data: encodeWriteData(data), valueEncoding: DOC_VALUE_ENCODING });
         return tx;
       },
       set(ref: DocumentReference, data: DocumentData, options?: SetOptions): Transaction {
-        const write: WireWrite = { method: 'set', path: ref.path, data: encodeWriteData(data) };
+        const write: WireWrite = { method: 'set', path: ref.path, data: encodeWriteData(data), valueEncoding: DOC_VALUE_ENCODING };
         const wireOptions = toWireSetOptions(options);
         const hasWireOptions = wireOptions !== undefined;
         if (hasWireOptions) write.options = wireOptions;
@@ -95,7 +95,7 @@ export async function runRemoteTransaction<R>(
       },
       update(ref: DocumentReference, dataOrField: unknown, ...preconditionOrValues: unknown[]): Transaction {
         const { fields } = parseAdminUpdateArguments(dataOrField, preconditionOrValues);
-        writes.push({ method: 'update', path: ref.path, fields: encodeUpdateFields(fields) });
+        writes.push({ method: 'update', path: ref.path, fields: encodeUpdateFields(fields), valueEncoding: DOC_VALUE_ENCODING });
         return tx;
       },
       delete(ref: DocumentReference): Transaction {

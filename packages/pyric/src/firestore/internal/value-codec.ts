@@ -39,6 +39,18 @@ export {
 } from '../sandbox/query-value-registry.js';
 export { requireDocumentData } from './document-data.js';
 export { assertEncodedDocValueDepth } from './value-depth.js';
+import {
+  copyUnescapedUserMapTag,
+  hasCollidingFirestoreMarkerShape,
+  isRegisteredFieldValueSentinel,
+  isUnescapedUserMap,
+} from '../sandbox/unescaped-map.js';
+export {
+  copyUnescapedUserMapTag,
+  hasCollidingFirestoreMarkerShape,
+  isRegisteredFieldValueSentinel,
+  isUnescapedUserMap,
+};
 export {
   FieldValue,
   createArrayRemoveSentinel,
@@ -169,7 +181,7 @@ export function encodeDocValue(value: unknown): unknown {
   if (isReference) return { __type: 'reference', path: referencePath };
   const isArray = Array.isArray(value);
   if (isArray) return value.map(encodeDocValue);
-  if ('__sentinel' in value) {
+  if (isRegisteredFieldValueSentinel(value) && '__sentinel' in value) {
     const sentinel = value as { __sentinel?: unknown; n?: unknown; values?: unknown };
     if (sentinel.__sentinel === 'serverTimestamp') {
       return { __sentinel: 'serverTimestamp' };
@@ -206,13 +218,7 @@ export function encodeDocValue(value: unknown): unknown {
         configurable: true,
       });
     }
-    const hasMarkerField = Object.hasOwn(fields, 'type')
-      || Object.hasOwn(fields, '__type')
-      || Object.hasOwn(fields, '__type__')
-      || Object.hasOwn(fields, '_methodName')
-      || Object.hasOwn(fields, 'typeName')
-      || (Object.hasOwn(fields, 'id') && Object.hasOwn(fields, 'path'));
-    if (hasMarkerField) return { type: 'pyric/map/1.0', fields };
+    if (hasCollidingFirestoreMarkerShape(fields)) return { type: 'pyric/map/1.0', fields };
     return fields;
   }
   return value;
