@@ -4,7 +4,7 @@
 import type { LocalSandbox } from "pyric/sandbox";
 import type { ToolHandler } from "pyric/sandbox/internal";
 import type { AssuranceAttachmentProvider } from "./attachment.js";
-import { deriveAssurance, type DeriveAssuranceInput } from "./derive.js";
+import type { DeriveAssuranceInput } from "./derive.js";
 import { resultError } from "./tools-schemas.js";
 import type { AssuranceCampaignStore } from "./tools.js";
 
@@ -77,6 +77,7 @@ export function createDeriveAssuranceTool(
         }
         if (deps.fetchImpl !== undefined) deriveDeps.fetchImpl = deps.fetchImpl;
 
+        const { deriveAssurance } = await import("./derive.js");
         const derived = await deriveAssurance(
           input as DeriveAssuranceInput,
           deriveDeps,

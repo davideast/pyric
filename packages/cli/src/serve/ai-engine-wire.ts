@@ -1,4 +1,4 @@
-import { redactUpstreamUrl } from 'pyric/ai/internal';
+import { redactUpstreamUrl } from 'pyric/ai/internal/config';
 import { SANDBOX_BUILD_MARKER } from './sandbox-marker.js';
 import type { AiEngineConfigWire } from './worker/protocol.js';
 

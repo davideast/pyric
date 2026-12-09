@@ -27,41 +27,30 @@ import { resolveOwnersConfig, type OwnersConfig } from './owners-config.js';
 import type { PyricAiOptions } from './vite-ai-config.js';
 import type { PyricAvatarsOptions } from './avatars-config.js';
 import type { PyricRuntimeChipOption } from './runtime/chip-config.js';
-import {
-  createViteSandboxGeneration,
-  generationStateScope,
-  type ViteSandboxGenerationInput,
-  type ViteSandboxGenerationOptions,
+import type {
+  ViteSandboxGenerationInput,
+  ViteSandboxGenerationOptions,
 } from './vite-sandbox-generation.js';
 import { localGenerationSlot, projectGenerationSlot, projectSessionToken } from './vite-generation-registry.js';
 import { registerProjectSessionPolicy } from './local-session-token.js';
-import { attachViteHtmlSessionBootstrap, currentViteHtmlPeerContext } from './vite-generation-middleware.js';
-import {
-  attachVitePendingDiagnosticsMiddleware,
-  type VitePendingDiagnosticsPolicy,
-} from './vite-pending-diagnostics.js';
+import { currentViteHtmlPeerContext } from './vite-html-peer-context.js';
+import type { VitePendingDiagnosticsPolicy } from './vite-pending-diagnostics.js';
 import { createViteModuleContext, createViteModuleSwap } from './vite-module-swap.js';
 import { createVitePageRuntime } from './vite-page-runtime.js';
 import { stampHostedTarget } from './runtime/hosted-target.js';
 import { clientProjectKey } from './project-key.js';
-import { attachLiveSdkRequestGate } from './vite-live-sdk-requests.js';
-import { attachViteSdkRequestGate } from './vite-sdk-file-gate.js';
 import {
   acquireViteLiveProcessStop,
   acquireViteProcessStop,
   validateViteProcessStopRuntime,
 } from './vite-process-stop.js';
-import { attachViteSsrActivation } from './vite-ssr-activation.js';
 import { createServiceWorkerWiring, type ServiceWorkerWiringContext } from './vite-service-worker.js';
 import type { SwapEnvironment, SwapResolveContext } from './vite-module-swap.js';
 import type { SuppliedRows } from './vite-supplied-rows.js';
 import type { PyricWriteRefusal } from './hosted/own-writes.js';
-import { loadRowModulePackage } from './vite-live-package.js';
 import { pyricFsDeny } from './vite-state-deny.js';
-import { attachViteRealPathDeny } from './vite-real-path-deny.js';
-import { attachViteProxyCheck } from './vite-proxy-check.js';
 import type { RemoteAccessOptions } from './guard-policy.js';
-import { resolveRemoteAccessConfig, type RemoteAccessSetting } from './remote-access-config.js';
+import type { RemoteAccessSetting } from './remote-access-config.js';
 
 /** Vite 6's `configEnvironment` hook, which the Vite 5 `Plugin` type does not declare. */
 export interface EnvironmentHooks {
@@ -243,6 +232,7 @@ export function resolveFirebaseProjectDir(defaultRoot: string, explicitRoot?: st
 }
 
 async function openSuppliedRows(supplied: SuppliedRows, resolved: ResolvedConfig): Promise<void> {
+  const { loadRowModulePackage } = await import('./vite-live-package.js');
   const found = await loadRowModulePackage(resolved.root, supplied.liveRoot);
   supplied.open(found);
   const allow = resolved.server?.fs?.allow;
@@ -415,6 +405,25 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
         releaseProcessStop = acquireViteLiveProcessStop(supplied);
       }
       try {
+        const [
+          { createViteSandboxGeneration, generationStateScope },
+          { attachViteHtmlSessionBootstrap },
+          { attachVitePendingDiagnosticsMiddleware },
+          { attachViteSdkRequestGate },
+          { attachViteSsrActivation },
+          { attachViteRealPathDeny },
+          { attachViteProxyCheck },
+          { resolveRemoteAccessConfig },
+        ] = await Promise.all([
+          import('./vite-sandbox-generation.js'),
+          import('./vite-generation-middleware.js'),
+          import('./vite-pending-diagnostics.js'),
+          import('./vite-sdk-file-gate.js'),
+          import('./vite-ssr-activation.js'),
+          import('./vite-real-path-deny.js'),
+          import('./vite-proxy-check.js'),
+          import('./remote-access-config.js'),
+        ]);
         const projectDir = resolveFirebaseProjectDir(server.config.root, options.root);
         const stateScope = generationStateScope(options);
         const ownsProjectState = stateScope !== null;
@@ -441,7 +450,10 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
           options.hosted === true,
           () => pendingDiagnosticsPolicy,
         );
-        if (supplied !== undefined) attachLiveSdkRequestGate(server, supplied);
+        if (supplied !== undefined) {
+          const { attachLiveSdkRequestGate } = await import('./vite-live-sdk-requests.js');
+          attachLiveSdkRequestGate(server, supplied);
+        }
         if (
           Array.isArray(middlewareStack) &&
           stackBeforePyricPre > 0 &&

@@ -1,4 +1,6 @@
-import { runStorageRulesResolve } from '../rules.js';
 import type { ServiceCommandHandler } from '../service-commands.js';
-
-export default runStorageRulesResolve satisfies ServiceCommandHandler;
+const run: ServiceCommandHandler = async (parsed) => {
+  const { runStorageRulesResolve } = await import('../rules.js');
+  return runStorageRulesResolve(parsed);
+};
+export default run;

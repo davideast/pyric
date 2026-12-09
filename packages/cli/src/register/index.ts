@@ -63,8 +63,19 @@ import { installChildProcessGuard, pinInheritedVariables } from './child-process
 import { installRemotePeerMark } from './remote-peer-mark.js';
 import { installProcessHealth, sandboxHost } from './process-health.js';
 import { liveAppDirs } from './live-package.js';
-import { remoteSandbox } from '../remote/index.js';
+import type { remoteSandbox as remoteSandboxFn } from '../remote/index.js';
 import { isBypassedBridgeImport, resolveAiMode, type AiMode } from '../serve/firebase-module-swap.js';
+
+let cachedRemoteSandbox: typeof remoteSandboxFn | undefined;
+function loadRemoteSandbox(): typeof remoteSandboxFn {
+  if (cachedRemoteSandbox === undefined) {
+    const mod = Module.createRequire(import.meta.url)('../remote/index.js') as {
+      remoteSandbox: typeof remoteSandboxFn;
+    };
+    cachedRemoteSandbox = mod.remoteSandbox;
+  }
+  return cachedRemoteSandbox;
+}
 
 /** The shared seam with pyric-admin's ambient init: a synchronous factory
  *  returning the lazy branded handle. `Symbol.for` so both packages agree
@@ -424,7 +435,7 @@ function activate(activatedSandbox: string): void {
   // this project's host. A launcher that sets the url also pins the identity
   // of the host it started, so that url holds from any working directory.
   (globalThis as Record<symbol, unknown>)[SANDBOX_FACTORY] = (opts?: { url?: string }) =>
-    remoteSandbox({ configuredUrl: opts?.url, instanceId: activatedInstance });
+    loadRemoteSandbox()({ configuredUrl: opts?.url, instanceId: activatedInstance });
 
   installAppCheckVerifier(activatedAiMode, appImporterUrls);
 

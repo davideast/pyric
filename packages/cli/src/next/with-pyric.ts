@@ -3,27 +3,30 @@
  */
 import type { NextConfig, NextConfigFunction, NextConfigObject, PyricNextOptions } from './types.js';
 import { enforceSandboxGuard, isProductionPassthrough } from './guard.js';
-import { installRemotePeerMark } from '../register/remote-peer-mark.js';
-import { augmentServerExternalPackages, projectDirWarning } from './server-external-packages.js';
-import { augmentWebpackConfig } from './webpack-config.js';
-import { augmentTurbopackConfig } from './turbopack-config.js';
-import { augmentDevRewrites } from './dev-rewrites.js';
-import { augmentRuntimeEnv } from './runtime-env.js';
-import { resolveFunctionsGateway } from './functions-target.js';
-import { enforceNoEdgeRuntime } from './edge-runtime.js';
 
 function isFunctionConfig(config: NextConfig): config is NextConfigFunction {
   return typeof config === 'function';
 }
 
-function warnAboutProjectDir(): void {
-  const warning = projectDirWarning(process.cwd());
-  if (warning !== null) {
-    console.warn(warning);
-  }
-}
-
-function applyPyricEnhancements(config: NextConfigObject, options?: PyricNextOptions): NextConfigObject {
+async function applyPyricEnhancements(
+  config: NextConfigObject,
+  options?: PyricNextOptions,
+): Promise<NextConfigObject> {
+  const [
+    { augmentServerExternalPackages },
+    { augmentWebpackConfig },
+    { augmentTurbopackConfig },
+    { augmentDevRewrites },
+    { augmentRuntimeEnv },
+    { resolveFunctionsGateway },
+  ] = await Promise.all([
+    import('./server-external-packages.js'),
+    import('./webpack-config.js'),
+    import('./turbopack-config.js'),
+    import('./dev-rewrites.js'),
+    import('./runtime-env.js'),
+    import('./functions-target.js'),
+  ]);
   let enhancedConfig = augmentServerExternalPackages(config);
   enhancedConfig = augmentWebpackConfig(enhancedConfig);
   enhancedConfig = augmentTurbopackConfig(enhancedConfig);
@@ -64,12 +67,24 @@ export function withPyric(config: NextConfig = {}, options?: PyricNextOptions): 
     }
 
     enforceSandboxGuard(options);
+    const [
+      { installRemotePeerMark },
+      { enforceNoEdgeRuntime },
+      { projectDirWarning },
+    ] = await Promise.all([
+      import('../register/remote-peer-mark.js'),
+      import('./edge-runtime.js'),
+      import('./server-external-packages.js'),
+    ]);
     // The rewrite below forwards to the host, also when the preload is absent.
     installRemotePeerMark();
     enforceNoEdgeRuntime(process.cwd());
-    warnAboutProjectDir();
+    const warning = projectDirWarning(process.cwd());
+    if (warning !== null) {
+      console.warn(warning);
+    }
 
     const resolvedConfig = isFunctionConfig(config) ? await config(phase, defaults) : config;
-    return applyPyricEnhancements(resolvedConfig, options);
+    return await applyPyricEnhancements(resolvedConfig, options);
   };
 }

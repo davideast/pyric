@@ -33,7 +33,6 @@ import {
   unservedFirebaseSubpathStop,
 } from '../register/swap-or-stop.js';
 import { isBypassedBridgeImport, type AiMode } from './firebase-module-swap.js';
-import { installSyncWorkerViteSsrActivationIfActive } from './vite-ssr-worker-activation.js';
 import { suppliedRows, type SuppliedRows } from './vite-supplied-rows.js';
 import {
   installViteWorkerGuard,
@@ -489,6 +488,9 @@ function activateViteWorkerProcessStopIfNeeded(): void {
     acquireViteLiveProcessStop(suppliedRows((specifier) => workerLiveRefusal(specifier)));
     return;
   }
+  const { installSyncWorkerViteSsrActivationIfActive } = Module.createRequire(import.meta.url)(
+    './vite-ssr-worker-activation.js',
+  ) as { installSyncWorkerViteSsrActivationIfActive: (env: NodeJS.ProcessEnv) => void };
   installSyncWorkerViteSsrActivationIfActive(process.env);
   acquireViteProcessStop({
     getAiMode: () => config.aiMode,

@@ -80,6 +80,10 @@
       "types": "./dist/ai/internal.d.ts",
       "import": "./dist/ai/internal.js"
     },
+    "./ai/internal/config": {
+      "types": "./dist/ai/internal-config.d.ts",
+      "import": "./dist/ai/internal-config.js"
+    },
     "./ai/scripting": {
       "types": "./dist/ai/scripting.d.ts",
       "import": "./dist/ai/scripting.js"
@@ -191,6 +195,10 @@
     "./sandbox/internal": {
       "types": "./dist/sandbox/internal/index.d.ts",
       "import": "./dist/sandbox/internal/index.js"
+    },
+    "./sandbox/internal/activation": {
+      "types": "./dist/sandbox/internal/sandbox-activation.d.ts",
+      "import": "./dist/sandbox/internal/sandbox-activation.js"
     },
     "./sandbox/internal/firebase-project": {
       "types": "./dist/sandbox/internal/firebase-project.d.ts",

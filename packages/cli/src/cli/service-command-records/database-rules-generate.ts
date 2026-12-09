@@ -1,3 +1,6 @@
-import { runDatabaseRulesGenerate } from '../database-rules.js';
 import type { ServiceCommandHandler } from '../service-commands.js';
-export default runDatabaseRulesGenerate satisfies ServiceCommandHandler;
+const run: ServiceCommandHandler = async (parsed) => {
+  const { runDatabaseRulesGenerate } = await import('../database-rules.js');
+  return runDatabaseRulesGenerate(parsed);
+};
+export default run;

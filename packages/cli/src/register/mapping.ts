@@ -29,7 +29,7 @@
  * the renamed import resolved into the real package (`package-identity.ts`).
  */
 
-import { parsePyricSandbox } from 'pyric/sandbox/internal';
+import { parsePyricSandbox } from 'pyric/sandbox/internal/activation';
 import {
   SDK_MODULES,
   isBypassedBridgeImport,

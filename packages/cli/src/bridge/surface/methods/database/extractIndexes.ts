@@ -5,17 +5,14 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { checkRtdbIndexes, mergeRtdbIndexes } from 'pyric/rules/internal/usage';
 import { checkInstance, instanceArgument, INSTANCE_RENAMES } from '../../arguments/database.js';
 import { realProjectPathWithin } from '../../arguments/project-real-path.js';
 import { failFor } from '../../method-validation.js';
 import type { MethodRecord } from '../../method-types.js';
 import { errorMessage } from '../../../../rtdb/error-message.js';
-import {
-  extractRtdbIndexesFromPaths,
-  resolveRtdbRulesTarget,
-  type ExtractRtdbIndexesFromPathsOptions,
-  type ResolveRtdbRulesTargetOptions,
+import type {
+  ExtractRtdbIndexesFromPathsOptions,
+  ResolveRtdbRulesTargetOptions,
 } from '../../../../rtdb/extract-indexes.js';
 
 const EMPTY_RULES_JSON = '{\n  "rules": {}\n}\n';
@@ -91,6 +88,14 @@ export default {
     if (typeof args.instance === 'string') {
       targetOpts.instance = args.instance;
     }
+
+    const [
+      { extractRtdbIndexesFromPaths, resolveRtdbRulesTarget },
+      { checkRtdbIndexes, mergeRtdbIndexes },
+    ] = await Promise.all([
+      import('../../../../rtdb/extract-indexes.js'),
+      import('pyric/rules/internal/usage'),
+    ]);
 
     let target: Awaited<ReturnType<typeof resolveRtdbRulesTarget>>;
     try {

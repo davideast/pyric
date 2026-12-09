@@ -1,5 +1,5 @@
 import type { AIOptions } from 'pyric/ai';
-import { GEMINI_SERVER_KEYS } from 'pyric/ai/internal';
+import { GEMINI_SERVER_KEYS } from 'pyric/ai/internal/config';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
