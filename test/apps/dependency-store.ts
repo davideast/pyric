@@ -314,6 +314,8 @@ export interface DependencyStoreOptions {
   offlineRegistry?: string;
   warmAttemptMs?: number;
   materializeMs?: number;
+  /** Optional ISO cutoff (or provider) passed as `npm install --before` when warming from the registry (#1680). */
+  before?: string | (() => string);
   /** Pause before retrying a transient network failure during a warm; tests pass 0. */
   networkRetryDelayMs?: number;
   /** Gets one `[runner]` line when a tree copy retries; `console.log` by default. */
@@ -456,7 +458,8 @@ export class DependencyStore {
   /** One online `npm install`, with its debug log; the log's end joins the output of an attempt that timed out. */
   private async installFromRegistry(dir: string, timeoutMs: number): Promise<TimedResult> {
     const logsDir = join(dir, '.npm-logs');
-    const installOptions = { cwd: dir, networkRetryDelayMs: this.options.networkRetryDelayMs, report: this.options.report };
+    const before = typeof this.options.before === 'function' ? this.options.before() : this.options.before;
+    const installOptions = { cwd: dir, before, networkRetryDelayMs: this.options.networkRetryDelayMs, report: this.options.report };
     const result = await npmInstall(this.options.npmCache, (args) => this.options.runNpm(args, { cwd: dir, timeoutMs }), logsDir, installOptions);
     const tail = result.timedOut ? debugLogTail(logsDir, NPM_LOG_TAIL_LINES) : '';
     rmSync(logsDir, { recursive: true, force: true });

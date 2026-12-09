@@ -68,7 +68,7 @@ import { AppRun, launchScenarioBrowser, StepFailure, type ExpectedCrash, type Sc
 import { checkExpectedCrashes, describeVerdict, isFailing } from './crash-watch.ts';
 import { currentPlatform, DependencyStore, readPackedPackages, STORE_FORMAT } from './dependency-store.ts';
 import { pruneDependencyStore, pruneScenarioNpmCache } from './dependency-store-evict.ts';
-import { NESTED_SCENARIO_TIMEOUT_MS, npmInstall, packWorkspace, prepareApp, runCommand, runTimedCommand, tarballsIn, type CommandResult, type Tarballs } from './install.ts';
+import { NESTED_SCENARIO_TIMEOUT_MS, npmInstall, packWorkspace, prepareApp, registryPublishCutoff, runCommand, runTimedCommand, tarballsIn, type CommandResult, type Tarballs } from './install.ts';
 import { NESTED_PROJECTS } from './nested-projects.ts';
 import { SharedBrowser } from './shared-browser.ts';
 import { SharedInstalls } from './shared-installs.ts';
@@ -298,7 +298,7 @@ function installAlone(npmCache: string, offline: boolean): (cwd: string) => Prom
     const output = '[runner] this app installs alone, outside the dependency store, and PYRIC_APPS_OFFLINE=1 installs nothing from the registry\n';
     return async () => ({ code: 1, output });
   }
-  return (cwd) => npmInstall(npmCache, (args) => runCommand('npm', args, { cwd }), undefined, { cwd, report: (line) => console.log(line) });
+  return (cwd) => npmInstall(npmCache, (args) => runCommand('npm', args, { cwd }), undefined, { cwd, before: registryPublishCutoff(), report: (line) => console.log(line) });
 }
 
 /** The dependency store for this run's tarballs, where PYRIC_APPS_DEPS_STORE points. */
@@ -315,6 +315,7 @@ async function openStore(tarballs: Tarballs, npmCache: string, offline: boolean)
     packed: readPackedPackages(tarballs),
     platform: currentPlatform(npmVersion.output),
     npmCache,
+    before: registryPublishCutoff,
     runNpm: (args, { cwd, timeoutMs }) => runTimedCommand('npm', args, { cwd, timeoutMs }),
     report: (line) => console.log(line),
   });

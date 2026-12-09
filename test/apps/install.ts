@@ -234,16 +234,30 @@ export function pinPyricPackages(projectDir: string, tarballs: Tarballs): void {
  */
 const FETCH_TIMEOUT_MS = 60_000;
 
+/** Registry publish-lag margin: skip versions published in the last hour (#1680). */
+export const REGISTRY_PUBLISH_LAG_MS = 60 * 60 * 1000;
+
+/** ISO-8601 cutoff for `npm install --before`, skipping freshly published versions whose tarballs may still lag behind packument metadata (#1680). */
+export function registryPublishCutoff(nowMs = Date.now()): string {
+  return new Date(nowMs - REGISTRY_PUBLISH_LAG_MS).toISOString();
+}
+
 const QUIET_NPM_FLAGS = ['--no-audit', '--no-fund', '--loglevel=error', '--progress=false', '--update-notifier=false'];
 
 /**
  * `npm install` as the runner runs it: quiet, with the shared cache. Offline
  * first by default; `online` revalidates the cached package listings. With
  * `logsDir`, npm writes its debug log there, so a hang can be read back.
+ * With `before`, npm ignores registry versions published after that ISO timestamp (#1680).
  */
-export function npmInstallArgs(npmCache: string, metadata: 'offline' | 'online' = 'offline', logsDir?: string): string[] {
-  const logs = logsDir ? [`--logs-dir=${logsDir}`] : [];
-  return ['install', ...QUIET_NPM_FLAGS, `--fetch-timeout=${FETCH_TIMEOUT_MS}`, `--prefer-${metadata}`, '--cache', npmCache, ...logs];
+export function npmInstallArgs(
+  npmCache: string,
+  metadata: 'offline' | 'online' = 'offline',
+  logsDir?: string,
+  before?: string,
+): string[] {
+  const extra = [...(logsDir ? [`--logs-dir=${logsDir}`] : []), ...(before ? [`--before=${before}`] : [])];
+  return ['install', ...QUIET_NPM_FLAGS, `--fetch-timeout=${FETCH_TIMEOUT_MS}`, `--prefer-${metadata}`, '--cache', npmCache, ...extra];
 }
 
 /**
@@ -402,6 +416,8 @@ export function isTransientNetworkFailure(result: CommandResult & { timedOut?: b
 interface NpmInstallOptions {
   /** Project directory being installed, used to check generated lockfiles for omitted optional metadata. */
   cwd?: string;
+  /** Optional ISO timestamp passed as `--before=<timestamp>` on fresh registry installs (#1680). */
+  before?: string;
   /** Pause before retrying a transient network failure; tests pass 0. */
   networkRetryDelayMs?: number;
   /** Gets one `[runner]` line when an install retries (#1485); `console.log` by default. */
@@ -459,9 +475,10 @@ export async function npmInstall<R extends CommandResult & { timedOut?: boolean 
   const cwd = options.cwd;
   const hadLockfile = cwd !== undefined && existsSync(join(cwd, 'package-lock.json'));
   const hadNodeModules = cwd !== undefined && existsSync(join(cwd, 'node_modules'));
+  const before = !hadLockfile ? options.before : undefined;
   const budget: NetworkRetryBudget = { remaining: 1 };
   const offlineStarted = performance.now();
-  const first = await runWithNetworkRetry(npmInstallArgs(npmCache, 'offline', logsDir), run, delayMs, budget, report);
+  const first = await runWithNetworkRetry(npmInstallArgs(npmCache, 'offline', logsDir, before), run, delayMs, budget, report);
   const failedStaleMetadata = shouldRetryOnline(first);
   let unresolvedOptional: string[] = [];
   if (!failedStaleMetadata && first.code === 0 && !hadLockfile && cwd !== undefined) {
@@ -487,8 +504,16 @@ export async function npmInstall<R extends CommandResult & { timedOut?: boolean 
     report(`[runner] retried npm install with --prefer-online after stale cached metadata (exit ${first.code}), ${tenthedSecondsSince(offlineStarted)} s`);
     note = '\n[runner] npm install failed on stale cached metadata; retrying once with --prefer-online\n';
   }
-  const second = await runWithNetworkRetry(npmInstallArgs(npmCache, 'online', logsDir), run, delayMs, budget, report);
-  return withRetryPolicy({ ...second, output: `${first.output}${note}${second.output}` });
+  const second = await runWithNetworkRetry(npmInstallArgs(npmCache, 'online', logsDir, before), run, delayMs, budget, report);
+  let combined = `${first.output}${note}${second.output}`;
+  if (before !== undefined && shouldRetryOnline(second)) {
+    report(`[runner] retried npm install without --before after online metadata excluded matching versions (exit ${second.code}), ${tenthedSecondsSince(offlineStarted)} s`);
+    const cutoffNote = `\n[runner] npm install with --before=${before} found no matching version online; retrying once without --before\n`;
+    const third = await runWithNetworkRetry(npmInstallArgs(npmCache, 'online', logsDir), run, delayMs, budget, report);
+    combined = `${combined}${cutoffNote}${third.output}`;
+    return withRetryPolicy({ ...third, output: combined });
+  }
+  return withRetryPolicy({ ...second, output: combined });
 }
 
 /**
