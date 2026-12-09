@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import { parseToAST } from '@pyric/rules/internal';
+import { parseToAST, SimulateFirestoreRulesHandler } from '@pyric/rules/internal';
+import { extractSdkUsage } from '../../../src/assurance-surface/code/usage-index.js';
+import { concretizeQueryTarget } from '../../../src/assurance-surface/passes/static-query-proof-args.js';
+import { evaluateCandidateArm } from '../../../src/assurance-surface/passes/static-query-proof-eval.js';
 import { inspectRetainedRules } from '../../../src/assurance-surface/passes/static-query-proof-inspection.js';
 import {
   normalizeDatabaseRootAst,
@@ -78,6 +81,56 @@ service cloud.firestore {
   }
 }`)!;
     expect(projectCollectionGroupAst(pathDependent, 'tasks')).toBeNull();
+  });
+
+  it('rejects collection-group projection and static proof under rules_version 1 or omitted rules_version (#1440)', () => {
+    const simulator = new SimulateFirestoreRulesHandler();
+    const usage = extractSdkUsage({
+      root: '/app',
+      files: {
+        'src/landmarks.ts': `
+          import { collectionGroup, getDocs, getFirestore } from 'firebase/firestore';
+          const db = getFirestore();
+          export async function run() {
+            await getDocs(collectionGroup(db, 'landmarks'));
+          }
+        `,
+      },
+    });
+    const target = concretizeQueryTarget(usage.refs[0]!)!;
+
+    for (const header of ['', "rules_version = '1';\n"]) {
+      for (const block of [
+        'match /{document=**} { allow read: if true; }',
+        'match /{path=**}/landmarks/{id} { allow read: if true; }',
+      ]) {
+        const source = `${header}service cloud.firestore {
+  match /databases/{database}/documents {
+    ${block}
+  }
+}`;
+        const ast = parseToAST(source)!;
+        expect(projectCollectionGroupAst(ast, 'landmarks')).toBeNull();
+        const failure = evaluateCandidateArm(
+          simulator,
+          { source, file: 'firestore.rules', ast },
+          target,
+          [],
+        );
+        expect(failure?.kind).toBe('no-group-rule');
+      }
+    }
+
+    for (const version of ['2', '2+modules']) {
+      const source = `rules_version = '${version}';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{path=**}/landmarks/{id} { allow read: if true; }
+  }
+}`;
+      const ast = parseToAST(source)!;
+      expect(projectCollectionGroupAst(ast, 'landmarks')).not.toBeNull();
+    }
   });
 
   it('identifies unseeded lookup/claim dependencies, request.query reads, and optimistic field scalars', () => {

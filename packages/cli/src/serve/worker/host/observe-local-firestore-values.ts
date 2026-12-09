@@ -167,6 +167,7 @@ function projectGroupBlock(
 }
 
 export function projectCollectionGroupRules(ast: FirestoreRules, collectionId: string): FirestoreRules | null {
+  if (ast.version !== '2' && ast.version !== '2+modules') return null;
   if (!rootGovernsEveryDocument(ast)) return null;
   indexRulesetScopes(ast);
 
