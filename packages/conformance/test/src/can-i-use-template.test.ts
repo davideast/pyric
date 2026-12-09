@@ -70,7 +70,7 @@ describe('can-i-use source template', () => {
   });
 
   it('decodes every CLI support row and claim to exactly the model answer it was rendered from', async () => {
-    const cli = await loadSupports(cliSource, 'can-i-use-cli-') as FeatureSupport[];
+    const cli = await loadSupports(cliSource, 'can-i-use-cli-') as readonly FeatureSupport[];
     expect(cli).toEqual(model.supports);
     expect(JSON.stringify(cli)).toBe(JSON.stringify(model.supports));
     expect(new Set(cli.map(({ importPaths }) => importPaths)).size).toBe(cli.length);
@@ -114,7 +114,7 @@ describe('can-i-use source template', () => {
       behavior: 'non-shorthand export claim',
       status: 'deferred',
       evidence: ['ref-1'],
-      assurance: 'excluded',
+      assurance: 'ineligible',
     };
     const supports = [
       syntheticSupport('first', ['shared', special], 'first summary', [runtimeShorthand, sharedClaim]),
