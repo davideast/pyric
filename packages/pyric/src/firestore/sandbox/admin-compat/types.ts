@@ -291,25 +291,7 @@ export type FieldValueSentinel =
   | { __type: 'arrayRemove'; values: unknown[] }
   | { __type: 'deleteField' };
 
-import { markFieldValueSentinel } from '../unescaped-map.js';
-
-export class FieldValue {
-  static serverTimestamp(): FieldValueSentinel {
-    return markFieldValueSentinel({ __type: 'serverTimestamp' });
-  }
-  static increment(n: number): FieldValueSentinel {
-    return markFieldValueSentinel({ __type: 'increment', value: n });
-  }
-  static arrayUnion(...values: unknown[]): FieldValueSentinel {
-    return markFieldValueSentinel({ __type: 'arrayUnion', values });
-  }
-  static arrayRemove(...values: unknown[]): FieldValueSentinel {
-    return markFieldValueSentinel({ __type: 'arrayRemove', values });
-  }
-  static delete(): FieldValueSentinel {
-    return markFieldValueSentinel({ __type: 'deleteField' });
-  }
-}
+export { FieldValue } from '../../field-value-sentinels.js';
 
 
 // ─────────────────────────────────────────────────────────────────────────

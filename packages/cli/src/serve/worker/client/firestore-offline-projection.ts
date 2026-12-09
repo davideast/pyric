@@ -4,7 +4,10 @@
  */
 import { firestoreValuesEqual } from 'pyric/firestore/internal';
 import { fieldPathKeySegments } from 'pyric/firestore/internal/update-fields';
-import { decodeDocValue } from 'pyric/firestore/internal/value-codec';
+import {
+  decodeDocValue,
+  hasCollidingFirestoreMarkerShape,
+} from 'pyric/firestore/internal/value-codec';
 import {
   DOC_VALUE_ENCODING,
   type SerializedDocData,
@@ -142,13 +145,7 @@ function copyOwnFields(fields: Record<string, unknown>): Record<string, unknown>
 }
 
 function wrapEncodedMap(fields: Record<string, unknown>): Record<string, unknown> {
-  const hasMarkerField = Object.hasOwn(fields, 'type')
-    || Object.hasOwn(fields, '__type')
-    || Object.hasOwn(fields, '__type__')
-    || Object.hasOwn(fields, '_methodName')
-    || Object.hasOwn(fields, 'typeName')
-    || (Object.hasOwn(fields, 'id') && Object.hasOwn(fields, 'path'));
-  if (hasMarkerField) return { type: 'pyric/map/1.0', fields };
+  if (hasCollidingFirestoreMarkerShape(fields)) return { type: 'pyric/map/1.0', fields };
   return fields;
 }
 

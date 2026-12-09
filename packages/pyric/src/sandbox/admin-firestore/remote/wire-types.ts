@@ -21,7 +21,7 @@ export type WireTarget =
     };
 
 export type WireFilter =
-  | { kind: 'where'; field: string; fieldSegments?: readonly string[]; op: string; value: unknown }
+  | { kind: 'where'; field: string; fieldSegments?: readonly string[]; op: string; value: unknown; valueEncoding?: DocValueEncoding }
   | { kind: 'and'; filters: WireFilter[] }
   | { kind: 'or'; filters: WireFilter[] };
 
@@ -30,16 +30,16 @@ export type WireConstraint =
   | { kind: 'orderBy'; field: string; fieldSegments?: readonly string[]; direction?: 'asc' | 'desc' }
   | { kind: 'limit'; n: number }
   | { kind: 'limitToLast'; n: number }
-  | { kind: 'startAt'; values: unknown[]; fromSnapshot?: boolean }
-  | { kind: 'startAfter'; values: unknown[]; fromSnapshot?: boolean }
-  | { kind: 'endAt'; values: unknown[]; fromSnapshot?: boolean }
-  | { kind: 'endBefore'; values: unknown[]; fromSnapshot?: boolean };
+  | { kind: 'startAt'; values: unknown[]; fromSnapshot?: boolean; valueEncoding?: DocValueEncoding }
+  | { kind: 'startAfter'; values: unknown[]; fromSnapshot?: boolean; valueEncoding?: DocValueEncoding }
+  | { kind: 'endAt'; values: unknown[]; fromSnapshot?: boolean; valueEncoding?: DocValueEncoding }
+  | { kind: 'endBefore'; values: unknown[]; fromSnapshot?: boolean; valueEncoding?: DocValueEncoding };
 
 /** Mirrors the protocol's `WriteDescriptor`. */
 export type WireWrite =
-  | { method: 'create'; path: string; data: unknown }
-  | { method: 'set'; path: string; data: unknown; options?: { merge?: boolean; mergeFields?: string[] } }
-  | { method: 'update'; path: string; fields: WireUpdateField[] }
+  | { method: 'create'; path: string; data: unknown; valueEncoding?: DocValueEncoding }
+  | { method: 'set'; path: string; data: unknown; valueEncoding?: DocValueEncoding; options?: { merge?: boolean; mergeFields?: string[] } }
+  | { method: 'update'; path: string; fields: WireUpdateField[]; valueEncoding?: DocValueEncoding }
   | { method: 'delete'; path: string };
 
 /** One field of an update write: the literal segment vector and its encoded value. */

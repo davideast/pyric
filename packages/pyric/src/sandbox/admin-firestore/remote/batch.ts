@@ -4,7 +4,7 @@
 import { SandboxError } from 'pyric/sandbox';
 import type { DocumentData, DocumentReference, OperationOptions, SetOptions, WriteBatch } from 'pyric/sandbox/admin-compat';
 import { armOp, type RemoteArm } from './channel.js';
-import { encodeUpdateFields, encodeWriteData } from './value-codec.js';
+import { DOC_VALUE_ENCODING, encodeUpdateFields, encodeWriteData } from './value-codec.js';
 import { parseAdminUpdateArguments } from '../../../firestore/sandbox/admin-compat/field-path.js';
 import { normalizeMergeFields } from '../../../firestore/sandbox/update-fields.js';
 import type { WireWrite } from './wire-types.js';
@@ -32,12 +32,12 @@ export function makeWriteBatch(arm: RemoteArm): WriteBatch {
   const batch: WriteBatch = {
     create(ref: DocumentReference, data: DocumentData): WriteBatch {
       assertNotCommitted();
-      writes.push({ method: 'create', path: ref.path, data: encodeWriteData(data) });
+      writes.push({ method: 'create', path: ref.path, data: encodeWriteData(data), valueEncoding: DOC_VALUE_ENCODING });
       return batch;
     },
     set(ref: DocumentReference, data: DocumentData, options?: SetOptions): WriteBatch {
       assertNotCommitted();
-      const write: WireWrite = { method: 'set', path: ref.path, data: encodeWriteData(data) };
+      const write: WireWrite = { method: 'set', path: ref.path, data: encodeWriteData(data), valueEncoding: DOC_VALUE_ENCODING };
       const wireOptions = toWireSetOptions(options);
       const hasWireOptions = wireOptions !== undefined;
       if (hasWireOptions) write.options = wireOptions;
@@ -47,7 +47,7 @@ export function makeWriteBatch(arm: RemoteArm): WriteBatch {
     update(ref: DocumentReference, dataOrField: unknown, ...preconditionOrValues: unknown[]): WriteBatch {
       assertNotCommitted();
       const { fields } = parseAdminUpdateArguments(dataOrField, preconditionOrValues);
-      writes.push({ method: 'update', path: ref.path, fields: encodeUpdateFields(fields) });
+      writes.push({ method: 'update', path: ref.path, fields: encodeUpdateFields(fields), valueEncoding: DOC_VALUE_ENCODING });
       return batch;
     },
     delete(ref: DocumentReference): WriteBatch {

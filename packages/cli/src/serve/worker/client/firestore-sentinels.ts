@@ -9,6 +9,7 @@ import {
   createMaximumSentinel,
   createMinimumSentinel,
   createServerTimestampSentinel,
+  isRegisteredFieldValueSentinel,
 } from 'pyric/firestore/internal/value-codec';
 
 export function serverTimestamp(): FieldValue & SentinelMarker {
@@ -63,7 +64,7 @@ function assertWorkerWriteValue(
   seen.add(value);
   if (Array.isArray(value)) {
     for (const entry of value) {
-      if (entry !== null && typeof entry === 'object' && '__sentinel' in entry) {
+      if (isRegisteredFieldValueSentinel(entry) && '__sentinel' in entry) {
         const kind = (entry as { __sentinel?: unknown }).__sentinel;
         if (kind === 'maximum' || kind === 'minimum') {
           throw new FirebaseError(
@@ -76,7 +77,7 @@ function assertWorkerWriteValue(
     }
     return;
   }
-  if ('__sentinel' in value) {
+  if (isRegisteredFieldValueSentinel(value) && '__sentinel' in value) {
     const sentinel = value as { __sentinel?: unknown; n?: unknown; values?: unknown };
     if (sentinel.__sentinel === 'serverTimestamp' || sentinel.__sentinel === 'deleteField') {
       return;
@@ -100,7 +101,7 @@ function assertWorkerWriteValue(
       && Array.isArray(sentinel.values)
     ) {
       for (const entry of sentinel.values) {
-        if (entry !== null && typeof entry === 'object' && '__sentinel' in entry) {
+        if (isRegisteredFieldValueSentinel(entry) && '__sentinel' in entry) {
           const kind = (entry as { __sentinel?: unknown }).__sentinel;
           if (kind === 'maximum' || kind === 'minimum') {
             throw new FirebaseError(

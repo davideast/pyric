@@ -21,7 +21,13 @@
  * for remote writes and migrating persistence remain required work.
  */
 
-import { rehydrateEncodedDocValue } from 'pyric/firestore/internal/value-codec';
+import {
+  DOC_VALUE_ENCODING,
+  hasCollidingFirestoreMarkerShape,
+  isRegisteredFieldValueSentinel,
+  rehydrateEncodedDocValue,
+} from 'pyric/firestore/internal/value-codec';
+export { DOC_VALUE_ENCODING };
 import { Bytes as InternalBytes } from '@pyric/rules/internal/wrappers';
 import {
   Timestamp as CompatTimestamp,
@@ -53,6 +59,7 @@ function isFieldValueSentinel(v: unknown): v is FieldValueSentinel {
     v !== null &&
     typeof v === 'object' &&
     (v as Record<symbol, unknown>)[UNESCAPED_MAP_TAG] !== true &&
+    isRegisteredFieldValueSentinel(v) &&
     typeof (v as { __type?: unknown }).__type === 'string' &&
     SENTINEL_TYPES.has((v as { __type: string }).__type)
   );
@@ -138,7 +145,15 @@ export function encodeValue(v: unknown): unknown {
   }
   const out: Record<string, unknown> = {};
   for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-    out[k] = encodeValue(val);
+    Object.defineProperty(out, k, {
+      value: encodeValue(val),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  if (hasCollidingFirestoreMarkerShape(out)) {
+    return { type: 'pyric/map/1.0', fields: out };
   }
   return out;
 }

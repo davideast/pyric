@@ -23,7 +23,7 @@ import type {
 } from 'pyric/sandbox/admin-compat';
 import { armOp, type RemoteArm } from './channel.js';
 import { invalidArgument } from './errors.js';
-import { encodeValue } from './value-codec.js';
+import { DOC_VALUE_ENCODING, encodeValue } from './value-codec.js';
 import { makeQuerySnapshot } from './snapshots.js';
 import {
   FieldPath,
@@ -86,6 +86,7 @@ function encodeFilter(filter: Filter): WireFilter {
       field: normalized.field,
       op: filter.op,
       value: encodeValue(filter.value),
+      valueEncoding: DOC_VALUE_ENCODING,
     };
     if (normalized.fieldSegments !== undefined) {
       wireFilter.fieldSegments = normalized.fieldSegments;
@@ -150,6 +151,7 @@ export function buildDescriptor(state: QueryState): WireTarget {
     const startConstraint: Extract<WireConstraint, { kind: 'startAt' | 'startAfter' }> = {
       kind: startKind,
       values: state.start.values.map(encodeValue),
+      valueEncoding: DOC_VALUE_ENCODING,
     };
     if (state.start.snapshot) {
       startConstraint.fromSnapshot = true;
@@ -161,6 +163,7 @@ export function buildDescriptor(state: QueryState): WireTarget {
     const endConstraint: Extract<WireConstraint, { kind: 'endAt' | 'endBefore' }> = {
       kind: endKind,
       values: state.end.values.map(encodeValue),
+      valueEncoding: DOC_VALUE_ENCODING,
     };
     if (state.end.snapshot) {
       endConstraint.fromSnapshot = true;
@@ -365,6 +368,7 @@ export function makeQuery(arm: RemoteArm, state: QueryState): Query {
         field: normalized.field,
         op,
         value: encodeValue(value),
+        valueEncoding: DOC_VALUE_ENCODING,
       };
       if (normalized.fieldSegments !== undefined) {
         whereFilter.fieldSegments = normalized.fieldSegments;
