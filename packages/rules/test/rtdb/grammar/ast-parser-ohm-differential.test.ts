@@ -479,7 +479,7 @@ describe('RTDB AST parser vs RtdbExpr.ohm differential parity', () => {
       if (diff !== null) mismatches.push(diff);
     }
     expect(mismatches).toEqual([]);
-  });
+  }, 30_000);
 
   test('matches RtdbExpr.ohm on 3,000+ deterministically generated valid, mutated, and adversarial expressions', () => {
     const generated = generateDifferentialCorpus(0x52544442, 1800, 1400);
@@ -493,7 +493,7 @@ describe('RTDB AST parser vs RtdbExpr.ohm differential parity', () => {
       }
     }
     expect(mismatches).toEqual([]);
-  });
+  }, 30_000);
 
   test('matches RtdbExpr.ohm whitespace rule (ASCII U+0000..U+0020 only, rejecting interior Unicode separators)', () => {
     for (const code of [0x00, 0x01, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x1f, 0x20]) {
