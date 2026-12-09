@@ -183,6 +183,20 @@ export class AppProcess {
     this.captureSubgroups();
   }
 
+  /** Returns this process's own group plus every detached descendant group reachable under it. */
+  processGroups(): Set<number> {
+    const groups = new Set<number>();
+    const pid = this.child.pid;
+    if (pid !== undefined) {
+      this.captureSubgroups();
+      groups.add(pid);
+    }
+    for (const subgroup of this.subgroups) {
+      groups.add(subgroup);
+    }
+    return groups;
+  }
+
   private captureSubgroups(): void {
     const pid = this.child.pid;
     if (this.spawnChild !== spawn || pid === undefined) return;

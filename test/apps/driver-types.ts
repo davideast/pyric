@@ -84,7 +84,7 @@ export interface App {
    * `args` to exit, from the app directory. Unlike `serverScript`, a non-zero
    * exit is returned rather than thrown, so a scenario can assert a refusal.
    */
-  pyric(args: string[], options?: { env?: Record<string, string>; timeoutMs?: number }): Promise<ScriptResult>;
+  pyric(args: string[], options?: { env?: Record<string, string>; timeoutMs?: number; startTimeoutAfter?: RegExp }): Promise<ScriptResult>;
   /**
    * Starts the installed `pyric` command with `args` and returns at once, as
    * `serverProcess` does, for a command that runs until stopped, such as

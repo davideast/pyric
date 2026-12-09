@@ -165,22 +165,26 @@ const readProcCmdline: ReadCmdline = (pid) => {
 };
 
 /**
- * One line per live process in `group`: pid, parent, state and command line.
- * For a command stopped at its time limit, it names what was still running,
- * such as an install script npm started and is waiting on (#1476).
+ * One line per live process in `group` (or across a set of groups, such as a
+ * root group and its detached descendant groups): pid, parent, state and
+ * command line. For a command stopped at its time limit, it names what was
+ * still running, such as an install script npm started and is waiting on
+ * (#1476) or a detached child command started by `pyric sandbox` (#2140).
  */
 export function describeGroupProcesses(
-  group: number,
+  group: number | ReadonlySet<number>,
   readStat: ReadStat = readProcStat,
   listPids: () => number[] = listProcPids,
   readCmdline: ReadCmdline = readProcCmdline,
 ): string {
-  if (!hasProc) return '(no /proc on this platform)';
+  const usesCustomProc = readStat !== readProcStat || listPids !== listProcPids;
+  if (!hasProc && !usesCustomProc) return '(no /proc on this platform)';
+  const groups = typeof group === 'number' ? new Set([group]) : group;
   const lines: string[] = [];
   for (const pid of listPids()) {
     const line = readStat(pid);
     const stat = line === undefined ? undefined : parseProcStat(line);
-    const isMember = stat !== undefined && stat.group === group;
+    const isMember = stat !== undefined && groups.has(stat.group);
     if (!isMember) continue;
     const command = readCmdline(pid) || `(${stat.comm})`;
     lines.push(`pid ${pid} parent ${stat.parent} state ${stat.state}: ${command}`);
