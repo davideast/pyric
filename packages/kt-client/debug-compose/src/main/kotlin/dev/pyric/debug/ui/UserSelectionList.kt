@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pyric.auth.AuthLens
+import dev.pyric.debug.PyricDebugCopy
 import dev.pyric.debug.model.SandboxUser
 
 @Composable
@@ -80,7 +79,7 @@ fun UserSelectionList(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChanged,
-            placeholder = { Text("Search by UID, email, role, or tenant...") },
+            placeholder = { Text("Search by UID, email, role, tenant, or claim...") },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
@@ -124,7 +123,7 @@ fun UserSelectionList(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (searchQuery.isNotBlank()) "No users matching \"$searchQuery\"" else "No sandbox users found.",
+                    text = if (searchQuery.isNotBlank()) "No users matching \"$searchQuery\"" else PyricDebugCopy.EMPTY_USERS_HINT,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -235,18 +234,18 @@ private fun UserRowItem(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    user.role?.let { role ->
-                        BadgeChip(text = "role: $role", color = PyricDebugColors.AdminPurpleLight)
-                    }
-                    user.tenantId?.let { tenant ->
-                        BadgeChip(text = "tenant: $tenant", color = PyricDebugColors.UserTealLight)
-                    }
-                    if (user.customClaims.isNotEmpty() && user.role == null && user.tenantId == null) {
-                        BadgeChip(text = "${user.customClaims.size} claims", color = MaterialTheme.colorScheme.outline)
+                val claimBadges = PyricDebugCopy.sortedClaimBadges(user.customClaims, limit = 3)
+                if (user.tenantId != null || claimBadges.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        user.tenantId?.let { tenant ->
+                            BadgeChip(text = "tenant: $tenant", color = PyricDebugColors.UserTealLight)
+                        }
+                        for (badge in claimBadges) {
+                            BadgeChip(text = badge.formatted, color = PyricDebugColors.AdminPurpleLight)
+                        }
                     }
                 }
             }
