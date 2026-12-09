@@ -366,5 +366,158 @@ export function buildKotlinAiScript(
     { match: 'SCRIPT_CHAT_GUARD_RECOVER_TIMEOUT', respond: { text: 'guard-lock-released-timeout' } },
     { match: 'SCRIPT_CHAT_GUARD_RECOVER_SIBLING', respond: { text: 'guard-lock-released-sibling' } },
     { match: 'SCRIPT_CHAT_GUARD_RECOVER_STREAM', respond: { text: 'guard-lock-released-stream' } },
+    {
+      match: 'SCRIPT_WIRE_FORWARD_COMPAT',
+      respond: {
+        candidates: [
+          {
+            index: 0,
+            finishReason: 'STOP',
+            content: {
+              role: 'model',
+              parts: [
+                { futureExperimentalPart: { foo: 'bar' } },
+                { text: 'Hello ' },
+                { executableCode: { language: 'PYTHON', code: 'print(1)' } },
+                { text: 'world!' },
+              ],
+            },
+            safetyRatings: [
+              {
+                category: 'HARM_CATEGORY_FUTURE_NEW',
+                probability: 'FUTURE_PROBABILITY',
+                severity: 'HARM_SEVERITY_FUTURE',
+              },
+              {
+                category: 'HARM_CATEGORY_HARASSMENT',
+                probability: 'LOW',
+                probabilityScore: 0.72,
+                blocked: false,
+                severity: 'HARM_SEVERITY_HIGH',
+                severityScore: 0.85,
+              },
+              { incompleteWithoutProbability: 'HARM_CATEGORY_HATE_SPEECH' },
+            ],
+            citationMetadata: {
+              citationSources: [
+                {
+                  title: 'Reference Item',
+                  startIndex: 0,
+                  endIndex: 12,
+                  uri: 'https://example.org/items/1',
+                  license: 'Apache-2.0',
+                  publicationDate: { year: 2024, month: 11, day: 15 },
+                },
+                {
+                  startIndex: 6,
+                  endIndex: 12,
+                  uri: 'https://example.org/items/2',
+                  publicationDate: { year: 2025, month: 0, day: 0 },
+                },
+              ],
+            },
+          },
+          {
+            index: 1,
+            finishReason: 'STOP',
+            content: {
+              role: 'model',
+              parts: [{ text: 'Second candidate' }],
+            },
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 20,
+          candidatesTokenCount: 10,
+          totalTokenCount: 45,
+          cachedContentTokenCount: 5,
+          thoughtsTokenCount: 6,
+          toolUsePromptTokenCount: 4,
+          promptTokensDetails: [{ modality: 'FUTURE_MODALITY', tokenCount: 20 }],
+          candidatesTokensDetails: [{ modality: 'AUDIO', tokenCount: 10 }],
+          cacheTokensDetails: [{ modality: 'DOCUMENT', tokenCount: 5 }],
+          toolUsePromptTokensDetails: [{ modality: 'VIDEO', tokenCount: 4 }],
+        },
+      },
+    },
+    {
+      match: 'SCRIPT_WIRE_VERTEX_CITATIONS',
+      respond: {
+        candidates: [
+          {
+            index: 0,
+            finishReason: 'STOP',
+            content: {
+              role: 'model',
+              parts: [{ text: 'Vertex citation reply.' }],
+            },
+            citationMetadata: {
+              citations: [
+                {
+                  title: 'Vertex Doc',
+                  startIndex: 0,
+                  endIndex: 22,
+                  uri: 'https://example.org/docs/vertex',
+                  publicationDate: { year: 2026, month: 3, day: 7 },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      match: 'SCRIPT_WIRE_STREAM_FORWARD_COMPAT',
+      respond: {
+        candidates: [
+          {
+            index: 0,
+            finishReason: 'STOP',
+            content: {
+              role: 'model',
+              parts: [
+                { futureStreamWidget: { version: 2 } },
+                { text: 'Streamed future-safe text.' },
+              ],
+            },
+            citationMetadata: {
+              citationSources: [
+                {
+                  startIndex: 0,
+                  endIndex: 26,
+                  uri: 'https://example.org/items/stream',
+                  publicationDate: { year: 2025, month: 6, day: 1 },
+                },
+              ],
+            },
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 8,
+          candidatesTokenCount: 5,
+          totalTokenCount: 13,
+          promptTokensDetails: [{ modality: 'FUTURE_STREAM_MODALITY', tokenCount: 8 }],
+        },
+      },
+    },
+    {
+      match: 'SCRIPT_WIRE_UNKNOWN_FINISH',
+      respond: {
+        candidates: [
+          {
+            index: 0,
+            finishReason: 'FUTURE_FINISH_REASON',
+            content: { role: 'model', parts: [] },
+          },
+        ],
+      },
+    },
+    {
+      match: 'SCRIPT_WIRE_UNKNOWN_BLOCK',
+      respond: {
+        promptFeedback: { blockReason: 'FUTURE_BLOCK_REASON' },
+      },
+    },
+    { match: 'SCRIPT_FN_LOOP_SUMMARY', respond: { text: 'Item item-42 is OPEN.' } },
   ];
 }

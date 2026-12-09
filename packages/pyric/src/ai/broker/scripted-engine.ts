@@ -285,7 +285,25 @@ export function valueForSchema(schema: unknown): unknown {
     case 'object': {
       const out: Record<string, unknown> = {};
       const properties = (s.properties ?? {}) as Record<string, unknown>;
-      for (const key of Object.keys(properties)) out[key] = valueForSchema(properties[key]);
+      const seen = new Set<string>();
+      if (Array.isArray(s.propertyOrdering)) {
+        for (const key of s.propertyOrdering) {
+          if (
+            typeof key === 'string' &&
+            Object.prototype.hasOwnProperty.call(properties, key) &&
+            !seen.has(key)
+          ) {
+            seen.add(key);
+            out[key] = valueForSchema(properties[key]);
+          }
+        }
+      }
+      for (const key of Object.keys(properties)) {
+        if (!seen.has(key)) {
+          seen.add(key);
+          out[key] = valueForSchema(properties[key]);
+        }
+      }
       return out;
     }
     default:
