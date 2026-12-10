@@ -8,6 +8,7 @@ import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } 
 import { join, resolve } from 'node:path';
 import { DEFAULT_EXIT_TIMING, describeGroupProcesses, endGroup, watchChildExit, type ExitTiming } from './unreaped-exit.ts';
 import { childOutputSockets, describeOutputSockets, isExitWithoutClose } from './output-sockets.ts';
+import { collectDescendantGroups, endProcessGroups } from './process-reaper.ts';
 
 /** The waits `runCommand` uses. Tests pass short ones; the runner uses the defaults. */
 export interface CommandTiming {
@@ -153,11 +154,24 @@ function spawnCommand(
         settled = true;
         stopWatching();
         const group = child.pid ?? 0;
-        // Read before the stop ends them: what the command was still running.
-        const running = group === 0 ? '(unknown)' : describeGroupProcesses(group);
+        const groups = new Set<number>();
+        if (group !== 0) {
+          groups.add(group);
+          collectDescendantGroups(group, groups);
+        }
+        const running = groups.size === 0 ? '(unknown)' : describeGroupProcesses(groups);
         const note = `\n[runner] ${command} stopped after ${ms / 1000} s; processes in its group:\n${running}\n`;
-        if (group !== 0) void endGroup(group, timing.leftoverTermMs);
-        resolvePromise({ code: null, output: `${output}${note}`, timedOut: true });
+        void (async () => {
+          if (groups.size > 0) await endProcessGroups(groups, timing.leftoverTermMs);
+          if (child.exitCode === null && child.signalCode === null) {
+            await new Promise<void>((done) => {
+              const t = setTimeout(done, 250);
+              t.unref();
+              child.once('exit', () => { clearTimeout(t); done(); });
+            });
+          }
+          resolvePromise({ code: null, output: `${output}${note}`, timedOut: true });
+        })();
       }, ms);
     };
     if (timeoutMs !== undefined) {
@@ -225,14 +239,17 @@ export function pinPyricPackages(projectDir: string, tarballs: Tarballs): void {
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-/**
- * How long npm waits on one registry request before it fails it. npm's default
- * is 5 minutes, longer than an install gets here. With this, a stalled request
- * at least ends its wait and shows in npm's debug log; npm retries it twice
- * with backoff, so a request that stalls every time can still outlast an
- * attempt (#1476).
- */
-const FETCH_TIMEOUT_MS = 60_000;
+/** Bound per-request fetch timeout and retries inside NESTED_INSTALL_ATTEMPT_MS (#1476, #1494). */
+const FETCH_TIMEOUT_MS = 30_000;
+const FETCH_RETRIES = 2;
+const FETCH_RETRY_MINTIMEOUT_MS = 2_000;
+const FETCH_RETRY_MAXTIMEOUT_MS = 5_000;
+const FETCH_RETRY_FLAGS = [
+  `--fetch-timeout=${FETCH_TIMEOUT_MS}`,
+  `--fetch-retries=${FETCH_RETRIES}`,
+  `--fetch-retry-mintimeout=${FETCH_RETRY_MINTIMEOUT_MS}`,
+  `--fetch-retry-maxtimeout=${FETCH_RETRY_MAXTIMEOUT_MS}`,
+];
 
 /** Registry publish-lag margin: skip versions published in the last hour (#1680). */
 export const REGISTRY_PUBLISH_LAG_MS = 60 * 60 * 1000;
@@ -244,12 +261,7 @@ export function registryPublishCutoff(nowMs = Date.now()): string {
 
 const QUIET_NPM_FLAGS = ['--no-audit', '--no-fund', '--loglevel=error', '--progress=false', '--update-notifier=false'];
 
-/**
- * `npm install` as the runner runs it: quiet, with the shared cache. Offline
- * first by default; `online` revalidates the cached package listings. With
- * `logsDir`, npm writes its debug log there, so a hang can be read back.
- * With `before`, npm ignores registry versions published after that ISO timestamp (#1680).
- */
+/** `npm install` with shared cache, bounded fetch retries, optional debug logs and `--before` cutoff (#1680, #1494). */
 export function npmInstallArgs(
   npmCache: string,
   metadata: 'offline' | 'online' = 'offline',
@@ -257,17 +269,12 @@ export function npmInstallArgs(
   before?: string,
 ): string[] {
   const extra = [...(logsDir ? [`--logs-dir=${logsDir}`] : []), ...(before ? [`--before=${before}`] : [])];
-  return ['install', ...QUIET_NPM_FLAGS, `--fetch-timeout=${FETCH_TIMEOUT_MS}`, `--prefer-${metadata}`, '--cache', npmCache, ...extra];
+  return ['install', ...QUIET_NPM_FLAGS, ...FETCH_RETRY_FLAGS, `--prefer-${metadata}`, '--cache', npmCache, ...extra];
 }
 
-/**
- * `npm install` with no registry: `--offline`, an npm cache of its own that
- * starts empty, and a registry nothing listens on, so a request npm should
- * not make fails at once instead of waiting. The dependency store runs it to
- * install a run's Pyric tarballs into a tree it already holds.
- */
-export function npmOfflineInstallArgs(npmCache: string, registry: string): string[] {
-  return ['install', ...QUIET_NPM_FLAGS, '--offline', `--registry=${registry}`, '--cache', npmCache];
+/** Offline `npm install` against a closed registry so only local tarballs install. */
+export function npmOfflineInstallArgs(npmCache: string, registry: string, logsDir?: string): string[] {
+  return ['install', ...QUIET_NPM_FLAGS, '--offline', `--registry=${registry}`, '--cache', npmCache, ...(logsDir ? [`--logs-dir=${logsDir}`] : [])];
 }
 
 /** npm's codes for a version range the cached package listing has no match for. */
@@ -284,7 +291,7 @@ const EXACT_SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 /** npm's codes and transport messages for a dropped or unavailable registry connection. */
 const TRANSIENT_NETWORK_CODE = /\b(?:code|errno) (?:ECONNRESET|ETIMEDOUT|ESOCKETTIMEDOUT|ERR_SOCKET_TIMEOUT|EAI_AGAIN|ECONNREFUSED|EPIPE|E500|E502|E503|E504)\b/;
-const TRANSIENT_NETWORK_MESSAGE = /\b(?:socket hang up|Client network socket disconnected|network socket disconnected|ECONNRESET|ESOCKETTIMEDOUT|ERR_SOCKET_TIMEOUT|EAI_AGAIN)\b/;
+const TRANSIENT_NETWORK_MESSAGE = /\b(?:socket hang up|Client network socket disconnected|network socket disconnected|network timeout at|ECONNRESET|ESOCKETTIMEDOUT|ERR_SOCKET_TIMEOUT|EAI_AGAIN)\b/;
 
 const DEFAULT_NETWORK_RETRY_DELAY_MS = 1_000;
 

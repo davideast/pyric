@@ -184,6 +184,11 @@ export async function endProcessGroups(groups: ReadonlySet<number>, graceMs: num
   }
   if (hasLiveGroupProcesses(targets)) {
     killProcessGroupsNow(targets);
+    const killDeadline = performance.now() + 500;
+    while (hasLiveGroupProcesses(targets) && performance.now() < killDeadline) {
+      const waitMs = Math.min(POLL_ALIVE_MS, Math.max(1, killDeadline - performance.now()));
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
   }
 }
 
