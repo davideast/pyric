@@ -224,7 +224,17 @@ export class DocumentReference<_T = DocumentData> {
     );
   }
 }
-export class CollectionReference<_T = DocumentData> {
+export class Query<_T = DocumentData> {
+  static [Symbol.hasInstance](instance: unknown): boolean {
+    if (instance === null || typeof instance !== 'object') return false;
+    const kind = (instance as { type?: unknown }).type;
+    if (kind === 'query' || kind === 'collection') return true;
+    return Boolean(
+      ('_isQuery' in instance) || ('where' in instance) || ('orderBy' in instance) || ('doc' in instance) || ('add' in instance)
+    );
+  }
+}
+export class CollectionReference<_T = DocumentData> extends Query<_T> {
   static [Symbol.hasInstance](instance: unknown): boolean {
     if (instance === null || typeof instance !== 'object') return false;
     if ((instance as { type?: unknown }).type === 'collection') return true;
@@ -233,16 +243,6 @@ export class CollectionReference<_T = DocumentData> {
       'path' in instance &&
       typeof (instance as any).path === 'string' &&
       (('doc' in instance) || ('add' in instance))
-    );
-  }
-}
-export class Query<_T = DocumentData> {
-  static [Symbol.hasInstance](instance: unknown): boolean {
-    if (instance === null || typeof instance !== 'object') return false;
-    const kind = (instance as { type?: unknown }).type;
-    if (kind === 'query' || kind === 'collection') return true;
-    return Boolean(
-      ('_isQuery' in instance) || ('where' in instance) || ('orderBy' in instance) || ('doc' in instance) || ('add' in instance)
     );
   }
 }

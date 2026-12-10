@@ -7,10 +7,33 @@
  */
 
 import { FirebaseError } from 'pyric/app';
+import {
+  assertOrderByAllowedAfterCursors,
+  findFieldValueSentinelError,
+  validateConflictingFilterOps,
+  validateExplicitCursorValues,
+  validateWhereFilterOperand,
+  type QueryScopeHint,
+} from 'pyric/firestore/internal';
+import { fieldPathKeySegments } from 'pyric/firestore/internal/update-fields';
 import type {
   FilterConstraintDescriptor,
   QueryConstraintDescriptor,
 } from '../protocol.js';
+
+const pendingSentinelErrors = new WeakMap<object, FirebaseError>();
+
+/** Record a FieldValue sentinel error captured at `where()`/`startAt()` to throw at `query()`. */
+export function recordPendingSentinelError(
+  descriptor: object,
+  methodName: string,
+  value: unknown,
+): void {
+  const err = findFieldValueSentinelError(methodName, value);
+  if (err !== undefined) {
+    pendingSentinelErrors.set(descriptor, err);
+  }
+}
 
 const VALID_WHERE_OPERATORS = new Set<string>([
   '<',
@@ -22,12 +45,6 @@ const VALID_WHERE_OPERATORS = new Set<string>([
   'in',
   'not-in',
   'array-contains',
-  'array-contains-any',
-]);
-
-const ARRAY_OPERAND_OPERATORS = new Set<string>([
-  'in',
-  'not-in',
   'array-contains-any',
 ]);
 
@@ -139,30 +156,50 @@ function assertEncodedQueryOperand(
   }
 }
 
-function validateFilterConstraint(filter: FilterConstraintDescriptor, targetDatabaseId: string): void {
+function filterFieldSegments(
+  filter: Extract<FilterConstraintDescriptor, { kind: 'where' }>,
+): readonly string[] {
+  if (filter.fieldSegments !== undefined) return filter.fieldSegments;
+  return fieldPathKeySegments(filter.field);
+}
+
+function validateFilterConstraint(
+  filter: FilterConstraintDescriptor,
+  targetDatabaseId: string,
+  scope: QueryScopeHint,
+  seenOps: string[],
+): void {
   if (filter.kind === 'where') {
     if (!VALID_WHERE_OPERATORS.has(filter.op)) {
       throw invalidQueryArgument('Unsupported Firestore filter operator.');
     }
-    if (ARRAY_OPERAND_OPERATORS.has(filter.op) && !Array.isArray(filter.value)) {
-      throw invalidQueryArgument(`Firestore ${filter.op} filter requires an array operand.`);
+    const segments = filterFieldSegments(filter);
+    validateWhereFilterOperand(scope, segments, filter.op, filter.value, { encodedValue: true });
+    const isKeyField = segments.length === 1 && segments[0] === '__name__';
+    if (!isKeyField) {
+      const sentinelErr = pendingSentinelErrors.get(filter);
+      if (sentinelErr !== undefined) throw sentinelErr;
     }
     const allowsNestedArray = filter.op === 'in' || filter.op === 'not-in';
     assertEncodedQueryOperand(filter.value, allowsNestedArray, false, targetDatabaseId);
+    validateConflictingFilterOps(seenOps, [filter.op]);
+    seenOps.push(filter.op);
     return;
   }
   for (const nested of filter.filters) {
-    validateFilterConstraint(nested, targetDatabaseId);
+    validateFilterConstraint(nested, targetDatabaseId, scope, seenOps);
   }
 }
 
-export function validateResolvedQueryConstraint(
+function validateResolvedQueryConstraint(
   constraint: QueryConstraintDescriptor,
   explicitOrderFields: readonly string[],
   targetDatabaseId = '(default)',
+  scope: QueryScopeHint = { kind: 'collection' },
+  seenOps: string[] = [],
 ): void {
   if (constraint.kind === 'where' || constraint.kind === 'and' || constraint.kind === 'or') {
-    validateFilterConstraint(constraint, targetDatabaseId);
+    validateFilterConstraint(constraint, targetDatabaseId, scope, seenOps);
     return;
   }
   if (constraint.kind === 'orderBy') {
@@ -179,7 +216,18 @@ export function validateResolvedQueryConstraint(
     return;
   }
   // Cursor constraint (`startAt`, `startAfter`, `endAt`, `endBefore`).
-  constraint.values.forEach((encodedValue, index) => {
+  if (constraint.fromSnapshot !== true) {
+    validateExplicitCursorValues(
+      constraint.kind,
+      scope,
+      explicitOrderFields,
+      constraint.values,
+      { encodedValue: true },
+    );
+    const sentinelErr = pendingSentinelErrors.get(constraint);
+    if (sentinelErr !== undefined) throw sentinelErr;
+  }
+  constraint.values.forEach((encodedValue) => {
     if (constraint.fromSnapshot === true && encodedValue === undefined) {
       // Deferred to execution (`getDocs` / `onSnapshot` / `count` / `aggregate`)
       // via `assertExecutableQueryDescriptor` so `query()` construction with a
@@ -193,76 +241,29 @@ export function validateResolvedQueryConstraint(
     // valid cursor bounds rather than rejected as caller-supplied operands.
     const cursorTargetDatabaseId = constraint.fromSnapshot === true ? null : targetDatabaseId;
     assertEncodedQueryOperand(encodedValue, false, false, cursorTargetDatabaseId);
-    if (constraint.fromSnapshot !== true && explicitOrderFields[index] === '__name__') {
-      if (typeof encodedValue !== 'string') {
-        throw invalidQueryArgument('Expected a string for a document ID cursor value.');
-      }
-    }
   });
 }
 
 export function createQueryConstraintValidator(
   targetDatabaseId = '(default)',
+  scope: QueryScopeHint = { kind: 'collection' },
 ): (constraint: QueryConstraintDescriptor, orderFieldKey?: string) => void {
   const ordersSeenSoFar: string[] = [];
+  const seenOps: string[] = [];
   let hasStartCursor = false;
   let hasEndCursor = false;
   return (constraint: QueryConstraintDescriptor, orderFieldKey?: string): void => {
     if (constraint.kind === 'orderBy') {
       assertOrderByAllowedAfterCursors(hasStartCursor, hasEndCursor);
       ordersSeenSoFar.push(orderFieldKey ?? constraint.field);
-    } else if (
-      constraint.kind === 'startAt'
-      || constraint.kind === 'startAfter'
-      || constraint.kind === 'endAt'
-      || constraint.kind === 'endBefore'
-    ) {
-      assertExplicitCursorArity(
-        constraint.kind,
-        constraint.values,
-        ordersSeenSoFar.length,
-        constraint.fromSnapshot,
-      );
-      if (constraint.kind === 'startAt' || constraint.kind === 'startAfter') hasStartCursor = true;
-      else hasEndCursor = true;
     }
-    validateResolvedQueryConstraint(constraint, ordersSeenSoFar, targetDatabaseId);
+    validateResolvedQueryConstraint(constraint, ordersSeenSoFar, targetDatabaseId, scope, seenOps);
+    if (constraint.kind === 'startAt' || constraint.kind === 'startAfter') {
+      hasStartCursor = true;
+    } else if (constraint.kind === 'endAt' || constraint.kind === 'endBefore') {
+      hasEndCursor = true;
+    }
   };
-}
-
-function assertOrderByAllowedAfterCursors(
-  hasStartCursor: boolean,
-  hasEndCursor: boolean,
-): void {
-  if (hasStartCursor) {
-    throw invalidQueryArgument(
-      'Invalid query. You must not call startAt() or startAfter() before calling orderBy().',
-    );
-  }
-  if (hasEndCursor) {
-    throw invalidQueryArgument(
-      'Invalid query. You must not call endAt() or endBefore() before calling orderBy().',
-    );
-  }
-}
-
-function assertExplicitCursorArity(
-  kind: 'startAt' | 'startAfter' | 'endAt' | 'endBefore',
-  values: readonly unknown[],
-  explicitOrderCount: number,
-  fromSnapshot: boolean | undefined,
-): void {
-  if (fromSnapshot === true) return;
-  const effectiveCount = Math.max(values.length, 1);
-  if (effectiveCount > explicitOrderCount) {
-    throw invalidQueryArgument(
-      `Too many arguments provided to ${kind}(). ` +
-      'The number of arguments must be less than or equal to the number of orderBy() clauses',
-    );
-  }
-  if (values.length === 0) {
-    throw invalidQueryArgument('Unsupported Firestore query value: undefined.');
-  }
 }
 
 export function assertHasExplicitOrderByForLimitToLast(

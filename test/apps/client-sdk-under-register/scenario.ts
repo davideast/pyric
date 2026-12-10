@@ -24,6 +24,7 @@ declare function readBack(): Promise<{
   aggregate: unknown;
   storageDeleteMissing: unknown;
   storageDeleteDeniedMissing: unknown;
+  refusedEmptyInQuery: unknown;
   aggregateSemantics: unknown;
 }>;
 
@@ -140,6 +141,12 @@ export default scenario(async (app) => {
     });
     expectOk(client, 'firestore.setDoc', null);
     expectOk(client, 'firestore.getDoc', { from: 'admin' });
+    expectCode(
+      client,
+      'firestore.refusedEmptyInQuery',
+      'invalid-argument',
+      /^Invalid Query\. A non-empty array is required for 'in' filters\.$/,
+    );
   });
 
   await app.step('getAggregateFromServer aggregates over the host', () => {
@@ -285,6 +292,11 @@ export default scenario(async (app) => {
       aggregate: { n: 4 },
       storageDeleteMissing: 'storage/object-not-found',
       storageDeleteDeniedMissing: 'storage/unauthorized',
+      refusedEmptyInQuery: {
+        threw: true,
+        code: 'invalid-argument',
+        message: "Invalid Query. A non-empty array is required for 'in' filters.",
+      },
       aggregateSemantics: {
         countAndSumY: { n: 2, sy: 16 },
         nan: { s: 'NaN', a: 'NaN', n: 3 },

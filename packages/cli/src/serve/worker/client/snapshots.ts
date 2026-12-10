@@ -18,6 +18,7 @@ import { decodeDocValue } from 'pyric/firestore/internal/value-codec';
 import {
   encodeDocumentSnapshotJson,
   encodeQuerySnapshotJson,
+  validateWebFieldPath,
   type BundledFilterSpec,
   type BundledQuerySourceSpec,
   type BundledWhereOp,
@@ -33,7 +34,6 @@ import {
   computeDocumentChanges,
   createDocChanges,
   forEachDocument,
-  getSnapshotField,
   type DocChangesOptions,
   type DocumentChange,
   type SnapshotFieldPath,
@@ -218,15 +218,18 @@ export function makeDocSnapshot<T = DocumentData>(
 
 /**
  * `DocumentSnapshot.get` of the client SDK: an invalid field path is a
- * `FirebaseError` with code `invalid-argument`, not a plain `Error`.
+ * `FirebaseError` with code `invalid-argument` and the SDK's path text.
  */
 function readField(data: Record<string, unknown> | undefined, fieldPath: SnapshotFieldPath): unknown {
-  try {
-    return getSnapshotField(data, fieldPath);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new FirebaseError('invalid-argument', `Function DocumentSnapshot.get() called with invalid data. ${reason}`);
+  const segments = validateWebFieldPath('DocumentSnapshot.get', fieldPath);
+  let current: unknown = data;
+  for (const segment of segments) {
+    if (!isRecord(current)) return undefined;
+    const proto = Object.getPrototypeOf(current);
+    if (proto !== Object.prototype && proto !== null) return undefined;
+    current = Object.prototype.hasOwnProperty.call(current, segment) ? current[segment] : undefined;
   }
+  return current;
 }
 
 export interface RawQueryResult {

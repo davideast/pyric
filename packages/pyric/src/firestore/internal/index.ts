@@ -105,3 +105,14 @@ export {
   type RestoreNamedFirestoreOptions,
 } from '../sandbox/named-databases-state.js';
 export { replayNamedFirestoreEventsForDatabase } from '../sandbox/named-databases-replay.js';
+export { CollectionReference, DocumentReference, Query } from '../types.js';
+export {
+  assertOrderByAllowedAfterCursors,
+  findFieldValueSentinelError,
+  validateConflictingFilterOps,
+  validateExplicitCursorValues,
+  validateWebFieldPath,
+  validateWhereFilterOperand,
+  type CursorMethodName,
+  type QueryScopeHint,
+} from '../query-validation.js';

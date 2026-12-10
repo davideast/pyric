@@ -8,7 +8,8 @@
 
 import type { AdminDocumentSnapshot as ChainDocSnap, DocumentData, SnapshotFieldPath } from 'pyric/sandbox/admin-firestore';
 import { FirebaseError } from 'pyric/app';
-import { getSnapshotField } from './sandbox/admin-compat/field-path.js';
+import { FieldPath as ChainFieldPath, getSnapshotField } from './sandbox/admin-compat/field-path.js';
+import { validateWebFieldPath } from './query-validation.js';
 import {
   tag,
   TARGET_SYMBOL,
@@ -267,16 +268,11 @@ function readSnapshotField(
   fieldPath: SnapshotFieldPath,
   references?: ReferenceDecoder,
 ): unknown {
-  try {
-    return finalizeSandboxValue(getSnapshotField(data, fieldPath), references);
-  } catch (error) {
-    let reason = String(error);
-    if (error instanceof Error) reason = error.message;
-    throw new FirebaseError(
-      'invalid-argument',
-      `Function DocumentSnapshot.get() called with invalid data. ${reason}`,
-    );
-  }
+  const segments = validateWebFieldPath('DocumentSnapshot.get', fieldPath);
+  return finalizeSandboxValue(
+    getSnapshotField(data, new ChainFieldPath(...segments)),
+    references,
+  );
 }
 
 function mergedSnapshotMetadata(snap: object, target: Target, path: string): SnapshotMetadataInstance {

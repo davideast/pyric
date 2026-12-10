@@ -272,9 +272,20 @@ export class RulesReadEngine implements ListenerDispatchHost {
         ),
       };
     }
-    const execution = constraints
-      ? captureQueryExecutionSpec(constraints.execution)
-      : undefined;
+    let execution: ReturnType<typeof captureQueryExecutionSpec> | undefined;
+    let captured: QueryScope;
+    try {
+      execution = constraints
+        ? captureQueryExecutionSpec(constraints.execution)
+        : undefined;
+      captured = captureQueryScope(scope);
+    } catch (error) {
+      const simError = (error as { simError?: FirestoreSimError } | null)?.simError;
+      if (simError !== undefined) {
+        return { allowed: false, error: simError };
+      }
+      throw error;
+    }
     const structured = execution
       ? queryConstraintsForProof(execution)
       : {};
@@ -283,7 +294,6 @@ export class RulesReadEngine implements ListenerDispatchHost {
       at: this.clock.now(),
     };
     const triggeredBy = this.triggerScope.current();
-    const captured = captureQueryScope(scope);
     const authorization = this.listAuthorizer.authorize({
       path: captured.kind === 'collection' ? captured.path : captured.collectionId,
       collectionGroup: captured.kind === 'collection-group',
@@ -301,8 +311,11 @@ export class RulesReadEngine implements ListenerDispatchHost {
     try {
       return { allowed: true, docs: execution ? executeQuery(docs, execution) : docs };
     } catch (error) {
-      if (error instanceof FirestoreCompatError) {
-        return { allowed: false, error: error.simError };
+      const simError = error instanceof FirestoreCompatError
+        ? error.simError
+        : (error as { simError?: FirestoreSimError } | null)?.simError;
+      if (simError !== undefined) {
+        return { allowed: false, error: simError };
       }
       throw error;
     }

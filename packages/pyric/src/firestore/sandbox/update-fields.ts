@@ -503,6 +503,11 @@ function fieldArgumentSegments(methodName: string, field: unknown, targetDoc?: s
   throw invalidData(methodName, 'Field path arguments must be of type string or ', targetDoc);
 }
 
+/** Validate and parse a Web SDK string or `FieldPath` argument (`where`, `orderBy`, `DocumentSnapshot.get`). */
+export function parseWebFieldPathArgument(methodName: string, field: unknown): string[] {
+  return fieldArgumentSegments(methodName, field);
+}
+
 /**
  * Parse the arguments after the document reference of a Web SDK
  * `updateDoc` / `WriteBatch.update` / `Transaction.update` call, with the
