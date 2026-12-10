@@ -260,7 +260,13 @@ public final class GenerativeModel: Sendable {
                         )
                         if stateBox.recordOrNeedsCancel(subId: subId) {
                             await ai.session.cancelStream(subId: subId)
-                            return
+                            if Task.isCancelled {
+                                continuation.finish(throwing: CancellationError())
+                                return
+                            }
+                            // timeoutTask already finished rawContinuation with a deadlineExceeded
+                            // BackendError while openStream was in flight; fall through so the loop
+                            // surfaces that error to `continuation` instead of hanging.
                         }
                     }
 
@@ -296,6 +302,7 @@ public final class GenerativeModel: Sendable {
             continuation.onTermination = { @Sendable _ in
                 timeoutTask.cancel()
                 pumpTask.cancel()
+                rawContinuation.finish(throwing: CancellationError())
                 injectedHandleSlot.cancel()
                 Task {
                     await stateBox.cancelIfRegistered()
