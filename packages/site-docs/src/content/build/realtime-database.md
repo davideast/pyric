@@ -120,6 +120,10 @@ pyric database set --instance https://shard-00.firebaseio.com --path rooms/lobby
 
 An instance that `firebase.json` does not declare, and that holds no data yet, is refused with the list of instances the project has.
 
+## Served-plane local events
+
+On the in-page sandbox, `set`, `update`, `remove`, and `push` notify active listeners synchronously before the call returns, matching the production Web SDK's local latency compensation. On the served SharedWorker and Node host planes, `runTransaction` still runs its initial callback synchronously for validation, but active listeners do not fire optimistically before a write or transaction reaches the host — they receive the update once the host replies (ADR-0019, `rtdb-modular#served-local-events`).
+
 ## Where to go next
 
 When the paths are settled, write the rules that hold them in TypeScript: [RTDB rules in TypeScript](../secure/rtdb-rules-in-typescript.md).
