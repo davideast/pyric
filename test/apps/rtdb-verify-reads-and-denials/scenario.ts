@@ -184,6 +184,32 @@ export default scenario(async (app) => {
     assert.match(output, /Tip: After changing rules, run `pyric verify`/, output);
   });
 
+  await app.step('pyric rules simulate refuses written data with invalid keys as UNSUPPORTED (#1262)', async () => {
+    app.writeFile(
+      'invalid-write-cases.json',
+      JSON.stringify([
+        { operation: 'write', path: '/profiles/alice', uid: 'alice', data: { 'a.b': 1 } },
+      ]),
+    );
+    const output = await pyricFails(
+      app,
+      [
+        'rules',
+        'simulate',
+        '--service',
+        'database',
+        '--rules-file',
+        'open.rules.json',
+        '--cases-file',
+        'invalid-write-cases.json',
+      ],
+      2,
+    );
+    assert.match(output, /UNSUPPORTED/, output);
+    assert.match(output, /set failed: value argument  contains an invalid key \(a\.b\) in property 'profiles\.alice'/, output);
+    assert.doesNotMatch(output, /"decision": "ALLOW"/, output);
+  });
+
   let generatedReload: Reload | undefined;
   await app.step('pyric database rules generate suggests verify, and the host reloads what it wrote', async () => {
     const mark = host.process.mark();

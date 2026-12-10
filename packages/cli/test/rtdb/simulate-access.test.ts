@@ -152,4 +152,42 @@ describe('rtdb_simulate_access case kinds', () => {
     const bare = await dispatch('rtdb_simulate_access', { operation: 'read', path: '/items', auth: alice });
     expect(bare).toMatchObject({ ok: true, data: { decision: 'DENY' } });
   });
+
+  test('written data with invalid keys reports UNSUPPORTED with SDK text (#1262)', async () => {
+    const sandbox = initializeSandbox();
+    setRules(sandbox, { rules: { '.write': true } });
+    const dispatch = buildSandboxDispatcher(sandbox);
+
+    const badWrite = await dispatch('rtdb_simulate_access', {
+      operation: 'write',
+      path: '/users/alice',
+      auth: alice,
+      newData: { 'a.b': 1 },
+    });
+    expect(badWrite).toMatchObject({
+      ok: false,
+      data: {
+        decision: 'UNSUPPORTED',
+        allowed: false,
+        unsupported: true,
+        reason: 'set failed: value argument  contains an invalid key (a.b) in property \'users.alice\'.  Keys must be non-empty strings and can\'t contain ".", "#", "$", "/", "[", or "]"',
+      },
+    });
+
+    const badUpdate = await dispatch('rtdb_simulate_access', {
+      operation: 'update',
+      path: '/users',
+      auth: alice,
+      newData: { alice: { 'a#': 1 } },
+    });
+    expect(badUpdate).toMatchObject({
+      ok: false,
+      data: {
+        decision: 'UNSUPPORTED',
+        allowed: false,
+        unsupported: true,
+        reason: 'update failed: values argument  contains an invalid key (a#) in property \'users.alice\'.  Keys must be non-empty strings and can\'t contain ".", "#", "$", "/", "[", or "]"',
+      },
+    });
+  });
 });

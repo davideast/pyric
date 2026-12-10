@@ -75,6 +75,26 @@ describe.each([
     const limited = await run({ operation: 'read', path: 'feed', uid: 'alice', query: { orderByKey: true, limitToFirst: 11 } });
     expect(decision(limited)).toBe('DENY');
   });
+
+  it('refuses written data with invalid keys as UNSUPPORTED with SDK error text (#1262)', async () => {
+    const badWrite = await run({ operation: 'write', path: 'score', uid: 'alice', data: { 'a.b': 1 } });
+    expect(badWrite.ok).toBe(false);
+    expect(decision(badWrite)).toBe('UNSUPPORTED');
+    expect((badWrite.data as { reason: string }).reason).toBe(
+      'set failed: value argument  contains an invalid key (a.b) in property \'score\'.  Keys must be non-empty strings and can\'t contain ".", "#", "$", "/", "[", or "]"',
+    );
+
+    const badUpdate = await run({ operation: 'update', path: '/', uid: 'alice', data: { score: { 'a/b': 1 } } });
+    expect(badUpdate.ok).toBe(false);
+    expect(decision(badUpdate)).toBe('UNSUPPORTED');
+    expect((badUpdate.data as { reason: string }).reason).toBe(
+      'update failed: values argument  contains an invalid key (a/b) in property \'score\'.  Keys must be non-empty strings and can\'t contain ".", "#", "$", "/", "[", or "]"',
+    );
+
+    const priorityWrite = await run({ operation: 'write', path: 'score', uid: 'alice', data: { '.value': 5, '.priority': 1 } });
+    expect(priorityWrite.ok).toBe(true);
+    expect(decision(priorityWrite)).toBe('ALLOW');
+  });
 });
 
 describe('rules.simulate for database in a batch', () => {
