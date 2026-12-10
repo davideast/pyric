@@ -8,8 +8,8 @@
  *  - allow→deny surfaces through the listener's errorCallback AND the
  *    env-level onSnapshotError channel; onListenerLifecycle never emits a
  *    `listener_errored` event (only attach/detach).
- *  - deny→allow resumes the listener with a fresh snapshot, but that
- *    resume emits NO snapshot_delivery event.
+ *  - FP-6 (#1365): once a listener has errored, it stays permanently stopped
+ *    and does NOT resume on a subsequent deny→allow rules deploy.
  */
 import { describe, test, expect } from 'bun:test';
 import { LocalEnvironment } from 'pyric/sandbox/internal';
@@ -116,7 +116,7 @@ describe('characterization: rules-flip listener re-evaluation', () => {
     unsub();
   });
 
-  test('deny→allow: the errored doc listener RESUMES with a fresh settled snapshot, synchronously, with NO snapshot_delivery event and no repeat error', () => {
+  test('deny→allow (FP-6): an errored doc listener stays permanently stopped and does not revive on rules reload or writes', () => {
     const env = new LocalEnvironment();
     env.seed({ rules: DENY_READ_RULES, documents: { 'rooms/r1': { v: 7 } } });
     const fires: Array<{ v: unknown; pending: boolean }> = [];
@@ -142,21 +142,15 @@ describe('characterization: rules-flip listener re-evaluation', () => {
     expect(deliveries.length).toBe(0);
 
     env.deployRules(OPEN_RULES);
-    // PIN: resume fires synchronously with settled metadata…
-    expect(fires).toEqual([{ v: 7, pending: false }]);
-    // …but does NOT emit a snapshot_delivery event, and the error is not
-    // re-delivered.
+    expect(fires).toEqual([]);
     expect(deliveries.length).toBe(0);
     expect(errors.length).toBe(1);
 
-    // The resumed stream receives subsequent writes normally.
+    // Subsequent writes also do not deliver to the terminated stream.
     env.execute({ method: 'update', path: 'rooms/r1', auth: { uid: 'alice' }, data: { v: 8 } });
     env.flushListeners();
-    expect(fires).toEqual([
-      { v: 7, pending: false },
-      { v: 8, pending: true },
-    ]);
-    expect(deliveries.length).toBe(1); // write-driven delivery IS evented
+    expect(fires).toEqual([]);
+    expect(deliveries.length).toBe(0);
     offD();
     unsub();
   });
@@ -179,7 +173,7 @@ describe('characterization: rules-flip listener re-evaluation', () => {
     unsub();
   });
 
-  test('query listener: allow→deny errors the stream; deny→allow resumes with every doc `added` (fresh baseline)', () => {
+  test('query listener (FP-6): allow→deny terminates the stream permanently; deny→allow does not revive it', () => {
     const env = new LocalEnvironment();
     env.seed({
       rules: OPEN_RULES,
@@ -208,11 +202,8 @@ describe('characterization: rules-flip listener re-evaluation', () => {
     expect(errors[0]!.code).toBe('permission-denied');
 
     env.deployRules(OPEN_RULES);
-    // PIN: recovery re-fires with initial-fire semantics — both docs `added`.
-    expect(fires).toEqual([
-      { size: 2, types: ['added', 'added'] },
-      { size: 2, types: ['added', 'added'] },
-    ]);
+    // FP-6: errored stream stays terminated after rules reload.
+    expect(fires).toEqual([{ size: 2, types: ['added', 'added'] }]);
     unsub();
   });
 

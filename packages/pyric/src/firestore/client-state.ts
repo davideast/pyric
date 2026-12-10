@@ -49,6 +49,7 @@ export class FirestoreClientState {
   private readonly bundleCreateTimes = new Map<string, Timestamp>();
   private readonly bundledDocVersions = new Map<string, Timestamp>();
   private readonly syncObservers = new Set<() => void>();
+  private readonly pendingInitialSync = new Set<symbol>();
   private readonly managedListeners = new Set<ClientManagedListener>();
   private syncScheduled = false;
   private readonly overlaysByLens = new Map<string, ClientOfflineOverlay>();
@@ -189,10 +190,15 @@ export class FirestoreClientState {
     };
 
     if (this.networkEnabled) {
-      return operation().then((value) => {
-        recordCommittedCache();
-        return value;
-      });
+      const exec = (): Promise<T> =>
+        operation().then((value) => {
+          recordCommittedCache();
+          return value;
+        });
+      if (this.pendingInitialSync.size > 0) {
+        return Promise.resolve().then(exec);
+      }
+      return exec();
     }
 
     for (const p of paths) {
@@ -314,19 +320,35 @@ export class FirestoreClientState {
     );
   }
 
-  querySnapshotMetadata(): SnapshotMetadataInstance {
-    return createSnapshotMetadata(!this.networkEnabled, this.pending.size > 0);
+  querySnapshotMetadata(docPaths?: Iterable<string>): SnapshotMetadataInstance {
+    if (docPaths === undefined) {
+      return createSnapshotMetadata(!this.networkEnabled, this.pending.size > 0);
+    }
+    let hasPending = false;
+    for (const path of docPaths) {
+      if ([...this.pending].some((write) => write.paths.has(path))) {
+        hasPending = true;
+        break;
+      }
+    }
+    return createSnapshotMetadata(!this.networkEnabled, hasPending);
   }
 
   addSnapshotsInSyncObserver(observer: () => void): () => void {
-    this.syncObservers.add(observer);
-    try {
+    let active = true;
+    const token = Symbol('sync-init');
+    this.pendingInitialSync.add(token);
+    queueMicrotask(() => {
+      this.pendingInitialSync.delete(token);
+      if (!active) return;
+      this.syncObservers.add(observer);
       observer();
-    } catch (error) {
+    });
+    return () => {
+      active = false;
+      this.pendingInitialSync.delete(token);
       this.syncObservers.delete(observer);
-      throw error;
-    }
-    return () => this.syncObservers.delete(observer);
+    };
   }
 
   notifySnapshotDelivered(): void {

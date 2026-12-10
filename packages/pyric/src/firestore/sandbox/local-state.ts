@@ -232,6 +232,15 @@ export class LocalState implements DocStore {
     return snap;
   }
 
+  /** Shallow keyspace snapshot preserving stored doc references for per-write listener fan-out (FL-23). */
+  cloneReadView(): DocStore {
+    const copy = new Map<string, DocumentData>();
+    for (const [path, data] of this.documents) {
+      copy.set(path, data);
+    }
+    return new LocalState({}, copy);
+  }
+
   /** Total document count. */
   size(): number {
     return this.documents.size;

@@ -1654,10 +1654,10 @@ service cloud.firestore {
       unsub();
     });
 
-    test('deployRules makes a previously-denied doc readable → fires snapshot + clears errored', () => {
-      // Listener subscribes under rules that deny read; a permissive
-      // deploy must clear the errored flag and deliver an initial
-      // snapshot to the same callback.
+    test('deployRules does not revive a previously-denied doc listener; a newly attached listener succeeds (FP-6)', () => {
+      // FP-6 (#1365): once a listener receives permission-denied, production
+      // terminates the stream permanently; permissive rules reloads do not
+      // revive it, while a fresh listener receives the readable snapshot.
       const env = new LocalEnvironment();
       env.seed({
         rules: `rules_version = '2';
@@ -1689,12 +1689,23 @@ service cloud.firestore {
   }
 }`);
 
-      // Re-eval cleared errored and fired the initial snapshot.
-      expect(data.length).toBe(1);
-      expect(data[0].exists()).toBe(true);
-      expect(data[0].data()).toEqual({ turn: 'X' });
-      expect(errors.length).toBe(1); // error not re-delivered
+      // FP-6: errored listener stays stopped after permissive rules deploy.
+      expect(data.length).toBe(0);
+      expect(errors.length).toBe(1);
       unsub();
+
+      const freshData: any[] = [];
+      const unsubFresh = env.addSnapshotListener(
+        { kind: 'doc', path: 'games/g1' },
+        (s) => freshData.push(s),
+        undefined,
+        { uid: 'alice' },
+      );
+      env.flushListeners();
+      expect(freshData.length).toBe(1);
+      expect(freshData[0].exists()).toBe(true);
+      expect(freshData[0].data()).toEqual({ turn: 'X' });
+      unsubFresh();
     });
 
     test('deployRules makes a previously-readable doc unreadable → marks errored', () => {
@@ -1736,14 +1747,10 @@ service cloud.firestore {
       unsub();
     });
 
-    test('deployRules opens a query listener: errored (unprovable) listen recovers with every doc `added`', () => {
-      // RULES-B11 flip: this test previously asserted the per-doc filter
-      // (list passes, get owner-gated → alice initially sees only her doc;
-      // a permissive deploy surfaced bob's as `added`). Under the prod
-      // query-proof model that initial state is impossible — a doc-data-
-      // dependent rule DENIES the bare listen whole. The Part-B behavior
-      // under test (deployRules re-opens a query listener) now flows
-      // through the errored → recovered path.
+    test('deployRules does not revive an errored (unprovable) query listener; a freshly attached listener succeeds (FP-6)', () => {
+      // RULES-B11 + FP-6 (#1365): an unprovable bare listen errors whole, and
+      // once errored it stays permanently stopped on subsequent rules reloads
+      // (matching production's terminal stream error contract).
       const env = new LocalEnvironment();
       env.seed({
         rules: `rules_version = '2';
@@ -1781,13 +1788,25 @@ service cloud.firestore {
   }
 }`);
 
-      // Re-eval cleared errored and delivered a fresh baseline snapshot
-      // with BOTH docs added.
-      expect(fired.length).toBe(1);
-      expect(fired[0].size).toBe(2);
-      const added = fired[0].docChanges().filter((c: any) => c.type === 'added');
-      expect(added.length).toBe(2);
+      // FP-6: errored listener stays stopped after permissive rules deploy.
+      expect(fired.length).toBe(0);
+      expect(errors.length).toBe(1);
       unsub();
+
+      // A newly attached listener under the permissive rules receives both docs.
+      const freshFired: any[] = [];
+      const unsubFresh = env.addSnapshotListener(
+        { kind: 'query', collection: 'items' },
+        (s) => freshFired.push(s),
+        undefined,
+        { uid: 'alice' },
+      );
+      env.flushListeners();
+      expect(freshFired.length).toBe(1);
+      expect(freshFired[0].size).toBe(2);
+      const added = freshFired[0].docChanges().filter((c: any) => c.type === 'added');
+      expect(added.length).toBe(2);
+      unsubFresh();
     });
 
     test('deployRules tightens a query listener: now-unprovable query errors WHOLE (no truncated `removed` snapshot)', () => {

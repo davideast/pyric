@@ -394,7 +394,7 @@ export class WriteEngine {
         storedAfterWrite,
         capturePendingServerTimestamps(operation, priorForPending),
       );
-      this.runtime.notify(method, [path]);
+      this.runtime.notify(method, [path], operation.auth, operation.bypassRules);
     }
     // Issue #307 — emit the request event; listener-origin events spawned by
     // the fan-out above run off-stack, after it. resourceAfter is the post-write

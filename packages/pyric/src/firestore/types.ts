@@ -143,6 +143,8 @@ export interface QuerySnapshot<T = DocumentData> {
   readonly metadata: SnapshotMetadata & { isEqual(other: SnapshotMetadata): boolean };
   /** Calls `callback.call(thisArg, doc)` once per document, in query order. */
   forEach(callback: (result: QueryDocumentSnapshot<T>) => void, thisArg?: unknown): void;
+  /** Returns the changes since the previous snapshot, or all docs as `added`. */
+  docChanges(options?: { includeMetadataChanges?: boolean }): DocumentChange<T>[];
   toJSON(): object;
 }
 interface FirestoreSetOperations {

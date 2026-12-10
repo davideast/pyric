@@ -11,6 +11,7 @@
  * section 4, section 5).
  */
 import type { DocumentData } from './local-state.js';
+import { FirebaseError } from '../../sandbox/internal/firebase-error.js';
 import type {
   ListenerOwnerHint,
   RecordedListenerOwners,
@@ -212,6 +213,10 @@ export interface ListenerRecord {
    * the dispatch loop must skip this record. Slice 7 wires the flip.
    */
   errored: boolean;
+  /** Monotonic counter per local write echo to ignore stale metadata acks. */
+  writeEpoch?: number;
+  /** Highest write sequence applied to this listener to prevent backwards jumps. */
+  lastAppliedSeq?: number;
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -483,13 +488,14 @@ export function buildQuerySnapshot(
  * is called on a snapshot whose listener did not request metadata changes. */
 export const METADATA_CHANGES_NOT_REQUESTED_MESSAGE =
   'To include metadata changes with your document changes, you must also pass ' +
-  '{ includeMetadataChanges: true } to onSnapshot().';
+  '{ includeMetadataChanges:true } to onSnapshot().';
 
 /**
  * Build a `QuerySnapshot.docChanges` accessor over a precomputed change
  * list. Each `includeMetadataChanges` value returns its own cached array,
  * so repeat calls return the same array. Requesting metadata changes on a
- * snapshot whose listener excluded them throws, as production does.
+ * snapshot whose listener excluded them throws `FirebaseError('invalid-argument')`,
+ * as production does.
  *
  * Shared by the in-page snapshot and every client that rebuilds snapshots
  * from a transport (the served worker client, the remote admin listener),
@@ -505,7 +511,7 @@ export function createDocChanges<S>(
   return (options?: DocChangesOptions) => {
     const wantsMetadata = options?.includeMetadataChanges === true;
     if (wantsMetadata && excludesMetadataChanges) {
-      throw new Error(METADATA_CHANGES_NOT_REQUESTED_MESSAGE);
+      throw new FirebaseError('invalid-argument', METADATA_CHANGES_NOT_REQUESTED_MESSAGE);
     }
     if (wantsMetadata) {
       withMetadata ??= (changesWithMetadata ?? changes).slice();
@@ -517,16 +523,9 @@ export function createDocChanges<S>(
 }
 
 /**
- * Diff the previous query result against the current one to produce
- * `DocumentChange[]`. With no previous result every current row is
- * `added` with `oldIndex === -1`.
- *
- * Rows are matched by `path`. `removed` entries come first, in previous
- * order, with their previous index; then every current row that is new
- * (`added`, `oldIndex === -1`) or whose value differs (`modified`), in
- * current order. `sameValue` decides whether a row present in both results
- * changed. `removedSnapshot` builds the snapshot a `removed` entry carries
- * from the previous row.
+ * Diff previous vs current query rows into `DocumentChange[]` matching
+ * `@firebase/firestore`'s `changesFromSnapshot`: ordered `removed` (prev order),
+ * `added` (curr order), `modified` (curr order), with sequential indices (FL-22).
  */
 export function computeDocumentChanges<R extends { readonly path: string }, S>(
   prev: readonly R[] | undefined,
@@ -538,25 +537,52 @@ export function computeDocumentChanges<R extends { readonly path: string }, S>(
   if (prev === undefined) {
     return currSnaps.map((doc, newIndex) => ({ type: 'added' as const, doc, oldIndex: -1, newIndex }));
   }
-  const prevIndex = new Map<string, number>();
-  prev.forEach((d, i) => prevIndex.set(d.path, i));
-  const currPaths = new Set(curr.map((d) => d.path));
-
-  const out: DocumentChange<S>[] = [];
-  for (let i = 0; i < prev.length; i++) {
-    const p = prev[i]!;
-    if (!currPaths.has(p.path)) {
-      out.push({ type: 'removed', doc: removedSnapshot(p), oldIndex: i, newIndex: -1 });
+  const prevByPath = new Map(prev.map((row) => [row.path, row]));
+  const currRank = new Map(curr.map((row, i) => [row.path, i]));
+  const removedRows = prev.filter((row) => !currRank.has(row.path));
+  const addedIndices: number[] = [];
+  const modifiedIndices: number[] = [];
+  const pendingModified = new Set<string>();
+  for (let i = 0; i < curr.length; i++) {
+    const row = curr[i]!;
+    const before = prevByPath.get(row.path);
+    if (before === undefined) {
+      addedIndices.push(i);
+    } else if (!sameValue(before, row)) {
+      modifiedIndices.push(i);
+      pendingModified.add(row.path);
     }
   }
-  for (let i = 0; i < curr.length; i++) {
-    const c = curr[i]!;
-    const oldI = prevIndex.get(c.path);
-    if (oldI === undefined) {
-      out.push({ type: 'added', doc: currSnaps[i]!, oldIndex: -1, newIndex: i });
-    } else if (!sameValue(prev[oldI]!, c)) {
-      out.push({ type: 'modified', doc: currSnaps[i]!, oldIndex: oldI, newIndex: i });
+  const working = prev.map((row) => row.path);
+  const out: DocumentChange<S>[] = [];
+  for (const row of removedRows) {
+    const oldIndex = working.indexOf(row.path);
+    working.splice(oldIndex, 1);
+    out.push({ type: 'removed', doc: removedSnapshot(row), oldIndex, newIndex: -1 });
+  }
+  const insertAtFinalRank = (path: string, rank: number): number => {
+    let insertAt = working.length;
+    for (let i = 0; i < working.length; i++) {
+      const entry = working[i]!;
+      if (!pendingModified.has(entry) && (currRank.get(entry) ?? Number.MAX_SAFE_INTEGER) > rank) {
+        insertAt = i;
+        break;
+      }
     }
+    working.splice(insertAt, 0, path);
+    return insertAt;
+  };
+  for (const idx of addedIndices) {
+    const newIndex = insertAtFinalRank(curr[idx]!.path, idx);
+    out.push({ type: 'added', doc: currSnaps[idx]!, oldIndex: -1, newIndex });
+  }
+  for (const idx of modifiedIndices) {
+    const path = curr[idx]!.path;
+    const oldIndex = working.indexOf(path);
+    working.splice(oldIndex, 1);
+    pendingModified.delete(path);
+    const newIndex = insertAtFinalRank(path, idx);
+    out.push({ type: 'modified', doc: currSnaps[idx]!, oldIndex, newIndex });
   }
   return out;
 }

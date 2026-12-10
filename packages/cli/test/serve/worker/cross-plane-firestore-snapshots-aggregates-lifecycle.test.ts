@@ -345,6 +345,8 @@ describe('Cross-plane Firestore snapshots, converters, refEqual, aggregates, and
         },
       };
       const unsubIpSync = ipOnSnapshotsInSync(ipDb, ipObserver);
+      expect(ipSyncReceiver).toEqual([]);
+      await Promise.resolve();
       expect(ipSyncReceiver).toEqual([ipObserver]);
       unsubIpSync();
 
@@ -463,7 +465,7 @@ describe('Cross-plane Firestore snapshots, converters, refEqual, aggregates, and
     }
   });
 
-  it('dispatches served onSnapshotsInSync by handle brand without swallowing synchronous callback errors or leaking observers', async () => {
+  it('dispatches served onSnapshotsInSync asynchronously by handle brand and honors immediate unsubscribe (FP-16)', async () => {
     const { ipDb, workerDb, dispose } = await setupPlanes();
     try {
       (globalThis as { SharedWorker?: unknown }).SharedWorker = class {
@@ -473,28 +475,43 @@ describe('Cross-plane Firestore snapshots, converters, refEqual, aggregates, and
       const servedFirestore = await import('../../../src/serve/entries/firestore-surface.js');
 
       let ipCalls = 0;
-      expect(() =>
-        servedFirestore.onSnapshotsInSync(ipDb, () => {
-          ipCalls += 1;
-          throw new Error('sync-ip-boom');
-        }),
-      ).toThrow('sync-ip-boom');
+      const stopIpImmediate = servedFirestore.onSnapshotsInSync(ipDb, () => {
+        ipCalls += 1;
+      });
+      expect(ipCalls).toBe(0);
+      stopIpImmediate();
+      await new Promise<void>((r) => setTimeout(r, 15));
+      expect(ipCalls).toBe(0);
+
+      const stopIp = servedFirestore.onSnapshotsInSync(ipDb, () => {
+        ipCalls += 1;
+      });
+      expect(ipCalls).toBe(0);
+      await new Promise<void>((r) => queueMicrotask(r));
       expect(ipCalls).toBe(1);
 
       const unsubIpDoc = ipOnSnapshot(ipDoc(ipDb, 'syncBrand/s1'), () => {});
-      await new Promise<void>((r) => queueMicrotask(r));
+      await new Promise<void>((r) => setTimeout(r, 15));
       await ipSetDoc(ipDoc(ipDb, 'syncBrand/s1'), { n: 1 });
-      await new Promise<void>((r) => queueMicrotask(r));
+      await new Promise<void>((r) => setTimeout(r, 15));
       unsubIpDoc();
-      expect(ipCalls).toBe(1);
+      stopIp();
+      expect(ipCalls).toBeGreaterThanOrEqual(2);
 
       let wkCalls = 0;
-      expect(() =>
-        servedFirestore.onSnapshotsInSync(workerDb, () => {
-          wkCalls += 1;
-          throw new Error('sync-wk-boom');
-        }),
-      ).toThrow('sync-wk-boom');
+      const stopWkImmediate = servedFirestore.onSnapshotsInSync(workerDb, () => {
+        wkCalls += 1;
+      });
+      expect(wkCalls).toBe(0);
+      stopWkImmediate();
+      await new Promise<void>((r) => setTimeout(r, 15));
+      expect(wkCalls).toBe(0);
+
+      const stopWk = servedFirestore.onSnapshotsInSync(workerDb, () => {
+        wkCalls += 1;
+      });
+      expect(wkCalls).toBe(0);
+      await new Promise<void>((r) => queueMicrotask(r));
       expect(wkCalls).toBe(1);
 
       const unsubWkDoc = client.onSnapshot(client.doc(workerDb, 'syncBrand/s2'), () => {});
@@ -502,7 +519,8 @@ describe('Cross-plane Firestore snapshots, converters, refEqual, aggregates, and
       await client.setDoc(client.doc(workerDb, 'syncBrand/s2'), { n: 2 });
       await new Promise((r) => setTimeout(r, 20));
       unsubWkDoc();
-      expect(wkCalls).toBe(1);
+      stopWk();
+      expect(wkCalls).toBeGreaterThanOrEqual(2);
     } finally {
       dispose();
     }
