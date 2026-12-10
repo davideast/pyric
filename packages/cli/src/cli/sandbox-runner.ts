@@ -348,6 +348,39 @@ export function createLinePrefixer(
 
 /** How long a signalled child may linger before SIGKILL. */
 const FORCE_KILL_AFTER_MS = 2_000;
+/** How long to let child stdout/stderr pipes drain after child exit and group reap. */
+const OUTPUT_DRAIN_AFTER_EXIT_MS = 250;
+
+function waitForReadableEnd(stream: ChildProcess['stdout']): Promise<void> {
+  if (stream === null || stream.readableEnded || stream.destroyed) return Promise.resolve();
+  return new Promise<void>((resolveEnd) => {
+    const done = (): void => {
+      stream.off('end', done);
+      stream.off('close', done);
+      stream.off('error', done);
+      resolveEnd();
+    };
+    stream.once('end', done);
+    stream.once('close', done);
+    stream.once('error', done);
+  });
+}
+
+/** Wait for streams to end, yielding one I/O poll turn after maxWaitMs so overdue timers still drain ready pipes. */
+async function drainStreamsBounded(streams: readonly Promise<void>[], maxWaitMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let immediate: ReturnType<typeof setImmediate> | null = null;
+  const timeout = new Promise<void>((resolveTimeout) => {
+    timer = setTimeout(() => { immediate = setImmediate(resolveTimeout); }, maxWaitMs);
+    timer.unref();
+  });
+  try {
+    await Promise.race([Promise.all(streams), timeout]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    if (immediate !== null) clearImmediate(immediate);
+  }
+}
 
 export interface SandboxChildHandle {
   exited: Promise<number>;
@@ -454,6 +487,7 @@ export function spawnSandboxChild(
   child.stderr?.setEncoding('utf8');
   child.stdout?.on('data', (chunk: string) => out.push(chunk));
   child.stderr?.on('data', (chunk: string) => err.push(chunk));
+  const outputDrained = [waitForReadableEnd(child.stdout), waitForReadableEnd(child.stderr)];
 
   let signalled = false;
   let forceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -502,6 +536,8 @@ export function spawnSandboxChild(
     child.once('error', (e) => {
       lifeline.disarm();
       shim.cleanup();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       writeStreamQuietly(process.stderr, `pyric sandbox: failed to run \`${plan.label}\`: ${e.message}\n`);
       const notFound = (e as NodeJS.ErrnoException).code === 'ENOENT';
       if (!notFound) {
@@ -519,10 +555,6 @@ export function spawnSandboxChild(
     child.once('exit', (code, signal) => {
       lifeline.disarm();
       shim.cleanup();
-      out.flush();
-      err.flush();
-      child.stdout?.destroy();
-      child.stderr?.destroy();
       if (forceTimer !== null) clearTimeout(forceTimer);
       let exitStatus = 0;
       // User-initiated stop (Ctrl-C forwarded) is a clean shutdown -> 0.
@@ -533,9 +565,17 @@ export function spawnSandboxChild(
       } else if (signal) {
         exitStatus = 1;
       }
-      void reapSurvivingGroup().finally(() => {
-        resolve(exitStatus);
-      });
+      // Wait for surviving group members to exit and let buffered stdout/stderr
+      // chunks drain before flushing and destroying pipes (#2140).
+      void reapSurvivingGroup()
+        .then(() => drainStreamsBounded(outputDrained, OUTPUT_DRAIN_AFTER_EXIT_MS))
+        .finally(() => {
+          out.flush();
+          err.flush();
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          resolve(exitStatus);
+        });
     });
   });
 

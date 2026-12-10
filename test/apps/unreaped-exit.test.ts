@@ -298,4 +298,19 @@ describe('naming what a stopped command was running (#1476)', () => {
   test.if(onLinux)('a group with no process left reads as none', () => {
     expect(describeGroupProcesses(300, (pid) => stats.get(pid), () => [...stats.keys()], () => undefined)).toBe('(none)');
   });
+
+  test('a set of process groups lists live members across both root and detached descendant groups (#2140)', () => {
+    const withSubgroup = describeGroupProcesses(
+      new Set([100, 200]),
+      (pid) => stats.get(pid),
+      () => [...stats.keys()],
+      (pid) => cmdlines.get(pid),
+    );
+    expect(withSubgroup.split('\n')).toEqual([
+      'pid 100 parent 1 state S: npm install --prefer-offline',
+      'pid 101 parent 100 state S: sh -c prebuild-install || node-gyp rebuild',
+      'pid 102 parent 101 state S: (node)',
+      'pid 200 parent 1 state R: (node)',
+    ]);
+  });
 });

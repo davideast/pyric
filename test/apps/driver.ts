@@ -103,7 +103,7 @@ async function stopTimedOutChild(child: AppProcess, timeoutMs: number): Promise<
   let groupProcesses = '(unknown)';
   let sockets: ReturnType<typeof childOutputSockets> = [];
   if (pid !== undefined) {
-    groupProcesses = describeGroupProcesses(pid);
+    groupProcesses = describeGroupProcesses(child.processGroups());
     sockets = childOutputSockets(pid);
   }
   await child.stop();
@@ -307,9 +307,22 @@ export class AppRun implements App {
     return child;
   }
 
-  async pyric(args: string[], options: { env?: Record<string, string>; timeoutMs?: number } = {}): Promise<ScriptResult> {
+  async pyric(
+    args: string[],
+    options: { env?: Record<string, string>; timeoutMs?: number; startTimeoutAfter?: RegExp } = {},
+  ): Promise<ScriptResult> {
     const child = this.startPyric(args, options);
     const timeoutMs = options.timeoutMs ?? 60_000;
+    if (options.startTimeoutAfter !== undefined) {
+      const readyTimeoutMs = Math.max(timeoutMs, 30_000);
+      try {
+        await child.waitForLog(options.startTimeoutAfter, { timeoutMs: readyTimeoutMs });
+      } catch (error) {
+        if (!child.running) return { code: await child.exited, output: child.output };
+        const output = await stopTimedOutChild(child, readyTimeoutMs);
+        throw new Error(`${error instanceof Error ? error.message : String(error)}:\n${output}`);
+      }
+    }
     const finished = await exitsWithin(child, timeoutMs);
     if (!finished) {
       const output = await stopTimedOutChild(child, timeoutMs);

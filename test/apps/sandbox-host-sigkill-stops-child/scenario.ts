@@ -342,4 +342,66 @@ export default scenario(async (app) => {
     forceCleanupPidAndGroup(sandboxPid4);
     forceCleanupPidAndGroup(childPid4);
   }
+
+  // 5. #2140: Timed-out `pyric sandbox -- node hang-probe.mjs credentials` flushes the child's
+  // SIGTERM output and names the detached child process alongside the CLI leader in its report.
+  const hostPort5 = await app.freePort();
+  await app.step('timed-out sandbox probe logs SIGTERM-flushed step and names detached child process (#2140)', async () => {
+    const args = [
+      'sandbox',
+      '--hosted',
+      '--no-open',
+      '--no-ui',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(hostPort5),
+      '--',
+      'node',
+      'hang-probe.mjs',
+      'credentials',
+    ];
+    let timeoutMessage = '';
+    try {
+      await app.pyric(args, {
+        timeoutMs: 500,
+        startTimeoutAfter: /\[dev\] step 1: probe ready/,
+      });
+    } catch (error) {
+      timeoutMessage = error instanceof Error ? error.message : String(error);
+    }
+    assert.ok(
+      timeoutMessage.startsWith(`pyric ${args.join(' ')} did not exit within 0.5s:\n`),
+      `expected timeout error from app.pyric, got:\n${timeoutMessage}`,
+    );
+    assert.ok(timeoutMessage.includes('[dev] step 1: probe ready'), `missing initial probe step:\n${timeoutMessage}`);
+    assert.ok(
+      timeoutMessage.includes('[dev] step 2: waiting on credentials'),
+      `missing SIGTERM-flushed stdout step:\n${timeoutMessage}`,
+    );
+    assert.ok(
+      timeoutMessage.includes('[dev] step 2 err: credential probe interrupted'),
+      `missing SIGTERM-flushed stderr step:\n${timeoutMessage}`,
+    );
+    if (process.platform === 'linux') {
+      const groupSection = timeoutMessage.split('processes in its group:\n')[1] ?? '';
+      const groupLines = groupSection
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith('pid '));
+      const cliLine = groupLines.find((line) => line.includes('cli/index.js') && line.includes('hang-probe.mjs credentials'));
+      assert.ok(cliLine !== undefined, `missing CLI leader in timeout process snapshot:\n${groupSection}`);
+      const cliPidMatch = /^pid (\d+) /.exec(cliLine);
+      assert.ok(cliPidMatch !== null, `could not parse CLI pid from: ${cliLine}`);
+      const cliPid = cliPidMatch[1];
+      const probeLine = groupLines.find(
+        (line) => !line.includes('cli/index.js') && line.includes(`parent ${cliPid} `) && line.includes('hang-probe.mjs credentials'),
+      );
+      assert.ok(
+        probeLine !== undefined,
+        `missing detached child probe (parent ${cliPid}) in timeout process snapshot:\n${groupSection}`,
+      );
+    }
+    assert.equal(await waitForPortFree(hostPort5, 2_000), true, 'host port stayed bound after timed-out probe');
+  });
 });

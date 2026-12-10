@@ -38,12 +38,12 @@ describe('AppRun timeout output flushing and group diagnostics (#2140)', () => {
     writeFileSync(
       join(appDir, 'probe.mjs'),
       [
-        "process.stdout.write('step 1: initialized\\n');",
-        "process.stderr.write('step 2: waiting on credentials\\n');",
         "process.on('SIGTERM', () => {",
         "  process.stdout.write('step 3: sigterm-flush\\n', () => process.exit(0));",
         '});',
         'setInterval(() => {}, 10_000);',
+        "process.stdout.write('step 1: initialized\\n');",
+        "process.stderr.write('step 2: waiting on credentials\\n');",
       ].join('\n'),
     );
 
@@ -70,29 +70,54 @@ describe('AppRun timeout output flushing and group diagnostics (#2140)', () => {
     }
   }, 15_000);
 
-  test('pyric() names both the CLI process and its hung child probe in the timeout report', async () => {
+  test('pyric() names both the CLI leader and its detached child probe and grandchild groups in the timeout report', async () => {
     const { app, appDir } = createAppFixture('pyric-timeout');
+    writeFileSync(
+      join(appDir, 'worker.mjs'),
+      [
+        "process.stdout.write('worker: ready\\n');",
+        'setInterval(() => {}, 10_000);',
+      ].join('\n'),
+    );
     writeFileSync(
       join(appDir, 'probe.mjs'),
       [
-        "process.stdout.write('probe: checking metadata endpoint\\n');",
+        "import { spawn } from 'node:child_process';",
+        'let worker;',
+        "process.on('SIGTERM', () => {",
+        "  if (worker?.pid) { try { process.kill(-worker.pid, 'SIGTERM'); } catch {} }",
+        "  process.stdout.write('probe: sigterm last step\\n', () => process.exit(0));",
+        '});',
         'setInterval(() => {}, 10_000);',
+        "worker = spawn('node', ['worker.mjs', 'token-fetch'], { stdio: 'inherit', detached: true });",
+        "process.stdout.write('probe: checking metadata endpoint\\n');",
       ].join('\n'),
     );
     writeFileSync(
       join(appDir, 'node_modules', '@pyric', 'cli', 'dist', 'cli', 'index.js'),
       [
         "import { spawn } from 'node:child_process';",
-        "process.stdout.write('sandbox: ready\\n');",
-        "const child = spawn('node', ['probe.mjs', 'credentials'], { stdio: 'inherit' });",
-        "process.on('SIGTERM', () => { child.kill('SIGTERM'); process.exit(143); });",
+        'let child;',
+        "process.on('SIGTERM', () => {",
+        '  if (child?.pid) {',
+        "    try { process.kill(-child.pid, 'SIGTERM'); } catch {}",
+        "    child.once('exit', () => process.exit(0));",
+        '  } else {',
+        '    process.exit(0);',
+        '  }',
+        '});',
         'setInterval(() => {}, 10_000);',
+        "process.stdout.write('sandbox: ready\\n');",
+        "child = spawn('node', ['probe.mjs', 'credentials'], { stdio: 'inherit', detached: true });",
       ].join('\n'),
     );
 
     let thrownMessage = '';
     try {
-      await app.pyric(['sandbox', '--no-open', '--', 'node', 'probe.mjs', 'credentials'], { timeoutMs: 300 });
+      await app.pyric(['sandbox', '--no-open', '--', 'node', 'probe.mjs', 'credentials'], {
+        timeoutMs: 300,
+        startTimeoutAfter: /worker: ready/,
+      });
     } catch (error) {
       if (error instanceof Error) {
         thrownMessage = error.message;
@@ -108,9 +133,28 @@ describe('AppRun timeout output flushing and group diagnostics (#2140)', () => {
     );
     expect(thrownMessage).toContain('sandbox: ready');
     expect(thrownMessage).toContain('probe: checking metadata endpoint');
+    expect(thrownMessage).toContain('probe: sigterm last step');
     expect(thrownMessage).toContain('timed out after 0.3s; processes in its group:');
     if (process.platform === 'linux') {
-      expect(thrownMessage).toMatch(/pid \d+ parent \d+ state \w: .*probe\.mjs credentials/);
+      const groupSection = thrownMessage.split('processes in its group:\n')[1] ?? '';
+      const groupLines = groupSection
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith('pid '));
+      const cliLine = groupLines.find((line) => line.includes('cli/index.js'));
+      expect(cliLine).toBeDefined();
+      const cliPid = /^pid (\d+) /.exec(cliLine ?? '')?.[1];
+      expect(cliPid).toBeDefined();
+      const probeLine = groupLines.find(
+        (line) => !line.includes('cli/index.js') && line.includes(`parent ${cliPid} `) && line.includes('probe.mjs credentials'),
+      );
+      expect(probeLine).toBeDefined();
+      const probePid = /^pid (\d+) /.exec(probeLine ?? '')?.[1];
+      expect(probePid).toBeDefined();
+      const workerLine = groupLines.find(
+        (line) => line.includes(`parent ${probePid} `) && line.includes('worker.mjs token-fetch'),
+      );
+      expect(workerLine).toBeDefined();
     }
   }, 15_000);
 
