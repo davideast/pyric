@@ -366,16 +366,19 @@ function waitForReadableEnd(stream: ChildProcess['stdout']): Promise<void> {
   });
 }
 
+/** Wait for streams to end, yielding one I/O poll turn after maxWaitMs so overdue timers still drain ready pipes. */
 async function drainStreamsBounded(streams: readonly Promise<void>[], maxWaitMs: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let immediate: ReturnType<typeof setImmediate> | null = null;
   const timeout = new Promise<void>((resolveTimeout) => {
-    timer = setTimeout(resolveTimeout, maxWaitMs);
+    timer = setTimeout(() => { immediate = setImmediate(resolveTimeout); }, maxWaitMs);
     timer.unref();
   });
   try {
     await Promise.race([Promise.all(streams), timeout]);
   } finally {
     if (timer !== null) clearTimeout(timer);
+    if (immediate !== null) clearImmediate(immediate);
   }
 }
 

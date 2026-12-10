@@ -38,12 +38,12 @@ describe('AppRun timeout output flushing and group diagnostics (#2140)', () => {
     writeFileSync(
       join(appDir, 'probe.mjs'),
       [
-        "process.stdout.write('step 1: initialized\\n');",
-        "process.stderr.write('step 2: waiting on credentials\\n');",
         "process.on('SIGTERM', () => {",
         "  process.stdout.write('step 3: sigterm-flush\\n', () => process.exit(0));",
         '});',
         'setInterval(() => {}, 10_000);',
+        "process.stdout.write('step 1: initialized\\n');",
+        "process.stderr.write('step 2: waiting on credentials\\n');",
       ].join('\n'),
     );
 
@@ -83,26 +83,32 @@ describe('AppRun timeout output flushing and group diagnostics (#2140)', () => {
       join(appDir, 'probe.mjs'),
       [
         "import { spawn } from 'node:child_process';",
-        "const worker = spawn('node', ['worker.mjs', 'token-fetch'], { stdio: 'inherit', detached: true });",
-        "process.stdout.write('probe: checking metadata endpoint\\n');",
+        'let worker;',
         "process.on('SIGTERM', () => {",
-        "  try { process.kill(-worker.pid, 'SIGTERM'); } catch {}",
+        "  if (worker?.pid) { try { process.kill(-worker.pid, 'SIGTERM'); } catch {} }",
         "  process.stdout.write('probe: sigterm last step\\n', () => process.exit(0));",
         '});',
         'setInterval(() => {}, 10_000);',
+        "worker = spawn('node', ['worker.mjs', 'token-fetch'], { stdio: 'inherit', detached: true });",
+        "process.stdout.write('probe: checking metadata endpoint\\n');",
       ].join('\n'),
     );
     writeFileSync(
       join(appDir, 'node_modules', '@pyric', 'cli', 'dist', 'cli', 'index.js'),
       [
         "import { spawn } from 'node:child_process';",
-        "process.stdout.write('sandbox: ready\\n');",
-        "const child = spawn('node', ['probe.mjs', 'credentials'], { stdio: 'inherit', detached: true });",
+        'let child;',
         "process.on('SIGTERM', () => {",
-        "  try { process.kill(-child.pid, 'SIGTERM'); } catch {}",
-        "  child.once('exit', () => process.exit(0));",
+        '  if (child?.pid) {',
+        "    try { process.kill(-child.pid, 'SIGTERM'); } catch {}",
+        "    child.once('exit', () => process.exit(0));",
+        '  } else {',
+        '    process.exit(0);',
+        '  }',
         '});',
         'setInterval(() => {}, 10_000);',
+        "process.stdout.write('sandbox: ready\\n');",
+        "child = spawn('node', ['probe.mjs', 'credentials'], { stdio: 'inherit', detached: true });",
       ].join('\n'),
     );
 
