@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_FILE_SECONDS, listTests, parseShard, partition, shardedPackages, slowFiles } from './test-shard.ts';
+import {
+  DEFAULT_FILE_SECONDS,
+  ISOLATED_RULES_FILES,
+  isolatedFilesForPackage,
+  listTests,
+  parseShard,
+  partition,
+  shardedPackages,
+  slowFiles,
+} from './test-shard.ts';
 
 describe('CLI test shards', () => {
   const files = listTests();
@@ -85,5 +94,17 @@ describe('CLI test shards', () => {
     for (const bad of ['0/2', '3/2', '1/0', 'x/2', '1', '1/2/3', '']) {
       expect(() => parseShard(bad)).toThrow();
     }
+  });
+
+  test('isolates heavy rules files only for the rules package and every entry exists in the suite', () => {
+    const rulesSuite = new Set(listTests(shardedPackages.rules));
+    const isolated = isolatedFilesForPackage('rules');
+    expect(isolated).toBeDefined();
+    expect([...(isolated ?? [])]).toEqual([...ISOLATED_RULES_FILES]);
+    for (const file of ISOLATED_RULES_FILES) {
+      expect(rulesSuite.has(file), file).toBe(true);
+    }
+    expect(isolatedFilesForPackage('cli')).toBeUndefined();
+    expect(isolatedFilesForPackage('pyric')).toBeUndefined();
   });
 });

@@ -11,6 +11,7 @@ import {
 } from './github-issues.ts';
 import {
   ISSUE_LABEL,
+  STEPS,
   blamedPackages,
   declaredRanges,
   driftStepEnv,
@@ -418,5 +419,27 @@ describe('GitHub issue GraphQL -> REST fallback and fileIssues', () => {
     expect(env.PYRIC_SDK_DRIFT).toBe('1');
     expect(env.PATH).toBe('/usr/bin');
     expect(base.PYRIC_SDK_DRIFT).toBeUndefined();
+  });
+
+  test('large suite steps run through test-shard.ts for bounded batching and rules isolation', () => {
+    const byName = new Map(STEPS.map((step) => [step.name, step.command]));
+    expect(byName.get('packages/pyric')).toEqual([
+      'bun',
+      'scripts/ci/test-shard.ts',
+      '--package=pyric',
+      '--shard=1/1',
+    ]);
+    expect(byName.get('packages/rules')).toEqual([
+      'bun',
+      'scripts/ci/test-shard.ts',
+      '--package=rules',
+      '--shard=1/1',
+    ]);
+    expect(byName.get('packages/cli')).toEqual([
+      'bun',
+      'scripts/ci/test-shard.ts',
+      '--package=cli',
+      '--shard=1/1',
+    ]);
   });
 });

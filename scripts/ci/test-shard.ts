@@ -23,6 +23,38 @@ export const shardedPackages = {
 } as const;
 
 /**
+ * Long property/fuzz files in `packages/rules` whose explicit per-test budgets
+ * (20s-120s) sit close to single-core wall time on virtualized Linux vCPUs when
+ * retained JSC heap from earlier shard files adds GC sweep time. Shared across
+ * `test-shard`, `test-all`, `sdk-drift`, and `rules-release-gate` so each runs
+ * in its own single-file `bun test` process without dropping or duplicating any
+ * test.
+ */
+export const ISOLATED_RULES_FILES = [
+  './test/generators/game-rules-limits.test.ts',
+  './test/grammar/source-segments.test.ts',
+  './test/linter/linter.test.ts',
+  './test/rtdb/adversarial-challenger.test.ts',
+  './test/rtdb/grammar/canonical.test.ts',
+  './test/rtdb/grammar/linter.test.ts',
+  './test/rtdb/grammar/logical-chains.test.ts',
+  './test/rtdb/grammar/regex-dialect.test.ts',
+  './test/rtdb/rules-diff.test.ts',
+] as const;
+
+const ISOLATED_RULES_SET: ReadonlySet<string> = new Set(ISOLATED_RULES_FILES);
+
+/** Returns the per-file isolation set for a sharded package, when any. */
+export function isolatedFilesForPackage(
+  name: keyof typeof shardedPackages,
+): ReadonlySet<string> | undefined {
+  if (name === 'rules') {
+    return ISOLATED_RULES_SET;
+  }
+  return undefined;
+}
+
+/**
  * Seconds the slowest files took on CI (main run 45730939884, 2026-11-26 for
  * cli; pull request run 42329320713, 2026-11-07 for pyric and rules, moved
  * into packages/rules in #1521). Every other file counts as
@@ -181,6 +213,13 @@ if (import.meta.main) {
     console.log(shard.join('\n'));
   } else {
     console.log(`${name} test shard ${index}/${total}: ${shard.length} files`);
-    process.exit(await runBunTest({ cwd: shardedPackages[key], args: [...passthrough, ...shard], suite: `${name}-${index}`, quarantine }));
+    const isolatedFiles = isolatedFilesForPackage(key);
+    process.exit(await runBunTest({
+      cwd: shardedPackages[key],
+      args: [...passthrough, ...shard],
+      suite: `${name}-${index}`,
+      quarantine,
+      ...(isolatedFiles ? { isolatedFiles } : {}),
+    }));
   }
 }

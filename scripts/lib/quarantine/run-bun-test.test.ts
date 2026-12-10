@@ -474,4 +474,44 @@ describe('the quarantine runner on real bun test runs', () => {
     expect(earlyExitVerdict.exitCode).toBe(1);
     expect(earlyExitVerdict.forgiven).toBe(false);
   });
+
+  test('isolates designated files into single-file batches while keeping regular files balanced', async () => {
+    const isolated = new Set(['./heavy-a.test.ts', './heavy-b.test.ts']);
+    const batches = splitBatchArgs(
+      ['--timeout', '30000', './a.test.ts', './heavy-a.test.ts', './b.test.ts', './c.test.ts', './heavy-b.test.ts'],
+      2,
+      isolated,
+    );
+    expect(batches).toEqual([
+      ['--timeout', '30000', './a.test.ts', './b.test.ts'],
+      ['--timeout', '30000', './c.test.ts'],
+      ['--timeout', '30000', './heavy-a.test.ts'],
+      ['--timeout', '30000', './heavy-b.test.ts'],
+    ]);
+
+    const smallWithIsolated = splitBatchArgs(
+      ['./a.test.ts', './heavy-a.test.ts'],
+      50,
+      isolated,
+    );
+    expect(smallWithIsolated).toEqual([['./a.test.ts'], ['./heavy-a.test.ts']]);
+
+    const run = suite({
+      'a.test.ts': "import { expect, test } from 'bun:test';\ntest('a', () => { expect(1).toBe(1); });\n",
+      'heavy-a.test.ts': "import { expect, test } from 'bun:test';\ntest('heavy-a', () => { expect(2).toBe(2); });\n",
+    });
+    expect(
+      await runBunTest({
+        cwd: run.cwd,
+        args: ['./a.test.ts', './heavy-a.test.ts'],
+        suite: 'isolated-files-plain',
+        entries: [],
+        today: TODAY,
+        forward: () => {},
+        env: {},
+        quarantine: false,
+        isolatedFiles: new Set(['./heavy-a.test.ts']),
+      }),
+    ).toBe(0);
+  });
 });

@@ -173,13 +173,16 @@ export interface DriftResult {
   runUrl?: string;
 }
 
-const STEPS: Step[] = [
+export const STEPS: readonly Step[] = [
   { name: 'Build packages', command: ['bash', 'scripts/build.sh', '--packages-only'], gates: true, required: true },
-  { name: 'packages/pyric', command: ['bun', 'test', '--cwd', 'packages/pyric'], gates: true },
-  { name: 'packages/rules', command: ['bun', 'test', '--cwd', 'packages/rules'], gates: true },
+  // Run large suites through test-shard.ts (--shard=1/1) so runBunTest bounds
+  // each child process to <= 50 files, isolates heavy property/fuzz rules files
+  // into fresh JSC heaps, and enforces JUnit/summary integrity across batches.
+  { name: 'packages/pyric', command: ['bun', 'scripts/ci/test-shard.ts', '--package=pyric', '--shard=1/1'], gates: true },
+  { name: 'packages/rules', command: ['bun', 'scripts/ci/test-shard.ts', '--package=rules', '--shard=1/1'], gates: true },
   { name: 'packages/pyric-admin', command: ['bun', 'test', '--cwd', 'packages/pyric-admin'], gates: true },
   { name: 'packages/conformance', command: ['bun', 'test', '--cwd', 'packages/conformance'], gates: true },
-  { name: 'packages/cli', command: ['bun', 'test', '--cwd', 'packages/cli'], gates: true },
+  { name: 'packages/cli', command: ['bun', 'scripts/ci/test-shard.ts', '--package=cli', '--shard=1/1'], gates: true },
   { name: 'compat:check', command: ['bun', 'run', 'compat:check'], gates: true },
   // Fails by design on any version change: observations name the version they
   // were captured on. Reported as observations to re-capture, never a gate.

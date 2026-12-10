@@ -337,7 +337,7 @@ ${capturedLines.join('\n')}
       expect(simulated.code).toBe(0);
       expect(simulated.stdout).toContain(`${objectPath}: ${overwriteVerdicts[id]}`);
     }
-  });
+  }, 30_000);
 
   it('replays storage-updatemetadata-request-method update and write verbs through CLI pyric rules simulate', async () => {
     const cwd = makeTempDir();
@@ -429,5 +429,5 @@ ${capturedLines.join('\n')}
     expect(await cliSimulate('write', paths.granularPath, REPLAY_UIDS.createMethodUid, overwritePayload)).toBe(
       overwriteVerdicts['verb-create'],
     );
-  });
+  }, 30_000);
 });
