@@ -27,7 +27,7 @@ import {
 } from 'pyric/firestore/internal/update-fields';
 import { generateAutoId } from 'pyric/sandbox/internal';
 import type { DocumentData, FieldPath, FirestoreDataConverter, QueryConstraintType } from 'pyric/firestore';
-import { validateResolvedQueryConstraint } from './firestore-query-validation.js';
+import { createQueryConstraintValidator } from './firestore-query-validation.js';
 import { assertNoSentinelInWorkerQueryOperand } from './firestore-sentinels.js';
 import { rawClientSnapshotForCursor, type RawCursorSnapshot } from './snapshots.js';
 
@@ -352,8 +352,7 @@ function resolveQueryConstraints(
   }
 
   const resolved: QueryConstraintDescriptor[] = [];
-  const ordersSeenSoFar: string[] = [];
-  const allExplicitOrderFields = explicitOrders.map((entry) => entry.field);
+  const validateConstraint = createQueryConstraintValidator(targetDatabaseId);
 
   for (const item of items) {
     if (isSnapshotCursor(item)) {
@@ -384,14 +383,12 @@ function resolveQueryConstraints(
         fromSnapshot: true,
         valueEncoding: DOC_VALUE_ENCODING,
       };
-      validateResolvedQueryConstraint(builtCursor, ordersSeenSoFar, targetDatabaseId);
+      validateConstraint(builtCursor);
       resolved.push(builtCursor);
       continue;
     }
-    if (item.kind === 'orderBy') {
-      ordersSeenSoFar.push(canonicalConstraintFieldKey(item));
-    }
-    validateResolvedQueryConstraint(item, allExplicitOrderFields, targetDatabaseId);
+    const orderFieldKey = item.kind === 'orderBy' ? canonicalConstraintFieldKey(item) : undefined;
+    validateConstraint(item, orderFieldKey);
     resolved.push(item);
   }
   return resolved;

@@ -201,6 +201,92 @@ export function validateResolvedQueryConstraint(
   });
 }
 
+export function createQueryConstraintValidator(
+  targetDatabaseId = '(default)',
+): (constraint: QueryConstraintDescriptor, orderFieldKey?: string) => void {
+  const ordersSeenSoFar: string[] = [];
+  let hasStartCursor = false;
+  let hasEndCursor = false;
+  return (constraint: QueryConstraintDescriptor, orderFieldKey?: string): void => {
+    if (constraint.kind === 'orderBy') {
+      assertOrderByAllowedAfterCursors(hasStartCursor, hasEndCursor);
+      ordersSeenSoFar.push(orderFieldKey ?? constraint.field);
+    } else if (
+      constraint.kind === 'startAt'
+      || constraint.kind === 'startAfter'
+      || constraint.kind === 'endAt'
+      || constraint.kind === 'endBefore'
+    ) {
+      assertExplicitCursorArity(
+        constraint.kind,
+        constraint.values,
+        ordersSeenSoFar.length,
+        constraint.fromSnapshot,
+      );
+      if (constraint.kind === 'startAt' || constraint.kind === 'startAfter') hasStartCursor = true;
+      else hasEndCursor = true;
+    }
+    validateResolvedQueryConstraint(constraint, ordersSeenSoFar, targetDatabaseId);
+  };
+}
+
+function assertOrderByAllowedAfterCursors(
+  hasStartCursor: boolean,
+  hasEndCursor: boolean,
+): void {
+  if (hasStartCursor) {
+    throw invalidQueryArgument(
+      'Invalid query. You must not call startAt() or startAfter() before calling orderBy().',
+    );
+  }
+  if (hasEndCursor) {
+    throw invalidQueryArgument(
+      'Invalid query. You must not call endAt() or endBefore() before calling orderBy().',
+    );
+  }
+}
+
+function assertExplicitCursorArity(
+  kind: 'startAt' | 'startAfter' | 'endAt' | 'endBefore',
+  values: readonly unknown[],
+  explicitOrderCount: number,
+  fromSnapshot: boolean | undefined,
+): void {
+  if (fromSnapshot === true) return;
+  const effectiveCount = Math.max(values.length, 1);
+  if (effectiveCount > explicitOrderCount) {
+    throw invalidQueryArgument(
+      `Too many arguments provided to ${kind}(). ` +
+      'The number of arguments must be less than or equal to the number of orderBy() clauses',
+    );
+  }
+  if (values.length === 0) {
+    throw invalidQueryArgument('Unsupported Firestore query value: undefined.');
+  }
+}
+
+export function assertHasExplicitOrderByForLimitToLast(
+  constraints: readonly QueryConstraintDescriptor[],
+): void {
+  let hasExplicitOrderBy = false;
+  let limitType: 'none' | 'first' | 'last' = 'none';
+  for (const constraint of constraints) {
+    if (constraint.kind === 'orderBy') {
+      hasExplicitOrderBy = true;
+    } else if (constraint.kind === 'limit') {
+      limitType = 'first';
+    } else if (constraint.kind === 'limitToLast') {
+      limitType = 'last';
+    }
+  }
+  if (limitType === 'last' && !hasExplicitOrderBy) {
+    throw new FirebaseError(
+      'unimplemented',
+      'limitToLast() queries require specifying at least one orderBy() clause',
+    );
+  }
+}
+
 export function assertExecutableQueryDescriptor(
   constraints: readonly QueryConstraintDescriptor[],
 ): void {

@@ -441,12 +441,20 @@ export function buildQuerySnapshot(
   if (metadata.fromCache) {
     removedMeta = Object.freeze({ fromCache: true, hasPendingWrites: false });
   }
+  const removedByPath = new Map<string, QueryDocumentSnapshot>();
+  const removedSnapshotFor = (row: { path: string; data: DocumentData }): QueryDocumentSnapshot => {
+    const existing = removedByPath.get(row.path);
+    if (existing !== undefined) return existing;
+    const built = buildQueryDocumentSnapshot(row.path, row.data, removedMeta);
+    removedByPath.set(row.path, built);
+    return built;
+  };
   const changes = computeDocumentChanges(
     prevDocs,
     docList,
     docs,
     (before, after) => firestoreValuesEqual(before.data, after.data),
-    (row) => buildQueryDocumentSnapshot(row.path, row.data, removedMeta),
+    removedSnapshotFor,
   );
   let changesWithMetadata: DocumentChange<QueryDocumentSnapshot>[] | undefined;
   if (!options.excludesMetadataChanges) {
@@ -457,7 +465,7 @@ export function buildQuerySnapshot(
       (before, after) =>
         firestoreValuesEqual(before.data, after.data)
         && !(metadataChangedPaths?.has(after.path) ?? false),
-      (row) => buildQueryDocumentSnapshot(row.path, row.data, removedMeta),
+      removedSnapshotFor,
     );
   }
   return {

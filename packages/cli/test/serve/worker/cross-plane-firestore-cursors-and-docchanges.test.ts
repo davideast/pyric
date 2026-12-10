@@ -110,7 +110,9 @@ describe('Cross-plane Firestore snapshot cursors and docChanges parity', () => {
       );
       expect(wkAfterNested.docs.map((d) => d.id)).toEqual(['c']);
 
-      // Late-chained orderBy and inequality where AFTER snapshot cursor
+      // Late-chained inequality where AFTER snapshot cursor still recomputes;
+      // late-chained orderBy AFTER a cursor is allowed only on internal admin-compat
+      // and rejected synchronously by modular query() on both planes (#1364, FL-13).
       const compatLateOrder = await compatDb
         .collection('items')
         .startCursorFromSnapshot(compatSnapB, false)
@@ -118,25 +120,22 @@ describe('Cross-plane Firestore snapshot cursors and docChanges parity', () => {
         .get();
       expect(compatLateOrder.docs.map((d) => d.id)).toEqual(['c']);
 
-      const ipLateOrder = await ipGetDocs(
+      expect(() =>
         ipQuery(ipCollection(ipDb, 'items'), ipStartAfter(ipSnapB), ipOrderBy('stats.score', 'asc')),
-      );
-      expect(ipLateOrder.docs.map((d) => d.id)).toEqual(['c']);
+      ).toThrow(/You must not call startAt\(\) or startAfter\(\) before calling orderBy\(\)/);
 
-      const ipLateEndBefore = await ipGetDocs(
+      expect(() =>
         ipQuery(ipCollection(ipDb, 'items'), ipEndBefore(ipSnapB), ipOrderBy('stats.score', 'asc')),
-      );
-      expect(ipLateEndBefore.docs.map((d) => d.id)).toEqual(['a']);
+      ).toThrow(/You must not call endAt\(\) or endBefore\(\) before calling orderBy\(\)/);
 
       const ipLateInequality = await ipGetDocs(
         ipQuery(ipCollection(ipDb, 'items'), ipStartAfter(ipSnapB), ipWhere('stats.score', '>', 5)),
       );
       expect(ipLateInequality.docs.map((d) => d.id)).toEqual(['c']);
 
-      const wkLateOrder = await client.getDocs(
+      expect(() =>
         client.query(client.collection(workerDb, 'items'), client.startAfter(wkSnapB), client.orderBy('stats.score', 'asc')),
-      );
-      expect(wkLateOrder.docs.map((d) => d.id)).toEqual(['c']);
+      ).toThrow(/You must not call startAt\(\) or startAfter\(\) before calling orderBy\(\)/);
     } finally {
       dispose();
     }
@@ -332,20 +331,24 @@ describe('Cross-plane Firestore snapshot cursors and docChanges parity', () => {
       };
 
       const q1 = client.query(client.collection(workerDb, 'items'), client.startAfter(wkSnapB));
-      const q2 = client.query(q1.withConverter(scoreConverter), client.orderBy('stats.score', 'asc'));
+      const q2 = client.query(q1.withConverter(scoreConverter), client.where('stats.score', '>', 5));
       const convertedSnap = await client.getDocs(q2);
       expect(convertedSnap.docs.map((d) => d.data())).toEqual([{ id: 'c', score: 30 }]);
+
+      expect(() =>
+        client.query(q1.withConverter(scoreConverter), client.orderBy('stats.score', 'asc')),
+      ).toThrow(/You must not call startAt\(\) or startAfter\(\) before calling orderBy\(\)/);
 
       // Object.hasOwn guard in readSnapshotField: ordering by a missing field matching Object.prototype
       // must treat the field as absent rather than encoding Function.prototype / Object.prototype.toString
       expect(() =>
-        client.query(client.collection(workerDb, 'items'), client.startAfter(wkSnapB), client.orderBy('toString', 'asc')),
+        client.query(client.collection(workerDb, 'items'), client.orderBy('toString', 'asc'), client.startAfter(wkSnapB)),
       ).not.toThrow();
       expect(() =>
         client.query(
           client.collection(workerDb, 'items'),
-          client.startAfter(wkSnapB),
           client.orderBy('stats.toString', 'asc'),
+          client.startAfter(wkSnapB),
         ),
       ).not.toThrow();
     } finally {

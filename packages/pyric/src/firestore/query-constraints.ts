@@ -21,6 +21,7 @@ import {
   converterOf,
   parentRebuild,
   tagSandboxRef,
+  readQueryExecutionState,
 } from './state.js';
 import { attachConverterMethod, convertedView } from './converter-method.js';
 import { FieldPath } from './field-values.js';
@@ -61,6 +62,18 @@ export interface QueryConstraint {
    * to `or()` / `and()` throws.
    */
   _sandboxFilter?: ChainFilter;
+  /** Internal — marks snapshot-derived cursors (including worker-reconstructed ones). */
+  _fromSnapshot?: boolean;
+  /** Internal — explicit value count for value-based cursor constraints. */
+  _cursorValueCount?: number;
+}
+
+function isStartCursorType(type: string | undefined): type is 'startAt' | 'startAfter' {
+  return type === 'startAt' || type === 'startAfter';
+}
+
+function isEndCursorType(type: string | undefined): type is 'endAt' | 'endBefore' {
+  return type === 'endAt' || type === 'endBefore';
 }
 
 const TOP_LEVEL_COMPOSITE_MIXING_MESSAGE =
@@ -107,10 +120,44 @@ export function query<T = DocumentData>(
   // For sandbox-live, the rebuild closure applies the same constraint chain
   // against a fresh identity-bound handle at operation time.
   const sourceRebuild = parentRebuild(source);
-  let prepared: QueryConstraint[];
+  const initialExecution = readQueryExecutionState(source as object);
+  let explicitOrderCount = initialExecution?.orders?.length ?? 0;
+  let hasStartCursor = initialExecution?.start !== undefined;
+  let hasEndCursor = initialExecution?.end !== undefined;
+  const prepared: QueryConstraint[] = [];
   let q: ChainQuery;
   try {
-    prepared = constraints.map((constraint) => constraint.prepareSandbox?.(target) ?? constraint);
+    for (const constraint of constraints) {
+      if (constraint.type === 'orderBy') {
+        if (hasStartCursor) {
+          throw new FirebaseError(
+            'invalid-argument',
+            'Invalid query. You must not call startAt() or startAfter() before calling orderBy().',
+          );
+        }
+        if (hasEndCursor) {
+          throw new FirebaseError(
+            'invalid-argument',
+            'Invalid query. You must not call endAt() or endBefore() before calling orderBy().',
+          );
+        }
+        explicitOrderCount += 1;
+      } else if (isStartCursorType(constraint.type) || isEndCursorType(constraint.type)) {
+        if (!Boolean(constraint._fromSnapshot)) {
+          const effectiveCount = Math.max(constraint._cursorValueCount ?? 0, 1);
+          if (effectiveCount > explicitOrderCount) {
+            throw new FirebaseError(
+              'invalid-argument',
+              `Too many arguments provided to ${constraint.type}(). ` +
+              'The number of arguments must be less than or equal to the number of orderBy() clauses',
+            );
+          }
+        }
+        if (isStartCursorType(constraint.type)) hasStartCursor = true;
+        else hasEndCursor = true;
+      }
+      prepared.push(constraint.prepareSandbox?.(target) ?? constraint);
+    }
   } catch (error) {
     throw toFirestoreFirebaseError(error);
   }
@@ -365,7 +412,8 @@ function snapshotCursorConstraint(
   prepared = false,
 ): QueryConstraint {
   return {
-    type: start ? 'startAt' : 'endAt',
+    type: start ? (inclusive ? 'startAt' : 'startAfter') : (inclusive ? 'endAt' : 'endBefore'),
+    _fromSnapshot: true,
     applySandbox: (q) => start
       ? q.startCursorFromSnapshot(snapshot as unknown as ChainDocSnap, inclusive)
       : q.endCursorFromSnapshot(snapshot as unknown as ChainDocSnap, inclusive),
@@ -394,9 +442,11 @@ function cursorValuesConstraint(
   fromSnapshot = false,
 ): QueryConstraint {
   let prepareSandbox: QueryConstraint['prepareSandbox'];
-  const constraint: QueryConstraint & { _fromSnapshot?: boolean } = {
-    type: start ? 'startAt' : 'endAt',
+  const kind = start ? (inclusive ? 'startAt' : 'startAfter') : (inclusive ? 'endAt' : 'endBefore');
+  const constraint: QueryConstraint = {
+    type: kind,
     _fromSnapshot: fromSnapshot,
+    _cursorValueCount: values.length,
     applySandbox: (q) => {
       const isFromSnapshot = Boolean(constraint._fromSnapshot);
       if (start) return q.startCursor([...values], inclusive, isFromSnapshot);
@@ -406,8 +456,10 @@ function cursorValuesConstraint(
   };
   if (!prepared) {
     prepareSandbox = (owner) => {
-      const captured = values.map((value) => captureQueryOperand(value, owner).executionValue);
-      return cursorValuesConstraint(captured, inclusive, start, true, Boolean(constraint._fromSnapshot));
+      const isFromSnapshot = Boolean(constraint._fromSnapshot);
+      const normalizedValues = !isFromSnapshot && values.length === 0 ? [undefined] : values;
+      const captured = normalizedValues.map((value) => captureQueryOperand(value, owner).executionValue);
+      return cursorValuesConstraint(captured, inclusive, start, true, isFromSnapshot);
     };
     constraint.prepareSandbox = prepareSandbox;
   }

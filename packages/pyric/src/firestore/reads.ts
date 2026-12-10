@@ -19,6 +19,7 @@ import {
   tag,
   chainDocFor,
   chainQueryFor,
+  assertHasExplicitOrderByForLimitToLast,
 } from './state.js';
 import {
   wrapSandboxDocSnap,
@@ -108,6 +109,7 @@ export async function readDocument<T = DocumentData>(
 }
 
 export function getDocs<T = DocumentData>(query: Query<T>): Promise<QuerySnapshot<T>> {
+  assertHasExplicitOrderByForLimitToLast(query as object);
   return readQueryAs(query, 'getDocs');
 }
 

@@ -24,12 +24,15 @@ import type { Sandbox } from 'pyric/sandbox';
 import {
   Bytes as RulesBytes,
   LatLng as RulesLatLng,
+  Timestamp as RulesTimestamp,
   Vector as RulesVector,
   Reference as RulesReference,
 } from '@pyric/rules/internal/firestore-runtime';
 import type { FirestoreDataConverter } from './types.js';
 import type { ReferenceDecoder } from './internal/value-codec.js';
+import { FirebaseError } from '../sandbox/internal/firebase-error.js';
 import { Bytes, GeoPoint, vector } from './field-values.js';
+import { Timestamp } from './timestamp.js';
 
 // ─── Branding + routing ───────────────────────────────────────────────
 
@@ -342,6 +345,9 @@ export function finalizeSandboxValue(
   if (isGeoPoint) {
     return new GeoPoint(value.lat, value.lng);
   }
+  if (value instanceof RulesTimestamp) {
+    return new Timestamp(value.seconds, value.nanos);
+  }
   const vectorValues = vectorValuesOf(value);
   const isVector = vectorValues !== null;
   if (isVector) {
@@ -384,4 +390,29 @@ export function finalizeSandboxData(
   const isMissing = data === undefined;
   if (isMissing) return undefined;
   return finalizeSandboxValue(data, references, preserveInt64) as DocumentData;
+}
+
+const LIMIT_TO_LAST_ORDER_BY_MESSAGE =
+  'limitToLast() queries require specifying at least one orderBy() clause';
+
+interface QueryExecutionStateView {
+  readonly orders?: readonly unknown[];
+  readonly limitFromEnd?: boolean;
+  readonly start?: unknown;
+  readonly end?: unknown;
+}
+
+export function readQueryExecutionState(source: object): QueryExecutionStateView | undefined {
+  const underlying = underlyingOf(source) as {
+    snapshotConstraints?: () => { execution?: QueryExecutionStateView };
+  };
+  return underlying.snapshotConstraints?.()?.execution;
+}
+
+/** Synchronously enforce Firebase's `limitToLast()` precondition on `getDocs` / `onSnapshot`. */
+export function assertHasExplicitOrderByForLimitToLast(ref: object): void {
+  const execution = readQueryExecutionState(ref);
+  if (execution?.limitFromEnd === true && (execution.orders?.length ?? 0) === 0) {
+    throw new FirebaseError('unimplemented', LIMIT_TO_LAST_ORDER_BY_MESSAGE);
+  }
 }

@@ -24,6 +24,7 @@ import type {
 } from '@pyric/rules/internal/firestore-runtime';
 import { renderLegacyDebugMessages, projectEvaluatedRule, Timestamp } from '@pyric/rules/internal/firestore-runtime';
 import { makeError, type FirestoreSimError } from './errors.js';
+import { FirestoreCompatError } from './firestore-compat-error.js';
 import type { OperationResult, ReadOperation } from './writes.js';
 import type { ListenerAuth, QueryConstraintInput } from './snapshot-listeners.js';
 import type { ListenerDispatchHost } from './listener-dispatch.js';
@@ -297,7 +298,14 @@ export class RulesReadEngine implements ListenerDispatchHost {
     });
     if (!authorization.allowed) return authorization;
     const docs = gatherQueryRows(this.state, captured);
-    return { allowed: true, docs: execution ? executeQuery(docs, execution) : docs };
+    try {
+      return { allowed: true, docs: execution ? executeQuery(docs, execution) : docs };
+    } catch (error) {
+      if (error instanceof FirestoreCompatError) {
+        return { allowed: false, error: error.simError };
+      }
+      throw error;
+    }
   }
 
   /**
