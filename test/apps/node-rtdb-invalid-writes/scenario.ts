@@ -17,6 +17,8 @@ function attempt(output: string, name: string): Attempt {
 }
 
 const PRIORITY_RULE = 'must be a valid Firebase priority (a string, finite number, server value, or null).';
+const KEYS_RULE = 'Keys must be non-empty strings and can\'t contain ".", "#", "$", "/", "[", or "]"';
+const DEEP32_CHAIN = (root: string) => [root, ...Array.from({ length: 32 }, (_, i) => `k${31 - i}`)].join('.');
 
 /** What each write must throw, and the value firebase-admin reads before and after it. */
 const EXPECTED: Record<string, { message: string; seeded: unknown; priority?: number }> = {
@@ -29,6 +31,30 @@ const EXPECTED: Record<string, { message: string; seeded: unknown; priority?: nu
     seeded: { j: 1, k: 5 },
   },
   'admin.set.nan': { message: "set failed: value argument contains NaN in property 'e.a'", seeded: { k: 5 } },
+  'onDisconnect.update.badKey': {
+    message: `OnDisconnect.update failed: values argument contains an invalid key (a.b) in path /a.b. ${KEYS_RULE}`,
+    seeded: { keep: true },
+  },
+  'onDisconnect.update.overlap': {
+    message: 'OnDisconnect.update failed: values argument contains a path /x that is ancestor of another path /x/y',
+    seeded: { keep: true },
+  },
+  'set.deep32': {
+    message: `set failed: value argument path specified exceeds the maximum depth that can be written (32) or object contains a cycle in property '${DEEP32_CHAIN('g')}'`,
+    seeded: { keep: true },
+  },
+  'set.longPath769': {
+    message: 'set failed: value argument has a key path longer than 768 bytes (769).',
+    seeded: { keep: true },
+  },
+  'push.longChildPath': {
+    message: 'set failed: value argument has a key path longer than 768 bytes (789).',
+    seeded: { keep: true },
+  },
+  'admin.set.deep32': {
+    message: `set failed: value argument path specified exceeds the maximum depth that can be written (32) or object contains a cycle in property '${DEEP32_CHAIN('h')}'`,
+    seeded: { keep: true },
+  },
 };
 
 export default scenario(async (app) => {
@@ -46,6 +72,9 @@ export default scenario(async (app) => {
       assert.deepEqual(result.before, seed, `${name} seed:\n${output}`);
       assert.deepEqual(result.stored, result.before, `${name} changed stored data:\n${output}`);
     }
+    const afterDisconnect = output.match(/^afterDisconnect\.f (.*)$/m);
+    assert.ok(afterDisconnect, `no afterDisconnect.f line in:\n${output}`);
+    assert.deepEqual(JSON.parse(afterDisconnect[1]), { value: { keep: true }, priority: null });
   });
 
   await app.step('firebase-admin reads integer keys back as an array and exports them by key', () => {
