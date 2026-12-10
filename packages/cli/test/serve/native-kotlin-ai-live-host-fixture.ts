@@ -108,6 +108,61 @@ function readClaimToken(rawClaim: unknown): string | null | undefined {
   return undefined;
 }
 
+function isVerifiedRichSchemaRequest(rawRequest: unknown): boolean {
+  if (rawRequest === null || typeof rawRequest !== 'object') {
+    return false;
+  }
+  const genCfg = (rawRequest as { generationConfig?: Record<string, unknown> }).generationConfig;
+  if (genCfg?.responseMimeType !== 'application/json') {
+    return false;
+  }
+  const schema = genCfg.responseSchema as Record<string, unknown> | undefined;
+  if (schema === undefined || schema.type !== 'OBJECT') {
+    return false;
+  }
+  const required = schema.required;
+  const ordering = schema.propertyOrdering;
+  const props = schema.properties as Record<string, Record<string, unknown>> | undefined;
+  if (!Array.isArray(required) || !Array.isArray(ordering) || props === undefined) {
+    return false;
+  }
+  const optionalExcluded = !required.includes('seq') && !required.includes('ratio');
+  const requiredPresent = required.includes('label') && required.includes('selector');
+  const orderingStartsExpected = ordering[0] === 'state' && ordering[1] === 'selector';
+  const selector = props.selector;
+  const anyOfValid =
+    selector !== undefined &&
+    selector.type === undefined &&
+    Array.isArray(selector.anyOf) &&
+    selector.anyOf.length === 2;
+  const formatsValid =
+    props.count?.format === 'int32' &&
+    props.ratio?.format === 'float' &&
+    props.tags?.minItems === 1 &&
+    props.tags?.maxItems === 4;
+  return optionalExcluded && requiredPresent && orderingStartsExpected && anyOfValid && formatsValid;
+}
+
+function isVerifiedForcedSecondToolRequest(rawRequest: unknown): boolean {
+  if (rawRequest === null || typeof rawRequest !== 'object') {
+    return false;
+  }
+  const req = rawRequest as {
+    tools?: Array<{ functionDeclarations?: Array<{ name?: string; parameters?: Record<string, unknown> }> }>;
+    toolConfig?: { functionCallingConfig?: { mode?: string; allowedFunctionNames?: string[] } };
+  };
+  const fnCfg = req.toolConfig?.functionCallingConfig;
+  if (fnCfg?.mode !== 'ANY' || fnCfg.allowedFunctionNames?.[0] !== 'lookupItem') {
+    return false;
+  }
+  const decls = req.tools?.[0]?.functionDeclarations;
+  if (!Array.isArray(decls) || decls.length !== 2) {
+    return false;
+  }
+  const secondRequired = decls[1]?.parameters?.required;
+  return Array.isArray(secondRequired) && secondRequired.length === 1 && secondRequired[0] === 'itemId';
+}
+
 export interface ObservedAiBridgeTraffic {
   aiOpModels: string[];
   aiStreamModels: string[];
@@ -117,6 +172,8 @@ export interface ObservedAiBridgeTraffic {
   aiStreamAppCheckClaims: Array<string | null>;
   mintedLimitedUseTokens: string[];
   verifiedInboundSpectrumCount: number;
+  verifiedRichSchemaRequestCount: number;
+  verifiedToolConfigRequestCount: number;
   delayedTimeoutOpCount: number;
   delayedTimeoutStreamSubIds: string[];
   heldChatGuardOpCount: number;
@@ -136,6 +193,8 @@ export async function startLiveAiBridgeHost() {
     aiStreamAppCheckClaims: [],
     mintedLimitedUseTokens: [],
     verifiedInboundSpectrumCount: 0,
+    verifiedRichSchemaRequestCount: 0,
+    verifiedToolConfigRequestCount: 0,
     delayedTimeoutOpCount: 0,
     delayedTimeoutStreamSubIds: [],
     heldChatGuardOpCount: 0,
@@ -212,6 +271,18 @@ export async function startLiveAiBridgeHost() {
           if (opClaim !== undefined) {
             traffic.aiAppCheckClaims.push(opClaim);
           }
+          if (
+            requestContainsMarker(opRecord.request, 'UNSCRIPTED_RICH_SCHEMA_') &&
+            isVerifiedRichSchemaRequest(opRecord.request)
+          ) {
+            traffic.verifiedRichSchemaRequestCount += 1;
+          }
+          if (
+            requestContainsMarker(opRecord.request, 'UNSCRIPTED_ANY_SECOND') &&
+            isVerifiedForcedSecondToolRequest(opRecord.request)
+          ) {
+            traffic.verifiedToolConfigRequestCount += 1;
+          }
           if (requestContainsMarker(opRecord.request, TIMEOUT_HOLD_MARKER)) {
             traffic.delayedTimeoutOpCount += 1;
             const timer = setTimeout(() => {
@@ -260,6 +331,12 @@ export async function startLiveAiBridgeHost() {
           const subClaim = readClaimToken(subRecord.appCheck);
           if (subClaim !== undefined) {
             traffic.aiStreamAppCheckClaims.push(subClaim);
+          }
+          if (
+            requestContainsMarker(subRecord.request, 'UNSCRIPTED_RICH_SCHEMA_') &&
+            isVerifiedRichSchemaRequest(subRecord.request)
+          ) {
+            traffic.verifiedRichSchemaRequestCount += 1;
           }
           if (requestContainsMarker(subRecord.request, TIMEOUT_HOLD_MARKER)) {
             traffic.delayedTimeoutStreamSubIds.push(inbound.subId);

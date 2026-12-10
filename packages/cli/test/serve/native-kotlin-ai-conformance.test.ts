@@ -217,6 +217,8 @@ describe('native Kotlin AI Logic live-host conformance', () => {
           'dev.pyric.e2e.AiLiveHostConcurrencyConformanceTest',
           '--tests',
           'dev.pyric.e2e.AiLiveHostErrorsAndTimeoutsConformanceTest',
+          '--tests',
+          'dev.pyric.e2e.AiLiveHostStructuredOutputAndWireConformanceTest',
           '--stacktrace',
           '--no-daemon',
         ];
@@ -239,8 +241,11 @@ describe('native Kotlin AI Logic live-host conformance', () => {
         assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostHardeningConformanceTest.xml', 4);
         assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostConcurrencyConformanceTest.xml', 4);
         assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostErrorsAndTimeoutsConformanceTest.xml', 3);
+        assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostStructuredOutputAndWireConformanceTest.xml', 3);
 
         expect(host.traffic.verifiedInboundSpectrumCount).toBe(1);
+        expect(host.traffic.verifiedRichSchemaRequestCount).toBe(2);
+        expect(host.traffic.verifiedToolConfigRequestCount).toBe(1);
         expect(host.traffic.delayedTimeoutOpCount).toBe(3);
         expect(host.traffic.heldChatGuardOpCount).toBe(4);
         expect(host.traffic.delayedTimeoutStreamSubIds.length).toBe(1);
