@@ -405,7 +405,118 @@ struct PyricAIUnitTests {
             #expect(backendErr.httpResponseCode == 401)
             #expect(backendErr.status == .unauthenticated)
             #expect(backendErr.message == "Firebase App Check token is invalid.")
+            #expect(BackendError.errorDomain == "com.google.firebase.FirebaseAI.BackendError")
+            #expect(backendErr.errorCode == 401)
+            #expect(backendErr.errorUserInfo[NSLocalizedDescriptionKey] as? String == backendErr.errorDescription)
         }
+
+        await ai.disconnect()
+    }
+
+    @Test("EmptyContentError and RequestOptions.timeout enforce empty-candidate and deadline semantics")
+    func emptyContentAndRequestOptionsTimeout() async throws {
+        let channel = MockAiBridgeChannel()
+        let app = FirebaseApp(
+            name: "empty-timeout-app",
+            options: FirebaseOptions(projectID: "demo-empty-timeout", apiKey: "k", googleAppID: "1:1:ios:et")
+        )
+        let ai = FirebaseAI.firebaseAI(app: app, transport: channel)
+        let model = ai.generativeModel(
+            modelName: "gemini-2.5-flash",
+            requestOptions: RequestOptions(timeout: 0.12)
+        )
+        #expect(model.requestOptions.timeout == 0.12)
+
+        // 1. Empty candidates array throws EmptyContentError
+        channel.enqueueReply(.unarySuccess(["candidates": .array([])]))
+        do {
+            _ = try await model.generateContent("Empty candidates")
+            Issue.record("Expected EmptyContentError for empty candidates array")
+        } catch let GenerateContentError.internalError(underlying) {
+            let emptyErr = try #require(underlying as? EmptyContentError)
+            #expect(emptyErr.errorDescription?.isEmpty == false)
+        }
+
+        // 2. Candidate with empty parts and no metadata throws EmptyContentError
+        channel.enqueueReply(.unarySuccess([
+            "candidates": .array([
+                .object([
+                    "content": .object(["role": .string("model"), "parts": .array([])]),
+                ]),
+            ]),
+        ]))
+        do {
+            _ = try await model.generateContent("Empty parts")
+            Issue.record("Expected EmptyContentError for candidate with no parts")
+        } catch let GenerateContentError.internalError(underlying) {
+            #expect(underlying is EmptyContentError)
+        }
+
+        // 3. Stream with only empty promptFeedback chunk throws EmptyContentError
+        channel.enqueueReply(.streamChunks(
+            chunks: [["promptFeedback": .object(["safetyRatings": .array([])])]],
+            finishAfterChunks: true
+        ))
+        do {
+            for try await _ in try model.generateContentStream("Empty stream") {}
+            Issue.record("Expected EmptyContentError for empty stream")
+        } catch let GenerateContentError.internalError(underlying) {
+            #expect(underlying is EmptyContentError)
+        }
+
+        // 4. Chat leaves history untouched when candidate has STOP finishReason but empty parts
+        let chat = model.startChat(history: [
+            ModelContent(role: "user", parts: "Seed"),
+            ModelContent(role: "model", parts: "Seed reply"),
+        ])
+        channel.enqueueReply(.unarySuccess([
+            "candidates": .array([
+                .object([
+                    "content": .object(["role": .string("model"), "parts": .array([])]),
+                    "finishReason": .string("STOP"),
+                ]),
+            ]),
+        ]))
+        do {
+            _ = try await chat.sendMessage("Empty stop turn")
+            Issue.record("Expected EmptyContentError for empty chat candidate")
+        } catch let GenerateContentError.internalError(underlying) {
+            #expect(underlying is EmptyContentError)
+        }
+        #expect(chat.history.count == 2)
+
+        // 5. RequestOptions(timeout:) enforces unary generateContent, countTokens, and stream deadlines
+        channel.enqueueReply(.hold)
+        do {
+            _ = try await model.generateContent("Held unary")
+            Issue.record("Expected unary deadlineExceeded timeout")
+        } catch let GenerateContentError.internalError(underlying) {
+            let backendErr = try #require(underlying as? BackendError)
+            #expect(backendErr.httpResponseCode == 504)
+            #expect(backendErr.status == .deadlineExceeded)
+            #expect(backendErr.errorCode == 504)
+        }
+
+        channel.enqueueReply(.hold)
+        do {
+            _ = try await model.countTokens("Held countTokens")
+            Issue.record("Expected countTokens deadlineExceeded timeout")
+        } catch let backendErr as BackendError {
+            #expect(backendErr.httpResponseCode == 504)
+            #expect(backendErr.status == .deadlineExceeded)
+        }
+
+        channel.enqueueReply(.hold)
+        do {
+            for try await _ in try model.generateContentStream("Held stream") {}
+            Issue.record("Expected stream deadlineExceeded timeout")
+        } catch let GenerateContentError.internalError(underlying) {
+            let backendErr = try #require(underlying as? BackendError)
+            #expect(backendErr.httpResponseCode == 504)
+            #expect(backendErr.status == .deadlineExceeded)
+        }
+        let timedOutSubId = await channel.waitForNextUnsub()
+        #expect(!timedOutSubId.isEmpty)
 
         await ai.disconnect()
     }

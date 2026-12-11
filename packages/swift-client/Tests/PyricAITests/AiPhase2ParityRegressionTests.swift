@@ -193,4 +193,39 @@ struct AiPhase2ParityRegressionTests {
         }
         #expect(threw == true)
     }
+
+    @Test("Stream timeout firing while openStream awaits delayed attach surfaces deadlineExceeded without hanging")
+    func streamTimeoutDuringDelayedAttachDoesNotHang() async throws {
+        let channel = DelayedAttachChannel { frame, ch in
+            if frame["type"]?.stringValue == "attach" {
+                Task {
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+                    ch.enqueue([
+                        "type": "attach-ack",
+                        "protocol": 1,
+                        "peerConnected": true,
+                        "clientSessionId": "ai-late-attach",
+                    ])
+                }
+            }
+        }
+        let app = FirebaseApp(
+            name: "late-attach-stream-app",
+            options: FirebaseOptions(projectID: "demo-late", apiKey: "k", googleAppID: "1:1:ios:late")
+        )
+        let ai = FirebaseAI.firebaseAI(app: app, transport: channel)
+        let model = ai.generativeModel(
+            modelName: "gemini-2.5-flash",
+            requestOptions: RequestOptions(timeout: 0.1)
+        )
+        do {
+            for try await _ in try model.generateContentStream("Delayed attach stream") {}
+            Issue.record("Expected deadlineExceeded when stream timeout fires before openStream completes")
+        } catch let GenerateContentError.internalError(underlying) {
+            let backendErr = try #require(underlying as? BackendError)
+            #expect(backendErr.httpResponseCode == 504)
+            #expect(backendErr.status == .deadlineExceeded)
+        }
+        await ai.disconnect()
+    }
 }

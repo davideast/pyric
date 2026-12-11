@@ -1,23 +1,24 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
-import { join, resolve } from 'node:path';
-import { WebSocket, WebSocketServer } from 'ws';
-import { createMemoryBackend, initializeSandbox } from 'pyric/sandbox';
+import { join } from 'node:path';
+import { WebSocket } from 'ws';
+import { initializeSandbox } from 'pyric/sandbox';
 import { deleteApp, initializeApp } from 'pyric-admin/app';
 import { getAppCheck } from 'pyric-admin/app-check';
-import {
-  WORKER_PORT_CAPABILITY,
-  WORKER_RELAY_CAPABILITY,
-  type BridgeMessage,
-  type WorkerResFrame,
-  type WorkerSnapFrame,
+import type {
+  BridgeMessage,
+  WorkerResFrame,
+  WorkerSnapFrame,
 } from '../../src/bridge/protocol.js';
-import { createBridge } from '../../src/bridge/server/bridge.js';
-import { attachPeer } from '../../src/bridge/server/peer.js';
-import { createHostedRuntime } from '../../src/serve/hosted/runtime.js';
+import {
+  FORGED_APP_CHECK_TOKEN,
+  IOS_APP_ID,
+  PROJECT_ID,
+  REPO_ROOT,
+  SWIFT_CLIENT_DIR,
+  startLiveSwiftAiBridgeHost,
+} from './native-swift-ai-live-host-fixture.ts';
 import {
   SWIFT_LIVE_HOST_SCRATCH_SUBPATH,
   SWIFT_LIVE_HOST_TEST_TIMEOUT_MS,
@@ -28,263 +29,19 @@ import {
   runManagedSubprocess,
 } from './swift-live-host-subprocess.ts';
 
-const REPO_ROOT = resolve(import.meta.dir, '../../../..');
-const SWIFT_CLIENT_DIR = resolve(REPO_ROOT, 'packages/swift-client');
-const PROJECT_ID = 'demo-swift-ai';
-const IOS_APP_ID = '1:424242424242:ios:swiftaiclient';
-
-function makeInMemoryHostedPersistence() {
-  const storageStub = {
-    scoped: () => storageStub,
-    reset: async () => {},
-    close: async () => {},
-    objectFile: async () => undefined,
-    uploadProgress: async () => undefined,
-    appendUpload: async () => ({ received: 0, size: 0 }),
-  };
-  return {
-    backend: createMemoryBackend(),
-    storage: storageStub,
-    checkpoints: {},
-    state: { seed: async () => false },
-    repairedObjects: [],
-    sweep: Promise.resolve({ removed: 0, bytesRemoved: 0 }),
-    close: () => {},
-    status: () => ({ state: 'healthy' as const }),
-    onFailure: () => () => {},
-    markUnhealthy: () => {},
+interface RelayedAiEnvelope {
+  error?: {
+    code?: number;
+    message?: string;
+    status?: string;
+    details?: Array<{ '@type'?: string; reason?: string; domain?: string }>;
   };
 }
 
-interface ObservedSwiftAiTraffic {
-  mintedStandardTokens: string[];
-  mintedLimitedUseTokens: string[];
-  unaryModels: string[];
-  streamModels: string[];
-  attachedAiTokens: string[];
-  unsubIds: string[];
-}
-
-async function startLiveSwiftAiBridgeHost() {
-  const bridge = createBridge({ serverLabel: 'swift-ai-live-host' });
-  const sockets = new Set<Socket>();
-  const wss = new WebSocketServer({ noServer: true });
-  let baseOrigin = 'http://127.0.0.1:0';
-
-  const traffic: ObservedSwiftAiTraffic = {
-    mintedStandardTokens: [],
-    mintedLimitedUseTokens: [],
-    unaryModels: [],
-    streamModels: [],
-    attachedAiTokens: [],
-    unsubIds: [],
-  };
-  const pendingMintKindById = new Map<string, 'standard' | 'limited'>();
-
-  const hostedRuntime = await createHostedRuntime(
-    {
-      rules: null,
-      rulesHash: null,
-      databaseRules: null,
-      databaseRulesHash: null,
-      storageRules: null,
-      storageRulesHash: null,
-      bridgeUrl: null,
-      seed: null,
-      capture: false,
-      hosted: true,
-      projectKey: 'swift-ai-live-host',
-      permissive: true,
-      appOptions: {
-        projectId: PROJECT_ID,
-        appId: IOS_APP_ID,
-      },
-      ai: {
-        engine: {
-          kind: 'scripted',
-          script: [
-          {
-            match: 'LIVE_THOUGHT_PROMPT',
-            respond: {
-              candidates: [
-                {
-                  index: 0,
-                  finishReason: 'STOP',
-                  content: {
-                    role: 'model',
-                    parts: [
-                      { text: 'Reasoning on live host', thought: true },
-                      { text: 'Verified live Swift answer' },
-                    ],
-                  },
-                },
-              ],
-              usageMetadata: {
-                promptTokenCount: 9,
-                candidatesTokenCount: 6,
-                totalTokenCount: 15,
-                promptTokensDetails: [{ modality: 'TEXT', tokenCount: 9 }],
-              },
-            },
-          },
-          {
-            match: 'LIVE_FNCALL_PROMPT',
-            respond: {
-              functionCall: {
-                name: 'getForecast',
-                args: { city: 'Kyoto' },
-              },
-            },
-          },
-          {
-            match: 'LIVE_FNCALL_PROMPT',
-            respond: {
-              text: 'Kyoto is Sunny 23C today.',
-            },
-          },
-          {
-            match: 'LIVE_STREAM_CHUNKS',
-            respond: {
-              chunks: ['Swift ', 'streaming ', 'works!'],
-            },
-          },
-          {
-            match: 'LIVE_SAFETY_BLOCK',
-            respond: {
-              candidates: [
-                {
-                  index: 0,
-                  finishReason: 'SAFETY',
-                  finishMessage: 'Blocked by safety filter',
-                  content: {
-                    role: 'model',
-                    parts: [],
-                  },
-                },
-              ],
-            },
-          },
-          {
-            match: 'LIVE_LIMITED_TOKEN_PROMPT',
-            respond: {
-              text: 'Limited-use token accepted',
-            },
-          },
-        ],
-        },
-      },
-    },
-    () => baseOrigin,
-    (message) => {
-      if (message.type === 'worker-res' && message.ok) {
-        const mintKind = pendingMintKindById.get(message.id);
-        if (mintKind !== undefined) {
-          pendingMintKindById.delete(message.id);
-          const payload = message.value as { token?: unknown } | null;
-          if (payload !== null && typeof payload === 'object' && typeof payload.token === 'string') {
-            if (mintKind === 'standard') {
-              traffic.mintedStandardTokens.push(payload.token);
-            } else {
-              traffic.mintedLimitedUseTokens.push(payload.token);
-            }
-          }
-        }
-      }
-      bridge.handleSandboxMessage(message);
-    },
-    REPO_ROOT,
-    {
-      persistence: makeInMemoryHostedPersistence(),
-      record: false,
-    },
-  );
-
-  const unregisterPeer = bridge.registerSandboxPeer(
-    (inbound) => {
-      if (inbound.type === 'worker-op') {
-        const opRecord = inbound.op as Record<string, unknown>;
-        const method = opRecord.method;
-        if (method === 'appCheck.getToken') {
-          pendingMintKindById.set(inbound.id, 'standard');
-        } else if (method === 'appCheck.getLimitedUseToken') {
-          pendingMintKindById.set(inbound.id, 'limited');
-        } else if (method === 'ai.generateContent' || method === 'ai.countTokens') {
-          if (typeof opRecord.model === 'string') {
-            traffic.unaryModels.push(opRecord.model);
-          }
-          const appCheckObj = opRecord.appCheck as { token?: unknown } | undefined;
-          if (appCheckObj !== undefined && typeof appCheckObj.token === 'string') {
-            traffic.attachedAiTokens.push(appCheckObj.token);
-          } else if (typeof opRecord.appCheckToken === 'string') {
-            traffic.attachedAiTokens.push(opRecord.appCheckToken);
-          }
-        }
-      } else if (inbound.type === 'worker-sub') {
-        const subRecord = inbound.sub as Record<string, unknown>;
-        const target = subRecord.target as { service?: unknown; op?: unknown } | undefined;
-        if (target !== undefined && target.service === 'ai') {
-          if (typeof subRecord.model === 'string') {
-            traffic.streamModels.push(subRecord.model);
-          }
-          const appCheckObj = subRecord.appCheck as { token?: unknown } | undefined;
-          if (appCheckObj !== undefined && typeof appCheckObj.token === 'string') {
-            traffic.attachedAiTokens.push(appCheckObj.token);
-          } else if (typeof subRecord.appCheckToken === 'string') {
-            traffic.attachedAiTokens.push(subRecord.appCheckToken);
-          }
-        }
-      } else if (inbound.type === 'worker-unsub') {
-        traffic.unsubIds.push(inbound.subId);
-      }
-      hostedRuntime.receive(inbound);
-    },
-    [],
-    'swift-ai-sandbox-peer',
-    [WORKER_RELAY_CAPABILITY, WORKER_PORT_CAPABILITY],
-    undefined,
-    hostedRuntime.instanceId,
-  );
-
-  const server = createServer((_req, res) => {
-    res.writeHead(404).end();
-  });
-  server.on('connection', (socket) => {
-    sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
-  });
-  server.on('upgrade', (req, socket, head) => {
-    if (req.url === '/__pyric/sandbox') {
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        attachPeer(bridge, ws, false);
-      });
-      return;
-    }
-    socket.destroy();
-  });
-
-  await new Promise<void>((resolveListen) => {
-    server.listen(0, '127.0.0.1', () => resolveListen());
-  });
-  const port = (server.address() as AddressInfo).port;
-  baseOrigin = `http://127.0.0.1:${port}`;
-  const bridgeUrl = `ws://127.0.0.1:${port}/__pyric/sandbox`;
-
-  return {
-    bridgeUrl,
-    traffic,
-    async close() {
-      for (const client of wss.clients) {
-        client.terminate();
-      }
-      for (const socket of sockets) {
-        socket.destroy();
-      }
-      await new Promise<void>((resolveWss) => wss.close(() => resolveWss()));
-      server.close();
-      unregisterPeer();
-      await hostedRuntime.close();
-    },
-  };
+interface RelayedStreamError {
+  code?: string;
+  message?: string;
+  aiEnvelope?: RelayedAiEnvelope;
 }
 
 function detectRunnableSwiftBinary(): string | null {
@@ -306,7 +63,7 @@ const shouldSkipSwiftSubprocess =
   !requireSwiftLive && (isGenericCiShard || detectedSwiftBinary === null);
 
 describe('native Swift Firebase AI Logic live-host conformance', () => {
-  test('serves unary generateContent, countTokens, streamGenerateContent, and App Check gating over WebSocket', async () => {
+  test('serves unary, streaming, prompt blocks, empty candidates, wire errors, App Check gating, and unsub over WebSocket', async () => {
     const host = await startLiveSwiftAiBridgeHost();
     const socket = new WebSocket(host.bridgeUrl);
 
@@ -363,20 +120,77 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
         return replyPromise;
       };
 
-      // Null App Check claim is rejected with HTTP 401 UNAUTHENTICATED
-      const deniedRes = await sendOp({
+      const runStream = async (
+        subId: string,
+        prompt: string,
+        appCheck: { token: string | null },
+      ): Promise<Array<Record<string, unknown>>> => {
+        const streamDone = new Promise<void>((resolveDone) => {
+          doneWaiters.set(subId, resolveDone);
+        });
+        socket.send(
+          JSON.stringify({
+            type: 'worker-sub',
+            subId,
+            sub: {
+              target: { service: 'ai', op: 'streamGenerateContent' },
+              model: 'models/gemini-2.5-flash',
+              request: { contents: [{ role: 'user', parts: [{ text: prompt }] }] },
+              appCheck,
+            },
+          } as BridgeMessage),
+        );
+        await streamDone;
+        return snapsBySub.get(subId) ?? [];
+      };
+
+      // Null and forged App Check claims are rejected across unary, countTokens, and streaming
+      const deniedUnary = await sendOp({
         method: 'ai.generateContent',
         model: 'models/gemini-2.5-flash',
         request: { contents: [{ role: 'user', parts: [{ text: 'denied' }] }] },
         appCheck: { token: null },
       });
-      expect(deniedRes.ok).toBe(false);
-      if (!deniedRes.ok) {
-        expect(deniedRes.error.code).toBe('ai/UNAUTHENTICATED');
-        expect(deniedRes.error.message).toBe('Firebase App Check token is invalid.');
+      expect(deniedUnary.ok).toBe(false);
+      if (!deniedUnary.ok) {
+        expect(deniedUnary.error.code).toBe('ai/UNAUTHENTICATED');
+        expect(deniedUnary.error.message).toBe('Firebase App Check token is invalid.');
       }
 
-      // Mint a valid sandbox App Check JWT and call unary + countTokens + streaming
+      const deniedCount = await sendOp({
+        method: 'ai.countTokens',
+        model: 'models/gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'denied-count' }] }] },
+        appCheck: { token: null },
+      });
+      expect(deniedCount.ok).toBe(false);
+      if (!deniedCount.ok) {
+        expect(deniedCount.error.code).toBe('ai/UNAUTHENTICATED');
+      }
+
+      const deniedStreamSnaps = await runStream('swift-ai-sub-unauth', 'denied-stream', { token: null });
+      const deniedStreamErr = deniedStreamSnaps[0]?.__error as RelayedStreamError | undefined;
+      expect(deniedStreamErr?.code).toBe('ai/UNAUTHENTICATED');
+      expect(deniedStreamErr?.aiEnvelope?.error?.code).toBe(401);
+
+      const forgedUnary = await sendOp({
+        method: 'ai.generateContent',
+        model: 'models/gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'forged-unary' }] }] },
+        appCheck: { token: FORGED_APP_CHECK_TOKEN },
+      });
+      expect(forgedUnary.ok).toBe(false);
+      if (!forgedUnary.ok) {
+        expect(forgedUnary.error.code).toBe('ai/UNAUTHENTICATED');
+      }
+
+      const forgedStreamSnaps = await runStream('swift-ai-sub-forged', 'forged-stream', {
+        token: FORGED_APP_CHECK_TOKEN,
+      });
+      const forgedStreamErr = forgedStreamSnaps[0]?.__error as RelayedStreamError | undefined;
+      expect(forgedStreamErr?.code).toBe('ai/UNAUTHENTICATED');
+
+      // Mint a valid sandbox App Check JWT and call unary, countTokens, and streaming
       const mintRes = await sendOp({
         method: 'appCheck.getToken',
         appId: IOS_APP_ID,
@@ -393,9 +207,7 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
       const thoughtRes = await sendOp({
         method: 'ai.generateContent',
         model: 'models/gemini-2.5-flash',
-        request: {
-          contents: [{ role: 'user', parts: [{ text: 'LIVE_THOUGHT_PROMPT' }] }],
-        },
+        request: { contents: [{ role: 'user', parts: [{ text: 'LIVE_THOUGHT_PROMPT' }] }] },
         appCheck: { token: jwt },
         appCheckToken: jwt,
       });
@@ -404,9 +216,7 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
       const countRes = await sendOp({
         method: 'ai.countTokens',
         model: 'publishers/google/models/gemini-2.5-flash',
-        request: {
-          contents: [{ role: 'user', parts: [{ text: 'count swift tokens' }] }],
-        },
+        request: { contents: [{ role: 'user', parts: [{ text: 'count swift tokens' }] }] },
         appCheck: { token: jwt },
       });
       expect(countRes.ok).toBe(true);
@@ -415,31 +225,132 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
         expect(counted.totalTokens).toBeGreaterThan(0);
       }
 
-      const subId = 'swift-ai-sub-smoke-1';
-      const streamDone = new Promise<void>((resolveDone) => {
-        doneWaiters.set(subId, resolveDone);
+      const okStreamSnaps = await runStream('swift-ai-sub-smoke-1', 'LIVE_STREAM_CHUNKS', {
+        token: jwt,
       });
+      expect(okStreamSnaps.length).toBe(4);
+      expect(okStreamSnaps[3]?.done).toBe(true);
+
+      // Prompt-blocked envelopes (unary + stream)
+      const promptBlockedUnary = await sendOp({
+        method: 'ai.generateContent',
+        model: 'models/gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'LIVE_PROMPT_BLOCKED_UNARY' }] }] },
+        appCheck: { token: jwt },
+      });
+      expect(promptBlockedUnary.ok).toBe(true);
+      if (promptBlockedUnary.ok) {
+        const val = promptBlockedUnary.value as {
+          promptFeedback?: { blockReason?: string; blockReasonMessage?: string };
+        };
+        expect(val.promptFeedback?.blockReason).toBe('PROHIBITED_CONTENT');
+        expect(val.promptFeedback?.blockReasonMessage).toBe('Prompt violates safety policy.');
+      }
+
+      const promptBlockedStream = await runStream(
+        'swift-ai-sub-prompt-blocked',
+        'LIVE_PROMPT_BLOCKED_STREAM',
+        { token: jwt },
+      );
+      const blockedChunk = promptBlockedStream[0]?.chunk as
+        | { promptFeedback?: { blockReason?: string } }
+        | undefined;
+      expect(blockedChunk?.promptFeedback?.blockReason).toBe('SAFETY');
+
+      // Empty candidates and empty-parts envelopes (unary + stream)
+      const emptyCandUnary = await sendOp({
+        method: 'ai.generateContent',
+        model: 'models/gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'LIVE_EMPTY_CANDIDATES_UNARY' }] }] },
+        appCheck: { token: jwt },
+      });
+      expect(emptyCandUnary.ok).toBe(true);
+      if (emptyCandUnary.ok) {
+        const val = emptyCandUnary.value as { candidates?: unknown[] };
+        expect(val.candidates).toEqual([]);
+      }
+
+      const emptyPartsUnary = await sendOp({
+        method: 'ai.generateContent',
+        model: 'models/gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'LIVE_EMPTY_PARTS_UNARY' }] }] },
+        appCheck: { token: jwt },
+      });
+      expect(emptyPartsUnary.ok).toBe(true);
+      if (emptyPartsUnary.ok) {
+        const val = emptyPartsUnary.value as {
+          candidates?: Array<{ content?: { parts?: unknown[] } }>;
+        };
+        expect(val.candidates?.[0]?.content?.parts).toEqual([]);
+      }
+
+      const emptyStream = await runStream(
+        'swift-ai-sub-empty-stream',
+        'LIVE_EMPTY_CANDIDATES_STREAM',
+        { token: jwt },
+      );
+      const emptyStreamChunk = emptyStream[0]?.chunk as { candidates?: unknown[] } | undefined;
+      expect(emptyStreamChunk?.candidates).toBeUndefined();
+
+      // Safety & recitation finish reasons + ErrorInfo wire envelopes (unary + stream)
+      const safetyStream = await runStream(
+        'swift-ai-sub-safety-block',
+        'LIVE_STREAM_SAFETY_FILTER',
+        { token: jwt },
+      );
+      const safetyChunk = safetyStream[0]?.chunk as
+        | { candidates?: Array<{ finishReason?: string; finishMessage?: string }> }
+        | undefined;
+      expect(safetyChunk?.candidates?.[0]?.finishReason).toBe('SAFETY');
+      expect(safetyChunk?.candidates?.[0]?.finishMessage).toBe('Stream candidate filtered');
+
+      const errInfoUnary = await sendOp({
+        method: 'ai.generateContent',
+        model: 'models/gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'LIVE_ERR_ERROR_INFO_UNARY' }] }] },
+        appCheck: { token: jwt },
+      });
+      expect(errInfoUnary.ok).toBe(false);
+      if (!errInfoUnary.ok) {
+        expect(errInfoUnary.error.code).toBe('ai/INVALID_ARGUMENT');
+        const env = errInfoUnary.error.aiEnvelope as RelayedAiEnvelope | undefined;
+        expect(env?.error?.code).toBe(400);
+        expect(env?.error?.details?.[0]?.reason).toBe('API_KEY_INVALID');
+      }
+
+      const errInfoStream = await runStream(
+        'swift-ai-sub-err-info',
+        'LIVE_ERR_ERROR_INFO_STREAM',
+        { token: jwt },
+      );
+      const streamErr = errInfoStream[0]?.__error as RelayedStreamError | undefined;
+      expect(streamErr?.code).toBe('ai/PERMISSION_DENIED');
+      expect(streamErr?.aiEnvelope?.error?.code).toBe(403);
+      expect(streamErr?.aiEnvelope?.error?.details?.[0]?.reason).toBe('SERVICE_DISABLED');
+
+      // Held timeout stream cancels cleanly via worker-unsub
+      const heldSubId = 'swift-ai-sub-timeout-hold';
       socket.send(
         JSON.stringify({
           type: 'worker-sub',
-          subId,
+          subId: heldSubId,
           sub: {
             target: { service: 'ai', op: 'streamGenerateContent' },
             model: 'models/gemini-2.5-flash',
-            request: {
-              contents: [{ role: 'user', parts: [{ text: 'LIVE_STREAM_CHUNKS' }] }],
-            },
+            request: { contents: [{ role: 'user', parts: [{ text: 'LIVE_TIMEOUT_HOLD_SMOKE' }] }] },
             appCheck: { token: jwt },
           },
         } as BridgeMessage),
       );
-      await streamDone;
-      const snaps = snapsBySub.get(subId);
-      expect(snaps).toBeDefined();
-      if (snaps !== undefined) {
-        expect(snaps.length).toBe(4);
-        expect(snaps[3]?.done).toBe(true);
+      await new Promise((resolveWait) => setTimeout(resolveWait, 30));
+      socket.send(JSON.stringify({ type: 'worker-unsub', subId: heldSubId } satisfies BridgeMessage));
+      await new Promise((resolveWait) => setTimeout(resolveWait, 30));
+      expect(host.traffic.delayedTimeoutStreamSubIds.length).toBe(1);
+      const relayedHeldSubId = host.traffic.delayedTimeoutStreamSubIds[0];
+      if (relayedHeldSubId === undefined) {
+        throw new Error('Expected delayed timeout stream subscription');
       }
+      expect(host.traffic.unsubIds).toContain(relayedHeldSubId);
     } finally {
       socket.terminate();
       await host.close();
@@ -447,7 +358,7 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
   });
 
   test.skipIf(shouldSkipSwiftSubprocess)(
-    'runs packages/swift-client PyricAITests over live WebSocket and verifies minted + attached App Check JWTs via pyric-admin',
+    'runs packages/swift-client PyricAITests over live WebSocket and verifies App Check JWTs and timeouts',
     async () => {
       if (detectedSwiftBinary === null) {
         throw new Error('PYRIC_REQUIRE_SWIFT_LIVE=1 requires a runnable swift test toolchain.');
@@ -509,25 +420,56 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
         expect(host.traffic.unaryModels).toContain('publishers/google/models/gemini-2.5-flash');
         expect(host.traffic.streamModels).toContain('models/gemini-2.5-flash');
 
+        // Timeout enforcement observed on host for unary generateContent, countTokens, and streaming unsub
+        expect(host.traffic.delayedTimeoutOpCount).toBe(2);
+        expect(host.traffic.delayedTimeoutStreamSubIds.length).toBe(1);
+        const timedOutSubId = host.traffic.delayedTimeoutStreamSubIds[0];
+        if (timedOutSubId === undefined) {
+          throw new Error('Expected delayed timeout stream subscription from PyricAILiveHostErrorsAndTimeoutsTests');
+        }
+        expect(host.traffic.unsubIds).toContain(timedOutSubId);
+
+        // Both unauthenticated (null) and forged App Check claims reached the live host on unary & stream
+        expect(host.traffic.unaryAppCheckClaims).toContain(null);
+        expect(host.traffic.streamAppCheckClaims).toContain(null);
+        expect(host.traffic.unaryAppCheckClaims).toContain(FORGED_APP_CHECK_TOKEN);
+        expect(host.traffic.streamAppCheckClaims).toContain(FORGED_APP_CHECK_TOKEN);
+
+        const validClaims = [
+          ...host.traffic.unaryAppCheckClaims,
+          ...host.traffic.streamAppCheckClaims,
+        ].filter(
+          (tok): tok is string => typeof tok === 'string' && tok !== FORGED_APP_CHECK_TOKEN,
+        );
+        expect(validClaims.length).toBeGreaterThanOrEqual(16);
+
         const adminAppCheck = getAppCheck(adminApp);
         expect(host.traffic.mintedStandardTokens.length).toBeGreaterThanOrEqual(1);
-        expect(host.traffic.mintedLimitedUseTokens.length).toBeGreaterThanOrEqual(2);
-        expect(host.traffic.attachedAiTokens.length).toBeGreaterThanOrEqual(6);
+        expect(host.traffic.mintedLimitedUseTokens.length).toBeGreaterThanOrEqual(4);
+        const distinctLimited = new Set(host.traffic.mintedLimitedUseTokens);
+        expect(distinctLimited.size).toBe(host.traffic.mintedLimitedUseTokens.length);
 
-        for (const jwt of host.traffic.attachedAiTokens) {
+        for (const jwt of validClaims) {
           const verified = await adminAppCheck.verifyToken(jwt);
           expect(verified.appId).toBe(IOS_APP_ID);
           expect(verified.token.aud).toContain(`projects/${PROJECT_ID}`);
         }
 
         const firstLimited = host.traffic.mintedLimitedUseTokens[0];
-        if (firstLimited === undefined) {
-          throw new Error('Expected minted limited-use token from PyricAILiveHostTests');
+        const lastLimited =
+          host.traffic.mintedLimitedUseTokens[host.traffic.mintedLimitedUseTokens.length - 1];
+        if (firstLimited === undefined || lastLimited === undefined) {
+          throw new Error('Expected minted limited-use tokens from Swift live-host tests');
         }
         const consumeFirst = await adminAppCheck.verifyToken(firstLimited, { consume: true });
         expect(consumeFirst.alreadyConsumed).toBe(false);
-        const consumeSecond = await adminAppCheck.verifyToken(firstLimited, { consume: true });
-        expect(consumeSecond.alreadyConsumed).toBe(true);
+        const replayFirst = await adminAppCheck.verifyToken(firstLimited, { consume: true });
+        expect(replayFirst.alreadyConsumed).toBe(true);
+
+        const consumeLast = await adminAppCheck.verifyToken(lastLimited, { consume: true });
+        expect(consumeLast.alreadyConsumed).toBe(false);
+        const replayLast = await adminAppCheck.verifyToken(lastLimited, { consume: true });
+        expect(replayLast.alreadyConsumed).toBe(true);
       } finally {
         await deleteApp(adminApp);
         verifySandbox.dispose();
