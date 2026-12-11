@@ -30,7 +30,7 @@
 import {
   beginOpenRouterOAuth,
   completeOpenRouterOAuth,
-} from '@inbrowser/model';
+} from '@inbrowser/model/providers/openrouter-oauth';
 import { openrouterByok } from './byok';
 
 const VERIFIER_KEY = 'pyric.playground.oauth.openrouter.verifier';

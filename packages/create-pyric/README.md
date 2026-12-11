@@ -21,3 +21,9 @@ remains the smaller Vite starter.
 Flags: `--template web|node|static|chat|nextjs`, `--name`, `--force`, `--json`.
 
 The directory is the optional positional argument; omit it to scaffold in the current working directory. `--name` only sets the package name.
+
+## Known upstream `npm audit` advisory
+
+A fresh install of any template reports one high-severity advisory through the app's pinned `firebase` SDK:
+
+- `@grpc/grpc-js` `GHSA-m9gg-hp2v-232j` — `@firebase/firestore` in `firebase@~13.4.0` declares `@grpc/grpc-js@~1.9.0`, and the 1.9 line has no fixed release. The vulnerability is in gRPC server authentication; Firestore uses grpc-js only as a client in its Node build and template apps do not expose a gRPC server, so it is not reachable from scaffolded apps. The nightly fresh-install gate tracks this in `scripts/ci/upstream-advisories.ts` and fails on any other high or critical advisory.

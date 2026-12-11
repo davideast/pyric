@@ -4,7 +4,7 @@ import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as jsxDevRuntime from 'react/jsx-dev-runtime';
 import esbuildWasmUrl from 'esbuild-wasm/esbuild.wasm?url';
-import { createFirebaseAiLogicModelClient } from '@inbrowser/model';
+import { createFirebaseAiLogicModelClient } from '@inbrowser/model/providers/firebase-ai-logic';
 import {
   createAgentSession,
   createAgentTools,
