@@ -8,6 +8,9 @@ export const CONFORMANCE_SUITE =
 export const LIVE_HOST_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-swift-ai-conformance.test.ts';
 
+export const LIVE_HOST_BACKENDS_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-swift-ai-backends-conformance.test.ts';
+
 export interface SwiftAiRowSeed {
   order?: number;
   api: string;

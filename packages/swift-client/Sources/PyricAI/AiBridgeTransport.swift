@@ -160,8 +160,21 @@ package actor AiBridgeSession {
     private var attachTask: Task<Void, any Error>?
     private var attachContinuation: CheckedContinuation<Void, any Error>?
     private var isAttached = false
-    private var isDisposed = false
+    private let disposedLock = NSLock()
+    nonisolated(unsafe) private var _isDisposed = false
     private var connectionGeneration = 0
+
+    private nonisolated var isDisposed: Bool {
+        disposedLock.lock()
+        defer { disposedLock.unlock() }
+        return _isDisposed
+    }
+
+    package nonisolated func markDisposed() {
+        disposedLock.lock()
+        _isDisposed = true
+        disposedLock.unlock()
+    }
     private var clientSessionId: String?
     private var opCounter = 0
     private var subCounter = 0
@@ -282,7 +295,7 @@ package actor AiBridgeSession {
     }
 
     package func disconnect() async {
-        isDisposed = true
+        markDisposed()
         let closing = tearDownCurrentSocket(
             error: BackendError(
                 httpResponseCode: 503,
