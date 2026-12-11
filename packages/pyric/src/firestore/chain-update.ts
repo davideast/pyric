@@ -20,7 +20,7 @@ export type ChainUpdateArguments = [DocumentData | ChainFieldPath, ...unknown[]]
 export function validationOptionsForTarget(target: Target): WriteValidationOptions {
   return {
     allowInt64: target.adminBypass === true,
-    allowReservedKeys: target.adminBypass === true,
+    allowReservedKeys: target.adminBypass === true || target.allowReservedKeys === true,
     ignoreUndefinedProperties: shouldIgnoreUndefinedForHandle(firestoreForTarget(target)),
   };
 }

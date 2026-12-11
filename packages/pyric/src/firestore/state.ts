@@ -47,6 +47,7 @@ interface FirestoreTargetLifecycle {
   activityApp?: object;
   databaseId?: string;
   adminBypass?: boolean;
+  allowReservedKeys?: boolean;
   own?: (cleanup: () => void) => () => void;
   assertUsable?: () => void;
   terminate?: () => void;
