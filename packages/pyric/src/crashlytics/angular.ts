@@ -16,7 +16,6 @@ import {
 } from './client.js';
 import {
   emitViewBoundaryIfChanged,
-  rememberBreadcrumbsOption,
   stripUrlDecorations,
   type CrashlyticsFrameworkDriver,
 } from './framework-routes.js';
@@ -24,6 +23,7 @@ import type {
   AttributePrimitive,
   Attributes,
   AttributeValue,
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsFeature,
@@ -34,6 +34,7 @@ export type {
   AttributePrimitive,
   Attributes,
   AttributeValue,
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsFeature,
@@ -124,7 +125,6 @@ export class FirebaseErrorHandler implements AngularErrorHandlerLike {
   private readonly crashlytics: Crashlytics;
 
   constructor(app: FirebaseApp, crashlyticsOptions?: CrashlyticsOptions) {
-    rememberBreadcrumbsOption(app, crashlyticsOptions);
     this.crashlytics = getCrashlytics(app, crashlyticsOptions);
   }
 
@@ -159,7 +159,6 @@ export function setupCrashlyticsRoutes({
   crashlyticsOptions?: CrashlyticsOptions;
 }): void {
   const crashlytics = getCrashlytics(firebaseApp, crashlyticsOptions);
-  rememberBreadcrumbsOption(firebaseApp, crashlyticsOptions);
 
   let lastRawPath: string | undefined;
   if (router.navigated) {
@@ -216,7 +215,6 @@ export function provideCrashlytics(
   validateCrashlyticsEndpointUrl(options?.endpointUrl);
   try {
     const app = getAppFn();
-    rememberBreadcrumbsOption(app, options);
     getCrashlytics(app, options);
   } catch (error) {
     if (!isMissingFirebaseAppError(error)) {
@@ -225,7 +223,6 @@ export function provideCrashlytics(
     queueMicrotask(() => {
       try {
         const deferredApp = getAppFn();
-        rememberBreadcrumbsOption(deferredApp, options);
         getCrashlytics(deferredApp, options);
       } catch (deferredError) {
         if (!isMissingFirebaseAppError(deferredError)) {

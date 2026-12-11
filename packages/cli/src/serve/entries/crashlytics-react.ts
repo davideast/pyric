@@ -5,6 +5,7 @@ import type {
   AttributePrimitive,
   Attributes,
   AttributeValue,
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsFeature,
@@ -12,12 +13,12 @@ import type {
   FirebaseCrashlyticsProps,
 } from 'pyric/crashlytics/react';
 import { getCrashlytics } from './crashlytics.js';
-import { rememberServedBreadcrumbs } from './crashlytics-framework-runtime.js';
 
 export type {
   AttributePrimitive,
   Attributes,
   AttributeValue,
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsFeature,
@@ -32,7 +33,6 @@ export function FirebaseCrashlytics({
   firebaseApp: FirebaseApp;
   crashlyticsOptions?: CrashlyticsOptions;
 }): null {
-  rememberServedBreadcrumbs(firebaseApp, crashlyticsOptions);
   getCrashlytics(firebaseApp, crashlyticsOptions);
   return null;
 }

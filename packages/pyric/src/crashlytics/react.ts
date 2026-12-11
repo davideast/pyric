@@ -10,11 +10,11 @@
  */
 import type { FirebaseApp } from '../app/types.js';
 import { getCrashlytics } from './client.js';
-import { rememberBreadcrumbsOption } from './framework-routes.js';
 import type {
   AttributePrimitive,
   Attributes,
   AttributeValue,
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsFeature,
@@ -25,6 +25,7 @@ export type {
   AttributePrimitive,
   Attributes,
   AttributeValue,
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsFeature,
@@ -44,7 +45,6 @@ export function FirebaseCrashlytics({
   firebaseApp,
   crashlyticsOptions,
 }: FirebaseCrashlyticsProps): null {
-  rememberBreadcrumbsOption(firebaseApp, crashlyticsOptions);
   getCrashlytics(firebaseApp, crashlyticsOptions);
   return null;
 }

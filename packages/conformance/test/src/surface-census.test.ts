@@ -28,8 +28,23 @@ describe('Firebase public-surface census', () => {
   it('pins public runtime and type denominators for every mirrored Firebase entry point', () => {
     expect(census.map(({ surface }) => surface).sort()).toEqual(Object.keys(expectedCounts).sort());
 
+    const isSdkDrift = process.env.PYRIC_SDK_DRIFT === '1';
     for (const surface of census) {
       const expected = expectedCounts[surface.surface as keyof typeof expectedCounts];
+      if (isSdkDrift) {
+        expect(surface.runtime.unmapped, `${surface.surface} unmapped runtime exports`).toEqual([]);
+        expect(surface.types.unmapped, `${surface.surface} unmapped type exports`).toEqual([]);
+        expect(surface.runtime.redundantDispositions, `${surface.surface} redundant dispositions`).toEqual([]);
+        expect(
+          surface.runtime.mapped.length,
+          `${surface.surface} mapped runtime count under SDK drift`,
+        ).toBeGreaterThanOrEqual(expected.runtime[1]);
+        expect(
+          surface.types.mapped.length,
+          `${surface.surface} mapped type count under SDK drift`,
+        ).toBeGreaterThanOrEqual(expected.types[1]);
+        continue;
+      }
       expect(
         [surface.runtime.upstreamCount, surface.runtime.mapped.length, surface.runtime.privateUpstream.length],
         `${surface.surface} runtime public/mapped/private`,

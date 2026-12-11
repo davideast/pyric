@@ -84,8 +84,75 @@ export function flush(_crashlytics?: unknown): Promise<void> {
 }
 
 /** Local no-op `breadcrumbs()` feature token. */
-export function breadcrumbs(): { readonly name: 'breadcrumbs' } {
+export function breadcrumbs(_options?: unknown): { readonly name: 'breadcrumbs' } {
   return { name: 'breadcrumbs' };
+}
+
+/** Local no-op breadcrumb instrumentation token for `firebase/crashlytics`. */
+interface NoopBreadcrumbInstrumentation {
+  readonly name: string;
+  readonly kind: 'logger' | 'tracer' | 'framework' | 'core';
+}
+
+function noopInstrumentation(
+  name: string,
+  kind: NoopBreadcrumbInstrumentation['kind'],
+): NoopBreadcrumbInstrumentation {
+  return { name, kind };
+}
+
+/** Local no-op `navigationTimings()` breadcrumb instrumentation. */
+export function navigationTimings(): NoopBreadcrumbInstrumentation {
+  return noopInstrumentation('navigationTimings', 'logger');
+}
+
+/** Local no-op `webVitals()` breadcrumb instrumentation. */
+export function webVitals(): NoopBreadcrumbInstrumentation {
+  return noopInstrumentation('webVitals', 'logger');
+}
+
+/** Local no-op `userActions()` breadcrumb instrumentation. */
+export function userActions(): NoopBreadcrumbInstrumentation {
+  return noopInstrumentation('userActions', 'logger');
+}
+
+/** Local no-op `fetchRequests()` breadcrumb instrumentation. */
+export function fetchRequests(): NoopBreadcrumbInstrumentation {
+  return noopInstrumentation('fetchRequests', 'tracer');
+}
+
+/** Local no-op `xhrRequests()` breadcrumb instrumentation. */
+export function xhrRequests(): NoopBreadcrumbInstrumentation {
+  return noopInstrumentation('xhrRequests', 'tracer');
+}
+
+/** Local no-op `documentLoads()` breadcrumb instrumentation. */
+export function documentLoads(): NoopBreadcrumbInstrumentation {
+  return noopInstrumentation('documentLoads', 'tracer');
+}
+
+/** Local no-op `routeChanges()` breadcrumb instrumentation. */
+export function routeChanges(): NoopBreadcrumbInstrumentation {
+  return noopInstrumentation('routeChanges', 'framework');
+}
+
+/** Local no-op `lifecycleEvents()` breadcrumb instrumentation. */
+export function lifecycleEvents(): NoopBreadcrumbInstrumentation {
+  return noopInstrumentation('lifecycleEvents', 'core');
+}
+
+/** Local no-op `all()` breadcrumb instrumentation preset. */
+export function all(): NoopBreadcrumbInstrumentation[] {
+  return [
+    navigationTimings(),
+    webVitals(),
+    userActions(),
+    fetchRequests(),
+    xhrRequests(),
+    documentLoads(),
+    routeChanges(),
+    lifecycleEvents(),
+  ];
 }
 
 /** Local no-op `firebase/crashlytics/react` `<FirebaseCrashlytics />`. */
@@ -205,7 +272,7 @@ export function provideCrashlytics(
 
 const EXPORT_CLAUSES: Readonly<Record<CrashlyticsTelemetrySpecifier, string>> = {
   'firebase/crashlytics':
-    'export { breadcrumbs, flush, getCrashlytics, log, recordError }',
+    'export { all, breadcrumbs, documentLoads, fetchRequests, flush, getCrashlytics, lifecycleEvents, log, navigationTimings, recordError, routeChanges, userActions, webVitals, xhrRequests }',
   'firebase/crashlytics/react':
     'export { FirebaseCrashlytics }',
   'firebase/crashlytics/next-navigation':

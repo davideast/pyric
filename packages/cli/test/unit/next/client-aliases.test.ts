@@ -82,7 +82,9 @@ describe('client aliases', () => {
     expect(typeof target).toBe('string');
     const mod = (await import(target as string)) as Record<string, unknown>;
     expect(Object.keys(mod).sort()).toEqual([
-      'breadcrumbs', 'flush', 'getCrashlytics', 'log', 'recordError',
+      'all', 'breadcrumbs', 'documentLoads', 'fetchRequests', 'flush', 'getCrashlytics',
+      'lifecycleEvents', 'log', 'navigationTimings', 'recordError', 'routeChanges',
+      'userActions', 'webVitals', 'xhrRequests',
     ]);
 
     const frameworkCases: ReadonlyArray<readonly [specifier: string, internalTarget: string, expectedExports: readonly string[]]> = [

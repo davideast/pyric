@@ -50,7 +50,7 @@ console.log('# Public-surface census gate');
 const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Baseline;
 const problems = [
   ...censusGapProblems(census, baseline),
-  ...censusIntegrityProblems(census),
+  ...censusIntegrityProblems(census, { allowRemovedUpstreamInDrift: process.env.PYRIC_SDK_DRIFT === '1' }),
 ];
 let resolved = 0;
 

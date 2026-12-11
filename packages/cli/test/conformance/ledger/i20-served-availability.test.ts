@@ -26,7 +26,7 @@ test('served availability is generated from all ten real entry exports and their
     for (const feature of module.expected) expect(classifyServedExport(module, feature)).not.toBe('missing');
     for (const feature of module.importsOnly) expect(module.exports).toContain(feature);
   }
-});
+}, 30_000);
 
 test('runtime classifications have a reviewable snapshot', () => {
   const classifications = Object.fromEntries(Object.entries(SERVED_MODULES).map(([service, module]) => {

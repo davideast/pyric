@@ -4,13 +4,13 @@
  */
 import type { FirebaseApp } from 'pyric/app';
 import type { Crashlytics, CrashlyticsOptions } from 'pyric/crashlytics';
+import { breadcrumbsCaptures, crashlyticsCapturesRouteChanges } from 'pyric/crashlytics/internal';
 import { getRawPath } from 'pyric/crashlytics/angular';
 
 const APP_SCREEN_ID_ATTR = 'app.screen.id';
 const VIEW_BOUNDARY_MESSAGE = 'Navigation event';
 
 const servedWorkerCrashlyticsByApp = new WeakMap<FirebaseApp, Crashlytics>();
-const servedBreadcrumbsByApp = new WeakSet<FirebaseApp>();
 const servedLastPatternByApp = new WeakMap<FirebaseApp, string>();
 
 export function getServedWorkerCrashlytics(app: FirebaseApp): Crashlytics | undefined {
@@ -25,32 +25,6 @@ export function deleteServedWorkerCrashlytics(app: FirebaseApp): void {
   servedWorkerCrashlyticsByApp.delete(app);
 }
 
-function isBreadcrumbsPlugin(feature: unknown): boolean {
-  if (typeof feature !== 'object' || feature === null) {
-    return false;
-  }
-  const named = feature as { name?: unknown };
-  if (named.name === 'breadcrumbs') {
-    return true;
-  }
-  for (const sym of Object.getOwnPropertySymbols(feature)) {
-    if (sym.description === 'pyric.crashlytics.breadcrumbs') {
-      return true;
-    }
-  }
-  return false;
-}
-
-export function rememberServedBreadcrumbs(
-  app: FirebaseApp,
-  options?: CrashlyticsOptions,
-): boolean {
-  if (Array.isArray(options?.features) && options.features.some(isBreadcrumbsPlugin)) {
-    servedBreadcrumbsByApp.add(app);
-  }
-  return servedBreadcrumbsByApp.has(app);
-}
-
 export function emitServedViewBoundary(
   logFn: (
     crashlytics: Crashlytics,
@@ -63,7 +37,9 @@ export function emitServedViewBoundary(
   options?: CrashlyticsOptions,
   forceLog = false,
 ): void {
-  const enabled = rememberServedBreadcrumbs(app, options);
+  const enabled =
+    crashlyticsCapturesRouteChanges(crashlytics) ||
+    breadcrumbsCaptures(options?.features, 'routeChanges');
   const previous = servedLastPatternByApp.get(app);
   if (!forceLog && previous === pattern) {
     return;

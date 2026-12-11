@@ -5,6 +5,8 @@
  *
  * Not part of the public `firebase/crashlytics` API surface.
  */
+export { breadcrumbsCaptures } from './breadcrumbs.js';
+
 export {
   CrashlyticsBroker,
   DEFAULT_CRASHLYTICS_APP_ID,
@@ -18,6 +20,7 @@ export {
 export {
   areCrashlyticsOptionsEqual,
   assertMatchingCrashlyticsOptions,
+  crashlyticsCapturesRouteChanges,
   createTransportCrashlytics,
   normalizeCrashlyticsAttributes,
   normalizeThrownError,

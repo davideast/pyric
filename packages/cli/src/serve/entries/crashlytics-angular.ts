@@ -12,6 +12,7 @@ import {
   type AttributePrimitive,
   type Attributes,
   type AttributeValue,
+  type BreadcrumbInstrumentation,
   type Crashlytics,
   type CrashlyticsAttributes,
   type CrashlyticsEnvironmentProviders,
@@ -21,7 +22,6 @@ import {
 import { getCrashlytics, log, recordError } from './crashlytics.js';
 import {
   emitServedViewBoundary,
-  rememberServedBreadcrumbs,
 } from './crashlytics-framework-runtime.js';
 
 export { getRawPath, getSafeRoutePath };
@@ -34,6 +34,7 @@ export type {
   AttributePrimitive,
   Attributes,
   AttributeValue,
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsEnvironmentProviders,
@@ -45,7 +46,6 @@ export class FirebaseErrorHandler implements AngularErrorHandlerLike {
   private readonly crashlytics: Crashlytics;
 
   constructor(app: FirebaseApp, crashlyticsOptions?: CrashlyticsOptions) {
-    rememberServedBreadcrumbs(app, crashlyticsOptions);
     this.crashlytics = getCrashlytics(app, crashlyticsOptions);
   }
 
@@ -76,7 +76,6 @@ export function setupCrashlyticsRoutes({
   crashlyticsOptions?: CrashlyticsOptions;
 }): void {
   const crashlytics = getCrashlytics(firebaseApp, crashlyticsOptions);
-  rememberServedBreadcrumbs(firebaseApp, crashlyticsOptions);
 
   let lastRawPath: string | undefined;
   if (router.navigated) {
@@ -115,7 +114,6 @@ export function provideCrashlytics(
   validateCrashlyticsEndpointUrl(options?.endpointUrl);
   try {
     const app = getAppFn();
-    rememberServedBreadcrumbs(app, options);
     getCrashlytics(app, options);
   } catch (error) {
     if (!isMissingFirebaseAppError(error)) {
@@ -124,7 +122,6 @@ export function provideCrashlytics(
     queueMicrotask(() => {
       try {
         const deferredApp = getAppFn();
-        rememberServedBreadcrumbs(deferredApp, options);
         getCrashlytics(deferredApp, options);
       } catch (deferredError) {
         if (!isMissingFirebaseAppError(deferredError)) {
