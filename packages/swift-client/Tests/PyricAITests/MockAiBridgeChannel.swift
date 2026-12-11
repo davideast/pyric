@@ -46,6 +46,12 @@ final class MockAiBridgeChannel: WebSocketTransport, @unchecked Sendable {
         return sentUnsubs
     }
 
+    func didClose() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return closed
+    }
+
     func waitForNextUnsub() async -> String {
         await withCheckedContinuation { continuation in
             lock.lock()

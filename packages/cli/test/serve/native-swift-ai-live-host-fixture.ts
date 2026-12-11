@@ -10,6 +10,7 @@ import {
 import { createBridge } from '../../src/bridge/server/bridge.js';
 import { attachPeer } from '../../src/bridge/server/peer.js';
 import { createHostedRuntime } from '../../src/serve/hosted/runtime.js';
+import { buildSwiftAiScript } from './native-swift-ai-live-host-script.ts';
 
 export const REPO_ROOT = resolve(import.meta.dir, '../../../..');
 export const SWIFT_CLIENT_DIR = resolve(REPO_ROOT, 'packages/swift-client');
@@ -87,270 +88,12 @@ function extractClaimToken(record: Record<string, unknown>): string | null | und
   return undefined;
 }
 
-function buildSwiftAiScript(): Array<Record<string, unknown>> {
-  return [
-    {
-      match: 'LIVE_THOUGHT_PROMPT',
-      respond: {
-        candidates: [
-          {
-            index: 0,
-            finishReason: 'STOP',
-            content: {
-              role: 'model',
-              parts: [
-                { text: 'Reasoning on live host', thought: true },
-                { text: 'Verified live Swift answer' },
-              ],
-            },
-          },
-        ],
-        usageMetadata: {
-          promptTokenCount: 9,
-          candidatesTokenCount: 6,
-          totalTokenCount: 15,
-          promptTokensDetails: [{ modality: 'TEXT', tokenCount: 9 }],
-        },
-      },
-    },
-    {
-      match: 'LIVE_FNCALL_PROMPT',
-      respond: {
-        functionCall: {
-          name: 'getForecast',
-          args: { city: 'Kyoto' },
-        },
-      },
-    },
-    {
-      match: 'LIVE_FNCALL_PROMPT',
-      respond: {
-        text: 'Kyoto is Sunny 23C today.',
-      },
-    },
-    {
-      match: 'LIVE_STREAM_CHUNKS',
-      respond: {
-        chunks: ['Swift ', 'streaming ', 'works!'],
-      },
-    },
-    {
-      match: 'LIVE_SAFETY_BLOCK',
-      respond: {
-        candidates: [
-          {
-            index: 0,
-            finishReason: 'SAFETY',
-            finishMessage: 'Blocked by safety filter',
-            content: {
-              role: 'model',
-              parts: [],
-            },
-          },
-        ],
-      },
-    },
-    {
-      match: 'LIVE_LIMITED_TOKEN_PROMPT',
-      respond: {
-        text: 'Limited-use token accepted',
-      },
-    },
-    {
-      match: 'LIVE_PROMPT_BLOCKED_UNARY',
-      respond: {
-        promptFeedback: {
-          blockReason: 'PROHIBITED_CONTENT',
-          blockReasonMessage: 'Prompt violates safety policy.',
-          safetyRatings: [
-            {
-              category: 'HARM_CATEGORY_DANGEROUS_CONTENT',
-              probability: 'HIGH',
-              blocked: true,
-            },
-          ],
-        },
-      },
-    },
-    {
-      match: 'LIVE_PROMPT_BLOCKED_STREAM',
-      respond: {
-        promptFeedback: {
-          blockReason: 'SAFETY',
-          blockReasonMessage: 'Stream prompt blocked by safety.',
-          safetyRatings: [
-            {
-              category: 'HARM_CATEGORY_HARASSMENT',
-              probability: 'HIGH',
-              blocked: true,
-            },
-          ],
-        },
-      },
-    },
-    {
-      match: 'LIVE_PROMPT_BLOCKED_CHAT',
-      respond: {
-        promptFeedback: {
-          blockReason: 'BLOCKLIST',
-          blockReasonMessage: 'Prompt matched blocklist.',
-        },
-      },
-    },
-    {
-      match: 'LIVE_EMPTY_CANDIDATES_UNARY',
-      respond: {
-        candidates: [],
-      },
-    },
-    {
-      match: 'LIVE_EMPTY_PARTS_UNARY',
-      respond: {
-        candidates: [
-          {
-            index: 0,
-            content: {
-              role: 'model',
-              parts: [],
-            },
-          },
-        ],
-      },
-    },
-    {
-      match: 'LIVE_EMPTY_CANDIDATES_STREAM',
-      respond: {
-        promptFeedback: {
-          safetyRatings: [],
-        },
-      },
-    },
-    {
-      match: 'LIVE_CHAT_SEED_OK',
-      respond: {
-        text: 'Seed reply preserved.',
-      },
-    },
-    {
-      match: 'LIVE_EMPTY_STOP_CHAT',
-      respond: {
-        candidates: [
-          {
-            index: 0,
-            finishReason: 'STOP',
-            content: {
-              role: 'model',
-              parts: [],
-            },
-          },
-        ],
-      },
-    },
-    {
-      match: 'LIVE_STREAM_SAFETY_FILTER',
-      respond: {
-        candidates: [
-          {
-            index: 0,
-            finishReason: 'SAFETY',
-            finishMessage: 'Stream candidate filtered',
-            content: {
-              role: 'model',
-              parts: [],
-            },
-          },
-        ],
-      },
-    },
-    {
-      match: 'LIVE_RECITATION_BLOCK_UNARY',
-      respond: {
-        candidates: [
-          {
-            index: 0,
-            finishReason: 'RECITATION',
-            finishMessage: 'Candidate stopped for recitation',
-            content: {
-              role: 'model',
-              parts: [],
-            },
-          },
-        ],
-      },
-    },
-    {
-      match: 'LIVE_ERR_QUOTA_UNARY',
-      respond: {
-        error: {
-          code: 429,
-          message: 'Resource has been exhausted.',
-          status: 'RESOURCE_EXHAUSTED',
-        },
-      },
-    },
-    {
-      match: 'LIVE_ERR_QUOTA_STREAM',
-      respond: {
-        error: {
-          code: 429,
-          message: 'Stream quota exceeded.',
-          status: 'RESOURCE_EXHAUSTED',
-        },
-      },
-    },
-    {
-      match: 'LIVE_ERR_ERROR_INFO_UNARY',
-      respond: {
-        error: {
-          code: 400,
-          message: 'API key not valid.',
-          status: 'INVALID_ARGUMENT',
-          details: [
-            {
-              '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
-              reason: 'API_KEY_INVALID',
-              domain: 'googleapis.com',
-            },
-          ],
-        },
-      },
-    },
-    {
-      match: 'LIVE_ERR_ERROR_INFO_STREAM',
-      respond: {
-        error: {
-          code: 403,
-          message: 'Project service disabled.',
-          status: 'PERMISSION_DENIED',
-          details: [
-            {
-              '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
-              reason: 'SERVICE_DISABLED',
-              domain: 'googleapis.com',
-            },
-          ],
-        },
-      },
-    },
-    {
-      match: 'LIVE_LIMITED_STREAM_1',
-      respond: {
-        chunks: ['Limited ', 'stream 1!'],
-      },
-    },
-    {
-      match: 'LIVE_LIMITED_STREAM_2',
-      respond: {
-        chunks: ['Limited ', 'stream 2!'],
-      },
-    },
-    {
-      match: 'LIVE_TIMEOUT_RECOVERY',
-      respond: {
-        text: 'Recovered after timeout!',
-      },
-    },
-  ];
+function extractEngineRecord(record: Record<string, unknown>): Record<string, unknown> | undefined {
+  const engine = record.engine;
+  if (engine !== undefined && engine !== null && typeof engine === 'object' && !Array.isArray(engine)) {
+    return engine as Record<string, unknown>;
+  }
+  return undefined;
 }
 
 export interface ObservedSwiftAiTraffic {
@@ -358,14 +101,26 @@ export interface ObservedSwiftAiTraffic {
   mintedLimitedUseTokens: string[];
   unaryModels: string[];
   streamModels: string[];
+  unaryEngines: Array<Record<string, unknown>>;
+  streamEngines: Array<Record<string, unknown>>;
   unaryAppCheckClaims: Array<string | null>;
   streamAppCheckClaims: Array<string | null>;
   unsubIds: string[];
+  disconnectedClientSessionIds: string[];
+  closedWebSocketCount: number;
   delayedTimeoutOpCount: number;
   delayedTimeoutStreamSubIds: string[];
 }
 
-export async function startLiveSwiftAiBridgeHost() {
+export interface StartLiveSwiftAiHostOptions {
+  readonly includeDefaultScript?: boolean;
+}
+
+export async function startLiveSwiftAiBridgeHost(options: StartLiveSwiftAiHostOptions = {}) {
+  let includeDefaultScript = true;
+  if (options.includeDefaultScript !== undefined) {
+    includeDefaultScript = options.includeDefaultScript;
+  }
   const bridge = createBridge({ serverLabel: 'swift-ai-live-host' });
   const sockets = new Set<Socket>();
   const wss = new WebSocketServer({ noServer: true });
@@ -376,9 +131,13 @@ export async function startLiveSwiftAiBridgeHost() {
     mintedLimitedUseTokens: [],
     unaryModels: [],
     streamModels: [],
+    unaryEngines: [],
+    streamEngines: [],
     unaryAppCheckClaims: [],
     streamAppCheckClaims: [],
     unsubIds: [],
+    disconnectedClientSessionIds: [],
+    closedWebSocketCount: 0,
     delayedTimeoutOpCount: 0,
     delayedTimeoutStreamSubIds: [],
   };
@@ -386,31 +145,35 @@ export async function startLiveSwiftAiBridgeHost() {
   const pendingDelayTimers = new Set<ReturnType<typeof setTimeout>>();
   const pendingStreamTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  const hostedRuntime = await createHostedRuntime(
-    {
-      rules: null,
-      rulesHash: null,
-      databaseRules: null,
-      databaseRulesHash: null,
-      storageRules: null,
-      storageRulesHash: null,
-      bridgeUrl: null,
-      seed: null,
-      capture: false,
-      hosted: true,
-      projectKey: 'swift-ai-live-host',
-      permissive: true,
-      appOptions: {
-        projectId: PROJECT_ID,
-        appId: IOS_APP_ID,
-      },
-      ai: {
-        engine: {
-          kind: 'scripted',
-          script: buildSwiftAiScript(),
-        },
-      },
+  const runtimePayload: Parameters<typeof createHostedRuntime>[0] = {
+    rules: null,
+    rulesHash: null,
+    databaseRules: null,
+    databaseRulesHash: null,
+    storageRules: null,
+    storageRulesHash: null,
+    bridgeUrl: null,
+    seed: null,
+    capture: false,
+    hosted: true,
+    projectKey: 'swift-ai-live-host',
+    permissive: true,
+    appOptions: {
+      projectId: PROJECT_ID,
+      appId: IOS_APP_ID,
     },
+  };
+  if (includeDefaultScript) {
+    runtimePayload.ai = {
+      engine: {
+        kind: 'scripted',
+        script: buildSwiftAiScript(),
+      },
+    };
+  }
+
+  const hostedRuntime = await createHostedRuntime(
+    runtimePayload,
     () => baseOrigin,
     (message) => {
       if (message.type === 'worker-res' && message.ok) {
@@ -449,6 +212,10 @@ export async function startLiveSwiftAiBridgeHost() {
           if (typeof opRecord.model === 'string') {
             traffic.unaryModels.push(opRecord.model);
           }
+          const engine = extractEngineRecord(opRecord);
+          if (engine !== undefined) {
+            traffic.unaryEngines.push(engine);
+          }
           const claim = extractClaimToken(opRecord);
           if (claim !== undefined) {
             traffic.unaryAppCheckClaims.push(claim);
@@ -469,6 +236,10 @@ export async function startLiveSwiftAiBridgeHost() {
         if (target !== undefined && target.service === 'ai') {
           if (typeof subRecord.model === 'string') {
             traffic.streamModels.push(subRecord.model);
+          }
+          const engine = extractEngineRecord(subRecord);
+          if (engine !== undefined) {
+            traffic.streamEngines.push(engine);
           }
           const claim = extractClaimToken(subRecord);
           if (claim !== undefined) {
@@ -495,6 +266,11 @@ export async function startLiveSwiftAiBridgeHost() {
           pendingDelayTimers.delete(heldTimer);
           return;
         }
+      } else if (
+        inbound.type === 'worker-client-disconnect' ||
+        inbound.type === 'worker-client-interrupted'
+      ) {
+        traffic.disconnectedClientSessionIds.push(inbound.clientSessionId);
       }
       hostedRuntime.receive(inbound);
     },
@@ -515,6 +291,9 @@ export async function startLiveSwiftAiBridgeHost() {
   server.on('upgrade', (req, socket, head) => {
     if (req.url === '/__pyric/sandbox') {
       wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.on('close', () => {
+          traffic.closedWebSocketCount += 1;
+        });
         attachPeer(bridge, ws, false);
       });
       return;

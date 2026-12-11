@@ -377,6 +377,7 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
       expect(buildRun.result.exitCode, buildDetails).toBe(0);
 
       const host = await startLiveSwiftAiBridgeHost();
+      const unconfiguredHost = await startLiveSwiftAiBridgeHost({ includeDefaultScript: false });
       const verifySandbox = initializeSandbox({ projectId: PROJECT_ID });
       const adminApp = initializeApp(
         { sandbox: verifySandbox, projectId: PROJECT_ID },
@@ -387,6 +388,7 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
         const childEnv: Record<string, string> = {
           ...baseEnv,
           PYRIC_LIVE_AI_BRIDGE_URL: host.bridgeUrl,
+          PYRIC_LIVE_AI_UNCONFIGURED_BRIDGE_URL: unconfiguredHost.bridgeUrl,
         };
 
         const testResult = await runManagedSubprocess({
@@ -418,7 +420,43 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
 
         expect(host.traffic.unaryModels).toContain('models/gemini-2.5-flash');
         expect(host.traffic.unaryModels).toContain('publishers/google/models/gemini-2.5-flash');
+        expect(host.traffic.unaryModels).toContain('publishers/google/models/gemini-2.5-pro');
+        expect(host.traffic.unaryModels).toContain('publishers/google/models/gemini-2.5-flash-lite');
+        expect(host.traffic.unaryModels).toContain('publishers/custom/models/custom-gemini');
         expect(host.traffic.streamModels).toContain('models/gemini-2.5-flash');
+        expect(host.traffic.streamModels).toContain('publishers/google/models/gemini-2.5-pro');
+
+        for (const model of [...host.traffic.unaryModels, ...host.traffic.streamModels]) {
+          expect(model.startsWith('models/models/')).toBe(false);
+          expect(model.startsWith('publishers/google/publishers/')).toBe(false);
+        }
+
+        // All three PyricAIEngineConfig variants observed on both unary and streaming wire frames
+        const unaryEngineKinds = host.traffic.unaryEngines.map((e) => e.kind);
+        const streamEngineKinds = host.traffic.streamEngines.map((e) => e.kind);
+        expect(unaryEngineKinds).toContain('scripted');
+        expect(unaryEngineKinds).toContain('openai');
+        expect(unaryEngineKinds).toContain('gemini');
+        expect(streamEngineKinds).toContain('scripted');
+        expect(streamEngineKinds).toContain('openai');
+        expect(streamEngineKinds).toContain('gemini');
+
+        const observedOpenAi = host.traffic.unaryEngines.find((e) => e.kind === 'openai');
+        expect(observedOpenAi?.baseUrl).toBe('http://127.0.0.1:11434/v1');
+        expect(observedOpenAi?.model).toBe('local-default');
+        expect(observedOpenAi?.modelMap).toEqual({ 'gemini-2.5-flash': 'local-flash' });
+
+        const observedGemini = host.traffic.unaryEngines.find((e) => e.kind === 'gemini');
+        expect(observedGemini?.baseUrl).toBe('http://127.0.0.1:19998');
+        expect(observedGemini?.apiKey).toBe('swift-live-gemini-key');
+
+        // Unconfigured host initialized its AiBroker from Swift's PyricAIEngineConfig.scripted frame
+        expect(unconfiguredHost.traffic.unaryEngines.some((e) => e.kind === 'scripted')).toBe(true);
+        expect(unconfiguredHost.traffic.unaryModels).toContain('publishers/google/models/gemini-2.5-flash');
+
+        // Live WebSocket sessions disconnected cleanly on disconnect() and FirebaseAI.reset()
+        expect(host.traffic.disconnectedClientSessionIds.length).toBeGreaterThanOrEqual(4);
+        expect(host.traffic.closedWebSocketCount).toBeGreaterThanOrEqual(4);
 
         // Timeout enforcement observed on host for unary generateContent, countTokens, and streaming unsub
         expect(host.traffic.delayedTimeoutOpCount).toBe(2);
@@ -473,6 +511,7 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
       } finally {
         await deleteApp(adminApp);
         verifySandbox.dispose();
+        await unconfiguredHost.close();
         await host.close();
       }
     },

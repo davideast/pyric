@@ -79,6 +79,7 @@ public final class FirebaseAI: Sendable {
             return created
         }()
         if let evicted {
+            evicted.session.markDisposed()
             Task { await evicted.session.disconnect() }
         }
         return instance
@@ -117,6 +118,7 @@ public final class FirebaseAI: Sendable {
             return snapshot
         }()
         for item in current {
+            item.session.markDisposed()
             Task { await item.session.disconnect() }
         }
     }
