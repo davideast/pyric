@@ -450,6 +450,61 @@ describe('native Swift Firebase AI Logic live-host conformance', () => {
         expect(observedGemini?.baseUrl).toBe('http://127.0.0.1:19998');
         expect(observedGemini?.apiKey).toBe('swift-live-gemini-key');
 
+        // Built-in tools, RetrievalConfig, ImageConfig, Schema DSL, and FunctionCallingConfig observed on real Swift wire frames
+        const builtInToolsUnary = host.traffic.unaryRequests.find((req) => {
+          const tools = req.tools as Array<Record<string, unknown>> | undefined;
+          return Array.isArray(tools) && tools.some((t) => 'googleSearch' in t && t.googleSearch !== undefined);
+        });
+        expect(builtInToolsUnary).toBeDefined();
+        const builtInToolsList = builtInToolsUnary?.tools as Array<Record<string, unknown>> | undefined;
+        expect(builtInToolsList?.some((t) => 'codeExecution' in t)).toBe(true);
+        const observedToolCfg = builtInToolsUnary?.toolConfig as
+          | { retrievalConfig?: { latLng?: { latitude?: number; longitude?: number }; languageCode?: string } }
+          | undefined;
+        expect(observedToolCfg?.retrievalConfig?.latLng).toEqual({
+          latitude: 35.6762,
+          longitude: 139.6503,
+        });
+        expect(observedToolCfg?.retrievalConfig?.languageCode).toBe('en-US');
+        const observedGenCfg = builtInToolsUnary?.generationConfig as
+          | { imageConfig?: { aspectRatio?: string; imageSize?: string } }
+          | undefined;
+        expect(observedGenCfg?.imageConfig).toEqual({ aspectRatio: '16:9', imageSize: '1K' });
+
+        const builtInToolsStream = host.traffic.streamRequests.find((req) => {
+          const tools = req.tools as Array<Record<string, unknown>> | undefined;
+          return Array.isArray(tools) && tools.some((t) => 'googleSearch' in t) && tools.some((t) => 'codeExecution' in t);
+        });
+        expect(builtInToolsStream).toBeDefined();
+
+        const fullSchemaReq = host.traffic.unaryRequests.find((req) => {
+          const gen = req.generationConfig as
+            | { responseMimeType?: string; responseSchema?: { propertyOrdering?: string[] } }
+            | undefined;
+          return gen?.responseMimeType === 'application/json' && Array.isArray(gen.responseSchema?.propertyOrdering);
+        });
+        expect(fullSchemaReq).toBeDefined();
+
+        const forcedAnyReq = host.traffic.unaryRequests.find((req) => {
+          const fnCfg = (req.toolConfig as { functionCallingConfig?: { mode?: string; allowedFunctionNames?: string[] } } | undefined)
+            ?.functionCallingConfig;
+          return fnCfg?.mode === 'ANY' && fnCfg.allowedFunctionNames?.includes('lookupItem') === true;
+        });
+        expect(forcedAnyReq).toBeDefined();
+        const noneModeReq = host.traffic.unaryRequests.find((req) => {
+          const fnCfg = (req.toolConfig as { functionCallingConfig?: { mode?: string } } | undefined)
+            ?.functionCallingConfig;
+          return fnCfg?.mode === 'NONE';
+        });
+        expect(noneModeReq).toBeDefined();
+        const hasFnResponseWithId = host.traffic.unaryRequests.some((req) => {
+          const contents = req.contents as Array<{ parts?: Array<{ functionResponse?: { id?: string } }> }> | undefined;
+          return Array.isArray(contents) && contents.some((turn) =>
+            Array.isArray(turn.parts) && turn.parts.some((p) => p.functionResponse?.id === 'call-item-1'),
+          );
+        });
+        expect(hasFnResponseWithId).toBe(true);
+
         // Unconfigured host initialized its AiBroker from Swift's PyricAIEngineConfig.scripted frame
         expect(unconfiguredHost.traffic.unaryEngines.some((e) => e.kind === 'scripted')).toBe(true);
         expect(unconfiguredHost.traffic.unaryModels).toContain('publishers/google/models/gemini-2.5-flash');

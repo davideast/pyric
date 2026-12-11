@@ -302,5 +302,185 @@ export function buildSwiftAiScript(): Array<Record<string, unknown>> {
         text: 'Scoping ping ok',
       },
     }),
+    ...repeatEntry(4, {
+      match: 'LIVE_BUILTIN_TOOLS_UNARY',
+      respond: {
+        candidates: [
+          {
+            index: 0,
+            finishReason: 'STOP',
+            content: {
+              role: 'model',
+              parts: [
+                {
+                  executableCode: {
+                    language: 'PYTHON',
+                    code: 'print(6 * 7)',
+                  },
+                },
+                {
+                  codeExecutionResult: {
+                    outcome: 'OUTCOME_OK',
+                    output: '42\n',
+                  },
+                },
+                {
+                  inlineData: {
+                    mimeType: 'image/png',
+                    data: 'iVBORw0K',
+                  },
+                },
+                {
+                  text: 'Grounded answer: 42',
+                },
+              ],
+            },
+            groundingMetadata: {
+              webSearchQueries: ['pyric swift tools'],
+              groundingChunks: [
+                {
+                  web: {
+                    uri: 'https://example.com/items/1',
+                    title: 'Item Reference',
+                    domain: 'example.com',
+                  },
+                },
+                {
+                  maps: {
+                    uri: 'https://maps.example.com/place/1',
+                    title: 'Central Station',
+                    placeId: 'place-1',
+                  },
+                },
+              ],
+              groundingSupports: [
+                {
+                  segment: {
+                    partIndex: 3,
+                    startIndex: 0,
+                    endIndex: 19,
+                    text: 'Grounded answer: 42',
+                  },
+                  groundingChunkIndices: [0, 1],
+                },
+              ],
+              searchEntryPoint: {
+                renderedContent: '<div>search-chip</div>',
+              },
+            },
+            urlContextMetadata: {
+              urlMetadata: [
+                {
+                  retrievedUrl: 'https://example.com/items/1',
+                  urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+                },
+              ],
+            },
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 11,
+          candidatesTokenCount: 7,
+          totalTokenCount: 18,
+          promptTokensDetails: [{ modality: 'TEXT', tokenCount: 11 }],
+        },
+      },
+    }),
+    ...repeatEntry(4, {
+      match: 'LIVE_BUILTIN_TOOLS_STREAM',
+      respond: {
+        candidates: [
+          {
+            index: 0,
+            finishReason: 'STOP',
+            content: {
+              role: 'model',
+              parts: [
+                {
+                  executableCode: {
+                    language: 'PYTHON',
+                    code: 'print(2 + 2)',
+                  },
+                },
+                {
+                  codeExecutionResult: {
+                    outcome: 'OUTCOME_OK',
+                    output: '4\n',
+                  },
+                },
+                {
+                  text: 'Streamed grounded answer: 4',
+                },
+              ],
+            },
+            groundingMetadata: {
+              webSearchQueries: ['pyric stream tools'],
+              groundingChunks: [
+                {
+                  web: {
+                    uri: 'https://example.com/items/2',
+                    title: 'Stream Reference',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    }),
+    {
+      match: 'LIVE_PARALLEL_FNCALL_PROMPT',
+      respond: {
+        candidates: [
+          {
+            index: 0,
+            finishReason: 'STOP',
+            finishMessage: 'Model generated function call(s).',
+            content: {
+              role: 'model',
+              parts: [
+                {
+                  functionCall: {
+                    name: 'lookupItem',
+                    args: { itemId: 'item-1', includeArchived: false },
+                    id: 'call-item-1',
+                  },
+                  thoughtSignature: 'sig-parallel-item-1',
+                },
+                {
+                  functionCall: {
+                    name: 'checkStock',
+                    args: { itemId: 'item-1' },
+                    id: 'call-stock-2',
+                  },
+                  thoughtSignature: 'sig-parallel-stock-2',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      match: 'LIVE_PARALLEL_FNCALL_PROMPT',
+      respond: {
+        text: 'Item item-1 is ready with 7 units.',
+      },
+    },
+    {
+      match: 'LIVE_STREAM_FNCALL_PROMPT',
+      respond: {
+        functionCall: {
+          name: 'lookupItem',
+          args: { itemId: 'item-stream-1', includeArchived: true },
+        },
+      },
+    },
+    {
+      match: 'LIVE_STREAM_FNCALL_PROMPT',
+      respond: {
+        chunks: ['Streamed ', 'item-stream-1 ', 'resolved.'],
+      },
+    },
   ];
 }

@@ -26,6 +26,8 @@ export interface WirePart {
   functionResponse?: { name: string; response: Record<string, unknown>; id?: string };
   inlineData?: { mimeType: string; data: string };
   fileData?: { mimeType: string; fileUri: string };
+  executableCode?: { language?: string; code?: string };
+  codeExecutionResult?: { outcome?: string; output?: string };
   /** Thought-summary flag (`includeThoughts`); thought parts never replay upstream. */
   thought?: boolean;
   /** Opaque signature production mints on parts — including trivial text parts. */
@@ -46,11 +48,19 @@ export interface GenerateContentRequest {
       description?: string;
       parameters?: Record<string, unknown>;
     }>;
+    googleSearch?: Record<string, unknown>;
+    codeExecution?: Record<string, unknown>;
+    googleMaps?: { enableWidget?: boolean };
+    urlContext?: Record<string, unknown>;
   }>;
   toolConfig?: {
     functionCallingConfig?: {
       mode?: 'AUTO' | 'ANY' | 'NONE';
       allowedFunctionNames?: string[];
+    };
+    retrievalConfig?: {
+      latLng?: { latitude?: number; longitude?: number };
+      languageCode?: string;
     };
   };
   generationConfig?: {
@@ -61,10 +71,13 @@ export interface GenerateContentRequest {
     stopSequences?: string[];
     responseMimeType?: string;
     responseSchema?: Record<string, unknown>;
+    responseJsonSchema?: Record<string, unknown>;
+    responseModalities?: string[];
     frequencyPenalty?: number;
     presencePenalty?: number;
     /** Gemini 2.5+ thinking-budget config; no OpenAI-compat equivalent (dropped by the openai engine). */
     thinkingConfig?: { thinkingBudget?: number; thinkingLevel?: string; includeThoughts?: boolean };
+    imageConfig?: { aspectRatio?: string; imageSize?: string };
   };
 }
 

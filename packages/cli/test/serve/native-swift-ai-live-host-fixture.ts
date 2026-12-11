@@ -1,11 +1,15 @@
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { resolve } from 'node:path';
-import { WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import { createMemoryBackend } from 'pyric/sandbox';
 import {
   WORKER_PORT_CAPABILITY,
   WORKER_RELAY_CAPABILITY,
+  type BridgeMessage,
+  type WorkerResFrame,
+  type WorkerSnapFrame,
 } from '../../src/bridge/protocol.js';
 import { createBridge } from '../../src/bridge/server/bridge.js';
 import { attachPeer } from '../../src/bridge/server/peer.js';
@@ -96,6 +100,19 @@ function extractEngineRecord(record: Record<string, unknown>): Record<string, un
   return undefined;
 }
 
+function extractRequestRecord(record: Record<string, unknown>): Record<string, unknown> | undefined {
+  const request = record.request;
+  if (
+    request !== undefined &&
+    request !== null &&
+    typeof request === 'object' &&
+    !Array.isArray(request)
+  ) {
+    return request as Record<string, unknown>;
+  }
+  return undefined;
+}
+
 export interface ObservedSwiftAiTraffic {
   mintedStandardTokens: string[];
   mintedLimitedUseTokens: string[];
@@ -103,6 +120,8 @@ export interface ObservedSwiftAiTraffic {
   streamModels: string[];
   unaryEngines: Array<Record<string, unknown>>;
   streamEngines: Array<Record<string, unknown>>;
+  unaryRequests: Array<Record<string, unknown>>;
+  streamRequests: Array<Record<string, unknown>>;
   unaryAppCheckClaims: Array<string | null>;
   streamAppCheckClaims: Array<string | null>;
   unsubIds: string[];
@@ -133,6 +152,8 @@ export async function startLiveSwiftAiBridgeHost(options: StartLiveSwiftAiHostOp
     streamModels: [],
     unaryEngines: [],
     streamEngines: [],
+    unaryRequests: [],
+    streamRequests: [],
     unaryAppCheckClaims: [],
     streamAppCheckClaims: [],
     unsubIds: [],
@@ -216,6 +237,10 @@ export async function startLiveSwiftAiBridgeHost(options: StartLiveSwiftAiHostOp
           if (engine !== undefined) {
             traffic.unaryEngines.push(engine);
           }
+          const requestRecord = extractRequestRecord(opRecord);
+          if (requestRecord !== undefined) {
+            traffic.unaryRequests.push(requestRecord);
+          }
           const claim = extractClaimToken(opRecord);
           if (claim !== undefined) {
             traffic.unaryAppCheckClaims.push(claim);
@@ -240,6 +265,10 @@ export async function startLiveSwiftAiBridgeHost(options: StartLiveSwiftAiHostOp
           const engine = extractEngineRecord(subRecord);
           if (engine !== undefined) {
             traffic.streamEngines.push(engine);
+          }
+          const requestRecord = extractRequestRecord(subRecord);
+          if (requestRecord !== undefined) {
+            traffic.streamRequests.push(requestRecord);
           }
           const claim = extractClaimToken(subRecord);
           if (claim !== undefined) {
@@ -329,4 +358,116 @@ export async function startLiveSwiftAiBridgeHost(options: StartLiveSwiftAiHostOp
       await hostedRuntime.close();
     },
   };
+}
+
+export interface LiveSwiftAiClient {
+  sendOp(op: Record<string, unknown>): Promise<WorkerResFrame>;
+  runStream(subId: string, sub: Record<string, unknown>): Promise<Array<Record<string, unknown>>>;
+  mintStandardAppCheckToken(): Promise<string>;
+  close(): Promise<void>;
+}
+
+export async function connectLiveSwiftAiClient(
+  bridgeUrl: string,
+  sessionId: string,
+): Promise<LiveSwiftAiClient> {
+  const socket = new WebSocket(bridgeUrl);
+  const replies = new Map<string, (frame: WorkerResFrame) => void>();
+  const snapsBySub = new Map<string, Array<Record<string, unknown>>>();
+  const doneWaiters = new Map<string, () => void>();
+
+  socket.on('message', (raw) => {
+    const frame = JSON.parse(String(raw)) as BridgeMessage;
+    if (frame.type === 'worker-res') {
+      const handler = replies.get(frame.id);
+      if (handler !== undefined) {
+        replies.delete(frame.id);
+        handler(frame);
+      }
+    } else if (frame.type === 'worker-snap') {
+      const snap = frame as WorkerSnapFrame;
+      let list = snapsBySub.get(snap.subId);
+      if (list === undefined) {
+        list = [];
+        snapsBySub.set(snap.subId, list);
+      }
+      const val = snap.value as Record<string, unknown>;
+      list.push(val);
+      if (val.done === true || val.__error !== undefined) {
+        const finish = doneWaiters.get(snap.subId);
+        if (finish !== undefined) {
+          doneWaiters.delete(snap.subId);
+          finish();
+        }
+      }
+    }
+  });
+
+  await once(socket, 'open');
+  const ackPromise = once(socket, 'message');
+  socket.send(
+    JSON.stringify({
+      type: 'attach',
+      protocol: 1,
+      clientSessionId: sessionId,
+      clientInfo: { platform: 'swift', deviceLabel: 'pyric-ai' },
+    } satisfies BridgeMessage),
+  );
+  await ackPromise;
+
+  let seq = 0;
+  const sendOp = async (op: Record<string, unknown>): Promise<WorkerResFrame> => {
+    seq += 1;
+    const id = `${sessionId}-op-${seq}`;
+    const replyPromise = new Promise<WorkerResFrame>((resolveReply) => {
+      replies.set(id, resolveReply);
+    });
+    socket.send(JSON.stringify({ type: 'worker-op', id, op } as BridgeMessage));
+    return replyPromise;
+  };
+
+  const runStream = async (
+    subId: string,
+    sub: Record<string, unknown>,
+  ): Promise<Array<Record<string, unknown>>> => {
+    const streamDone = new Promise<void>((resolveDone) => {
+      doneWaiters.set(subId, resolveDone);
+    });
+    socket.send(JSON.stringify({ type: 'worker-sub', subId, sub } as BridgeMessage));
+    await streamDone;
+    return snapsBySub.get(subId) ?? [];
+  };
+
+  const mintStandardAppCheckToken = async (): Promise<string> => {
+    const res = await sendOp({
+      method: 'appCheck.getToken',
+      appId: IOS_APP_ID,
+      projectId: PROJECT_ID,
+      provider: 'debug',
+      forceRefresh: false,
+    });
+    if (!res.ok) {
+      throw new Error('Expected appCheck.getToken to succeed');
+    }
+    return (res.value as { token: string }).token;
+  };
+
+  const close = async (): Promise<void> => {
+    if (socket.readyState === WebSocket.CLOSED) {
+      return;
+    }
+    const closed = once(socket, 'close');
+    socket.close(1000, 'AI client disconnect');
+    await closed;
+  };
+
+  return { sendOp, runStream, mintStandardAppCheckToken, close };
+}
+
+export async function readHttpJsonBody(req: NodeJS.ReadableStream): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk));
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
 }

@@ -257,9 +257,87 @@ function specialDefault(
     return synth.functionCall(name, args, opts);
   }
   if (req.generationConfig?.responseMimeType === 'application/json') {
-    return synth.json(valueForSchema(req.generationConfig.responseSchema), opts);
+    const schema = req.generationConfig.responseSchema ?? req.generationConfig.responseJsonSchema;
+    return synth.json(valueForSchema(schema), opts);
   }
   return undefined;
+}
+
+function resolveSchemaType(rawType: unknown): string {
+  if (typeof rawType === 'string') {
+    return rawType.toLowerCase();
+  }
+  if (Array.isArray(rawType)) {
+    let sawNull = false;
+    for (const candidate of rawType) {
+      if (typeof candidate !== 'string') continue;
+      const lower = candidate.toLowerCase();
+      if (lower === 'null') {
+        sawNull = true;
+      } else {
+        return lower;
+      }
+    }
+    if (sawNull) {
+      return 'null';
+    }
+  }
+  return 'object';
+}
+
+function sampleStringForSchema(schema: Record<string, unknown>): string | null {
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+    for (const entry of schema.enum) {
+      if (typeof entry === 'string') {
+        return entry;
+      }
+    }
+    if (schema.enum[0] === null) {
+      return null;
+    }
+  }
+  return 'pyric';
+}
+
+function sampleNumberForSchema(schema: Record<string, unknown>, isInteger: boolean): number {
+  const hasMin = typeof schema.minimum === 'number' && Number.isFinite(schema.minimum);
+  const hasMax = typeof schema.maximum === 'number' && Number.isFinite(schema.maximum);
+  const minVal = hasMin ? (schema.minimum as number) : undefined;
+  const maxVal = hasMax ? (schema.maximum as number) : undefined;
+  let value = 1;
+  if (minVal !== undefined && value < minVal) {
+    value = isInteger ? Math.ceil(minVal) : minVal;
+  }
+  if (maxVal !== undefined && value > maxVal) {
+    value = isInteger ? Math.floor(maxVal) : maxVal;
+  }
+  if (minVal !== undefined && value < minVal) {
+    value = minVal;
+  }
+  return value;
+}
+
+const MAX_SYNTHETIC_ARRAY_ITEMS = 16;
+
+function sampleArrayForSchema(schema: Record<string, unknown>): unknown[] {
+  let count = 1;
+  if (typeof schema.minItems === 'number' && Number.isFinite(schema.minItems)) {
+    const requestedMin = Math.floor(schema.minItems);
+    if (requestedMin > count) {
+      count = Math.min(requestedMin, MAX_SYNTHETIC_ARRAY_ITEMS);
+    }
+  }
+  if (typeof schema.maxItems === 'number' && Number.isFinite(schema.maxItems)) {
+    const requestedMax = Math.max(0, Math.floor(schema.maxItems));
+    if (count > requestedMax) {
+      count = requestedMax;
+    }
+  }
+  const items: unknown[] = [];
+  for (let i = 0; i < count; i += 1) {
+    items.push(valueForSchema(schema.items));
+  }
+  return items;
 }
 
 /**
@@ -271,17 +349,20 @@ export function valueForSchema(schema: unknown): unknown {
   if (schema === null || typeof schema !== 'object') return {};
   const s = schema as Record<string, unknown>;
   if (Array.isArray(s.anyOf) && s.anyOf.length > 0) return valueForSchema(s.anyOf[0]);
-  const declaredType = typeof s.type === 'string' ? s.type.toLowerCase() : 'object';
+  const declaredType = resolveSchemaType(s.type);
   switch (declaredType) {
+    case 'null':
+      return null;
     case 'string':
-      return Array.isArray(s.enum) && s.enum.length > 0 ? s.enum[0] : 'pyric';
+      return sampleStringForSchema(s);
     case 'integer':
+      return sampleNumberForSchema(s, true);
     case 'number':
-      return 1;
+      return sampleNumberForSchema(s, false);
     case 'boolean':
       return true;
     case 'array':
-      return [valueForSchema(s.items)];
+      return sampleArrayForSchema(s);
     case 'object': {
       const out: Record<string, unknown> = {};
       const properties = (s.properties ?? {}) as Record<string, unknown>;
