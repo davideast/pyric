@@ -52,8 +52,10 @@ export interface BunTestRun {
   quarantine: boolean;
   /** The environment entries and `publish` read; process.env by default. */
   env?: NodeJS.ProcessEnv;
-  /** Maximum explicit test files per `bun test` child process (80 by default). */
+  /** Maximum explicit test files per `bun test` child process (50 by default). */
   maxFilesPerBatch?: number;
+  /** Explicit test files that must each run in their own single-file `bun test` process. */
+  isolatedFiles?: ReadonlySet<string>;
 }
 
 interface Finished {
@@ -155,12 +157,15 @@ interface BatchOutcome {
 
 /**
  * Splits explicit test-file targets exceeding `maxFilesPerBatch` into balanced
- * batches while preserving shared `bun test` flags on every batch. Leaves
- * directory/default discovery and `--bail` invocations untouched as one batch.
+ * batches while preserving shared `bun test` flags on every batch. Any target
+ * listed in `isolatedFiles` runs in its own single-file batch so heavy
+ * property/fuzz suites start with a fresh JSC heap. Leaves directory/default
+ * discovery and `--bail` invocations untouched as one batch.
  */
 export function splitBatchArgs(
   args: readonly string[],
   maxFilesPerBatch: number = DEFAULT_MAX_FILES_PER_BATCH,
+  isolatedFiles?: ReadonlySet<string>,
 ): string[][] {
   if (maxFilesPerBatch < 1) {
     throw new Error(`maxFilesPerBatch must be at least 1, received ${maxFilesPerBatch}`);
@@ -187,17 +192,33 @@ export function splitBatchArgs(
     }
     targets.push(arg);
   }
-  const canBatch =
-    targets.length > maxFilesPerBatch
-    && targets.every((target) => BUN_TEST_FILE_PATTERN.test(target));
-  if (!canBatch) {
+  const allExplicitFiles =
+    targets.length > 0 && targets.every((target) => BUN_TEST_FILE_PATTERN.test(target));
+  if (!allExplicitFiles) {
     return [[...args]];
   }
-  const batchCount = Math.ceil(targets.length / maxFilesPerBatch);
-  const chunkSize = Math.ceil(targets.length / batchCount);
+  const isolated: string[] = [];
+  const regular: string[] = [];
+  for (const target of targets) {
+    if (isolatedFiles?.has(target)) {
+      isolated.push(target);
+    } else {
+      regular.push(target);
+    }
+  }
+  if (isolated.length === 0 && regular.length <= maxFilesPerBatch) {
+    return [[...args]];
+  }
   const batches: string[][] = [];
-  for (let offset = 0; offset < targets.length; offset += chunkSize) {
-    batches.push([...sharedFlags, ...targets.slice(offset, offset + chunkSize)]);
+  if (regular.length > 0) {
+    const batchCount = Math.ceil(regular.length / maxFilesPerBatch);
+    const chunkSize = Math.ceil(regular.length / batchCount);
+    for (let offset = 0; offset < regular.length; offset += chunkSize) {
+      batches.push([...sharedFlags, ...regular.slice(offset, offset + chunkSize)]);
+    }
+  }
+  for (const file of isolated) {
+    batches.push([...sharedFlags, file]);
   }
   return batches;
 }
@@ -315,7 +336,11 @@ function combineBatchOutcomes(outcomes: readonly BatchOutcome[]): {
 }
 
 async function runPlain(run: BunTestRun): Promise<number> {
-  const batches = splitBatchArgs(run.args, run.maxFilesPerBatch ?? DEFAULT_MAX_FILES_PER_BATCH);
+  const batches = splitBatchArgs(
+    run.args,
+    run.maxFilesPerBatch ?? DEFAULT_MAX_FILES_PER_BATCH,
+    run.isolatedFiles,
+  );
   const forward = stderrWriter(run.forward);
   let failureCode: number | undefined;
   for (const batchArgs of batches) {
@@ -344,7 +369,11 @@ export async function runBunTest(run: BunTestRun): Promise<number> {
 
 /** Runs the suite with a JUnit report and returns its quarantine verdict. */
 export async function runBunTestVerdict(run: BunTestRun): Promise<Verdict> {
-  const batches = splitBatchArgs(run.args, run.maxFilesPerBatch ?? DEFAULT_MAX_FILES_PER_BATCH);
+  const batches = splitBatchArgs(
+    run.args,
+    run.maxFilesPerBatch ?? DEFAULT_MAX_FILES_PER_BATCH,
+    run.isolatedFiles,
+  );
   const forward = stderrWriter(run.forward);
   const outcomes: BatchOutcome[] = [];
   for (const batchArgs of batches) {

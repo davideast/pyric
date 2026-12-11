@@ -6,26 +6,15 @@
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { listTests, partition, shardedPackages, slowFiles } from '../../ci/test-shard.ts';
+import {
+  ISOLATED_RULES_FILES,
+  listTests,
+  partition,
+  shardedPackages,
+  slowFiles,
+} from '../../ci/test-shard.ts';
 
-/**
- * Long property/fuzz files in `packages/rules` whose explicit per-test budgets
- * (20s-120s) sit close to single-core wall time on 2.20GHz virtualized Linux
- * vCPUs when retained JSC heap from earlier shard files adds GC sweep time.
- * Shared by `test-all` and `rules-release-gate` so each runs in its own
- * single-file `bun test` process without dropping or duplicating any test.
- */
-export const ISOLATED_RULES_FILES = [
-  './test/generators/game-rules-limits.test.ts',
-  './test/grammar/source-segments.test.ts',
-  './test/linter/linter.test.ts',
-  './test/rtdb/adversarial-challenger.test.ts',
-  './test/rtdb/grammar/canonical.test.ts',
-  './test/rtdb/grammar/linter.test.ts',
-  './test/rtdb/grammar/logical-chains.test.ts',
-  './test/rtdb/grammar/regex-dialect.test.ts',
-  './test/rtdb/rules-diff.test.ts',
-] as const;
+export { ISOLATED_RULES_FILES };
 
 const ISOLATED_RULES_SET = new Set<string>(ISOLATED_RULES_FILES);
 
