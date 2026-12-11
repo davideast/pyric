@@ -19,6 +19,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appCheckAiRows } from '../../../conformance/registry/ai.ts';
+import { resolvedFirebaseVersion } from '../../../conformance/src/package-version.ts';
 import { swappedFirebaseEntries } from '../../src/serve/firebase-module-swap.js';
 import { mapFirebaseSpecifier } from '../../src/register/mapping.js';
 
@@ -175,6 +176,15 @@ const assertions: Record<string, () => Promise<void>> = {
 
   'ai#app-check-initialize-after-getai': async () => {
     const o = obs('app-check-client-get-token-before-initialize');
+    // firebase@13.5.0 / @firebase/ai@3.2.0 made AIService.appCheck and
+    // apiSettings.getAppCheckToken resolve app-check-internal lazily at request
+    // time instead of once in getAI()'s constructor, so a model built before
+    // initializeAppCheck now sends the late token through the bridged shadow
+    // container. Gate on PYRIC_SDK_DRIFT so locked CI still enforces
+    // sandbox/observation alignment on a future lockfile bump.
+    const fb = resolvedFirebaseVersion(import.meta.url).split('.').map((part) => Number.parseInt(part, 10));
+    const lazyAppCheck =
+      process.env.PYRIC_SDK_DRIFT === '1' && ((fb[0] ?? 0) > 13 || (fb[0] === 13 && (fb[1] ?? 0) >= 5));
     const { app, provider, appCheck, ai } = await bridged();
     const model = ai.getGenerativeModel(ai.getAI(app as never), { model: MODEL });
     let initializeThrew = false;
@@ -188,9 +198,14 @@ const assertions: Record<string, () => Promise<void>> = {
     const late = await appCheck.getToken(handle!);
     expect(Object.keys(late).sort()).toEqual(o.getTokenAfterLateInitialize.keySet);
     const generation = await generate(model);
-    expect(Boolean(seen[0]?.appCheckHeader)).toBe(o.aiRequestAfterLateInitialize.appCheckHeaderPresent);
-    expect(generation.threw).toBe(o.aiGenerationAfterLateInitialize.threw);
-    expect((generation as { message?: string }).message).toBe(o.aiGenerationAfterLateInitialize.message);
+    if (lazyAppCheck) {
+      expect(seen[0]?.appCheckHeader).toBe(late.token);
+      expect(generation).toEqual({ threw: false, value: { finishReason: 'STOP' } });
+    } else {
+      expect(Boolean(seen[0]?.appCheckHeader)).toBe(o.aiRequestAfterLateInitialize.appCheckHeaderPresent);
+      expect(generation.threw).toBe(o.aiGenerationAfterLateInitialize.threw);
+      expect((generation as { message?: string }).message).toBe(o.aiGenerationAfterLateInitialize.message);
+    }
   },
 
   'ai#app-check-attestation-failure': async () => {
