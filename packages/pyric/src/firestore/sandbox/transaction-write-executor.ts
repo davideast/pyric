@@ -132,7 +132,13 @@ export class TransactionWriteExecutor {
           if (readDenialError !== undefined) {
             return this.buildReadDeniedResult(context, options, readDenialError);
           }
-          this.logAbortedTransaction(context, options.auth, error as Error);
+          if (isRetryableCallbackAbortedError(error)) {
+            const maxAttempts = options.maxAttempts ?? 5;
+            if (attempt < maxAttempts) {
+              return this.runAttempt(fn, options, attempt + 1);
+            }
+          }
+          this.logAbortedTransaction(context, options.auth, error);
           throw error;
         },
       );
@@ -546,17 +552,20 @@ export class TransactionWriteExecutor {
   private logAbortedTransaction(
     context: TransactionContext,
     auth: TransactionOptions['auth'],
-    error: Error,
+    error: unknown,
   ): void {
-    const withCode = error as Error & { code?: unknown };
     const { reads } = context.consume();
     const hasAuth = auth !== null;
+    const isErr = error instanceof Error;
+    const errorMessage = isErr ? error.message : String(error);
     const errorDetails: { name: string; message: string; code?: string } = {
-      name: error.name,
-      message: error.message,
+      name: isErr ? error.name : typeof error,
+      message: errorMessage,
     };
-    const hasCode = withCode.code !== undefined;
-    if (hasCode) errorDetails.code = String(withCode.code);
+    if (error !== null && typeof error === 'object' && 'code' in error) {
+      const rawCode = (error as { code?: unknown }).code;
+      if (rawCode !== undefined) errorDetails.code = String(rawCode);
+    }
     this.runtime.eventLog.append({
       type: 'transaction',
       method: 'transaction',
@@ -566,7 +575,13 @@ export class TransactionWriteExecutor {
       aborted: true,
       reads: reads.map((read) => ({ path: read.path, data: read.data })),
       error: errorDetails,
-      debugMessages: [`Transaction aborted: ${error.message}`],
+      debugMessages: [`Transaction aborted: ${errorMessage}`],
     });
   }
+}
+
+function isRetryableCallbackAbortedError(error: unknown): boolean {
+  return error instanceof Error
+    && (error instanceof FirebaseError || error.name === 'FirebaseError')
+    && (error as { code?: unknown }).code === 'aborted';
 }

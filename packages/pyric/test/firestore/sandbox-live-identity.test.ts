@@ -60,7 +60,7 @@ describe('atomic operation identity and ownership', () => {
     expect((await getDoc(ref)).data()?.count).toBe(1);
   });
 
-  it('keeps a batch bound to its construction-time owner and identity', async () => {
+  it('keeps a batch bound to its construction-time owner and identity and refuses foreign refs', async () => {
     const first = initializeSandbox();
     const second = initializeSandbox();
     setRules(first, RULES);
@@ -68,9 +68,13 @@ describe('atomic operation identity and ownership', () => {
     first.currentUser = { uid: 'alice' };
     second.currentUser = { uid: 'alice' };
     const firstDb = getFirestore(first);
+    const firstRef = doc(firstDb, 'users/alice');
     const secondRef = doc(getFirestore(second), 'users/alice');
     const batch = writeBatch(firstDb);
-    batch.set(secondRef, { owner: 'first' });
+    expect(() => batch.set(secondRef, { owner: 'foreign' })).toThrow(
+      'Provided document reference is from a different Firestore instance.',
+    );
+    batch.set(firstRef, { owner: 'first' });
     first.currentUser = { uid: 'bob' };
 
     await batch.commit();

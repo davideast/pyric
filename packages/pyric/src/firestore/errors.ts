@@ -1,4 +1,8 @@
+import { SandboxError } from 'pyric/sandbox';
+import { FirestoreCompatError } from 'pyric/sandbox/admin-compat';
 import { FirebaseError } from '../sandbox/internal/firebase-error.js';
+import { TransactionReadDeniedError } from './sandbox/transaction.js';
+import { FirestoreError } from './types.js';
 
 interface CodedError extends Error {
   code: string;
@@ -11,15 +15,35 @@ interface CodedError extends Error {
   queryProof?: unknown;
 }
 
-function isCodedError(error: unknown): error is CodedError {
-  return error instanceof Error
-    && 'code' in error
-    && typeof (error as { code?: unknown }).code === 'string';
+function isFirebaseErrorLike(error: unknown): boolean {
+  return error instanceof FirebaseError
+    || (error instanceof Error
+      && error.name === 'FirebaseError'
+      && typeof (error as { code?: unknown }).code === 'string');
+}
+
+function isSandboxBoundaryError(error: unknown): error is CodedError {
+  if (!(error instanceof Error)) return false;
+  if (typeof (error as { code?: unknown }).code !== 'string') return false;
+  if (
+    error instanceof SandboxError
+    || error instanceof FirestoreCompatError
+    || error instanceof TransactionReadDeniedError
+    || error instanceof FirestoreError
+  ) {
+    return true;
+  }
+  // Cross-copy fallback when src and dist modules both load in the same process.
+  if (error.name === 'SandboxError') return true;
+  if ((error.name === 'FirestoreError' || error.name === 'TransactionReadDeniedError') && 'simError' in error) {
+    return true;
+  }
+  return false;
 }
 
 /** Translate sandbox-layer errors at the modular Firestore boundary. */
 export function toFirestoreFirebaseError(error: unknown): unknown {
-  if (error instanceof FirebaseError || !isCodedError(error)) return error;
+  if (isFirebaseErrorLike(error) || !isSandboxBoundaryError(error)) return error;
   const customData: Record<string, unknown> = {};
   if (error.denialContext !== undefined) customData.denialContext = error.denialContext;
   if (error.remediation !== undefined) customData.remediation = error.remediation;

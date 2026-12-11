@@ -2,8 +2,8 @@ import { row } from './section.ts';
 
 export default row({
   order: 30,
-  behavior: "Batch is tagged on construction and remains bound to the sandbox owner that created it",
-  evidence: "`unit:firestore/sandbox-live-identity.test.ts` constructs a batch from sandbox A with a reference from sandbox B and proves the commit remains isolated to A.",
+  behavior: "Batch is tagged on construction, remains bound to the sandbox owner and identity that created it, and refuses references from a different Firestore instance",
+  evidence: "`unit:firestore/sandbox-live-identity.test.ts` constructs a batch from sandbox A, verifies a reference from sandbox B is refused with `invalid-argument`, and proves the commit stays bound to A's construction-time identity.",
   risk: ["atomicity"],
   riskScore: 2,
   riskReasons: ["asserts transaction/batch atomicity"],
