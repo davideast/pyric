@@ -27,11 +27,13 @@ import { registerAtomicWriterCreate } from './internal/atomic-create.js';
 import { chainUpdateFromMarkedFields, parseChainUpdate, validationOptionsForTarget } from './chain-update.js';
 import type { OfflineMutation } from './sandbox/client-offline-overlay.js';
 import {
-  normalizeMergeFields,
+  fieldPathKey,
   parseUpdateArguments,
+  parseWebMergeFields,
   updateFieldsData,
   validateSetWriteData,
 } from './sandbox/update-fields.js';
+import { FieldPath } from './field-values.js';
 import { markUserWriteValue } from './sandbox/unescaped-map.js';
 import type { SetOptions } from './writes.js';
 import {
@@ -101,8 +103,29 @@ function convertSetData<T>(
     ...validationOptionsForTarget(target),
     isMerge,
     hasConverter: converter !== undefined && converter !== null,
+    mergeFieldValidation: options?.merge !== true && options?.mergeFields !== undefined
+      ? (dropped) => { parseWebMergeFields(methodName, ref.path, options.mergeFields!, dropped); }
+      : undefined,
   });
   return markUserWriteValue(checked) as DocumentData;
+}
+
+function prepareAtomicSetOptions(
+  methodName: string,
+  path: string,
+  payload: DocumentData,
+  options?: SetOptions,
+): { readonly chainOptions?: SetOptions; readonly mergeFields?: string[] } {
+  if (options === undefined) return {};
+  if (options.merge === true) return { chainOptions: { merge: true } };
+  if (options.mergeFields !== undefined) {
+    const segments = parseWebMergeFields(methodName, path, options.mergeFields, payload);
+    return {
+      chainOptions: { mergeFields: segments.map((parts) => new FieldPath(...parts)) },
+      mergeFields: segments.map(fieldPathKey),
+    };
+  }
+  return { chainOptions: options };
 }
 
 function assertMatchingDatabaseTarget(owner: Target, candidate: object): void {
@@ -179,9 +202,10 @@ export function runTransaction<R>(
           ) {
             assertMatchingDatabaseTarget(target, ref as object);
             const payload = convertSetData('Transaction.set', ref, data, target, options);
+            const { chainOptions } = prepareAtomicSetOptions('Transaction.set', ref.path, payload, options);
             hasWrites = true;
             writtenPaths.add(ref.path);
-            backing.set(database.doc(ref.path), payload, options);
+            backing.set(database.doc(ref.path), payload, chainOptions);
             touchedPaths.add(ref.path);
             return transaction;
           },
@@ -287,11 +311,8 @@ export function writeBatch(db: Firestore): WriteBatch {
       assertNotCommitted();
       assertMatchingDatabaseTarget(target, ref as object);
       const payload = convertSetData('WriteBatch.set', ref, data, target, options);
-      withBatchError(() => backing.set(database.doc(ref.path), payload, options));
-      let mergeFields: string[] | undefined;
-      if (options?.mergeFields !== undefined && options.merge !== true) {
-        mergeFields = normalizeMergeFields(options.mergeFields);
-      }
+      const { chainOptions, mergeFields } = prepareAtomicSetOptions('WriteBatch.set', ref.path, payload, options);
+      withBatchError(() => backing.set(database.doc(ref.path), payload, chainOptions));
       offlineMutations.push({
         kind: 'set',
         path: ref.path,

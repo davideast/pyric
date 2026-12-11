@@ -12,8 +12,9 @@ import type { EventProvenance } from '../../sandbox/types/events.js';
 import type { EmitRequestInput } from './request-events.js';
 import { walkForSentinels } from './sentinel-capture.js';
 import {
-  capturePendingServerTimestamps,
+  advancePendingServerTimestamps,
   recordPendingServerTimestamps,
+  type PendingServerTimestampEntry,
 } from './pending-server-timestamps.js';
 import { publicWritePayload } from './update-fields.js';
 import { applyMerge } from './field-merge.js';
@@ -45,6 +46,7 @@ export interface AtomicPreparation {
   inputs: AtomicWriteInput[];
   resolvedOps: BatchOperation[];
   serverTime: Timestamp;
+  pendingServerTimestamps: Map<string, readonly PendingServerTimestampEntry[]>;
 }
 
 export interface AtomicPreparationFailure {
@@ -84,6 +86,7 @@ export class AtomicWritePipeline {
     const serverTime = Timestamp.fromMillis(this.runtime.clock.now());
     const resolvedOps: BatchOperation[] = [];
     const projection = new Map<string, DocumentData | null>();
+    const pendingServerTimestamps = new Map<string, readonly PendingServerTimestampEntry[]>();
     for (const [index, input] of inputs.entries()) {
       try {
         assertServerWriteLimits(input.path, input.method, input.data, { merge: input.merge });
@@ -91,28 +94,38 @@ export class AtomicWritePipeline {
         if (updatesDeletedDocument) {
           throw new Error(`Cannot delete then update document '${input.path}' in the same atomic write.`);
         }
+        const hasEarlierWrite = projection.has(input.path);
+        const priorForStep = hasEarlierWrite
+          ? (projection.get(input.path) ?? null)
+          : this.runtime.state.get(input.path);
         let data = input.data;
+        let resolvedForPending: DocumentData | undefined;
         if (data !== undefined) {
-          const hasEarlierWrite = projection.has(input.path);
-          let prior: DocumentData | null;
-          if (hasEarlierWrite) {
-            prior = projection.get(input.path) ?? null;
-          } else {
-            prior = this.runtime.state.get(input.path);
-          }
           const { merge } = input;
           const hasMerge = merge !== undefined && merge !== false;
           data = resolveValueTree(data, {
             path: input.path,
             method: (input.method === 'update' && hasMerge ? 'set' : input.method) as ResolveMethod,
-            prior,
+            prior: priorForStep,
             serverTime,
           });
+          resolvedForPending = data;
           if (hasMerge) {
             const mergesAllFields = merge === true;
             const mergeFields = mergesAllFields ? undefined : merge.mergeFields;
-            data = applyMerge(prior ?? {}, data, mergeFields);
+            data = applyMerge(priorForStep ?? {}, data, mergeFields);
           }
+        }
+        const nextPending = advancePendingServerTimestamps(
+          pendingServerTimestamps.get(input.path) ?? [],
+          { method: input.method, data: input.preData, merge: input.merge },
+          priorForStep,
+          resolvedForPending,
+        );
+        if (nextPending.length > 0) {
+          pendingServerTimestamps.set(input.path, nextPending);
+        } else {
+          pendingServerTimestamps.delete(input.path);
         }
         const resolved = { method: input.method, path: input.path, data };
         resolvedOps.push(resolved);
@@ -151,7 +164,7 @@ export class AtomicWritePipeline {
         return { index, input, message, error: wrapped, request };
       }
     }
-    return { context, inputs, resolvedOps, serverTime };
+    return { context, inputs, resolvedOps, serverTime, pendingServerTimestamps };
   }
 
   evaluateAndApply(
@@ -358,16 +371,8 @@ export class AtomicWritePipeline {
     // their subscribers, so a write issued from a subscriber enqueues its
     // deliveries behind this call's.
     if (decision.allowed) {
-      for (const input of inputs) {
-        const priorForPending = context.snapshot[input.path] ?? null;
-        const storedAfterBatch = this.runtime.state.get(input.path);
-        recordPendingServerTimestamps(
-          storedAfterBatch,
-          capturePendingServerTimestamps(
-            { method: input.method, data: input.preData, merge: input.merge },
-            priorForPending,
-          ),
-        );
+      for (const [docPath, pendingEntries] of decision.pendingServerTimestamps) {
+        recordPendingServerTimestamps(this.runtime.state.get(docPath), pendingEntries);
       }
       this.runtime.notify(context.origin, inputs.map((input) => input.path), context.auth, context.bypassRules);
     }

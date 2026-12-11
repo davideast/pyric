@@ -368,6 +368,73 @@ export function parseWebFieldPathArgument(methodName: string, field: unknown): s
 }
 
 /**
+ * Parse and deduplicate Web SDK `SetOptions.mergeFields` entries (`string | FieldPath`)
+ * into literal segment vectors matching `firebase/firestore` `parseSetData`. When
+ * `data` is supplied, presence checks are interleaved with per-entry parsing so
+ * the first failing mask reports the same error upstream would.
+ */
+export function parseWebMergeFields(
+  methodName: string,
+  targetDoc: string,
+  mergeFields: readonly unknown[],
+  data?: Record<string, unknown>,
+): string[][] {
+  if (!Array.isArray(mergeFields)) {
+    throw invalidData(methodName, 'mergeFields must be an array.', targetDoc);
+  }
+  const seen = new Set<string>();
+  const out: string[][] = [];
+  for (const field of mergeFields) {
+    const segments = fieldArgumentSegments(methodName, field, targetDoc);
+    if (segments.length === 0) {
+      throw new FirebaseError(
+        'invalid-argument',
+        'Function FieldPath() cannot be called with no arguments.',
+      );
+    }
+    if (data !== undefined) validateSetMergeFieldsMask(data, [segments]);
+    const key = fieldPathKey(segments);
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(segments);
+    }
+  }
+  return out;
+}
+
+/**
+ * Verify every parsed `mergeFields` path is present in the validated write data,
+ * matching `firebase/firestore` `parseSetData` (`context.contains(fieldPath)`).
+ */
+function validateSetMergeFieldsMask(
+  data: Record<string, unknown>,
+  mergeFieldSegments: readonly (readonly string[])[],
+): void {
+  for (const segments of mergeFieldSegments) {
+    let cursor: unknown = data;
+    let found = true;
+    for (const seg of segments) {
+      if (
+        !isPlainObject(cursor)
+        || isRegisteredFieldValueSentinel(cursor)
+        || registeredReferenceQueryValue(cursor) !== undefined
+        || !Object.hasOwn(cursor, seg)
+      ) {
+        found = false;
+        break;
+      }
+      cursor = cursor[seg];
+    }
+    if (!found) {
+      throw new FirebaseError(
+        'invalid-argument',
+        `Field '${canonicalFieldPath(segments)}' is specified in your field mask but missing from your input data.`,
+      );
+    }
+  }
+}
+
+/**
  * Parse the arguments after the document reference of a Web SDK
  * `updateDoc` / `WriteBatch.update` / `Transaction.update` call, with the
  * SDK's validation and error messages. In the field-and-value form a

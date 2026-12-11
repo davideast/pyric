@@ -6,11 +6,7 @@ import { beginWorkerFirestoreActivity } from './sdk-activity.js';
  */
 
 import type { WriteDescriptor, TxnReadEntry, UpdateFieldDescriptor } from '../protocol.js';
-import {
-  normalizeMergeFields,
-  parseUpdateArguments,
-  validateSetWriteData,
-} from 'pyric/firestore/internal/update-fields';
+import { parseUpdateArguments } from 'pyric/firestore/internal/update-fields';
 import { shouldIgnoreUndefinedForHandle } from 'pyric/firestore/internal';
 import { encodeDocValue, DOC_VALUE_ENCODING } from 'pyric/firestore/internal/value-codec';
 import { nextId } from './core.js';
@@ -45,59 +41,11 @@ import {
 import type {
   DocumentData,
   FieldPath,
-  FirestoreDataConverter,
   PartialWithFieldValue,
   WithFieldValue,
 } from 'pyric/firestore';
 import { FirebaseError } from 'pyric/app';
-
-interface ClientSetOptions {
-  merge?: boolean;
-  mergeFields?: readonly (string | FieldPath)[];
-}
-
-function captureSetOptions(
-  options: ClientSetOptions | undefined,
-): { merge?: boolean; mergeFields?: string[] } | undefined {
-  if (options === undefined) return undefined;
-  if (options.merge === true) {
-    return { merge: true };
-  }
-  const captured: { merge?: boolean; mergeFields?: string[] } = {};
-  if (options.merge !== undefined) captured.merge = options.merge;
-  if (options.mergeFields !== undefined) {
-    captured.mergeFields = normalizeMergeFields(options.mergeFields);
-  }
-  return captured;
-}
-
-/** Convert models before encoding; update payloads bypass model converters. */
-function convertSetData<T>(
-  methodName: string,
-  ref: DocRefHandle<unknown> | CollRefHandle<unknown>,
-  data: PartialWithFieldValue<T> | WithFieldValue<T>,
-  options?: ClientSetOptions,
-  targetDocPath?: string,
-): DocumentData {
-  const converter = ref.converter as FirestoreDataConverter<T> | null;
-  let payload: unknown = data;
-  if (converter !== null) {
-    const usesMergeConverter =
-      options !== undefined && (Boolean(options.merge) || options.mergeFields !== undefined);
-    if (usesMergeConverter) {
-      payload = converter.toFirestore(data, options);
-    } else {
-      payload = converter.toFirestore(data as WithFieldValue<T>);
-    }
-  }
-  const isMerge = options !== undefined && (options.merge === true || options.mergeFields !== undefined);
-  return validateSetWriteData(methodName, targetDocPath ?? ref.descriptor.path, payload, {
-    isMerge,
-    hasConverter: converter !== null,
-    ignoreUndefinedProperties: shouldIgnoreUndefinedForHandle(ownerOfWorkerHandle(ref)),
-    strictWrappers: true,
-  });
-}
+import { captureSetOptions, convertSetData, type ClientSetOptions } from './firestore-set-encoding.js';
 
 export function setDoc<T = DocumentData>(
   ref: DocRefHandle<T>,
@@ -124,8 +72,8 @@ export function setDoc<T = DocumentData>(
     return Promise.reject(error);
   }
   markWorkerHandleStarted(ref);
-  const capturedOptions = captureSetOptions(options);
   const payload = convertSetData('setDoc', ref, data, options);
+  const capturedOptions = captureSetOptions('setDoc', ref.descriptor.path, options);
   const encodedData = encodeDocValue(payload);
   return runSdkWrite(beginWorkerFirestoreActivity(ref, 'setDoc', 'operation'), async () => {
     const mutation: WorkerOfflineMutation = {
@@ -318,8 +266,8 @@ export function writeBatch(db: ClientDb): ClientWriteBatch {
     ) {
       assertWriteBatchNotCommitted(committed);
       assertSameFirestoreInstance(db, ref);
-      const capturedOptions = captureSetOptions(options);
       const payload = convertSetData('WriteBatch.set', ref, data, options);
+      const capturedOptions = captureSetOptions('WriteBatch.set', ref.descriptor.path, options);
       const encodedData = encodeDocValue(payload);
       writes.push({ method: 'set', path: ref.descriptor.path, data: encodedData, valueEncoding: DOC_VALUE_ENCODING, options: capturedOptions });
       offlineMutations.push({ kind: 'set', path: ref.descriptor.path, encodedData, options: capturedOptions });
@@ -496,8 +444,8 @@ export function runTransaction<R>(
           options?: ClientSetOptions,
         ) {
           assertSameFirestoreInstance(db, ref);
-          const capturedOptions = captureSetOptions(options);
           const payload = convertSetData('Transaction.set', ref, data, options);
+          const capturedOptions = captureSetOptions('Transaction.set', ref.descriptor.path, options);
           hasWrites = true;
           writtenPaths.add(ref.descriptor.path);
           writes.push({ method: 'set', path: ref.descriptor.path, data: encodeDocValue(payload), valueEncoding: DOC_VALUE_ENCODING, options: capturedOptions });

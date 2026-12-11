@@ -3,7 +3,7 @@
  * the worker/hosted client plane (leaf-safe: no sandbox rules engine imports).
  */
 import { firestoreValuesEqual } from 'pyric/firestore/internal';
-import { fieldPathKeySegments } from 'pyric/firestore/internal/update-fields';
+import { fieldPathKey, fieldPathKeySegments } from 'pyric/firestore/internal/update-fields';
 import {
   decodeDocValue,
   hasCollidingFirestoreMarkerShape,
@@ -430,17 +430,66 @@ function resolveEncodedSentinels(
   return wrapEncodedMap(out);
 }
 
-function buildVariants(
-  resolved: Record<string, unknown>,
+interface PendingOfflineTs {
+  readonly path: readonly string[];
+  readonly previous: unknown;
+}
+
+function pathsOverlap(left: readonly string[], right: readonly string[]): boolean {
+  const minLen = Math.min(left.length, right.length);
+  for (let i = 0; i < minLen; i++) if (left[i] !== right[i]) return false;
+  return true;
+}
+
+function collectEncodedLeafPaths(node: unknown, prefix: readonly string[], out: Array<readonly string[]>): void {
+  if (isRecord(node) && typeof node.__sentinel === 'string') {
+    if (prefix.length > 0) out.push(prefix);
+    return;
+  }
+  const fields = unwrapEncodedMap(node);
+  if (fields === undefined || Object.keys(fields).length === 0) {
+    if (prefix.length > 0) out.push(prefix);
+    return;
+  }
+  for (const [k, v] of Object.entries(fields)) {
+    collectEncodedLeafPaths(v, [...prefix, k], out);
+  }
+}
+
+function advancePendingOfflineTs(
+  pending: Map<string, PendingOfflineTs>,
   prior: Record<string, unknown> | null,
   tsPaths: ReadonlyArray<readonly string[]>,
+  writtenPaths: ReadonlyArray<readonly string[]> | null,
+): void {
+  let prevPrior = prior;
+  if (prevPrior !== null && tsPaths.length > 0 && pending.size > 0) {
+    for (const entry of pending.values()) prevPrior = setEncodedField(prevPrior, entry.path, entry.previous);
+  }
+  const nextEntries: Array<[string, PendingOfflineTs]> = tsPaths.map((p) => [
+    fieldPathKey(p),
+    { path: p, previous: readEncodedAt(prevPrior, p).value },
+  ]);
+  if (writtenPaths === null) {
+    pending.clear();
+  } else {
+    for (const [key, entry] of pending) {
+      if (writtenPaths.some((w) => pathsOverlap(entry.path, w))) pending.delete(key);
+    }
+  }
+  for (const [key, entry] of nextEntries) pending.set(key, entry);
+}
+
+function buildVariantsFromPending(
+  resolved: Record<string, unknown>,
+  pending: ReadonlyMap<string, PendingOfflineTs>,
 ): RawDocResult['serverTimestampVariants'] {
-  if (tsPaths.length === 0) return undefined;
+  if (pending.size === 0) return undefined;
   let noneRoot = resolved;
   let prevRoot = resolved;
-  for (const tsPath of tsPaths) {
-    noneRoot = setEncodedField(noneRoot, tsPath, null);
-    prevRoot = setEncodedField(prevRoot, tsPath, readEncodedAt(prior, tsPath).value);
+  for (const entry of pending.values()) {
+    noneRoot = setEncodedField(noneRoot, entry.path, null);
+    prevRoot = setEncodedField(prevRoot, entry.path, entry.previous);
   }
   return {
     none: { valueEncoding: DOC_VALUE_ENCODING, json: JSON.stringify(noneRoot) },
@@ -457,15 +506,14 @@ export function projectWorkerOfflineDoc(
   let current: Record<string, unknown> | null = null;
   if (baseDoc !== undefined && baseDoc !== null) current = JSON.parse(baseDoc.json) as Record<string, unknown>;
   let hasPendingWrites = false;
-  let serverTimestampVariants: RawDocResult['serverTimestampVariants'];
+  const pendingTs = new Map<string, PendingOfflineTs>();
   const nowSeconds = Math.floor(Date.now() / 1000);
   for (const entry of stagedEntries) {
     for (const m of entry.mutations) {
       if (m.path !== path) continue;
       known = true;
       hasPendingWrites = true;
-      serverTimestampVariants = undefined;
-      if (m.kind === 'delete') { current = null; continue; }
+      if (m.kind === 'delete') { current = null; pendingTs.clear(); continue; }
       if (m.kind === 'update') {
         if (current === null) continue;
         const prior = current;
@@ -478,8 +526,8 @@ export function projectWorkerOfflineDoc(
             resolveEncodedSentinels(field.value, prior, field.path, nowSeconds, tsPaths, false),
           );
         }
+        advancePendingOfflineTs(pendingTs, prior, tsPaths, m.fields.map((f) => f.path));
         current = nextObj;
-        serverTimestampVariants = buildVariants(nextObj, prior, tsPaths);
         continue;
       }
       let incoming: Record<string, unknown> = {};
@@ -490,17 +538,18 @@ export function projectWorkerOfflineDoc(
       const priorForSet = current;
       let tsPaths: Array<readonly string[]> = [];
       let resolved = resolveEncodedSentinels(incoming, priorForSet, [], nowSeconds, tsPaths, isMerge) as Record<string, unknown>;
+      let writtenPaths: Array<readonly string[]> | null = null;
       if (isMergeAll) {
-        if (current !== null) {
-          resolved = mergeEncodedMaps(current, resolved);
-        } else {
-          resolved = stripDeleteSentinels(resolved) as Record<string, unknown>;
-        }
+        writtenPaths = [];
+        collectEncodedLeafPaths(incoming, [], writtenPaths);
+        resolved = current !== null
+          ? mergeEncodedMaps(current, resolved)
+          : (stripDeleteSentinels(resolved) as Record<string, unknown>);
       } else if (mergeFields !== undefined) {
         const masks = mergeFields.map(fieldPathKeySegments);
+        writtenPaths = masks;
         tsPaths = tsPaths.filter((cand) => masks.some((mask) => mask.length <= cand.length && mask.every((s, i) => cand[i] === s)));
-        let masked: Record<string, unknown> = {};
-        if (current !== null) masked = current;
+        let masked: Record<string, unknown> = current ?? {};
         for (const mask of masks) {
           const picked = readEncodedAt(resolved, mask);
           if (picked.found && picked.value !== DELETE_SENTINEL) {
@@ -511,10 +560,11 @@ export function projectWorkerOfflineDoc(
         }
         resolved = masked;
       }
-      serverTimestampVariants = buildVariants(resolved, priorForSet, tsPaths);
+      advancePendingOfflineTs(pendingTs, priorForSet, tsPaths, writtenPaths);
       current = resolved;
     }
   }
+  const serverTimestampVariants = current !== null ? buildVariantsFromPending(current, pendingTs) : undefined;
   let data: SerializedDocData | undefined;
   if (current !== null) data = { valueEncoding: DOC_VALUE_ENCODING, json: JSON.stringify(current) };
   const result: RawDocResult = { id: lastSegment(path), path, exists: current !== null, data, fromCache: true, hasPendingWrites };

@@ -17,8 +17,9 @@ import {
 } from './snapshot-listeners.js';
 import { partitionDeletes, resolveValueTree } from './value-resolver.js';
 import {
-  capturePendingServerTimestamps,
+  advancePendingServerTimestamps,
   recordPendingServerTimestamps,
+  type PendingServerTimestampEntry,
 } from './pending-server-timestamps.js';
 
 export type OfflineMutation =
@@ -123,6 +124,7 @@ export class ClientOfflineOverlay {
     let known = this.baseDocs.has(path);
     let current: DocumentData | null = this.baseDocs.get(path) ?? null;
     let hasPendingWrites = false;
+    let pendingTimestamps: readonly PendingServerTimestampEntry[] = [];
     const serverTime = Timestamp.fromMillis(Date.now());
     for (const entry of this.staged) {
       for (const mutation of entry.mutations) {
@@ -131,15 +133,17 @@ export class ClientOfflineOverlay {
         hasPendingWrites = true;
         if (mutation.kind === 'delete') {
           current = null;
+          pendingTimestamps = [];
           continue;
         }
         if (mutation.kind === 'update') {
           if (current === null) continue;
           const resolved = resolveValueTree(mutation.data, { path, method: 'update', prior: current, serverTime });
           const nextDoc = applyUpdate(current, resolved);
-          recordPendingServerTimestamps(
-            nextDoc,
-            capturePendingServerTimestamps({ method: 'update', data: mutation.data }, current),
+          pendingTimestamps = advancePendingServerTimestamps(
+            pendingTimestamps,
+            { method: 'update', data: mutation.data },
+            current,
           );
           current = nextDoc;
           continue;
@@ -158,12 +162,17 @@ export class ClientOfflineOverlay {
         } else {
           nextDoc = partitionDeletes(resolved).writes;
         }
-        recordPendingServerTimestamps(
-          nextDoc,
-          capturePendingServerTimestamps({ method: 'set', data: mutation.data, merge: mergeSpec }, current),
+        pendingTimestamps = advancePendingServerTimestamps(
+          pendingTimestamps,
+          { method: 'set', data: mutation.data, merge: mergeSpec },
+          current,
+          resolved,
         );
         current = nextDoc;
       }
+    }
+    if (current !== null && pendingTimestamps.length > 0) {
+      recordPendingServerTimestamps(current, pendingTimestamps);
     }
     return { known, data: current, hasPendingWrites };
   }

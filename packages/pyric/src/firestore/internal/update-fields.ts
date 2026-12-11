@@ -10,6 +10,7 @@ export {
   normalizeMergeFields,
   parseUpdateArguments,
   parseWebFieldPathArgument,
+  parseWebMergeFields,
   validateSetWriteData,
   type UpdateField,
   type WriteValidationOptions,

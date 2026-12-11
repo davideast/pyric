@@ -36,6 +36,13 @@ export interface WriteValidationOptions {
    * classes with methods that `structuredClone` cannot post).
    */
   readonly strictWrappers?: boolean;
+  /**
+   * When present on a mergeFields set, invoked after walking values with the
+   * drop-emptied stripped view for mask/`contains` checks; the returned data
+   * then preserves emptied intermediate maps as `{}` under surviving masks,
+   * matching upstream `parseObject` output for `PatchMutation`.
+   */
+  readonly mergeFieldValidation?: (droppedData: Record<string, unknown>) => void;
 }
 
 type WriteValidationMode = 'set' | 'merge-set' | 'update' | 'argument';
@@ -513,6 +520,15 @@ export function validateSetWriteData(
   }
   const isMerge = options?.isMerge === true;
   walkWriteValue(methodName, targetDoc, data, [], buildFlags(isMerge ? 'merge-set' : 'set', options), new Set());
+  if (options?.mergeFieldValidation !== undefined) {
+    if (options.ignoreUndefinedProperties === true) {
+      const dropped = stripIgnoredUndefined(data, true);
+      options.mergeFieldValidation(dropped === STRIPPED ? {} : (dropped as Record<string, unknown>));
+      return stripIgnoredUndefined(data, false) as Record<string, unknown>;
+    }
+    options.mergeFieldValidation(data);
+    return data;
+  }
   if (options?.ignoreUndefinedProperties === true) {
     const stripped = stripIgnoredUndefined(data, isMerge);
     return stripped === STRIPPED ? {} : (stripped as Record<string, unknown>);

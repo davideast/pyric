@@ -45,7 +45,11 @@ import {
   hasCollidingFirestoreMarkerShape,
   stampUnescapedUserMap,
 } from './unescaped-map.js';
-import { fieldPathArgumentSegments, fieldPathKeySegments } from './update-fields.js';
+import {
+  canonicalFieldPath,
+  fieldPathArgumentSegments,
+  fieldPathKeySegments,
+} from './update-fields.js';
 
 /** Field-path segments that must never be walked or written. The merge
  *  engine sets leaves into plain JS objects, and `isPlainObject` treats
@@ -188,7 +192,7 @@ function resolveMergeFieldEntries(
     if (isMissing) {
       throw new FirebaseError(
         'invalid-argument',
-        `Field '${field}' is specified in your field mask but missing from your input data.`,
+        `Field '${canonicalFieldPath(segments)}' is specified in your field mask but missing from your input data.`,
       );
     }
     entries.push({ segments, value });

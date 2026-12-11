@@ -12,12 +12,13 @@ import type {
   SetOptions as ChainSetOptions,
 } from 'pyric/sandbox/admin-firestore';
 import { chainUpdateFromMarkedFields, validationOptionsForTarget } from './chain-update.js';
-import type { FieldPath } from './field-values.js';
+import { FieldPath } from './field-values.js';
 import { generateAutoId } from './sandbox/auto-id.js';
 import type { OfflineMutation } from './sandbox/client-offline-overlay.js';
 import {
-  normalizeMergeFields,
+  fieldPathKey,
   parseUpdateArguments,
+  parseWebMergeFields,
   updateFieldsData,
   validateSetWriteData,
 } from './sandbox/update-fields.js';
@@ -110,11 +111,20 @@ export function setDoc<T = DocumentData>(
     ...validationOptionsForTarget(target),
     isMerge,
     hasConverter: conv !== undefined && conv !== null,
+    mergeFieldValidation: options?.merge !== true && options?.mergeFields !== undefined
+      ? (dropped) => { parseWebMergeFields('setDoc', ref.path, options.mergeFields!, dropped); }
+      : undefined,
   });
   const payload = markUserWriteValue(checkedPayload) as DocumentData;
+  const client = clientStateFor(target);
   let mergeFields: string[] | undefined;
-  if (options?.mergeFields !== undefined && options.merge !== true) {
-    mergeFields = normalizeMergeFields(options.mergeFields);
+  let chainOptions: ChainSetOptions | undefined = options as ChainSetOptions | undefined;
+  if (options?.merge === true) {
+    chainOptions = { merge: true };
+  } else if (options?.mergeFields !== undefined) {
+    const parsedSegments = parseWebMergeFields('setDoc', ref.path, options.mergeFields, checkedPayload);
+    mergeFields = parsedSegments.map(fieldPathKey);
+    chainOptions = { mergeFields: parsedSegments.map((segments) => new FieldPath(...segments)) };
   }
   return runSdkWrite(beginFirestoreActivity(target, ref, 'setDoc', 'operation'), async () => {
     const mutation: OfflineMutation = {
@@ -124,11 +134,10 @@ export function setDoc<T = DocumentData>(
       merge: options?.merge === true,
       mergeFields,
     };
-    const client = clientStateFor(target);
     client.syncMissingDatabaseOfflineState(target, ref.path);
     return client.runWrite(
       () => withFirestoreFirebaseError(() =>
-        chainDocFor(target, ref).set(payload, options as ChainSetOptions | undefined),
+        chainDocFor(target, ref).set(payload, chainOptions),
       ),
       ref.path,
       [mutation],

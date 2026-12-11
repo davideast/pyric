@@ -4,7 +4,7 @@
  * custom error/value pass-through, committed batch reuse, cross-instance refs,
  * and converter options (FW-6, FW-7, FW-8, FW-9, FW-12).
  */
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { types } from 'node:util';
 import {
   deleteApp as deleteUpstreamApp,
@@ -12,7 +12,8 @@ import {
   FirebaseError as UpstreamFirebaseError,
 } from 'firebase/app';
 import * as upstreamFs from 'firebase/firestore';
-import { deleteApp, FirebaseError, initializeApp } from 'pyric/app';
+import { deleteApp, FirebaseError, getApps, initializeApp } from 'pyric/app';
+import { resetAppRegistryForTests } from 'pyric/app/internal';
 import { initializeSandbox } from 'pyric/sandbox';
 import { setRules } from 'pyric/sandbox/firestore';
 import {
@@ -59,13 +60,6 @@ class DomainError extends Error {
   }
 }
 
-function setup(rules = OPEN_RULES) {
-  const sandbox = initializeSandbox();
-  setRules(sandbox, rules);
-  const db = getFirestore(sandbox);
-  return { sandbox, db };
-}
-
 function captureSync(fn: () => unknown): unknown {
   try {
     const out = fn();
@@ -79,6 +73,23 @@ function captureSync(fn: () => unknown): unknown {
 }
 
 describe('Firestore transactions and batches client checks (#1368)', () => {
+  const sandboxes: Array<ReturnType<typeof initializeSandbox>> = [];
+  function setup(rules = OPEN_RULES) {
+    const sandbox = initializeSandbox();
+    sandboxes.push(sandbox);
+    setRules(sandbox, rules);
+    return { sandbox, db: getFirestore(sandbox) };
+  }
+  beforeEach(async () => {
+    await Promise.all(getApps().map((app) => deleteApp(app).catch(() => undefined)));
+    await resetAppRegistryForTests();
+  });
+  afterEach(async () => {
+    for (const sb of sandboxes.splice(0)) sb.dispose();
+    await Promise.all(getApps().map((app) => deleteApp(app).catch(() => undefined)));
+    await resetAppRegistryForTests();
+  });
+
   describe('FW-6: swallowed errors and non-Promise transaction returns', () => {
     it('rejects with invalid-argument and commits nothing when read-after-write is swallowed', async () => {
       const { db } = setup();
