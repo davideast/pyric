@@ -455,12 +455,18 @@ export class DependencyStore {
     }
   }
 
-  /** One online `npm install`, with its debug log; the log's end joins the output of an attempt that timed out. */
+  /** One online `npm install`, sharing `timeoutMs` across chained retries and attaching its debug log on timeout (#1494). */
   private async installFromRegistry(dir: string, timeoutMs: number): Promise<TimedResult> {
     const logsDir = join(dir, '.npm-logs');
+    const deadline = performance.now() + timeoutMs;
     const before = typeof this.options.before === 'function' ? this.options.before() : this.options.before;
     const installOptions = { cwd: dir, before, networkRetryDelayMs: this.options.networkRetryDelayMs, report: this.options.report };
-    const result = await npmInstall(this.options.npmCache, (args) => this.options.runNpm(args, { cwd: dir, timeoutMs }), logsDir, installOptions);
+    const runBounded = (args: string[]): Promise<TimedResult> => {
+      const remainingMs = Math.ceil(deadline - performance.now());
+      if (remainingMs <= 0) return Promise.resolve({ code: null, output: '[runner] warm attempt timeout budget exhausted before retry\n', timedOut: true });
+      return this.options.runNpm(args, { cwd: dir, timeoutMs: Math.min(timeoutMs, remainingMs) });
+    };
+    const result = await npmInstall(this.options.npmCache, runBounded, logsDir, installOptions);
     const tail = result.timedOut ? debugLogTail(logsDir, NPM_LOG_TAIL_LINES) : '';
     rmSync(logsDir, { recursive: true, force: true });
     return { ...result, code: result.timedOut ? null : result.code, output: `${result.output}${tail}` };
@@ -515,11 +521,13 @@ export class DependencyStore {
   private async installOffline(stored: Lockfile, entry: string, projectDir: string): Promise<CommandResult & { note: string; retryable: boolean }> {
     const started = performance.now();
     const cache = mkdtempSync(join(tmpdir(), 'pyric-offline-npm-cache-'));
+    const logsDir = join(cache, 'logs');
     try {
-      const args = npmOfflineInstallArgs(cache, this.options.offlineRegistry ?? CLOSED_REGISTRY);
+      const args = npmOfflineInstallArgs(cache, this.options.offlineRegistry ?? CLOSED_REGISTRY, logsDir);
       const result = await this.options.runNpm(args, { cwd: projectDir, timeoutMs: this.options.materializeMs ?? MATERIALIZE_MS });
       const header = `[runner] npm install --offline of this run's Pyric tarballs: ${result.timedOut ? 'timed out' : `exit ${result.code}`} in ${secondsSince(started)} s\n`;
-      const output = `${header}${result.output}`;
+      const tail = result.timedOut ? debugLogTail(logsDir, NPM_LOG_TAIL_LINES) : '';
+      const output = `${header}${result.output}${tail}`;
       if (result.timedOut || result.code !== 0) return { code: result.code ?? 1, output: `${output}${deleteToRewarm(entry)}`, note: '', retryable: false };
       const changed = changedThirdPartyEntries(stored, readJson<Lockfile>(join(projectDir, 'package-lock.json')), this.pyricNames);
       if (changed.length > 0) {
