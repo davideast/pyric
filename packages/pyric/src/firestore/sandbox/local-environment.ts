@@ -120,6 +120,7 @@ export class LocalEnvironment {
    */
   /** Active Firestore database id for rules evaluation (`'(default)'` unless named). */
   readonly databaseId: string;
+  private readStateOverride?: DocStore;
 
   constructor(clock: SandboxClock = new SandboxClock(), databaseId = '(default)') {
     this.databaseId = databaseId.length > 0 ? databaseId : '(default)';
@@ -137,15 +138,38 @@ export class LocalEnvironment {
       this.rules,
       this.simulator,
       {
-        get state() { return engine.state; },
+        get state() { return engine.readStateOverride ?? engine.state; },
         get databaseId() { return engine.databaseId; },
       },
       this.eventLog,
       clock,
     );
     // Listener dispatch calls back into the engine only for rules-gated
-    // silent reads — RulesReadEngine IS its ListenerDispatchHost.
-    this.listeners = new ListenerDispatch(this.events, this.triggerScope, this.reads, clock);
+    // silent reads — RulesReadEngine IS its ListenerDispatchHost, plus a
+    // per-write read-view capture (FL-23) and raw doc read used exclusively
+    // for same-client local echo before read-revocation errors (FL-26).
+    this.listeners = new ListenerDispatch(
+      this.events,
+      this.triggerScope,
+      {
+        silentReadDoc: (path, auth, bypassRules) => this.reads.silentReadDoc(path, auth, bypassRules),
+        silentReadCollection: (scope, auth, constraints, bypassRules) =>
+          this.reads.silentReadCollection(scope, auth, constraints, bypassRules),
+        getRawDoc: (path) => (this.readStateOverride ?? this.state).get(path),
+        captureReadView: () => this.state.cloneReadView?.(),
+        withReadView: <T>(view: DocStore | undefined, fn: () => T): T => {
+          if (view === undefined) return fn();
+          const prev = this.readStateOverride;
+          this.readStateOverride = view;
+          try {
+            return fn();
+          } finally {
+            this.readStateOverride = prev;
+          }
+        },
+      },
+      clock,
+    );
     this.writes = new WriteEngine(
       {
         get state() { return engine.state; },
@@ -478,7 +502,11 @@ export class LocalEnvironment {
    */
   adminSetDocument(path: string, data: DocumentData): void {
     this.state.set(path, data ?? {});
-    this.listeners.notifyListenersForPaths(new Set([path]));
+    this.listeners.notifyListenersForPaths(new Set([path]), {
+      method: 'admin',
+      paths: [path],
+      bypassRules: true,
+    });
   }
 
   /**
@@ -490,7 +518,11 @@ export class LocalEnvironment {
   adminDeleteDocument(path: string): { deleted: boolean } {
     const r = this.state.delete(path);
     if (r.success) {
-      this.listeners.notifyListenersForPaths(new Set([path]));
+      this.listeners.notifyListenersForPaths(new Set([path]), {
+        method: 'admin',
+        paths: [path],
+        bypassRules: true,
+      });
     }
     return { deleted: r.success };
   }

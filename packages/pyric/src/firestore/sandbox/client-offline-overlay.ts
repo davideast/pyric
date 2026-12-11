@@ -87,6 +87,18 @@ export class ClientOfflineOverlay {
     return false;
   }
 
+  hasAnyInScope(scope: QueryScope): boolean {
+    for (const path of this.baseDocs.keys()) {
+      if (matchesScope(path, scope)) return true;
+    }
+    for (const entry of this.staged) {
+      for (const m of entry.mutations) {
+        if (matchesScope(m.path, scope)) return true;
+      }
+    }
+    return false;
+  }
+
   stageMutations(mutations: readonly OfflineMutation[]): number {
     const id = this.nextMutationId;
     this.nextMutationId += 1;

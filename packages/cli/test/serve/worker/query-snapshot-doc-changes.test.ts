@@ -156,7 +156,7 @@ test('includeMetadataChanges: the pending echo, then a settled metadata-only sna
         { type: 'modified', path: 'widgets/a', data: { n: 1 }, oldIndex: 0, newIndex: 0 },
       ]);
       expect(() => plain[1]!.docChanges({ includeMetadataChanges: true })).toThrow(
-        /you must also pass \{ includeMetadataChanges: true \} to onSnapshot/,
+        /you must also pass \{ includeMetadataChanges:true \} to onSnapshot/,
       );
     } finally {
       stopMeta();

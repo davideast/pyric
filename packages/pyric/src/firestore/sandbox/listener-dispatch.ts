@@ -13,7 +13,7 @@
  * listener-owned channels — delivery, suppressed, lifecycle,
  * snapshotError — lives here, since no other engine path emits them).
  */
-import type { DocumentData } from './local-state.js';
+import type { DocStore, DocumentData } from './local-state.js';
 import type { FirestoreSimError } from './errors.js';
 import type {
   ListenerAuth,
@@ -69,6 +69,19 @@ export interface ListenerDispatchHost {
   ):
     | { allowed: true; docs: { path: string; data: DocumentData }[] }
     | { allowed: false; error: FirestoreSimError };
+  getRawDoc?(path: string): DocumentData | null;
+  captureReadView?(): DocStore | undefined;
+  withReadView?<T>(view: DocStore | undefined, fn: () => T): T;
+}
+
+function sameListenerAuth(
+  left: { readonly uid: string | null } | null | undefined,
+  right: ListenerAuth,
+): boolean {
+  if (left === undefined) return false;
+  const leftUid = left?.uid ?? null;
+  const rightUid = right?.uid ?? null;
+  return leftUid === rightUid;
 }
 
 /** The public event shape of a query listener's target. */
@@ -99,6 +112,7 @@ export class ListenerDispatch {
    */
   private snapshotListeners: Map<string, ListenerRecord> = new Map();
   private nextListenerId = 0;
+  private writeSeq = 0;
 
   /**
    * Cross-document `get()` / `exists()` paths evaluated during each
@@ -431,6 +445,7 @@ export class ListenerDispatch {
       const snap = buildDocumentSnapshot(record.target.path, result.data);
       record.currentSnapshot = snap;
       record.currentDocData = result.data;
+      record.lastAppliedSeq = this.writeSeq;
       try {
         record.callback(snap);
       } catch {
@@ -470,6 +485,7 @@ export class ListenerDispatch {
     );
     record.currentSnapshot = snap;
     record.currentDocs = result.docs;
+    record.lastAppliedSeq = this.writeSeq;
     try {
       record.callback(snap);
     } catch {
@@ -561,24 +577,35 @@ export class ListenerDispatch {
    * unsubscribe checks are re-run at delivery time because a listener may
    * detach or error between this write and the drain.
    */
+  private withCapturedReadView<T>(view: DocStore | undefined, fn: () => T): T {
+    if (view !== undefined && this.host.withReadView !== undefined) {
+      return this.host.withReadView(view, fn);
+    }
+    return fn();
+  }
+
   notifyListenersForPaths(touchedPaths: ReadonlySet<string>, ops?: TriggeringOps): void {
     if (touchedPaths.size === 0) return;
     if (this.snapshotListeners.size === 0) return;
-    // Capture the triggering op now; the deliveries run off-stack, by which
-    // time the trigger scope has been restored to the microtask loop's state.
-    // For a multi-operation call each listener is attributed to the first
-    // sub-operation that touches it.
+    // Capture both the triggering op and a lightweight read view of the
+    // post-write keyspace so two writes in one tick deliver distinct snapshots
+    // in call order (FL-23) while keeping rule evaluation and RequestEvents
+    // strictly off-stack at drain time.
     const current = this.triggerScope.current();
+    const seq = ++this.writeSeq;
+    const stateView = this.host.captureReadView?.();
     const records = Array.from(this.snapshotListeners.values());
     for (const record of records) {
       const trigger = ops ? this.attributeToOp(record, ops) ?? current : current;
       this.scheduleTriggeredDelivery(trigger, () => {
         if (!this.snapshotListeners.has(record.id)) return;
         if (record.errored) return;
+        if (record.lastAppliedSeq !== undefined && seq <= record.lastAppliedSeq) return;
+        record.lastAppliedSeq = seq;
         if (record.target.kind === 'doc') {
-          this.notifyDocListener(record, touchedPaths);
+          this.notifyDocListener(record, touchedPaths, ops, stateView);
         } else {
-          this.notifyQueryListener(record, touchedPaths);
+          this.notifyQueryListener(record, touchedPaths, stateView);
         }
       });
     }
@@ -598,14 +625,66 @@ export class ListenerDispatch {
     return undefined;
   }
 
-  private notifyDocListener(record: ListenerRecord, touchedPaths: ReadonlySet<string>): void {
+  private notifyDocListener(
+    record: ListenerRecord,
+    touchedPaths: ReadonlySet<string>,
+    ops?: TriggeringOps,
+    stateView?: DocStore,
+  ): void {
     if (record.target.kind !== 'doc') return;
-    const touchesTarget = touchedPaths.has(record.target.path);
+    const docTarget = record.target;
+    const touchesTarget = touchedPaths.has(docTarget.path);
     const touchesDependency = this.touchesLookupDependency(record.id, touchedPaths);
     if (!touchesTarget && !touchesDependency) return;
 
-    const result = this.readDocWithLookupDeps(record, record.target.path);
+    const result = this.withCapturedReadView(stateView, () =>
+      this.readDocWithLookupDeps(record, docTarget.path),
+    );
     if (!result.allowed) {
+      // FL-26: a local write by the same client that revokes its own read
+      // delivers the optimistic local echo first, then terminates with
+      // permission-denied. Remote/admin writes go straight to error.
+      const isLocalSameClientRevocation =
+        touchesTarget &&
+        record.currentSnapshot !== undefined &&
+        ops !== undefined &&
+        ops.bypassRules !== true &&
+        sameListenerAuth(ops.auth, record.auth);
+      if (isLocalSameClientRevocation && this.host.getRawDoc !== undefined) {
+        const path = record.target.path;
+        const writtenData = this.withCapturedReadView(stateView, () => this.host.getRawDoc!(path));
+        const prev = record.currentDocData ?? null;
+        if (!docDataEqual(prev, writtenData)) {
+          const snap = buildDocumentSnapshot(path, writtenData, SANDBOX_METADATA_PENDING);
+          record.currentSnapshot = snap;
+          record.currentDocData = writtenData;
+          const wasExists = prev !== null;
+          const isExists = writtenData !== null;
+          try {
+            record.callback(snap);
+          } catch {
+            /* swallow — see fireInitialSnapshot doc */
+          }
+          this.emitSnapshotDelivery({
+            listenerId: record.id,
+            target: { kind: 'doc', path },
+            auth: record.auth,
+            addedCount: !wasExists && isExists ? 1 : 0,
+            modifiedCount: wasExists && isExists ? 1 : 0,
+            removedCount: wasExists && !isExists ? 1 : 0,
+            size: isExists ? 1 : 0,
+            sample: { docs: [{ path, data: writtenData }] },
+            ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
+          });
+          const err = result.error;
+          this.scheduleTriggeredDelivery(this.triggerScope.current(), () => {
+            if (!this.snapshotListeners.has(record.id)) return;
+            if (record.errored) return;
+            this.markErrored(record, err);
+          });
+          return;
+        }
+      }
       this.markErrored(record, result.error);
       return;
     }
@@ -638,6 +717,8 @@ export class ListenerDispatch {
     const snap = buildDocumentSnapshot(path, result.data, SANDBOX_METADATA_PENDING);
     record.currentSnapshot = snap;
     record.currentDocData = result.data;
+    const echoEpoch = (record.writeEpoch ?? 0) + 1;
+    record.writeEpoch = echoEpoch;
     // Compute change shape for the delivery event. Doc listeners deliver
     // exactly one of added / modified / removed per fire.
     const wasExists = prev !== null;
@@ -663,7 +744,7 @@ export class ListenerDispatch {
       sample: { docs: [{ path, data: result.data }] },
       ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
     });
-    this.scheduleDocMetadataAck(record, path, result.data);
+    this.scheduleDocMetadataAck(record, path, result.data, echoEpoch);
   }
 
   /**
@@ -680,11 +761,13 @@ export class ListenerDispatch {
     record: ListenerRecord,
     path: string,
     data: DocumentData | null,
+    echoEpoch: number,
   ): void {
     if (!record.options.includeMetadataChanges) return;
     this.scheduleTriggeredDelivery(this.triggerScope.current(), () => {
       if (!this.snapshotListeners.has(record.id)) return;
       if (record.errored) return;
+      if (record.writeEpoch !== echoEpoch) return;
       const ack = buildDocumentSnapshot(path, data, SANDBOX_METADATA);
       record.currentSnapshot = ack;
       try {
@@ -706,19 +789,22 @@ export class ListenerDispatch {
     });
   }
 
-  private notifyQueryListener(record: ListenerRecord, touchedPaths: ReadonlySet<string>): void {
+  private notifyQueryListener(
+    record: ListenerRecord,
+    touchedPaths: ReadonlySet<string>,
+    stateView?: DocStore,
+  ): void {
     if (record.target.kind !== 'query') return;
+    const queryTarget = record.target;
     // Cheap pre-filter: if no touched path lives in this query's scope
     // or in its cross-document lookup dependencies, skip the rules eval.
-    const scope = querySnapshotScope(record.target);
+    const scope = querySnapshotScope(queryTarget);
     const touchesScope = anyPathInQueryScope(touchedPaths, scope);
     const touchesDependency = this.touchesLookupDependency(record.id, touchedPaths);
     if (!touchesScope && !touchesDependency) return;
 
-    const result = this.readCollectionWithLookupDeps(
-      record,
-      scope,
-      record.target.constraints,
+    const result = this.withCapturedReadView(stateView, () =>
+      this.readCollectionWithLookupDeps(record, scope, queryTarget.constraints),
     );
     if (!result.allowed) {
       this.markErrored(record, result.error);
@@ -729,29 +815,36 @@ export class ListenerDispatch {
     const collection = record.target.collection;
     const eventTarget = queryEventTarget(record.target);
     const prevDocs = record.currentDocs ?? [];
-    // Item 3 — the write echo carries hasPendingWrites:true; the settled ack
-    // (scheduled below for includeMetadataChanges listeners) carries false.
+    // FL-24: scope query hasPendingWrites strictly to docs present in this
+    // query snapshot, matching `@firebase/firestore`'s `mutatedKeys` semantics.
+    const pendingInQuery = new Set<string>();
+    for (const d of result.docs) {
+      if (touchedPaths.has(d.path)) pendingInQuery.add(d.path);
+    }
+    const hasPendingDoc = pendingInQuery.size > 0;
+    const queryMeta = hasPendingDoc ? SANDBOX_METADATA_PENDING : SANDBOX_METADATA;
     const snap = buildQuerySnapshot(
       { path: collection },
       result.docs,
       { excludesMetadataChanges: !record.options.includeMetadataChanges },
       prevDocs,
-      SANDBOX_METADATA_PENDING,
-      touchedPaths,
-      touchedPaths,
+      queryMeta,
+      pendingInQuery,
+      pendingInQuery,
     );
     // Suppression: empty change set ⇒ nothing observable changed for
     // this listener (e.g., a write that landed under a different
-    // collection but tripped the cheap pre-filter, or a write whose
+    // collection or failed the query filter, or a write whose
     // post-image equals its pre-image). Match findings section 5.
     const changes = snap.docChanges();
     if (changes.length === 0) {
-      if (record.options.includeMetadataChanges) {
-        // A write of the same value still changes pending-write metadata.
-        // Production delivers the pending echo and settled ack with empty
-        // default docChanges arrays when metadata changes were requested.
+      if (record.options.includeMetadataChanges && hasPendingDoc) {
+        // A write of the same value to a doc in this query still changes
+        // pending-write metadata.
         record.currentSnapshot = snap;
         record.currentDocs = result.docs;
+        const echoEpoch = (record.writeEpoch ?? 0) + 1;
+        record.writeEpoch = echoEpoch;
         try {
           record.callback(snap);
         } catch {
@@ -768,7 +861,7 @@ export class ListenerDispatch {
           sample: { docs: result.docs.map((d) => ({ path: d.path, data: d.data })) },
           ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
         });
-        this.scheduleQueryMetadataAck(record, record.target, result.docs, touchedPaths);
+        this.scheduleQueryMetadataAck(record, record.target, result.docs, pendingInQuery, echoEpoch);
         return;
       }
       this.emitSnapshotSuppressed({
@@ -782,6 +875,8 @@ export class ListenerDispatch {
 
     record.currentSnapshot = snap;
     record.currentDocs = result.docs;
+    const echoEpoch = (record.writeEpoch ?? 0) + 1;
+    record.writeEpoch = echoEpoch;
     let addedCount = 0, modifiedCount = 0, removedCount = 0;
     for (const c of changes) {
       if (c.type === 'added') addedCount++;
@@ -804,7 +899,9 @@ export class ListenerDispatch {
       sample: { docs: result.docs.map((d) => ({ path: d.path, data: d.data })) },
       ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
     });
-    this.scheduleQueryMetadataAck(record, record.target, result.docs, touchedPaths);
+    if (hasPendingDoc) {
+      this.scheduleQueryMetadataAck(record, record.target, result.docs, pendingInQuery, echoEpoch);
+    }
   }
 
   /**
@@ -817,13 +914,15 @@ export class ListenerDispatch {
     record: ListenerRecord,
     target: QuerySnapshotTarget,
     docs: { path: string; data: DocumentData }[],
-    touchedPaths?: ReadonlySet<string>,
+    touchedPaths: ReadonlySet<string> | undefined,
+    echoEpoch: number,
   ): void {
     if (!record.options.includeMetadataChanges) return;
     const eventTarget = queryEventTarget(target);
     this.scheduleTriggeredDelivery(this.triggerScope.current(), () => {
       if (!this.snapshotListeners.has(record.id)) return;
       if (record.errored) return;
+      if (record.writeEpoch !== echoEpoch) return;
       const ack = buildQuerySnapshot(
         { path: target.collection },
         docs,
@@ -892,6 +991,7 @@ export class ListenerDispatch {
     const records = Array.from(this.snapshotListeners.values());
     for (const record of records) {
       if (!this.snapshotListeners.has(record.id)) continue;
+      if (record.errored) continue;
       if (record.target.kind === 'doc') {
         this.reEvaluateDocListener(record);
       } else {
@@ -948,35 +1048,15 @@ export class ListenerDispatch {
   }
 
   /**
-   * Doc-listener re-evaluation. Three flip cases matter:
-   *   - Allowed → denied: mark errored (unless already errored, in which
-   *     case the error is not re-delivered — matches production's
-   *     once-per-stream error contract).
-   *   - Errored → allowed: clear `errored` and fire as an initial
-   *     snapshot (the listener gets a fresh baseline; suppression cannot
-   *     apply because there is no comparable `currentDocData` from the
-   *     errored state).
-   *   - Allowed → allowed: behaves like a write-driven re-fire — diff
-   *     against `currentDocData` and suppress if unchanged.
+   * Doc-listener re-evaluation (FP-6: once errored, a listener stays permanently
+   * stopped and never revives on rules reload or auth change).
    */
   private reEvaluateDocListener(record: ListenerRecord): void {
     if (record.target.kind !== 'doc') return;
+    if (record.errored) return;
     const result = this.readDocWithLookupDeps(record, record.target.path);
     if (!result.allowed) {
-      if (record.errored) return;
       this.markErrored(record, result.error);
-      return;
-    }
-    if (record.errored) {
-      record.errored = false;
-      const snap = buildDocumentSnapshot(record.target.path, result.data);
-      record.currentSnapshot = snap;
-      record.currentDocData = result.data;
-      try {
-        record.callback(snap);
-      } catch {
-        /* swallow — see fireInitialSnapshot doc */
-      }
       return;
     }
     const prev = record.currentDocData ?? null;
@@ -992,42 +1072,19 @@ export class ListenerDispatch {
   }
 
   /**
-   * Query-listener re-evaluation. Flip semantics mirror the doc path:
-   * the silent collection read re-runs the query-proof gate + `list`
-   * rule under the new rules — a query that flipped unprovable/denied
-   * surfaces as a stream error, one that flipped allowed re-delivers,
-   * and the diff against `currentDocs` is computed by the same
-   * `buildQuerySnapshot` path the write-driven notifier uses.
+   * Query-listener re-evaluation (FP-6: once errored, a listener stays
+   * permanently stopped and never revives on rules reload or auth change).
    */
   private reEvaluateQueryListener(record: ListenerRecord): void {
     if (record.target.kind !== 'query') return;
+    if (record.errored) return;
     const result = this.readCollectionWithLookupDeps(
       record,
       querySnapshotScope(record.target),
       record.target.constraints,
     );
     if (!result.allowed) {
-      if (record.errored) return;
       this.markErrored(record, result.error);
-      return;
-    }
-    if (record.errored) {
-      record.errored = false;
-      // No prevDocs — every readable doc surfaces as `added`, matching
-      // initial-fire semantics. The errored state had no comparable
-      // baseline, so a clean reset is the correct contract.
-      const snap = buildQuerySnapshot(
-        { path: record.target.collection },
-        result.docs,
-        { excludesMetadataChanges: !record.options.includeMetadataChanges },
-      );
-      record.currentSnapshot = snap;
-      record.currentDocs = result.docs;
-      try {
-        record.callback(snap);
-      } catch {
-        /* swallow — see fireInitialSnapshot doc */
-      }
       return;
     }
     const prevDocs = record.currentDocs ?? [];

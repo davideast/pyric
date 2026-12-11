@@ -365,7 +365,7 @@ export class AtomicWritePipeline {
           ),
         );
       }
-      this.runtime.notify(context.origin, inputs.map((input) => input.path));
+      this.runtime.notify(context.origin, inputs.map((input) => input.path), context.auth, context.bypassRules);
     }
     for (const [index, outcome] of outcomes.entries()) {
       const input = inputs[index];

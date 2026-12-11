@@ -157,15 +157,16 @@ describe('pyric/sandbox/firestore', () => {
     });
   });
 
-  it('re-evaluates live listeners when rules are reloaded', async () => {
+  it('re-evaluates live listeners when rules are reloaded and keeps errored listeners terminal', async () => {
     const sandbox = initializeSandbox();
     const db = getFirestore(sandbox);
-    setRules(sandbox, DENY_ALL);
+    setRules(sandbox, READ_ALL);
     seedDocuments(sandbox, { 'users/alice': { name: 'Alice' } });
 
-    let resolveAllowed!: (value: unknown) => void;
-    const allowed = new Promise<unknown>((resolve) => {
-      resolveAllowed = resolve;
+    const snapshots: Array<unknown> = [];
+    let resolveInitial!: (value: unknown) => void;
+    const initial = new Promise<unknown>((resolve) => {
+      resolveInitial = resolve;
     });
     let resolveDenied!: (code: string | undefined) => void;
     const denied = new Promise<string | undefined>((resolve) => {
@@ -173,14 +174,35 @@ describe('pyric/sandbox/firestore', () => {
     });
     const unsubscribe = onSnapshot(
       doc(db, 'users/alice'),
-      (snapshot) => resolveAllowed(snapshot.data()),
+      (snapshot) => {
+        snapshots.push(snapshot.data());
+        resolveInitial(snapshot.data());
+      },
       (error) => resolveDenied((error as { code?: string }).code),
     );
 
+    expect(await initial).toEqual({ name: 'Alice' });
+    setRules(sandbox, DENY_ALL);
     expect(await denied).toBe('permission-denied');
+
+    // Re-allowing rules must not revive an already-errored listener (FP-6).
     setRules(sandbox, READ_ALL);
-    expect(await allowed).toEqual({ name: 'Alice' });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(snapshots).toEqual([{ name: 'Alice' }]);
     unsubscribe();
+
+    // A fresh subscription sees the newly allowed document.
+    const fresh = await new Promise<unknown>((resolve, reject) => {
+      const stop = onSnapshot(
+        doc(db, 'users/alice'),
+        (snapshot) => {
+          stop();
+          resolve(snapshot.data());
+        },
+        reject,
+      );
+    });
+    expect(fresh).toEqual({ name: 'Alice' });
   });
 
   it('applies controls only to the Sandbox passed to the operation', async () => {

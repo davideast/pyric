@@ -38,6 +38,7 @@ import type {
 } from './types.js';
 import { clientStateFor } from './client-state.js';
 import { forEachDocument } from './sandbox/for-each-document.js';
+import { resolveQueryPlan } from './sandbox/client-listener-bridge.js';
 import { computeDocumentChanges, createDocChanges } from './sandbox/snapshot-listeners.js';
 import { beginFirestoreActivity } from './sdk-activity.js';
 import { finishSdkRead, type SdkActivityHandle } from '../sandbox/internal/sdk-activity.js';
@@ -134,7 +135,20 @@ export async function readQuery<T = DocumentData>(
       throw new FirebaseError('unavailable', 'Failed to get document because the client is offline.');
     }
     const conv = converterOf(query);
-    const snap = await withFirestoreFirebaseError(() => chainQueryFor(target, query).get());
+    const chainQuery = chainQueryFor(target, query);
+    let snap: unknown;
+    if (!client.isNetworkEnabled()) {
+      const { scope, execution } = resolveQueryPlan(
+        query as unknown as { readonly type?: string; readonly path?: string },
+        chainQuery,
+      );
+      if (scope !== undefined && client.overlay.hasAnyInScope(scope)) {
+        snap = client.overlay.buildOfflineQuerySnapshot(scope, execution, false).snapshot;
+      }
+    }
+    if (snap === undefined) {
+      snap = await withFirestoreFirebaseError(() => chainQuery.get());
+    }
     const rawDocs = (snap as unknown as ChainQuerySnap).docs;
     if (typeof (snap as { docChanges?: unknown }).docChanges !== 'function') {
       const rawChanges = computeDocumentChanges(
@@ -175,7 +189,7 @@ export async function readQuery<T = DocumentData>(
           docs: wrappedDocs,
           forEach: forEachDocument(wrappedDocs),
           docChanges: createDocChanges(changes, false),
-          metadata: client.querySnapshotMetadata(),
+          metadata: client.querySnapshotMetadata(wrappedDocs.map((d) => d.ref.path)),
           toJSON: () => ({}),
         },
         target,
@@ -196,7 +210,7 @@ export async function readQuery<T = DocumentData>(
       enumerable: true,
     });
     Object.defineProperty(snap, 'metadata', {
-      value: client.querySnapshotMetadata(),
+      value: client.querySnapshotMetadata(rawDocs.map((d) => d.ref.path)),
       configurable: true,
     });
     recordQuerySnapshot(snap as object, snap as object, target, query as object, 'read');

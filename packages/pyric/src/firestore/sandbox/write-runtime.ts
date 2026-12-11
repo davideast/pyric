@@ -247,10 +247,15 @@ export class WriteRuntime {
    * before emitting the call's request and write events, so a write issued
    * from an event subscriber enqueues its deliveries behind this call's.
    */
-  notify(method: string, paths: readonly string[]): void {
+  notify(
+    method: string,
+    paths: readonly string[],
+    auth?: { readonly uid: string | null } | null,
+    bypassRules?: boolean,
+  ): void {
     this.triggerScope.run(
       { method, path: paths[0] ?? '' },
-      () => this.host.notifyListenersForPaths(new Set(paths), { method, paths }),
+      () => this.host.notifyListenersForPaths(new Set(paths), { method, paths, auth, bypassRules }),
     );
   }
 }

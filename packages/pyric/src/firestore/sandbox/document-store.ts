@@ -42,6 +42,8 @@ export interface DocStore {
   listRootCollections(): string[];
   listSubcollections(docPath: string): string[];
   snapshot(): Record<string, DocumentData>;
+  /** Shallow immutable keyspace snapshot preserving doc references for per-write listener fan-out (FL-23). */
+  cloneReadView?(): DocStore;
   size(): number;
   // Writes
   create(path: string, data: DocumentData): CreateResult;

@@ -31,6 +31,7 @@ import { getFirestore } from './instances.js';
 import { clientStateFor } from './client-state.js';
 import { createSnapshotMetadata } from './snapshot-metadata.js';
 import { forEachDocument } from './sandbox/for-each-document.js';
+import { createDocChanges } from './sandbox/snapshot-listeners.js';
 import { markHandlePersistentCache } from './cache-index-manager.js';
 import {
   applySettingsCacheMode,
@@ -298,6 +299,7 @@ export function getDocsFromCache<T = DocumentData>(
       empty: true,
       docs: [],
       forEach: forEachDocument([]),
+      docChanges: createDocChanges([], false),
       metadata: createSnapshotMetadata(true, false),
       toJSON: () => ({}),
     }, target) as QuerySnapshot<T>;
@@ -308,7 +310,7 @@ export function getDocsFromCache<T = DocumentData>(
     Object.defineProperty(snapshot, 'metadata', {
       value: createSnapshotMetadata(
         true,
-        client.querySnapshotMetadata().hasPendingWrites,
+        client.querySnapshotMetadata(snapshot.docs.map((d) => d.ref.path)).hasPendingWrites,
       ),
       configurable: true,
     });

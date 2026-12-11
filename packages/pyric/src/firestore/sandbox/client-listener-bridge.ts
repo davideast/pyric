@@ -15,7 +15,7 @@ interface RefLike {
   readonly path?: string;
 }
 
-function resolveQueryPlan(
+export function resolveQueryPlan(
   ref: RefLike,
   underlying: unknown,
 ): { readonly scope: QueryScope | undefined; readonly execution: QueryExecutionSpec | undefined } {
@@ -77,19 +77,35 @@ export function attachClientManagedListener(params: {
   let backendUnsub: (() => void) | undefined;
   let hadOfflineDelivery = false;
   let offlineDocData: DocumentData | null = null;
+  let offlineDocPending: boolean | undefined;
   let offlinePrevDocs: { path: string; data: DocumentData }[] | undefined;
+  let offlinePrevPendingPaths: ReadonlySet<string> | undefined;
+
+  const samePendingSet = (
+    left: ReadonlySet<string> | undefined,
+    right: ReadonlySet<string>,
+  ): boolean => {
+    if (left === undefined || left.size !== right.size) return false;
+    for (const p of left) {
+      if (!right.has(p)) return false;
+    }
+    return true;
+  };
 
   const deliverOffline = (changedPaths?: ReadonlySet<string>): void => {
     if (stopped || backendErrored || clientState.isNetworkEnabled()) return;
     if (isDoc) {
       if (changedPaths !== undefined && !changedPaths.has(docPath)) return;
       const projected = clientState.overlay.projectDoc(docPath);
-      if (hadOfflineDelivery && !includeMetadataChanges && docDataEqual(offlineDocData, projected.data)) {
-        return;
+      if (hadOfflineDelivery && docDataEqual(offlineDocData, projected.data)) {
+        if (!includeMetadataChanges || offlineDocPending === projected.hasPendingWrites) {
+          return;
+        }
       }
       deliveredCount += 1;
       hadOfflineDelivery = true;
       offlineDocData = projected.data;
+      offlineDocPending = projected.hasPendingWrites;
       deliverSnap(clientState.overlay.buildOfflineDocSnapshot(docPath));
       return;
     }
@@ -102,12 +118,19 @@ export function attachClientManagedListener(params: {
       !includeMetadataChanges,
       offlinePrevDocs,
     );
-    if (hadOfflineDelivery && !includeMetadataChanges && built.snapshot.docChanges().length === 0) {
-      return;
+    const currentPendingPaths = new Set<string>();
+    for (const d of built.snapshot.docs) {
+      if (d.metadata.hasPendingWrites) currentPendingPaths.add(d.ref.path);
+    }
+    if (hadOfflineDelivery && built.snapshot.docChanges().length === 0) {
+      if (!includeMetadataChanges || samePendingSet(offlinePrevPendingPaths, currentPendingPaths)) {
+        return;
+      }
     }
     deliveredCount += 1;
     hadOfflineDelivery = true;
     offlinePrevDocs = built.docs;
+    offlinePrevPendingPaths = currentPendingPaths;
     deliverSnap(built.snapshot);
   };
 
@@ -148,7 +171,9 @@ export function attachClientManagedListener(params: {
     }
     if (hadOfflineDelivery) {
       hadOfflineDelivery = false;
+      offlineDocPending = undefined;
       offlinePrevDocs = undefined;
+      offlinePrevPendingPaths = undefined;
       if (!includeMetadataChanges && isDoc) {
         const snapDoc = rawSnap as { data?: () => DocumentData | undefined };
         const incoming = snapDoc.data?.() ?? null;

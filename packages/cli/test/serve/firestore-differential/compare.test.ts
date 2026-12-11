@@ -80,7 +80,7 @@ describe('Firestore differential trace normalization and comparison', () => {
     expect(mismatch?.where).toBe('bundleRoundTrip.hosted');
   });
 
-  test('errored-listener-rules-reload matches only when an active listener sees a rules step before unlisten', () => {
+  test('no known divergences are tolerated now that FP-6 aligned errored-listener rules reload', () => {
     const mismatch: Mismatch = {
       where: 'events.L2 listenDoc(db0, items/i1)',
       values: {
@@ -103,38 +103,6 @@ describe('Firestore differential trace normalization and comparison', () => {
         { op: 'unlisten', id: 2 },
       ],
     };
-    expect(knownDivergence(mismatch, withActiveRulesReload)?.name).toBe('errored-listener-rules-reload');
-
-    const withoutRulesReload: Sequence = {
-      seed: 1,
-      initialRules: 1,
-      steps: [
-        { op: 'listenDoc', id: 2, db: 0, path: 'items/i1' },
-        { op: 'setDoc', db: 0, path: 'items/i1', data: { n: 1 }, mode: { kind: 'replace' } },
-      ],
-    };
-    expect(knownDivergence(mismatch, withoutRulesReload)).toBeUndefined();
-
-    const rulesOnlyBeforeAttach: Sequence = {
-      seed: 1,
-      initialRules: 1,
-      steps: [
-        { op: 'rules', rules: 0 },
-        { op: 'listenDoc', id: 2, db: 0, path: 'items/i1' },
-        { op: 'setDoc', db: 0, path: 'items/i1', data: { n: 1 }, mode: { kind: 'replace' } },
-      ],
-    };
-    expect(knownDivergence(mismatch, rulesOnlyBeforeAttach)).toBeUndefined();
-
-    const rulesOnlyAfterUnlisten: Sequence = {
-      seed: 1,
-      initialRules: 1,
-      steps: [
-        { op: 'listenQuery', id: 2, db: 0, query: { source: { kind: 'collection', path: 'items' } } },
-        { op: 'unlisten', id: 2 },
-        { op: 'rules', rules: 0 },
-      ],
-    };
-    expect(knownDivergence(mismatch, rulesOnlyAfterUnlisten)).toBeUndefined();
+    expect(knownDivergence(mismatch, withActiveRulesReload)).toBeUndefined();
   });
 });

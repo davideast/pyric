@@ -475,6 +475,15 @@ export function onSnapshot(
     return opened;
   }
 
+  let lastOfflineWireKey: string | undefined;
+  const deliverOfflineFrame = (wire: unknown): void => {
+    const key = JSON.stringify(wire);
+    if (key === lastOfflineWireKey) return;
+    lastOfflineWireKey = key;
+    deliveredCount += 1;
+    deliverRawFrame(wire);
+  };
+
   unregisterNetwork = registerWorkerManagedListener(port, {
     target: descriptor,
     databaseId: targetDbId,
@@ -485,6 +494,7 @@ export function onSnapshot(
       closeSubscription(port, currentSubId);
     },
     resumeOnHost: () => {
+      lastOfflineWireKey = undefined;
       if (unsubscribed || isOpenOnHost) return;
       currentSubId = nextSubId();
       activity.transport(currentSubId);
@@ -492,8 +502,7 @@ export function onSnapshot(
     },
     deliverOfflineWire: (wire) => {
       if (unsubscribed || !isWorkerFirestoreOffline(port)) return;
-      deliveredCount += 1;
-      deliverRawFrame(wire);
+      deliverOfflineFrame(wire);
     },
   });
 
@@ -502,8 +511,7 @@ export function onSnapshot(
   } else {
     queueMicrotask(() => {
       if (!unsubscribed && isWorkerFirestoreOffline(port)) {
-        deliveredCount += 1;
-        deliverRawFrame(buildWorkerOfflineWire(port, descriptor, targetDbId));
+        deliverOfflineFrame(buildWorkerOfflineWire(port, descriptor, targetDbId));
       }
     });
   }
@@ -571,18 +579,18 @@ export function onSnapshotsInSync(
     syncObserversByPort.set(port, observers);
   }
   const observerSet = observers;
-  observerSet.add(boundCb);
+  let active = true;
   const releaseLifecycle = registerWorkerOwnedListener(db, () => {
+    active = false;
     observerSet.delete(boundCb);
   });
-  try {
+  queueMicrotask(() => {
+    if (!active) return;
+    observerSet.add(boundCb);
     boundCb();
-  } catch (error) {
-    releaseLifecycle();
-    observerSet.delete(boundCb);
-    throw error;
-  }
+  });
   return () => {
+    active = false;
     releaseLifecycle();
     observerSet.delete(boundCb);
   };

@@ -61,4 +61,6 @@ export class TriggerScope {
 export interface TriggeringOps {
   method: string;
   paths: readonly string[];
+  auth?: { readonly uid: string | null } | null;
+  bypassRules?: boolean;
 }
