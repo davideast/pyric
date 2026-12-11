@@ -5,6 +5,10 @@ interface StandInElement {
   id: string;
   src: string;
   onload: (() => void) | null;
+  onerror: (() => void) | null;
+  remove: () => void;
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
   style: {
     display: string;
   };
@@ -12,6 +16,8 @@ interface StandInElement {
 
 interface StandInDocument {
   createElement: (tagName: string) => StandInElement;
+  getElementById: (id: string) => StandInElement | null;
+  readonly scripts: readonly StandInElement[];
   body: {
     appendChild: (element: StandInElement) => StandInElement;
   };
@@ -134,8 +140,18 @@ export async function observeRecaptchaProvidersConstruct(): Promise<RecaptchaPro
         id: '',
         src: '',
         onload: null,
+        onerror: null,
+        remove(): void {},
+        addEventListener(): void {},
+        removeEventListener(): void {},
         style: { display: '' },
       };
+    },
+    getElementById(id: string): StandInElement | null {
+      return [...bodyElements, ...headElements].find((element) => element.id === id) ?? null;
+    },
+    get scripts(): readonly StandInElement[] {
+      return [...headElements, ...bodyElements].filter((element) => element.tagName === 'SCRIPT');
     },
     body: {
       appendChild(element: StandInElement): StandInElement {

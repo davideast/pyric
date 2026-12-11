@@ -3,6 +3,8 @@
  * helpers shared across the Crashlytics framework subpath mirrors.
  */
 import type { FirebaseApp } from '../app/types.js';
+import { breadcrumbsCaptures } from './breadcrumbs.js';
+import { crashlyticsCapturesRouteChanges } from './client.js';
 import type { Attributes, Crashlytics, CrashlyticsOptions } from './types.js';
 
 const APP_SCREEN_ID_ATTR = 'app.screen.id';
@@ -15,40 +17,11 @@ export interface CrashlyticsFrameworkDriver {
   recordError(crashlytics: Crashlytics, error: unknown, attributes?: Attributes): void;
 }
 
-const breadcrumbsEnabledApps = new WeakSet<FirebaseApp>();
 const lastLoggedPatternByApp = new WeakMap<FirebaseApp, string>();
 
-function isBreadcrumbsPlugin(feature: unknown): boolean {
-  if (typeof feature !== 'object' || feature === null) {
-    return false;
-  }
-  const named = feature as { name?: unknown };
-  if (named.name === 'breadcrumbs') {
-    return true;
-  }
-  const symbols = Object.getOwnPropertySymbols(feature);
-  for (const sym of symbols) {
-    if (sym.description === 'pyric.crashlytics.breadcrumbs') {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Records whether `breadcrumbs()` was enabled for `app` and returns the active status. */
-export function rememberBreadcrumbsOption(
-  app: FirebaseApp,
-  options?: CrashlyticsOptions,
-): boolean {
-  if (Array.isArray(options?.features) && options.features.some(isBreadcrumbsPlugin)) {
-    breadcrumbsEnabledApps.add(app);
-  }
-  return breadcrumbsEnabledApps.has(app);
-}
-
 /**
- * Emits a Crashlytics view-boundary breadcrumb log when `breadcrumbs()` is
- * enabled on `app` and the route pattern changed (or `forceLog` is set).
+ * Emits a Crashlytics view-boundary breadcrumb log when `routeChanges()` is
+ * captured on the instance and the route pattern changed (or `forceLog` is set).
  */
 export function emitViewBoundaryIfChanged(
   driver: CrashlyticsFrameworkDriver,
@@ -58,7 +31,9 @@ export function emitViewBoundaryIfChanged(
   options?: CrashlyticsOptions,
   forceLog = false,
 ): void {
-  const enabled = rememberBreadcrumbsOption(app, options);
+  const enabled =
+    crashlyticsCapturesRouteChanges(crashlytics) ||
+    breadcrumbsCaptures(options?.features, 'routeChanges');
   const previous = lastLoggedPatternByApp.get(app);
   if (!forceLog && previous === pattern) {
     return;

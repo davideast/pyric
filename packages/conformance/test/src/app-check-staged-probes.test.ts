@@ -131,27 +131,39 @@ describe('linked app-check and app-check-admin sdk-probes', () => {
   it('observes real firebase/app-check ReCaptchaV3Provider and ReCaptchaEnterpriseProvider without document', async () => {
     const behavior = await observeRecaptchaProvidersWithoutDocument();
     expect(behavior.hasGlobalDocument).toBe(false);
+    // firebase@13.5.0 / @firebase/app-check@0.14.0 moved _activate(provider.initialize)
+    // ahead of provider.initialize({ options }), so under unlocked SDK drift the failed
+    // first call no longer leaves a registered instance and every retry re-throws.
+    const fb = resolvedFirebaseVersion().split('.').map((part) => Number.parseInt(part, 10));
+    const rollsBackFailedInit =
+      process.env.PYRIC_SDK_DRIFT === '1' && ((fb[0] ?? 0) > 13 || (fb[0] === 13 && (fb[1] ?? 0) >= 5));
+    const missingDoc = {
+      synchronousThrow: true,
+      name: 'ReferenceError',
+      code: null,
+      message: 'document is not defined',
+      customDataMatchesAppName: false,
+    };
     for (const mode of [behavior.withoutDebugToken, behavior.withDebugTokenTrue]) {
       for (const outcome of [mode.recaptchaV3, mode.recaptchaEnterprise]) {
-        expect(outcome.firstInitialize).toEqual({
-          synchronousThrow: true,
-          name: 'ReferenceError',
-          code: null,
-          message: 'document is not defined',
-          customDataMatchesAppName: false,
-        });
-        expect(outcome.secondSameSiteKey).toEqual({
-          synchronousThrow: false,
-          returnsAppCheckForSameApp: true,
-        });
-        expect(outcome.thirdDifferentSiteKey).toEqual({
-          synchronousThrow: true,
-          name: 'FirebaseError',
-          code: 'appCheck/already-initialized',
-          message:
-            'AppCheck: You have already called initializeAppCheck() for FirebaseApp <appName> with different options. To avoid this error, call initializeAppCheck() with the same options as when it was originally called. This will return the already initialized instance. (appCheck/already-initialized).',
-          customDataMatchesAppName: true,
-        });
+        expect(outcome.firstInitialize).toEqual(missingDoc);
+        expect(outcome.secondSameSiteKey).toEqual(
+          rollsBackFailedInit
+            ? { synchronousThrow: true, returnsAppCheckForSameApp: false }
+            : { synchronousThrow: false, returnsAppCheckForSameApp: true },
+        );
+        expect(outcome.thirdDifferentSiteKey).toEqual(
+          rollsBackFailedInit
+            ? missingDoc
+            : {
+                synchronousThrow: true,
+                name: 'FirebaseError',
+                code: 'appCheck/already-initialized',
+                message:
+                  'AppCheck: You have already called initializeAppCheck() for FirebaseApp <appName> with different options. To avoid this error, call initializeAppCheck() with the same options as when it was originally called. This will return the already initialized instance. (appCheck/already-initialized).',
+                customDataMatchesAppName: true,
+              },
+        );
       }
     }
     expect(await observeRecaptchaProvidersWithoutDocument()).toEqual(behavior);

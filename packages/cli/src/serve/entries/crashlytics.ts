@@ -4,6 +4,7 @@ import type {
   AttributePrimitive,
   Attributes,
   AttributeValue,
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsFeature,
@@ -21,7 +22,6 @@ import { workerClientForApp } from './app-client.js';
 import {
   deleteServedWorkerCrashlytics,
   getServedWorkerCrashlytics,
-  rememberServedBreadcrumbs,
   setServedWorkerCrashlytics,
 } from './crashlytics-framework-runtime.js';
 import { useWorker } from './worker-runtime.js';
@@ -30,6 +30,7 @@ export type {
   AttributePrimitive,
   Attributes,
   AttributeValue,
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsFeature,
@@ -47,9 +48,18 @@ function resolveAppKey(app: FirebaseApp): string {
   return app.name;
 }
 
+export const all = inPage.all;
 export const breadcrumbs = inPage.breadcrumbs;
+export const documentLoads = inPage.documentLoads;
+export const fetchRequests = inPage.fetchRequests;
+export const lifecycleEvents = inPage.lifecycleEvents;
 export const log = inPage.log;
+export const navigationTimings = inPage.navigationTimings;
 export const recordError = inPage.recordError;
+export const routeChanges = inPage.routeChanges;
+export const userActions = inPage.userActions;
+export const webVitals = inPage.webVitals;
+export const xhrRequests = inPage.xhrRequests;
 export const flush = inPage.flush;
 
 export function getCrashlytics(
@@ -58,7 +68,6 @@ export function getCrashlytics(
 ): Crashlytics {
   validateCrashlyticsEndpointUrl(options?.endpointUrl);
   const resolved = app ?? getApp();
-  rememberServedBreadcrumbs(resolved, options);
   if (!useWorker) {
     return inPage.getCrashlytics(resolved, options);
   }

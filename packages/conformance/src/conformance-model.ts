@@ -277,7 +277,7 @@ async function buildConformanceModel(enforceCensusPolicy: boolean): Promise<Conf
   const census = await loadOrBuildSurfaceCensus();
   const censusProblems = [
     ...censusGapProblems(census, censusBaselineJson as CensusGapBaseline),
-    ...censusIntegrityProblems(census),
+    ...censusIntegrityProblems(census, { allowRemovedUpstreamInDrift: process.env.PYRIC_SDK_DRIFT === '1' }),
   ];
   if (enforceCensusPolicy && censusProblems.length > 0) {
     throw new Error(`Conformance model refused invalid public-surface state:\n${censusProblems.map((gap) => `  - ${gap}`).join('\n')}`);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { SDK_VERSION as FIREBASE_SDK_VERSION } from 'firebase/app';
+import { SDK_VERSION as UPSTREAM_SDK_VERSION } from 'firebase/app';
+import { SDK_VERSION as FIREBASE_SDK_VERSION } from '../../../src/app/index.js';
 import { initializeSandbox } from 'pyric/sandbox';
 import {
   getAdminDatabase,
@@ -238,6 +239,9 @@ describe('RTDB rules evaluation and sandbox writes match production', () => {
     });
 
     test('an inline priority of the wrong type throws the SDK assertion', async () => {
+      if (process.env.PYRIC_SDK_DRIFT !== '1') {
+        expect(FIREBASE_SDK_VERSION).toBe(UPSTREAM_SDK_VERSION);
+      }
       const admin = getAdminDatabase(initializeSandbox());
       await expect(set(ref(admin, 'items/c'), { '.value': 'v', '.priority': true })).rejects.toThrow(
         `Firebase Database (${FIREBASE_SDK_VERSION}) INTERNAL ASSERT FAILED: Invalid priority type found: boolean`,

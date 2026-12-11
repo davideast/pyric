@@ -23,6 +23,8 @@ interface GlobalDocumentEventTarget {
 export interface BrowserCrashlyticsHooks {
   isDeleted(): boolean;
   breadcrumbsEnabled: boolean;
+  captureLifecycleBreadcrumbs?: boolean;
+  captureNavigationBreadcrumbs?: boolean;
   appendBreadcrumb(
     message: string,
     attributes?: Record<string, PlainCrashlyticsValue>,
@@ -165,7 +167,8 @@ export function attachPageLifecycleListeners(hooks: BrowserCrashlyticsHooks): ()
     typeof win.addEventListener === 'function' &&
     typeof win.removeEventListener === 'function'
   ) {
-    if (hooks.breadcrumbsEnabled) {
+    const captureNavigation = hooks.captureNavigationBreadcrumbs ?? hooks.breadcrumbsEnabled;
+    if (captureNavigation) {
       const onNavigation = (): void => {
         if (hooks.isDeleted()) {
           return;
@@ -207,7 +210,8 @@ export function attachPageLifecycleListeners(hooks: BrowserCrashlyticsHooks): ()
         return;
       }
       const vis = doc.visibilityState ?? 'unknown';
-      if (hooks.breadcrumbsEnabled) {
+      const captureLifecycle = hooks.captureLifecycleBreadcrumbs ?? hooks.breadcrumbsEnabled;
+      if (captureLifecycle) {
         hooks.appendBreadcrumb(`visibility:${vis}`, {
           source: 'visibilitychange',
           visibilityState: vis,

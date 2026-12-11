@@ -19,21 +19,30 @@ import { registerRows, registerRowsResolution } from '../../cli/src/register/sup
 import {
   FirebaseErrorHandler,
   FirebaseCrashlytics,
+  all,
   breadcrumbs,
   crashlyticsNoopModuleSource,
+  documentLoads,
+  fetchRequests,
   flush,
   getCrashlytics,
   getParameterizedRoute,
   getRawPath,
   getSafeRoutePath,
+  lifecycleEvents,
   log,
+  navigationTimings,
   nextCrashlyticsRoutes,
   provideCrashlytics,
   reactRouterCrashlyticsRoutes,
   recordError,
   resetCrashlyticsNoopNoticeForTests,
+  routeChanges,
   setupCrashlyticsRoutes,
   telemetryNoopModuleId,
+  userActions,
+  webVitals,
+  xhrRequests,
   type CrashlyticsTelemetrySpecifier,
 } from '../src/crashlytics-noop.js';
 import { parseLiveHostArgs } from '../src/host-args.js';
@@ -131,18 +140,32 @@ describe('crashlytics noop runtime behavior', () => {
     };
     const origFetch = globalThis.fetch;
     let fetchCount = 0;
-    globalThis.fetch = ((..._args: unknown[]) => {
+    const stubFetch = ((..._args: unknown[]) => {
       fetchCount += 1;
       return Promise.reject(new Error('unexpected network request'));
     }) as unknown as typeof fetch;
+    globalThis.fetch = stubFetch;
 
     const addedListeners: string[] = [];
     const origWindow = (globalThis as Record<string, unknown>).window;
+    const origXhr = (globalThis as Record<string, unknown>).XMLHttpRequest;
+    const origPerfObs = (globalThis as Record<string, unknown>).PerformanceObserver;
+    const stubXhr = function XMLHttpRequest() {
+      throw new Error('unexpected xhr');
+    };
+    const stubPerfObs = function PerformanceObserver() {
+      throw new Error('unexpected perf observer');
+    };
+    (globalThis as Record<string, unknown>).XMLHttpRequest = stubXhr;
+    (globalThis as Record<string, unknown>).PerformanceObserver = stubPerfObs;
     (globalThis as Record<string, unknown>).window = {
       addEventListener: (type: string) => {
         addedListeners.push(type);
       },
       removeEventListener: () => {},
+      fetch: stubFetch,
+      XMLHttpRequest: stubXhr,
+      PerformanceObserver: stubPerfObs,
     };
 
     const site: LiveModuleSite = {
@@ -158,7 +181,24 @@ describe('crashlytics noop runtime behavior', () => {
     );
 
     try {
-      const c1 = getCrashlytics(app, { features: [breadcrumbs()] });
+      const c1 = getCrashlytics(app, {
+        features: [
+          breadcrumbs(),
+          breadcrumbs({
+            capture: [
+              ...all(),
+              documentLoads(),
+              fetchRequests(),
+              lifecycleEvents(),
+              navigationTimings(),
+              routeChanges(),
+              userActions(),
+              webVitals(),
+              xhrRequests(),
+            ],
+          }),
+        ],
+      });
       const c2 = getCrashlytics(app);
       expect(c1).toBe(c2);
       expect(c1.app).toBe(app);
@@ -200,8 +240,21 @@ describe('crashlytics noop runtime behavior', () => {
       expect(db).toBeDefined();
       await realFirestore.terminate(db);
 
+      expect(all().map((item) => item.name).sort()).toEqual([
+        'documentLoads',
+        'fetchRequests',
+        'lifecycleEvents',
+        'navigationTimings',
+        'routeChanges',
+        'userActions',
+        'webVitals',
+        'xhrRequests',
+      ]);
+      expect(breadcrumbs({ capture: all() }).name).toBe('breadcrumbs');
       expect(addedListeners).toEqual([]);
       expect(fetchCount).toBe(0);
+      expect(globalThis.fetch).toBe(stubFetch);
+      expect((globalThis as Record<string, unknown>).XMLHttpRequest).toBe(stubXhr);
     } finally {
       console.info = origInfo;
       globalThis.fetch = origFetch;
@@ -209,6 +262,16 @@ describe('crashlytics noop runtime behavior', () => {
         delete (globalThis as Record<string, unknown>).window;
       } else {
         (globalThis as Record<string, unknown>).window = origWindow;
+      }
+      if (origXhr === undefined) {
+        delete (globalThis as Record<string, unknown>).XMLHttpRequest;
+      } else {
+        (globalThis as Record<string, unknown>).XMLHttpRequest = origXhr;
+      }
+      if (origPerfObs === undefined) {
+        delete (globalThis as Record<string, unknown>).PerformanceObserver;
+      } else {
+        (globalThis as Record<string, unknown>).PerformanceObserver = origPerfObs;
       }
       await realApp.deleteApp(app);
     }

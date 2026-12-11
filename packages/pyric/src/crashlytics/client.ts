@@ -13,6 +13,10 @@ import { defaultClientApp, resolveClientApp } from '../sandbox/internal/client-a
 import { FirebaseError } from '../sandbox/internal/firebase-error.js';
 import type { Sandbox, SandboxContext } from '../sandbox/index.js';
 import { SandboxContextImpl } from '../sandbox/index.js';
+import {
+  breadcrumbsCaptures,
+  hasBreadcrumbsFeature,
+} from './breadcrumbs.js';
 import { getCrashlyticsBroker, MAX_CRASHLYTICS_LOGS } from './broker.js';
 import {
   attachPageLifecycleListeners,
@@ -34,7 +38,6 @@ import type {
   Crashlytics,
   CrashlyticsAttributes,
   CrashlyticsBreadcrumb,
-  CrashlyticsFeature,
   CrashlyticsLogInput,
   CrashlyticsOptions,
   CrashlyticsRecordErrorInput,
@@ -48,7 +51,6 @@ export {
   validateCrashlyticsEndpointUrl,
 };
 
-const BREADCRUMBS_FEATURE_TAG = Symbol('pyric.crashlytics.breadcrumbs');
 const CRASHLYTICS_HANDLE_TAG = Symbol('pyric.crashlytics.handle');
 
 /** Transport abstraction allowing served SharedWorker entries to forward Crashlytics ops to the host. */
@@ -97,16 +99,6 @@ function isSandbox(value: unknown): value is Sandbox {
   );
 }
 
-function isBreadcrumbsFeature(feature: unknown): boolean {
-  if (typeof feature !== 'object' || feature === null) {
-    return false;
-  }
-  if (BREADCRUMBS_FEATURE_TAG in feature) {
-    return true;
-  }
-  return (feature as { name?: unknown }).name === 'breadcrumbs';
-}
-
 function appendBreadcrumb(
   state: CrashlyticsInstanceState,
   message: string,
@@ -149,6 +141,27 @@ export function assertMatchingCrashlyticsOptions(
   if (!areCrashlyticsOptionsEqual(options, state.configuredOptions)) {
     throw new Error('getCrashlytics() cannot be called with different options');
   }
+}
+
+/**
+ * Returns whether `crashlytics` is alive and configured to capture framework
+ * route-change view boundaries (mirrors `logViewBoundary` checking
+ * `crashlytics.options` for `routeChanges`).
+ */
+export function crashlyticsCapturesRouteChanges(crashlytics: Crashlytics): boolean {
+  if (
+    typeof crashlytics !== 'object' ||
+    crashlytics === null ||
+    !(CRASHLYTICS_HANDLE_TAG in crashlytics)
+  ) {
+    return false;
+  }
+  const state = (crashlytics as InternalCrashlyticsHandle)[CRASHLYTICS_HANDLE_TAG];
+  if (state.deleted) {
+    return false;
+  }
+  const features = state.configuredOptions.features;
+  return Array.isArray(features) && breadcrumbsCaptures(features, 'routeChanges');
 }
 
 function trackPending(state: CrashlyticsInstanceState, work: Promise<void>): void {
@@ -219,20 +232,6 @@ function enqueueRecordError(
 }
 
 /**
- * Enables Crashlytics breadcrumb collection when passed in `CrashlyticsOptions.features`.
- */
-export function breadcrumbs(): CrashlyticsFeature {
-  const feature: Record<string, unknown> = { name: 'breadcrumbs' };
-  Object.defineProperty(feature, BREADCRUMBS_FEATURE_TAG, {
-    value: true,
-    enumerable: false,
-    configurable: false,
-    writable: false,
-  });
-  return Object.freeze(feature);
-}
-
-/**
  * Creates a standalone `Crashlytics` handle backed by a custom transport
  * (used by `@pyric/cli`'s served SharedWorker / `HostedRuntime` client entry).
  */
@@ -253,8 +252,11 @@ export function createTransportCrashlytics(
   if (typeof options?.appVersion === 'string' && options.appVersion.length > 0) {
     appVersion = options.appVersion;
   }
-  const breadcrumbsEnabled =
-    Array.isArray(options?.features) && options.features.some(isBreadcrumbsFeature);
+  const breadcrumbsEnabled = hasBreadcrumbsFeature(options?.features);
+  const captureLifecycleBreadcrumbs = breadcrumbsCaptures(options?.features, 'lifecycleEvents');
+  const captureNavigationBreadcrumbs =
+    breadcrumbsCaptures(options?.features, 'routeChanges') ||
+    breadcrumbsCaptures(options?.features, 'navigationTimings');
 
   const state: CrashlyticsInstanceState = {
     app,
@@ -279,6 +281,8 @@ export function createTransportCrashlytics(
   const hooks: BrowserCrashlyticsHooks = {
     isDeleted: () => state.deleted,
     breadcrumbsEnabled,
+    captureLifecycleBreadcrumbs,
+    captureNavigationBreadcrumbs,
     appendBreadcrumb: (message, attrs) => {
       appendBreadcrumb(state, message, attrs);
     },

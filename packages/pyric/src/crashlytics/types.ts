@@ -36,6 +36,12 @@ export interface Crashlytics {
 }
 
 /**
+ * Opaque breadcrumb instrumentation object returned by instrumentation factory
+ * functions such as `webVitals()` or `fetchRequests()`.
+ */
+export interface BreadcrumbInstrumentation {}
+
+/**
  * Opaque feature plugin object returned by feature factories such as `breadcrumbs()`.
  */
 export interface CrashlyticsFeature {}

@@ -33,4 +33,18 @@ describe('census policy', () => {
       'app runtime: stale private classifications: removedPrivate',
     ]);
   });
+
+  it('tolerates removed upstream dispositions and privates under unlocked SDK drift while keeping redundant dispositions fatal', () => {
+    const problems = censusIntegrityProblems([{
+      surface: 'crashlytics',
+      runtime: {
+        staleDispositions: ['unregisterLoggerInstrumentations'],
+        redundantDispositions: ['nowMapped'],
+        stalePrivateUpstream: ['_removedPrivate'],
+      },
+    } as ConformanceModel['census'][number]], { allowRemovedUpstreamInDrift: true });
+    expect(problems).toEqual([
+      'crashlytics runtime: redundant dispositions: nowMapped',
+    ]);
+  });
 });
