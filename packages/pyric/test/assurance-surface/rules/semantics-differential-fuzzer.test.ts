@@ -359,8 +359,7 @@ service cloud.firestore {
     expect(simSummary.failed).toBe(0);
 
     const sandbox = initializeSandbox();
-    const seedDb = getFirestore(sandbox);
-    await setDoc(doc(seedDb, 'docs/d1'), { __name__: 'd1' });
+    seedDocuments(sandbox, { 'docs/d1': { __name__: 'd1' } });
     setRules(sandbox, rules);
     const userDb = getFirestore(sandbox.withAuth({ uid: 'u1', token: {} }));
 

@@ -163,11 +163,12 @@ export class WriteEngine {
     let resolvedData: DocumentData | undefined;
     let testCase: ReturnType<WriteRuntime['buildTestCase']>;
     try {
-      assertServerWriteLimits(path, method, data);
+      const isNonMergeUpdate = method === 'update' && (merge === undefined || merge === false);
+      assertServerWriteLimits(path, method, data, { merge });
       resolvedData = data
         ? resolveValueTree(data, {
             path,
-            method: method as ResolveMethod,
+            method: (method === 'update' && !isNonMergeUpdate ? 'set' : method) as ResolveMethod,
             prior: this.runtime.state.get(path),
             serverTime,
           })
@@ -178,7 +179,6 @@ export class WriteEngine {
       // silently destroying the sibling map. (`set`/`create` without merge
       // resolve deleteField via partitionDeletes, which the dispatch below
       // handles; the merge path adds it to the field mask.)
-      const isNonMergeUpdate = method === 'update' && (merge === undefined || merge === false);
       if (isNonMergeUpdate && resolvedData) {
         assertNoNestedDeleteField(resolvedData);
       }
@@ -187,6 +187,9 @@ export class WriteEngine {
         assertValidMergeFields(resolvedData ?? {}, merge.mergeFields);
       }
       testCase = this.runtime.buildTestCase({ ...operation, data: resolvedData }, serverTime);
+      if (testCase.data && method !== 'delete') {
+        assertServerWriteLimits(path, 'set', testCase.data, { checkDocumentSize: true });
+      }
     } catch (e) {
       let msg: string;
       if (e instanceof Error) {

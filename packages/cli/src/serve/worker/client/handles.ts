@@ -116,6 +116,7 @@ export interface RtdbDataSnapshot {
 export interface DocRefHandle<_T = DocumentData> {
   readonly __kind: 'doc-ref';
   readonly type: 'document';
+  readonly firestore: ClientDb;
   readonly descriptor: DocRef;
   readonly port: ClientPort;
   readonly databaseId?: string;
@@ -131,6 +132,7 @@ export interface DocRefHandle<_T = DocumentData> {
 export interface CollRefHandle<_T = DocumentData> {
   readonly __kind: 'coll-ref';
   readonly type: 'collection';
+  readonly firestore: ClientDb;
   readonly descriptor: CollRef;
   readonly port: ClientPort;
   readonly databaseId?: string;
@@ -146,6 +148,7 @@ export interface CollRefHandle<_T = DocumentData> {
 export interface QueryHandle<_T = DocumentData> {
   readonly __kind: 'query';
   readonly type: 'query';
+  readonly firestore: ClientDb;
   readonly descriptor: QueryDescriptor;
   readonly port: ClientPort;
   readonly databaseId?: string;

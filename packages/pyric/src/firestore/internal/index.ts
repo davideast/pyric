@@ -28,6 +28,7 @@ export {
   clearAppFirestoreDatabaseSettings,
   clearAppFirestoreSettings,
   recordImplicitAppFirestoreSettings,
+  shouldIgnoreUndefinedForHandle,
 } from '../init-settings.js';
 export {
   decodeBundleBytes,

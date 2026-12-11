@@ -12,7 +12,7 @@ import { FieldPath as ChainFieldPath, getSnapshotField } from './sandbox/admin-c
 import { validateWebFieldPath } from './query-validation.js';
 import {
   tag,
-  TARGET_SYMBOL,
+  firestoreForTarget,
   sandboxDb,
   sandboxLiveRebuild,
   refToUnderlying,
@@ -296,10 +296,10 @@ export function createSnapshotReferenceDecoder(target: Target): ReferenceDecoder
       const normalizedDbId = normalizeSnapshotDatabaseId(databaseId);
       const currentDbId = normalizeSnapshotDatabaseId(target.databaseId);
       if (normalizedDbId === currentDbId) {
-        return doc({ [TARGET_SYMBOL]: target, type: 'firestore' }, path);
+        return doc(firestoreForTarget(target), path);
       }
       const rebasedTarget: Target = { ...target, databaseId: normalizedDbId };
-      return doc({ [TARGET_SYMBOL]: rebasedTarget, type: 'firestore' }, path);
+      return doc(firestoreForTarget(rebasedTarget), path);
     },
   };
 }
@@ -348,7 +348,7 @@ export function applyConverterToDocSnap<AppModel>(
   target: Target,
   kind: 'document' | 'query-child',
 ): DocumentSnapshot<AppModel> & { exists(): boolean } {
-  const rawReference = doc({ [TARGET_SYMBOL]: target, type: 'firestore' }, snap.ref.path);
+  const rawReference = doc(firestoreForTarget(target), snap.ref.path);
   const reference = rawReference.withConverter(conv);
   const references = createSnapshotReferenceDecoder(target);
   const snapWithOptions = snap as { data: (options?: SnapshotOptions) => DocumentData | undefined };
@@ -410,7 +410,7 @@ export function applyConverterToDeliveredSnap(
   };
   const path = s.ref?.path ?? '';
   const readRaw = s.data.bind(snapshot);
-  const rawReference = doc({ [TARGET_SYMBOL]: target, type: 'firestore' }, path);
+  const rawReference = doc(firestoreForTarget(target), path);
   const references = createSnapshotReferenceDecoder(target);
   let readRawField: (fieldPath: SnapshotFieldPath, options?: SnapshotOptions) => unknown;
   if (typeof s.get === 'function') {

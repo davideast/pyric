@@ -23,6 +23,7 @@ import {
 } from 'pyric/database';
 import { deleteDoc, doc, getAdminFirestore, getDoc, getFirestore, setDoc, updateDoc } from 'pyric/firestore';
 import { initializeSandbox, type ObservedCall } from 'pyric/sandbox';
+import { getFirestore as getAdminCompatFirestore } from 'pyric/sandbox/admin-firestore';
 import { getStorageSandbox } from 'pyric/storage';
 import { compiledStorageRulesForBucket, evaluateStorageRules } from 'pyric/storage/internal';
 import { createObservedSessionDataStore } from '../../../../src/serve/observed-session/store.js';
@@ -293,9 +294,19 @@ service cloud.firestore {
       let verdictResult: string | undefined;
 
       if (mode === 0) {
-        await setDoc(doc(clientDb, `docs/c-${trial}`), { meta: shape.plainMap }).catch(() => {
-          groundTruthDenied = true;
-        });
+        try {
+          if (Object.hasOwn(shape.plainMap, '__type__')) {
+            // `__type__` collides with reserved wrapper encoding and is rejected synchronously
+            // by client-side reserved-field validation; probe rule denial via compat.
+            const compatMap: Record<string, unknown> = { ...shape.plainMap };
+            Object.defineProperty(compatMap, Symbol.for('pyric.unescapedMap'), { value: true });
+            await getAdminCompatFirestore(sandbox.withAuth({ uid: 'u-1' })).doc(`docs/c-${trial}`).set({ meta: compatMap });
+          } else {
+            await setDoc(doc(clientDb, `docs/c-${trial}`), { meta: shape.plainMap });
+          }
+        } catch (err) {
+          if ((err as { code?: string }).code === 'permission-denied') groundTruthDenied = true;
+        }
         let writeMeta: Record<string, unknown> = shape.plainMap;
         if (pick(rng, [true, false])) writeMeta = { type: 'pyric/map/1.0', fields: shape.plainMap };
         verdictResult = firestoreVerdict(

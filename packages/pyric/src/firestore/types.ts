@@ -87,6 +87,7 @@ export type AppFirestore = Firestore & { readonly app: FirebaseApp };
 /** A reference to a Firestore document. Backend-opaque. */
 export interface DocumentReference<_T = DocumentData> {
   readonly type: 'document';
+  readonly firestore: Firestore;
   readonly id: string;
   readonly path: string;
   readonly converter: FirestoreDataConverter<any, any> | null;
@@ -98,6 +99,7 @@ export interface DocumentReference<_T = DocumentData> {
 /** A reference to a Firestore collection. Backend-opaque. */
 export interface CollectionReference<_T = DocumentData> extends Query<_T> {
   readonly type: 'collection';
+  readonly firestore: Firestore;
   readonly id: string;
   readonly path: string;
   readonly converter: FirestoreDataConverter<any, any> | null;
@@ -108,6 +110,7 @@ export interface CollectionReference<_T = DocumentData> extends Query<_T> {
 /** A Firestore query (a collection ref or one with where/orderBy/limit applied). */
 export interface Query<_T = DocumentData> {
   readonly type: 'query' | 'collection';
+  readonly firestore: Firestore;
   readonly converter: FirestoreDataConverter<any, any> | null;
   readonly _isQuery?: true;
   withConverter<T, D extends DocumentData = DocumentData>(converter: FirestoreDataConverter<T, D>): Query<T>;

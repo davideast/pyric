@@ -10,40 +10,30 @@ import {
   FieldPath as ChainFieldPath,
   type DocumentData,
 } from 'pyric/sandbox/admin-firestore';
-import { FirebaseError } from '../sandbox/internal/firebase-error.js';
-import { isPlainObject } from './plain-object.js';
-import { isRegisteredFieldValueSentinel, markUserWriteValue } from './sandbox/unescaped-map.js';
-import { parseUpdateArguments, type WriteValidationOptions } from './sandbox/update-fields.js';
+import { shouldIgnoreUndefinedForHandle } from './init-settings.js';
+import { markUserWriteValue } from './sandbox/unescaped-map.js';
+import { parseUpdateArguments, type UpdateField, type WriteValidationOptions } from './sandbox/update-fields.js';
+import { firestoreForTarget, type Target } from './state.js';
 
 export type ChainUpdateArguments = [DocumentData | ChainFieldPath, ...unknown[]];
 
-function assertNoUndefinedInSentinels(methodName: string, documentPath: string, value: unknown): void {
-  if (value === undefined) {
-    throw new FirebaseError(
-      'invalid-argument',
-      `Function ${methodName}() called with invalid data. Unsupported field value: undefined (found in document ${documentPath})`,
-    );
+export function validationOptionsForTarget(target: Target): WriteValidationOptions {
+  return {
+    allowInt64: target.adminBypass === true,
+    allowReservedKeys: target.adminBypass === true || target.allowReservedKeys === true,
+    ignoreUndefinedProperties: shouldIgnoreUndefinedForHandle(firestoreForTarget(target)),
+  };
+}
+
+/** Build chain update arguments from already-parsed, already-marked update fields. */
+export function chainUpdateFromMarkedFields(fields: readonly UpdateField[]): ChainUpdateArguments {
+  // An empty data object still requires the document to exist.
+  if (fields.length === 0) return [{}];
+  const args: unknown[] = [];
+  for (const field of fields) {
+    args.push(new ChainFieldPath(...field.path), field.value);
   }
-  if (Array.isArray(value)) {
-    for (const entry of value) {
-      assertNoUndefinedInSentinels(methodName, documentPath, entry);
-    }
-    return;
-  }
-  if (value !== null && typeof value === 'object' && isRegisteredFieldValueSentinel(value)) {
-    const sentinel = value as { values?: unknown };
-    if (Array.isArray(sentinel.values)) {
-      for (const entry of sentinel.values) {
-        assertNoUndefinedInSentinels(methodName, documentPath, entry);
-      }
-    }
-    return;
-  }
-  if (isPlainObject(value)) {
-    for (const entry of Object.values(value)) {
-      assertNoUndefinedInSentinels(methodName, documentPath, entry);
-    }
-  }
+  return args as ChainUpdateArguments;
 }
 
 /** Parse a modular `update` call after its reference into chain arguments. */
@@ -54,13 +44,7 @@ export function parseChainUpdate(
   rest: readonly unknown[],
   options?: WriteValidationOptions,
 ): ChainUpdateArguments {
-  const fields = parseUpdateArguments(methodName, documentPath, dataOrField, rest, options);
-  // An empty data object still requires the document to exist.
-  if (fields.length === 0) return [{}];
-  const args: unknown[] = [];
-  for (const field of fields) {
-    assertNoUndefinedInSentinels(methodName, documentPath, field.value);
-    args.push(new ChainFieldPath(...field.path), markUserWriteValue(field.value));
-  }
-  return args as ChainUpdateArguments;
+  const fields = parseUpdateArguments(methodName, documentPath, dataOrField, rest, options)
+    .map((field) => ({ path: field.path, value: markUserWriteValue(field.value) }));
+  return chainUpdateFromMarkedFields(fields);
 }

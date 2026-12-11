@@ -13,7 +13,7 @@ import {
   rehydrateEncodedDocValue,
 } from '../../../src/firestore/internal/value-codec.js';
 import { createMemoryBackend, initializeSandbox } from 'pyric/sandbox';
-import { doc, getDoc, getFirestore, setDoc, Timestamp as SdkTimestamp } from 'pyric/firestore';
+import { doc, getAdminFirestore, getDoc, getFirestore, setDoc, Timestamp as SdkTimestamp } from 'pyric/firestore';
 import { setRules } from 'pyric/sandbox/firestore';
 import { Bytes } from '@pyric/rules/internal';
 import { Duration } from '@pyric/rules/internal';
@@ -170,7 +170,7 @@ describe('rehydrateDocValue', () => {
     const sb1 = initializeSandbox();
     await sb1.enablePersistence({ key: 'codec-6-shapes', injectedBackend: backend });
     setRules(sb1, rules);
-    const db1 = getFirestore(sb1.withAuth({ uid: 'u1' }));
+    const db1 = getAdminFirestore(sb1);
     const namedDb1 = getFirestore(sb1.withAuth({ uid: 'u1' }), 'tenant-db');
     await setDoc(doc(db1, 'items', 'persisted'), {
       ...collidingDoc,

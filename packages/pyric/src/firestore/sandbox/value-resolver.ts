@@ -157,6 +157,7 @@ const MAX_SERVER_MAP_DEPTH = 20;
 const MAX_FIELD_TRANSFORMS = 500;
 const MAX_NAME_BYTES = 1500;
 const MAX_VALUE_BYTES = 1_048_487;
+const MAX_DOCUMENT_BYTES = 1_048_576;
 const utf8Encoder = new TextEncoder();
 
 function utf8ByteLength(value: string): number {
@@ -179,11 +180,12 @@ export function assertServerWriteLimits(
   path: string,
   method: string,
   rawData?: DocumentData,
+  options?: { merge?: unknown; checkDocumentSize?: boolean },
 ): void {
   const pathSegs = path.replace(/^\/+|\/+$/g, '').split('/');
   for (const seg of pathSegs) {
     if (seg === '.' || seg === '..' || /^__.*__$/.test(seg)) {
-      throw new Error(`Resource id "${seg}" is invalid.`);
+      throw new Error(`Resource id "${seg}" is invalid because it is reserved.`);
     }
     if (utf8ByteLength(seg) > MAX_NAME_BYTES) {
       throw new Error('The key path element name is longer than 1500 bytes.');
@@ -191,17 +193,49 @@ export function assertServerWriteLimits(
   }
   if (!rawData) return;
 
+  const isMerge = options?.merge !== undefined && options.merge !== false;
+  const checkDocumentSize = options?.checkDocumentSize ?? (method !== 'update' && !isMerge);
   let transformCount = 0;
-  const isUpdate = method === 'update';
+  let totalBytes = 48;
+  for (const seg of pathSegs) {
+    totalBytes += utf8ByteLength(seg) + 1;
+  }
+  const addBytes = (n: number): void => {
+    totalBytes += n;
+    if (checkDocumentSize && totalBytes > MAX_DOCUMENT_BYTES) {
+      throw new Error('Document size exceeds maximum allowed size of 1048576 bytes.');
+    }
+  };
+  const isUpdate = method === 'update' && !isMerge;
   const checkValue = (v: unknown, mapDepth: number): void => {
     if (typeof v === 'string') {
-      if (utf8ByteLength(v) > MAX_VALUE_BYTES) {
+      const len = utf8ByteLength(v);
+      if (len > MAX_VALUE_BYTES) {
         throw new Error('The value of property is longer than 1048487 bytes.');
       }
+      addBytes(len + 1);
       return;
     }
-    if (v === null || v === undefined || typeof v !== 'object') return;
-    if (registeredReferenceQueryValue(v) !== undefined) return;
+    if (v === null || v === undefined || typeof v === 'boolean') {
+      addBytes(1);
+      return;
+    }
+    if (typeof v === 'number' || typeof v === 'bigint') {
+      addBytes(8);
+      return;
+    }
+    if (typeof v !== 'object') return;
+    const registeredRef = registeredReferenceQueryValue(v);
+    if (registeredRef !== undefined) {
+      let refBytes = 16;
+      for (const seg of registeredRef.path.split('/')) refBytes += utf8ByteLength(seg) + 1;
+      addBytes(refBytes);
+      return;
+    }
+    if (v instanceof Date) {
+      addBytes(8);
+      return;
+    }
     if (Array.isArray(v)) {
       for (const el of v) checkValue(el, mapDepth);
       return;
@@ -215,35 +249,70 @@ export function assertServerWriteLimits(
         }
         if ((rec.__type === 'arrayUnion' || rec.__type === 'arrayRemove') && Array.isArray(rec.values)) {
           for (const el of rec.values) checkValue(el, mapDepth);
+        } else {
+          addBytes(8);
         }
         return;
       }
       if (rec.__type === 'deleteField') return;
+      if (typeof rec.toUint8Array === 'function') {
+        const bytesLen = (rec as { toUint8Array(): Uint8Array }).toUint8Array().byteLength;
+        if (bytesLen > MAX_VALUE_BYTES) {
+          throw new Error('The value of property is longer than 1048487 bytes.');
+        }
+        addBytes(bytesLen);
+        return;
+      }
+      if (rec.data instanceof Uint8Array) {
+        if (rec.data.byteLength > MAX_VALUE_BYTES) {
+          throw new Error('The value of property is longer than 1048487 bytes.');
+        }
+        addBytes(rec.data.byteLength);
+        return;
+      }
     }
-    if (!isPlainObject(v)) return;
+    if (!isPlainObject(v)) {
+      // Rules/SDK timestamp, geopoint, reference, vector wrappers etc.
+      const arr = Array.isArray(rec.value) ? rec.value : (Array.isArray(rec._values) ? rec._values : undefined);
+      if (arr !== undefined) {
+        addBytes(32 + arr.length * 8);
+      } else if (typeof rec.path === 'string') {
+        let refBytes = 16;
+        for (const seg of rec.path.split('/')) refBytes += utf8ByteLength(seg) + 1;
+        addBytes(refBytes);
+      } else {
+        addBytes(8);
+      }
+      return;
+    }
     const nextDepth = mapDepth + 1;
     if (nextDepth > MAX_SERVER_MAP_DEPTH) {
       throw new Error('Property contains an invalid nested entity.');
     }
     for (const [k, child] of Object.entries(v)) {
-      if (utf8ByteLength(k) > MAX_NAME_BYTES) {
+      const keyBytes = utf8ByteLength(k);
+      if (keyBytes > MAX_NAME_BYTES) {
         throw new Error('The property.name is longer than 1500 bytes.');
       }
+      addBytes(keyBytes + 1);
       checkValue(child, nextDepth);
     }
   };
 
   for (const [key, value] of Object.entries(rawData)) {
-    let segments: string[] = [key];
-    if (isUpdate) {
-      segments = fieldPathKeySegments(key);
-    }
+    const segments = isUpdate ? fieldPathKeySegments(key) : [key];
     for (const seg of segments) {
-      if (utf8ByteLength(seg) > MAX_NAME_BYTES) {
+      const segBytes = utf8ByteLength(seg);
+      if (segBytes > MAX_NAME_BYTES) {
         throw new Error('The property.name is longer than 1500 bytes.');
       }
+      addBytes(segBytes + 1);
     }
-    checkValue(value, Math.max(0, segments.length - 1));
+    const baseDepth = Math.max(0, segments.length - 1);
+    if (baseDepth > MAX_SERVER_MAP_DEPTH) {
+      throw new Error('Property contains an invalid nested entity.');
+    }
+    checkValue(value, baseDepth);
   }
 }
 

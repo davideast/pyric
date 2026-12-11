@@ -192,10 +192,15 @@ async function runServedNonFiniteAndSentinelSuite(db: client.ClientDb, prefix: s
     }),
   ).toThrow(FirebaseError);
 
-  // Genuine sentinels nested inside arrayUnion/arrayRemove are still rejected on served/hosted planes.
-  await expect(
-    client.updateDoc(setRef, { tags: client.arrayUnion(client.serverTimestamp()) }),
-  ).rejects.toMatchObject({ code: 'invalid-argument' });
+  // Genuine sentinels nested inside arrayUnion/arrayRemove are rejected synchronously on served/hosted planes.
+  let nestedSentinelErr: unknown;
+  try {
+    client.updateDoc(setRef, { tags: client.arrayUnion(client.serverTimestamp()) });
+  } catch (err) {
+    nestedSentinelErr = err;
+  }
+  expect(nestedSentinelErr).toBeInstanceOf(FirebaseError);
+  expect((nestedSentinelErr as FirebaseError).code).toBe('invalid-argument');
 
   // Offline projection preserves __sentinel maps through disableNetwork -> getDoc -> enableNetwork.
   const offlineRef = client.doc(lookalikeColl, 'offline');

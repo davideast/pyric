@@ -20,6 +20,7 @@ import {
   SimulatorUnsupportedError,
   unsupportedMessage,
 } from './rules-evaluation.js';
+import { FirebaseError } from '../../sandbox/internal/firebase-error.js';
 import type { EmitRequestInput } from './request-events.js';
 
 /** Adapts transaction callbacks, ordered writes, and results to the atomic pipeline. */
@@ -42,6 +43,9 @@ export class TransactionWriteExecutor {
     fn: (tx: Transaction) => R | Promise<R>,
     options: TransactionOptions,
   ): TransactionResult<R> | Promise<TransactionResult<R>> {
+    if (options.maxAttempts !== undefined && options.maxAttempts < 1) {
+      throw new FirebaseError('invalid-argument', 'Max attempts must be at least 1');
+    }
     return this.runAttempt(fn, options, 1);
   }
 

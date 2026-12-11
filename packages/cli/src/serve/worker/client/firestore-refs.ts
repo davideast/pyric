@@ -15,7 +15,11 @@ import type {
 } from '../protocol.js';
 import type { ClientDb, DocRefHandle, CollRefHandle, QueryHandle } from './handles.js';
 import { clientDatabaseIdOf } from './firestore-database.js';
-import { createCollectionReference, createDocumentReference } from './firestore-reference.js';
+import {
+  createCollectionReference,
+  createDocumentReference,
+  resolveClientDbHandle,
+} from './firestore-reference.js';
 import { bindWorkerHandleOwner, resolveWorkerParentOwner } from './firestore-lifecycle.js';
 import { FirebaseError } from 'pyric/app';
 import { Query, validateWebFieldPath, type QueryScopeHint } from 'pyric/firestore/internal';
@@ -36,19 +40,20 @@ import { rawClientSnapshotForCursor, type RawCursorSnapshot } from './snapshots.
 // ─── Path factories (client-side only — no RPC) ──────────────────────────
 
 function parseClientPathSegments(fnName: 'doc' | 'collection', rawSegments: readonly string[]): string[] {
+  if (!rawSegments[0]) {
+    throw new FirebaseError('invalid-argument', `Function ${fnName}() cannot be called with an empty path.`);
+  }
   const segments: string[] = [];
   for (const raw of rawSegments) {
     if (typeof raw !== 'string') {
       throw new FirebaseError('invalid-argument', `Function ${fnName}() called with non-string path.`);
     }
     if (raw.includes('//')) {
-      throw new FirebaseError('invalid-argument', `Invalid path (${raw}). Paths must not contain '//' in them.`);
+      throw new FirebaseError('invalid-argument', `Invalid segment (${raw}). Paths must not contain // in them.`);
     }
-    const trimmed = raw.replace(/^\/+|\/+$/g, '');
-    if (trimmed.length === 0) {
-      throw new FirebaseError('invalid-argument', `Invalid path (${raw}). Paths must not be empty.`);
+    for (const piece of raw.split('/')) {
+      if (piece.length > 0) segments.push(piece);
     }
-    segments.push(...trimmed.split('/'));
   }
   return segments;
 }
@@ -106,7 +111,7 @@ export function doc<T = DocumentData>(
       baseSegments = (parent as DocRefHandle<unknown>).descriptor.path.split('/');
     }
     const allSegments = [...baseSegments, ...relSegments];
-    if (allSegments.length % 2 !== 0) {
+    if (allSegments.length === 0 || allSegments.length % 2 !== 0) {
       throw new FirebaseError(
         'invalid-argument',
         `Invalid document reference. Document references must have an even number of segments, but ${allSegments.join('/')} has ${allSegments.length}.`,
@@ -190,6 +195,7 @@ function createQueryHandle<T = DocumentData>(
   const handle = Object.assign(Object.create(Query.prototype) as QueryHandle<T>, {
     __kind: 'query' as const,
     type: 'query' as const,
+    firestore: resolveClientDbHandle(port, owner),
     descriptor,
     port,
     converter,

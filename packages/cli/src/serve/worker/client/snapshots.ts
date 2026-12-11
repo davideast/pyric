@@ -25,6 +25,7 @@ import {
 } from 'pyric/firestore/internal';
 import type {
   DocumentData,
+  DocumentReference,
   FirestoreDataConverter,
   QueryDocumentSnapshot,
   SnapshotMetadata,
@@ -188,7 +189,7 @@ export function makeDocSnapshot<T = DocumentData>(
     if (hasConverter) {
       const snapshot: QueryDocumentSnapshot = {
         id: raw.id,
-        ref: createDocumentReference(port, path, null, resolvedOwner, resolvedDb),
+        ref: createDocumentReference(port, path, null, resolvedOwner, resolvedDb) as unknown as DocumentReference,
         exists: () => true,
         metadata,
         data: (innerOptions?: SnapshotOptions) => freshVariantData(innerOptions) as DocumentData,

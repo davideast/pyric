@@ -6,8 +6,13 @@ import { beginWorkerFirestoreActivity } from './sdk-activity.js';
  */
 
 import type { WriteDescriptor, TxnReadEntry, UpdateFieldDescriptor } from '../protocol.js';
-import { normalizeMergeFields, parseUpdateArguments } from 'pyric/firestore/internal/update-fields';
-import { encodeDocValue, requireDocumentData, DOC_VALUE_ENCODING } from 'pyric/firestore/internal/value-codec';
+import {
+  normalizeMergeFields,
+  parseUpdateArguments,
+  validateSetWriteData,
+} from 'pyric/firestore/internal/update-fields';
+import { shouldIgnoreUndefinedForHandle } from 'pyric/firestore/internal';
+import { encodeDocValue, DOC_VALUE_ENCODING } from 'pyric/firestore/internal/value-codec';
 import { nextId } from './core.js';
 import { clientDatabaseIdOf, firestoreDataRpc } from './firestore-database.js';
 import type { ClientDb, DocRefHandle, CollRefHandle } from './handles.js';
@@ -19,10 +24,6 @@ import {
 } from './firestore-lifecycle.js';
 import type { RawDocResult, ClientDocSnapshot } from './snapshots.js';
 import { createDocumentReference } from './firestore-reference.js';
-import {
-  assertNoBigIntInWorkerWriteData,
-  assertNoUndefinedInWorkerSentinels,
-} from './firestore-sentinels.js';
 import { TransactionRetryBackoff } from './firestore-transaction-backoff.js';
 import {
   captureWorkerFirestoreCacheEpoch,
@@ -65,9 +66,10 @@ function captureSetOptions(
 /** Convert models before encoding; update payloads bypass model converters. */
 function convertSetData<T>(
   methodName: string,
-  ref: { converter: FirestoreDataConverter<unknown> | null; descriptor: { path: string } },
+  ref: DocRefHandle<unknown> | CollRefHandle<unknown>,
   data: PartialWithFieldValue<T> | WithFieldValue<T>,
   options?: ClientSetOptions,
+  targetDocPath?: string,
 ): DocumentData {
   const converter = ref.converter as FirestoreDataConverter<T> | null;
   let payload: unknown = data;
@@ -80,9 +82,13 @@ function convertSetData<T>(
       payload = converter.toFirestore(data as WithFieldValue<T>);
     }
   }
-  const docData = requireDocumentData(payload);
-  assertNoBigIntInWorkerWriteData(methodName, ref.descriptor.path, docData);
-  return docData;
+  const isMerge = options !== undefined && (options.merge === true || options.mergeFields !== undefined);
+  return validateSetWriteData(methodName, targetDocPath ?? ref.descriptor.path, payload, {
+    isMerge,
+    hasConverter: converter !== null,
+    ignoreUndefinedProperties: shouldIgnoreUndefinedForHandle(ownerOfWorkerHandle(ref)),
+    strictWrappers: true,
+  });
 }
 
 export function setDoc<T = DocumentData>(
@@ -99,17 +105,21 @@ export function setDoc<T = DocumentData>(
   data: WithFieldValue<T>,
   options?: ClientSetOptions,
 ): Promise<void>;
-export async function setDoc<T = DocumentData>(
+export function setDoc<T = DocumentData>(
   ref: DocRefHandle<T>,
   data: PartialWithFieldValue<T> | WithFieldValue<T>,
   options?: ClientSetOptions,
 ): Promise<void> {
-  assertWorkerFirestoreActive(ref);
+  try {
+    assertWorkerFirestoreActive(ref);
+  } catch (error) {
+    return Promise.reject(error);
+  }
   markWorkerHandleStarted(ref);
+  const capturedOptions = captureSetOptions(options);
+  const payload = convertSetData('setDoc', ref, data, options);
+  const encodedData = encodeDocValue(payload);
   return runSdkWrite(beginWorkerFirestoreActivity(ref, 'setDoc', 'operation'), async () => {
-    const capturedOptions = captureSetOptions(options);
-    const payload = convertSetData('setDoc', ref, data, options);
-    const encodedData = encodeDocValue(payload);
     const mutation: WorkerOfflineMutation = {
       kind: 'set',
       path: ref.descriptor.path,
@@ -148,11 +158,11 @@ function encodeUpdate(
   dataOrField: unknown,
   rest: readonly unknown[],
 ): UpdateFieldDescriptor[] {
-  return parseUpdateArguments(methodName, ref.descriptor.path, dataOrField, rest)
-    .map((field) => {
-      assertNoUndefinedInWorkerSentinels(methodName, ref.descriptor.path, field.value);
-      return { path: [...field.path], value: encodeDocValue(field.value) };
-    });
+  return parseUpdateArguments(methodName, ref.descriptor.path, dataOrField, rest, {
+    ignoreUndefinedProperties: shouldIgnoreUndefinedForHandle(ownerOfWorkerHandle(ref)),
+    strictWrappers: true,
+  })
+    .map((field) => ({ path: [...field.path], value: encodeDocValue(field.value) }));
 }
 
 export function updateDoc(ref: DocRefHandle, data: Record<string, unknown>): Promise<void>;
@@ -223,20 +233,24 @@ export async function deleteDoc(ref: DocRefHandle): Promise<void> {
   });
 }
 
-export async function addDoc(
+export function addDoc(
   coll: CollRefHandle,
   data: Record<string, unknown>,
 ): Promise<DocRefHandle> {
-  assertWorkerFirestoreActive(coll);
+  try {
+    assertWorkerFirestoreActive(coll);
+  } catch (error) {
+    return Promise.reject(error);
+  }
   markWorkerHandleStarted(coll);
+  const mintedId = generateWorkerAutoId();
+  const mintedPath = `${coll.descriptor.path}/${mintedId}`;
+  const payload = convertSetData('addDoc', coll, data, undefined, mintedPath);
+  const encodedData = encodeDocValue(payload);
   return runSdkWrite(beginWorkerFirestoreActivity(coll, 'addDoc', 'operation'), async () => {
-    const payload = convertSetData('addDoc', coll, data);
-    const encodedData = encodeDocValue(payload);
     const dbId = clientDatabaseIdOf(coll);
     const owner = ownerOfWorkerHandle(coll);
     if (isWorkerFirestoreOffline(coll.port)) {
-      const mintedId = generateWorkerAutoId();
-      const mintedPath = `${coll.descriptor.path}/${mintedId}`;
       const mutation: WorkerOfflineMutation = { kind: 'set', path: mintedPath, encodedData };
       await enqueueWorkerOfflineWrite(coll.port, [mutation], async () => {
         await firestoreDataRpc(coll, {
@@ -266,16 +280,7 @@ export async function addDoc(
 
 // ─── writeBatch ──────────────────────────────────────────────────────────
 
-/**
- * Client-side write batch. Buffers `set`/`update`/`delete` calls and
- * sends them all to the worker on `.commit()`.
- *
- * Mirrors `pyric/firestore`'s `writeBatch(db)` shape:
- *   const batch = writeBatch(db);
- *   batch.set(ref, { ... });
- *   batch.delete(ref2);
- *   await batch.commit();
- */
+/** Buffers `set`/`update`/`delete` and sends `batchCommit` on `.commit()`. */
 interface ClientSetOperations {
   set<T = DocumentData>(ref: DocRefHandle<T>, data: WithFieldValue<T>): this;
   set<T = DocumentData>(ref: DocRefHandle<T>, data: PartialWithFieldValue<T>, options: ClientSetOptions): this;
@@ -414,17 +419,21 @@ const TXN_MAX_ATTEMPTS = 5;
  *   4. On `aborted`, the client discards the result of `updateFn` and
  *      re-runs it with a fresh transaction object (fresh reads, empty
  *      write buffer). Up to `TXN_MAX_ATTEMPTS` attempts are made.
- *   5. After the cap, throws an error with `.code === 'aborted'`.
- *
- * This matches real Firestore's behaviour: the SDK retries `updateFn`
- * on conflict rather than surfacing the error immediately.
+ *   5. After the cap, throws `failed-precondition`.
  */
-export async function runTransaction<R>(
+export function runTransaction<R>(
   db: ClientDb,
   updateFn: (txn: ClientTransaction) => Promise<R> | R,
   options?: { maxAttempts?: number },
 ): Promise<R> {
-  assertWorkerFirestoreActive(db);
+  if (options?.maxAttempts !== undefined && options.maxAttempts < 1) {
+    throw new FirebaseError('invalid-argument', 'Max attempts must be at least 1');
+  }
+  try {
+    assertWorkerFirestoreActive(db);
+  } catch (error) {
+    return Promise.reject(error);
+  }
   markWorkerHandleStarted(db);
   function assertSameTxnInstance(ref: DocRefHandle<unknown>): void {
     const ownerDbId = clientDatabaseIdOf(db) ?? '(default)';

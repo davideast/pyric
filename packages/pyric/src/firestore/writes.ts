@@ -11,16 +11,15 @@ import type {
   DocumentData,
   SetOptions as ChainSetOptions,
 } from 'pyric/sandbox/admin-firestore';
-import { parseChainUpdate } from './chain-update.js';
+import { chainUpdateFromMarkedFields, validationOptionsForTarget } from './chain-update.js';
 import type { FieldPath } from './field-values.js';
-import { requireDocumentData } from './internal/document-data.js';
 import { generateAutoId } from './sandbox/auto-id.js';
 import type { OfflineMutation } from './sandbox/client-offline-overlay.js';
 import {
-  assertSupportedWriteData,
   normalizeMergeFields,
   parseUpdateArguments,
   updateFieldsData,
+  validateSetWriteData,
 } from './sandbox/update-fields.js';
 
 import {
@@ -50,13 +49,13 @@ import { markUserWriteValue } from './sandbox/unescaped-map.js';
  * combines with the existing document; passing nothing replaces the
  * existing doc entirely (Firestore default).
  *
- *   - `{ merge: true }` — shallow-merge every top-level field in
- *     `data` into the existing document, preserving fields not in
- *     `data`. Equivalent to `firebase/firestore`'s `setDoc(ref, data,
- *     { merge: true })`.
- *   - `{ mergeFields: [...] }` — project `data` to just the listed
- *     top-level fields, then merge. Other fields in `data` are
- *     ignored; other fields in the existing doc are preserved.
+ *   - `{ merge: true }` — deep-merge nested maps in `data` into the
+ *     existing document, preserving sibling fields not in `data`.
+ *     Equivalent to `firebase/firestore`'s `setDoc(ref, data, { merge: true })`.
+ *   - `{ mergeFields: [...] }` — merge only the listed dot-separated or
+ *     `FieldPath` field masks from `data` into the existing document.
+ *     Other fields in `data` are ignored; sibling fields in the existing
+ *     document are preserved.
  *
  * When both `merge` and `mergeFields` are supplied on the same options
  * object, `merge: true` takes precedence over `mergeFields`, whereas
@@ -98,22 +97,26 @@ export function setDoc<T = DocumentData>(
   data: WithFieldValue<T>,
   options?: SetOptions,
 ): Promise<void>;
-export async function setDoc<T = DocumentData>(
+export function setDoc<T = DocumentData>(
   ref: DocumentReference<T>,
   data: PartialWithFieldValue<T> | WithFieldValue<T>,
   options?: SetOptions,
 ): Promise<void> {
   const target = targetOf(ref);
+  const conv = converterOf(ref) as FirestoreDataConverter<T> | null | undefined;
+  const rawPayload = applySetConverter(conv, data, options);
+  const isMerge = options !== undefined && (options.merge === true || options.mergeFields !== undefined);
+  const checkedPayload = validateSetWriteData('setDoc', ref.path, rawPayload, {
+    ...validationOptionsForTarget(target),
+    isMerge,
+    hasConverter: conv !== undefined && conv !== null,
+  });
+  const payload = markUserWriteValue(checkedPayload) as DocumentData;
+  let mergeFields: string[] | undefined;
+  if (options?.mergeFields !== undefined && options.merge !== true) {
+    mergeFields = normalizeMergeFields(options.mergeFields);
+  }
   return runSdkWrite(beginFirestoreActivity(target, ref, 'setDoc', 'operation'), async () => {
-    const conv = converterOf(ref) as FirestoreDataConverter<T> | null | undefined;
-    const rawPayload = applySetConverter(conv, data, options);
-    const checkedPayload = requireDocumentData(rawPayload);
-    assertSupportedWriteData('setDoc', ref.path, checkedPayload, { allowInt64: target.adminBypass === true });
-    const payload = markUserWriteValue(checkedPayload) as DocumentData;
-    let mergeFields: string[] | undefined;
-    if (options?.mergeFields !== undefined && options.merge !== true) {
-      mergeFields = normalizeMergeFields(options.mergeFields);
-    }
     const mutation: OfflineMutation = {
       kind: 'set',
       path: ref.path,
@@ -159,12 +162,11 @@ export function updateDoc(
   ...valueAndMoreFieldsAndValues: unknown[]
 ): Promise<void> {
   const target = targetOf(ref);
-  const validation = { allowInt64: target.adminBypass === true };
-  const parsedFields = parseUpdateArguments('updateDoc', ref.path, dataOrField, valueAndMoreFieldsAndValues, validation);
-  const args = parseChainUpdate('updateDoc', ref.path, dataOrField, valueAndMoreFieldsAndValues, validation);
-  const offlineData = updateFieldsData(
-    parsedFields.map((field) => ({ path: field.path, value: markUserWriteValue(field.value) })),
-  );
+  const parsedFields = parseUpdateArguments(
+    'updateDoc', ref.path, dataOrField, valueAndMoreFieldsAndValues, validationOptionsForTarget(target),
+  ).map((field) => ({ path: field.path, value: markUserWriteValue(field.value) }));
+  const args = chainUpdateFromMarkedFields(parsedFields);
+  const offlineData = updateFieldsData(parsedFields);
   return runSdkWrite(beginFirestoreActivity(target, ref, 'updateDoc', 'operation'), async () => {
     const client = clientStateFor(target);
     client.syncMissingDatabaseOfflineState(target, ref.path);
@@ -189,30 +191,34 @@ export async function deleteDoc(ref: DocumentReference): Promise<void> {
   });
 }
 
-export async function addDoc<T = DocumentData>(
+export function addDoc<T = DocumentData>(
   coll: CollectionReference<T>,
   data: WithFieldValue<T>,
 ): Promise<DocumentReference<T>> {
   const target = targetOf(coll);
+  const conv = converterOf(coll);
+  let rawPayload: unknown = data;
+  if (conv !== undefined && conv !== null) {
+    rawPayload = (conv as FirestoreDataConverter<T>).toFirestore(data);
+  }
+  const mintedId = generateAutoId();
+  const mintedPath = `${coll.path}/${mintedId}`;
+  const checkedPayload = validateSetWriteData('addDoc', mintedPath, rawPayload, {
+    ...validationOptionsForTarget(target),
+    isMerge: false,
+    hasConverter: conv !== undefined && conv !== null,
+  });
+  const payload = markUserWriteValue(checkedPayload) as DocumentData;
   return runSdkWrite(beginFirestoreActivity(target, coll, 'addDoc', 'operation'), async () => {
-    const conv = converterOf(coll);
-    let rawPayload: unknown = data;
-    if (conv !== undefined && conv !== null) {
-      rawPayload = (conv as FirestoreDataConverter<T>).toFirestore(data);
-    }
-    const checkedPayload = requireDocumentData(rawPayload);
-    assertSupportedWriteData('addDoc', coll.path, checkedPayload, { allowInt64: target.adminBypass === true });
-    const payload = markUserWriteValue(checkedPayload) as DocumentData;
     const clientState = clientStateFor(target);
     clientState.syncMissingDatabaseOfflineState(target, coll.path);
     let ref: { id: string; path: string };
     if (!clientState.isNetworkEnabled()) {
-      const mintedId = generateAutoId();
-      const mintedPath = `${coll.path}/${mintedId}`;
       ref = await clientState.runWrite(
         async () => {
-          await withFirestoreFirebaseError(() => chainCollFor(target, coll).doc(mintedId).create(payload));
-          return { id: mintedId, path: mintedPath };
+          const docRef = chainCollFor(target, coll).doc(mintedId);
+          await withFirestoreFirebaseError(() => docRef.create(payload));
+          return docRef;
         },
         mintedPath,
         [{ kind: 'set', path: mintedPath, data: payload }],

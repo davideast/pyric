@@ -37,7 +37,7 @@ import {
   ReadAfterWriteError,
   TransactionAttemptsExhaustedError,
 } from '../transaction.js';
-import { isCollectionPath, isDocumentPath } from './paths.js';
+import { isCollectionPath, isDocumentPath, normalizeResourcePath } from './paths.js';
 import { CollectionGroupQueryImpl } from './collection-group-query.js';
 import { CollectionRefImpl, createDocumentRef } from './collection-ref.js';
 import { WriteBatchImpl } from './batch.js';
@@ -108,7 +108,7 @@ export class FirestoreImpl implements Firestore {
         ),
       );
     }
-    return new CollectionRefImpl(this.env, this.auth, path, this.bypassRules);
+    return new CollectionRefImpl(this.env, this.auth, normalizeResourcePath(path), this.bypassRules);
   }
 
   doc(path: string): DocumentReference {
@@ -120,7 +120,7 @@ export class FirestoreImpl implements Firestore {
         ),
       );
     }
-    return createDocumentRef(this.env, this.auth, path, this.bypassRules);
+    return createDocumentRef(this.env, this.auth, normalizeResourcePath(path), this.bypassRules);
   }
 
   collectionGroup(collectionId: string): Query {
@@ -148,6 +148,9 @@ export class FirestoreImpl implements Firestore {
     fn: (tx: Transaction) => Promise<R> | R,
     opts?: OperationOptions,
   ): Promise<R> {
+    if (opts?.maxAttempts !== undefined && opts.maxAttempts < 1) {
+      throw new FirestoreCompatError(makeError('invalid-argument', 'Max attempts must be at least 1'));
+    }
     let result;
     try {
       // The await is load-bearing: see header for the bench-line-195

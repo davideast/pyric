@@ -50,6 +50,7 @@ import {
   increment as fsIncrement,
   serverTimestamp as fsServerTimestamp,
   setDoc,
+  TARGET_SYMBOL,
   updateDoc,
   type Firestore,
 } from 'pyric/firestore';
@@ -375,7 +376,12 @@ export class ProbeWorld {
       this.actorContexts.set(actor.role, ctx);
       const handles: Handles = {};
       if (hasRtdb) handles.rtdb = getDatabase(ctx);
-      if (hasFirestore) handles.firestore = getFirestore(ctx);
+      if (hasFirestore) {
+        handles.firestore = getFirestore(ctx);
+        // Probe synthesis may copy `__proto__` or marker-shaped keys from a
+        // snapshot to exercise rule evaluation; rules auth still applies.
+        (handles.firestore[TARGET_SYMBOL] as { allowReservedKeys?: boolean }).allowReservedKeys = true;
+      }
       this.handles.set(actor.role, handles);
     }
 

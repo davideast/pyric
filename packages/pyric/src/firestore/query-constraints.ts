@@ -191,6 +191,8 @@ export function query<T = DocumentData>(
       (fresh) => buildAt(fresh) as unknown as object,
     ),
     'query',
+    null,
+    target,
   );
   if (conv) {
     return convertedView(tagged, conv) as Query<T>;

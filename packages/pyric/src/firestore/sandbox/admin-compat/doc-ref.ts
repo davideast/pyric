@@ -22,7 +22,7 @@
 
 import type { LocalEnvironment, OperationResult } from '../local-environment.js';
 import { makeError } from '../errors.js';
-import { isCollectionPath, lastSegment, parentCollectionPath } from './paths.js';
+import { isCollectionPath, joinResourcePath, lastSegment, normalizeResourcePath, parentCollectionPath } from './paths.js';
 import { makeDocSnapshot } from './snapshots.js';
 import { parseAdminUpdateArguments, type FieldPath } from './field-path.js';
 import { normalizeMergeFields, updateFieldsData, type UpdateField } from '../update-fields.js';
@@ -75,10 +75,11 @@ export class DocumentRefImpl implements DocumentReference {
     private readonly bypassRules: boolean = false,
     private readonly collectionRef: (path: string) => CollectionReference,
   ) {
-    this.path = path;
-    this.id = lastSegment(path);
-    registerActivityValue(this, boundedActivityIdentity('reference', path));
-    registerReferenceQueryValue(this, path, env);
+    const normalizedPath = normalizeResourcePath(path);
+    this.path = normalizedPath;
+    this.id = lastSegment(normalizedPath);
+    registerActivityValue(this, boundedActivityIdentity('reference', normalizedPath));
+    registerReferenceQueryValue(this, normalizedPath, env);
   }
 
   get parent(): CollectionReference {
@@ -86,10 +87,10 @@ export class DocumentRefImpl implements DocumentReference {
   }
 
   collection(name: string): CollectionReference {
-    const sub = `${this.path}/${name}`;
+    const sub = joinResourcePath(this.path, name);
     if (!isCollectionPath(sub)) {
       throw new FirestoreCompatError(
-        makeError('invalid-argument', `collection path must have an odd number of segments: ${sub}`),
+        makeError('invalid-argument', `collection path must have an odd number of segments: ${this.path}/${name}`),
       );
     }
     return this.collectionRef(sub);

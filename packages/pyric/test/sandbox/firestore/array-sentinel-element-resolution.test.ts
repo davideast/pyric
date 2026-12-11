@@ -36,7 +36,7 @@ const TYPED_ARRAY_RULES = [
   '        request.resource.data.nested[0].ref is path &&',
   '        request.resource.data.nested[0].loc is latlng &&',
   '        request.resource.data.nested[0].raw is bytes &&',
-  '        request.resource.data.matrix[0][0] is timestamp;',
+  '        request.resource.data.matrix[0].list[0] is timestamp;',
   '    }',
   '  }',
   '}',
@@ -80,7 +80,7 @@ describe('Firestore arrayUnion and arrayRemove typed element resolution', () => 
       blobs: arrayUnion(bytes),
       vectors: arrayUnion(vec),
       nested: arrayUnion({ at: t0, ref: targetRef, loc: geo, raw: bytes, vec }),
-      matrix: arrayUnion([t1, targetRef]),
+      matrix: arrayUnion({ list: [t1, targetRef] }),
     });
 
     const snap = await getDoc(itemRef);
@@ -121,10 +121,10 @@ describe('Firestore arrayUnion and arrayRemove typed element resolution', () => 
     expect(nested[0]?.raw).toBeInstanceOf(Bytes);
     expect(nested[0]?.vec).toBeInstanceOf(VectorValue);
 
-    const matrix = data.matrix as unknown[][];
+    const matrix = data.matrix as Array<{ list: unknown[] }>;
     expect(matrix).toHaveLength(1);
-    expect(matrix[0]?.[0]).toBeInstanceOf(Timestamp);
-    expect((matrix[0]?.[1] as { path?: string })?.path).toBe('users/u1');
+    expect(matrix[0]?.list[0]).toBeInstanceOf(Timestamp);
+    expect((matrix[0]?.list[1] as { path?: string })?.path).toBe('users/u1');
   });
 
   test('arrayUnion deduplicates equivalent typed elements across writes and within a single call', async () => {
@@ -203,7 +203,7 @@ describe('Firestore arrayUnion and arrayRemove typed element resolution', () => 
       blobs: [bytes0, bytes1],
       vectors: [vec0, vec1],
       nested: [{ at: t0, ref: ref0 }, { at: t1, ref: ref1 }],
-      matrix: [[t0], [t1]],
+      matrix: [{ list: [t0] }, { list: [t1] }],
     });
 
     await updateDoc(itemRef, {
@@ -230,7 +230,7 @@ describe('Firestore arrayUnion and arrayRemove typed element resolution', () => 
     await runTransaction(db, async (tx) => {
       await tx.get(itemRef);
       tx.update(itemRef, {
-        matrix: arrayRemove([new Date(t0.getTime())]),
+        matrix: arrayRemove({ list: [new Date(t0.getTime())] }),
       });
     });
 
@@ -245,7 +245,7 @@ describe('Firestore arrayUnion and arrayRemove typed element resolution', () => 
     expect(data.nested).toHaveLength(1);
     expect(((data.nested as Array<{ ref: { path: string } }>)[0])?.ref.path).toBe('users/u1');
     expect(data.matrix).toHaveLength(1);
-    expect(((data.matrix as Timestamp[][])[0]?.[0])?.toMillis()).toBe(t1.getTime());
+    expect(((data.matrix as Array<{ list: Timestamp[] }>)[0]?.list[0])?.toMillis()).toBe(t1.getTime());
   });
 
   test('rejects nested FieldValue sentinels inside arrayUnion and arrayRemove with invalid-argument', async () => {
@@ -268,20 +268,32 @@ describe('Firestore arrayUnion and arrayRemove typed element resolution', () => 
     ];
 
     for (const payload of forbiddenPayloads) {
-      await expect(
-        updateDoc(itemRef, { tags: payload.value }),
-        payload.label,
-      ).rejects.toMatchObject({ code: 'invalid-argument' });
+      let caught: unknown;
+      try {
+        updateDoc(itemRef, { tags: payload.value });
+      } catch (err) {
+        caught = err;
+      }
+      expect((caught as { code?: string })?.code, payload.label).toBe('invalid-argument');
     }
 
     // Even when prior field is absent or non-array, arrayRemove must still reject nested sentinels.
-    await expect(
-      updateDoc(itemRef, { missingField: arrayRemove(serverTimestamp()) }),
-    ).rejects.toMatchObject({ code: 'invalid-argument' });
+    let missingErr: unknown;
+    try {
+      updateDoc(itemRef, { missingField: arrayRemove(serverTimestamp()) });
+    } catch (err) {
+      missingErr = err;
+    }
+    expect((missingErr as { code?: string })?.code).toBe('invalid-argument');
 
     const batch = writeBatch(db);
-    batch.update(itemRef, { tags: arrayUnion({ bad: increment(1) }) });
-    await expect(batch.commit()).rejects.toMatchObject({ code: 'invalid-argument' });
+    let batchErr: unknown;
+    try {
+      batch.update(itemRef, { tags: arrayUnion({ bad: increment(1) }) });
+    } catch (err) {
+      batchErr = err;
+    }
+    expect((batchErr as { code?: string })?.code).toBe('invalid-argument');
   });
 
   test('preserves literal user maps with colliding __type keys inside arrayUnion and arrayRemove while rejecting real sentinels inside them', async () => {
@@ -305,11 +317,15 @@ describe('Firestore arrayUnion and arrayRemove typed element resolution', () => 
       entries: [],
     });
 
-    await expect(
+    let nestedSentinelErr: unknown;
+    try {
       updateDoc(itemRef, {
         entries: arrayUnion({ __type: 'serverTimestamp', real: serverTimestamp() }),
-      }),
-    ).rejects.toMatchObject({ code: 'invalid-argument' });
+      });
+    } catch (err) {
+      nestedSentinelErr = err;
+    }
+    expect((nestedSentinelErr as { code?: string })?.code).toBe('invalid-argument');
   });
 
   test('applies write limits to arrayUnion elements without counting DocumentReference shells as nested maps', async () => {
