@@ -151,7 +151,7 @@ describe('verifyFixture rolled-back atomic batch getAfter() serverTimestamp() re
     '      allow create, update: if request.auth != null',
     '        && getAfter(/databases/$(database)/documents/items/a).data.updatedAt == request.time',
     '        && getAfter(/databases/$(database)/documents/items/a).data.nested.touchedAt == request.time',
-    '        && getAfter(/databases/$(database)/documents/items/a).data.stamps[0] == request.time;',
+    '        && getAfter(/databases/$(database)/documents/items/a).data.stamps.first == request.time;',
     '    }',
     '    match /items/c {',
     '      allow create, update: if false;',
@@ -180,7 +180,7 @@ describe('verifyFixture rolled-back atomic batch getAfter() serverTimestamp() re
         b.set(doc(db, 'items', 'a'), {
           updatedAt: serverTimestamp(),
           nested: { touchedAt: serverTimestamp() },
-          stamps: [serverTimestamp()],
+          stamps: { first: serverTimestamp() },
         });
         b.set(doc(db, 'items', 'b'), { ok: true });
         b.set(doc(db, 'items', 'c'), { ok: true });
@@ -191,7 +191,7 @@ describe('verifyFixture rolled-back atomic batch getAfter() serverTimestamp() re
             tx.set(doc(db, 'items', 'a'), {
               updatedAt: serverTimestamp(),
               nested: { touchedAt: serverTimestamp() },
-              stamps: [serverTimestamp()],
+              stamps: { first: serverTimestamp() },
             });
             tx.set(doc(db, 'items', 'b'), { ok: true });
             tx.set(doc(db, 'items', 'c'), { ok: true });
