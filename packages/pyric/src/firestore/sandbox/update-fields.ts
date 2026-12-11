@@ -24,8 +24,6 @@
  */
 import {
   Bytes as RulesBytes,
-  INT64_MAX,
-  INT64_MIN,
   LatLng as RulesLatLng,
   Reference,
   RulesValue,
@@ -44,6 +42,16 @@ import {
   markFieldValueSentinel,
   stampUnescapedUserMap,
 } from './unescaped-map.js';
+import {
+  canonicalFieldPath,
+  describeWriteValue,
+  stripUpdateIgnoredUndefined,
+  validateFieldPathSegmentsForWrite,
+  validateSetWriteData,
+  validateUpdateEntryValue,
+  type WriteValidationOptions,
+} from './write-validation.js';
+export { canonicalFieldPath, validateSetWriteData, type WriteValidationOptions } from './write-validation.js';
 
 type DocumentData = Record<string, unknown>;
 
@@ -232,9 +240,9 @@ function normalizePublicWriteValue(value: unknown): unknown {
     ) {
       return new RulesLatLng(rec.latitude, rec.longitude);
     }
-    if (typeof rec.toArray === 'function' && typeof rec.isEqual === 'function') {
-      const arr = (rec as { toArray(): number[] }).toArray();
-      if (Array.isArray(arr)) {
+    if (typeof rec.toArray === 'function' && (Array.isArray(rec._values) || typeof rec.isEqual === 'function')) {
+      const arr = Array.isArray(rec._values) ? rec._values : (rec as { toArray(): unknown }).toArray();
+      if (Array.isArray(arr) && arr.every((entry) => typeof entry === 'number')) {
         return new RulesVector(Object.freeze(arr.slice()));
       }
     }
@@ -298,173 +306,24 @@ export function normalizeMergeFields(mergeFields: readonly unknown[]): string[] 
 }
 
 /** True when an `update` call's first data argument selects the field-and-value form. */
-export function isFieldArgument(value: unknown): boolean {
-  return typeof value === 'string' || fieldPathArgumentSegments(value) !== undefined;
+export function isFieldArgument(value: unknown, hasRest = true): boolean {
+  if (typeof value === 'string') return true;
+  if (fieldPathArgumentSegments(value) === undefined) return false;
+  return hasRest || !isPlainObject(value);
 }
 
 // ─── Web SDK argument parsing ─────────────────────────────────────────
 
 const FIELD_PATH_RESERVED = /[~*/[\]]/;
-const SIMPLE_FIELD_NAME = /^[_a-zA-Z][_a-zA-Z0-9]*$/;
 
-/**
- * Firestore's canonical field-path string, as the SDKs print a field path
- * in messages: a segment that is not a simple identifier is backtick-quoted
- * with `\` and backtick escaped.
- */
-export function canonicalFieldPath(segments: readonly string[]): string {
-  return segments
-    .map((segment) => {
-      const escaped = segment.replace(/\\/g, '\\\\').replace(/`/g, '\\`');
-      return SIMPLE_FIELD_NAME.test(escaped) ? escaped : `\`${escaped}\``;
-    })
-    .join('.');
-}
-
-export interface WriteValidationOptions {
-  readonly allowInt64?: boolean;
-}
-
-function unsupportedFieldValueError(
-  methodName: string,
-  targetDoc: string,
-  typeLabel: string,
-  path: readonly string[] | undefined,
-): FirebaseError {
-  const field = path !== undefined && path.length > 0 ? ` in field ${canonicalFieldPath(path)}` : '';
-  return new FirebaseError(
-    'invalid-argument',
-    `Function ${methodName}() called with invalid data. Unsupported field value: ${typeLabel} (found${field} in document ${targetDoc})`,
-  );
-}
-
-function checkBigIntWriteValue(
-  methodName: string,
-  targetDoc: string,
-  value: bigint,
-  path: readonly string[] | undefined,
-  allowInt64: boolean,
-): void {
-  if (!allowInt64) {
-    throw unsupportedFieldValueError(methodName, targetDoc, 'bigint', path);
-  }
-  if (value < INT64_MIN || value > INT64_MAX) {
-    throw new FirebaseError(
-      'invalid-argument',
-      'BigInt value is out of signed 64-bit integer range.',
-    );
-  }
-}
-
-function walkWriteValue(
-  methodName: string,
-  targetDoc: string,
-  value: unknown,
-  path: readonly string[] | undefined,
-  rejectUndefined: boolean,
-  allowInt64: boolean,
-  seen: WeakSet<object>,
-): void {
-  if (value === undefined) {
-    if (rejectUndefined) {
-      throw unsupportedFieldValueError(methodName, targetDoc, 'undefined', path);
-    }
-    return;
-  }
-  if (typeof value === 'bigint') {
-    checkBigIntWriteValue(methodName, targetDoc, value, path, allowInt64);
-    return;
-  }
-  if (value === null || typeof value !== 'object') return;
-  if (seen.has(value)) return;
-  seen.add(value);
-  if (Array.isArray(value)) {
-    for (const entry of value) {
-      if (isRegisteredFieldValueSentinel(entry)) {
-        const arraySentinel = entry as { __type?: unknown };
-        if (arraySentinel.__type === 'maximum' || arraySentinel.__type === 'minimum') {
-          throw invalidData(
-            methodName,
-            `${arraySentinel.__type}() is not currently supported inside arrays`,
-            targetDoc,
-          );
-        }
-      }
-      walkWriteValue(methodName, targetDoc, entry, undefined, rejectUndefined, allowInt64, seen);
-    }
-    return;
-  }
-  if (isRegisteredFieldValueSentinel(value)) {
-    const sentinel = value as { __type?: unknown; value?: unknown; values?: unknown };
-    if (sentinel.__type === 'increment') {
-      walkWriteValue(methodName, targetDoc, sentinel.value, path, rejectUndefined, allowInt64, seen);
-    } else if (sentinel.__type === 'maximum' || sentinel.__type === 'minimum') {
-      walkWriteValue(methodName, targetDoc, sentinel.value, path, true, allowInt64, seen);
-      if (typeof sentinel.value !== 'number') {
-        throw invalidData(methodName, `${sentinel.__type}() requires a numeric argument`, targetDoc);
-      }
-    } else if (Array.isArray(sentinel.values)) {
-      for (const entry of sentinel.values) {
-        if (isRegisteredFieldValueSentinel(entry)) {
-          const nested = entry as { __type?: unknown };
-          if (nested.__type === 'maximum' || nested.__type === 'minimum') {
-            throw invalidData(
-              `${String(sentinel.__type)}`,
-              `${nested.__type}() can only be used with update() and set()`,
-              targetDoc,
-            );
-          }
-        }
-        walkWriteValue(methodName, targetDoc, entry, undefined, rejectUndefined, allowInt64, seen);
-      }
-    }
-    return;
-  }
-  if (registeredReferenceQueryValue(value) !== undefined) {
-    return;
-  }
-  if (isPlainObject(value)) {
-    for (const [key, entry] of Object.entries(value)) {
-      walkWriteValue(
-        methodName,
-        targetDoc,
-        entry,
-        path === undefined ? undefined : [...path, key],
-        rejectUndefined,
-        allowInt64,
-        seen,
-      );
-    }
-  }
-}
-
-/**
- * Validate Web SDK write payloads against unsupported `bigint` field values
- * (#1430), while allowing exact signed 64-bit `bigint` values on admin-bypass
- * writes (#1816).
- */
+/** Validate Web SDK write payloads (kept as a compatibility alias over `validateSetWriteData`). */
 export function assertSupportedWriteData(
   methodName: string,
   targetDoc: string,
   value: unknown,
   options?: WriteValidationOptions,
 ): void {
-  walkWriteValue(methodName, targetDoc, value, [], false, options?.allowInt64 === true, new WeakSet());
-}
-
-/**
- * The Web SDK refuses `undefined` and `bigint` anywhere in written data. The
- * message names the field when the value sits in a map; an array element has
- * no field path, as in the SDK.
- */
-function assertNoUndefined(
-  methodName: string,
-  targetDoc: string,
-  value: unknown,
-  path: readonly string[] | undefined,
-  allowInt64: boolean,
-): void {
-  walkWriteValue(methodName, targetDoc, value, path, true, allowInt64, new WeakSet());
+  validateSetWriteData(methodName, targetDoc, value, options);
 }
 
 function invalidData(methodName: string, reason: string, targetDoc?: string): FirebaseError {
@@ -521,16 +380,21 @@ export function parseUpdateArguments(
   rest: readonly unknown[],
   options?: WriteValidationOptions,
 ): UpdateField[] {
-  const allowInt64 = options?.allowInt64 === true;
-  if (!isFieldArgument(dataOrField)) {
-    if (!isPlainObject(dataOrField)) {
-      throw invalidData(methodName, 'Data must be an object, but it was: ' + describe(dataOrField), targetDoc);
+  if (!isFieldArgument(dataOrField, rest.length > 0)) {
+    const isTopLevelPlain =
+      isPlainObject(dataOrField)
+      && !isRegisteredFieldValueSentinel(dataOrField)
+      && registeredReferenceQueryValue(dataOrField) === undefined;
+    if (!isTopLevelPlain) {
+      throw invalidData(methodName, 'Data must be an object, but it was: ' + describeWriteValue(dataOrField), targetDoc);
     }
-    return Object.entries(dataOrField).map(([key, value]) => {
+    const mapped = Object.entries(dataOrField).map(([key, value]) => {
       const path = dotSeparatedSegments(methodName, key, targetDoc);
-      assertNoUndefined(methodName, targetDoc, value, path, allowInt64);
+      validateFieldPathSegmentsForWrite(methodName, targetDoc, path, options?.allowReservedKeys === true);
+      validateUpdateEntryValue(methodName, targetDoc, path, value, options);
       return { path, value };
     });
+    return stripIgnoredUpdateFields(mapped, options);
   }
   const [value, ...moreFieldsAndValues] = rest;
   const fields: UpdateField[] = [
@@ -548,23 +412,33 @@ export function parseUpdateArguments(
       value: moreFieldsAndValues[i + 1],
     });
   }
-  // Values are checked last to first and a repeated field only at its last
-  // value, the order in which the SDK parses them.
-  const checked: string[] = [];
+  // Iterate last to first (as the SDK does); a repeated field's earlier
+  // entries are skipped when a later occurrence contributes to the mask.
+  const ignoreUndef = options?.ignoreUndefinedProperties === true;
+  const masked = new Set<string>();
+  const kept: UpdateField[] = [];
   for (let i = fields.length - 1; i >= 0; i--) {
-    const key = fieldPathKey(fields[i].path);
-    if (checked.includes(key)) continue;
-    checked.push(key);
-    assertNoUndefined(methodName, targetDoc, fields[i].value, fields[i].path, allowInt64);
+    const field = fields[i];
+    const key = fieldPathKey(field.path);
+    if (masked.has(key)) continue;
+    const isIgnored = ignoreUndef && field.value === undefined;
+    const isNonDeleteTransform = isRegisteredFieldValueSentinel(field.value)
+      && (field.value as { __type?: unknown }).__type !== 'deleteField'
+      && (field.value as { __sentinel?: unknown }).__sentinel !== 'deleteField';
+    if (!isIgnored && !isNonDeleteTransform) masked.add(key);
+    validateFieldPathSegmentsForWrite(methodName, targetDoc, field.path, options?.allowReservedKeys === true);
+    validateUpdateEntryValue(methodName, targetDoc, field.path, field.value, options);
+    if (!isIgnored) kept.unshift(field);
   }
-  return fields;
+  return stripIgnoredUpdateFields(kept, options);
 }
 
-function describe(value: unknown): string {
-  if (value === undefined) return 'undefined';
-  if (value === null) return 'null';
-  if (typeof value === 'string') return `"${value.length > 20 ? `${value.substring(0, 20)}...` : value}"`;
-  if (typeof value === 'object') return Array.isArray(value) ? 'an array' : 'a custom object';
-  if (typeof value === 'function') return 'a function';
-  return String(value);
+function stripIgnoredUpdateFields(fields: UpdateField[], options?: WriteValidationOptions): UpdateField[] {
+  if (options?.ignoreUndefinedProperties !== true) return fields;
+  const kept: UpdateField[] = [];
+  for (const field of fields) {
+    const value = stripUpdateIgnoredUndefined(field.value);
+    if (value !== undefined) kept.push({ path: field.path, value });
+  }
+  return kept;
 }

@@ -87,6 +87,15 @@ await outcome("firestore.getDoc", async () => (await getDoc(doc(getFirestore(app
 await outcome("firestore.refusedEmptyInQuery", () => {
   query(collection(getFirestore(app), "server"), where("a", "in", []));
 });
+await outcome("firestore.refusedFunctionWrite", () => {
+  try {
+    const pending = setDoc(doc(getFirestore(app), "server/invalid-fn"), { f: () => 1 });
+    if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    return { threw: false, code: null, message: null };
+  } catch (error) {
+    return { threw: true, code: error?.code ?? null, message: String(error?.message ?? error) };
+  }
+});
 function encodeAggregate(data) {
   const out = {};
   for (const [key, value] of Object.entries(data)) {

@@ -23,15 +23,14 @@ import {
 } from './state.js';
 import { clientStateFor } from './client-state.js';
 import { applyConverterToDocSnap, tagSnapshotRefs, wrapSandboxDocSnap } from './snapshots.js';
-import { requireDocumentData } from './internal/document-data.js';
 import { registerAtomicWriterCreate } from './internal/atomic-create.js';
-import { parseChainUpdate } from './chain-update.js';
+import { chainUpdateFromMarkedFields, parseChainUpdate, validationOptionsForTarget } from './chain-update.js';
 import type { OfflineMutation } from './sandbox/client-offline-overlay.js';
 import {
-  assertSupportedWriteData,
   normalizeMergeFields,
   parseUpdateArguments,
   updateFieldsData,
+  validateSetWriteData,
 } from './sandbox/update-fields.js';
 import { markUserWriteValue } from './sandbox/unescaped-map.js';
 import type { SetOptions } from './writes.js';
@@ -55,7 +54,7 @@ function convertSetData<T>(
   methodName: string,
   ref: DocumentReference<T>,
   data: PartialWithFieldValue<T> | WithFieldValue<T>,
-  allowInt64: boolean,
+  target: Target,
   options?: SetOptions,
 ): DocumentData {
   const converter = converterOf(ref) as FirestoreDataConverter<T> | null | undefined;
@@ -69,8 +68,12 @@ function convertSetData<T>(
       payload = converter.toFirestore(data as WithFieldValue<T>);
     }
   }
-  const checked = requireDocumentData(payload);
-  assertSupportedWriteData(methodName, ref.path, checked, { allowInt64 });
+  const isMerge = options !== undefined && (options.merge === true || options.mergeFields !== undefined);
+  const checked = validateSetWriteData(methodName, ref.path, payload, {
+    ...validationOptionsForTarget(target),
+    isMerge,
+    hasConverter: converter !== undefined && converter !== null,
+  });
   return markUserWriteValue(checked) as DocumentData;
 }
 
@@ -86,16 +89,21 @@ function assertMatchingDatabaseTarget(owner: Target, candidate: object): void {
   }
 }
 
-export async function runTransaction<R>(
+export function runTransaction<R>(
   db: Firestore,
   fn: (tx: Transaction) => Promise<R> | R,
   options?: TransactionOptions,
 ): Promise<R> {
+  if (options?.maxAttempts !== undefined && options.maxAttempts < 1) {
+    throw new FirebaseError('invalid-argument', 'Max attempts must be at least 1');
+  }
   const target = targetOf(db);
   const client = clientStateFor(target);
   const missingDb = client.syncMissingDatabaseOfflineState(target);
   if (missingDb) {
-    throw new FirebaseError('unavailable', 'Failed to get document because the client is offline.');
+    return Promise.reject(
+      new FirebaseError('unavailable', 'Failed to get document because the client is offline.'),
+    );
   }
   // For sandbox-live, the transaction runs under the auth captured at
   // `runTransaction` start and stays identity-stable until completion.
@@ -139,7 +147,7 @@ export async function runTransaction<R>(
             options?: SetOptions,
           ) {
             assertMatchingDatabaseTarget(target, ref as object);
-            const payload = convertSetData('Transaction.set', ref, data, target.adminBypass === true, options);
+            const payload = convertSetData('Transaction.set', ref, data, target, options);
             hasWrites = true;
             writtenPaths.add(ref.path);
             backing.set(database.doc(ref.path), payload, options);
@@ -148,7 +156,7 @@ export async function runTransaction<R>(
           },
           update(ref, dataOrField: unknown, ...rest: unknown[]) {
             assertMatchingDatabaseTarget(target, ref as object);
-            const args = parseChainUpdate('Transaction.update', ref.path, dataOrField, rest, { allowInt64: target.adminBypass === true });
+            const args = parseChainUpdate('Transaction.update', ref.path, dataOrField, rest, validationOptionsForTarget(target));
             hasWrites = true;
             if (readExistence.get(ref.path) === false && !writtenPaths.has(ref.path)) {
               stickyError ??= new FirebaseError(
@@ -174,7 +182,7 @@ export async function runTransaction<R>(
         };
         registerAtomicWriterCreate(transaction, (ref, data) => {
           assertMatchingDatabaseTarget(target, ref as object);
-          const payload = convertSetData('Transaction.create', ref, data, target.adminBypass === true);
+          const payload = convertSetData('Transaction.create', ref, data, target);
           hasWrites = true;
           writtenPaths.add(ref.path);
           backing.create(database.doc(ref.path), payload);
@@ -235,7 +243,7 @@ export function writeBatch(db: Firestore): WriteBatch {
       options?: SetOptions,
     ) {
       assertMatchingDatabaseTarget(target, ref as object);
-      const payload = convertSetData('WriteBatch.set', ref, data, target.adminBypass === true, options);
+      const payload = convertSetData('WriteBatch.set', ref, data, target, options);
       withBatchError(() => backing.set(database.doc(ref.path), payload, options));
       let mergeFields: string[] | undefined;
       if (options?.mergeFields !== undefined && options.merge !== true) {
@@ -254,14 +262,14 @@ export function writeBatch(db: Firestore): WriteBatch {
     },
     update(ref, dataOrField: unknown, ...rest: unknown[]) {
       assertMatchingDatabaseTarget(target, ref as object);
-      const validation = { allowInt64: target.adminBypass === true };
-      const parsed = parseUpdateArguments('WriteBatch.update', ref.path, dataOrField, rest, validation);
-      const args = parseChainUpdate('WriteBatch.update', ref.path, dataOrField, rest, validation);
+      const parsed = parseUpdateArguments('WriteBatch.update', ref.path, dataOrField, rest, validationOptionsForTarget(target))
+        .map((f) => ({ path: f.path, value: markUserWriteValue(f.value) }));
+      const args = chainUpdateFromMarkedFields(parsed);
       withBatchError(() => backing.update(database.doc(ref.path), ...args));
       offlineMutations.push({
         kind: 'update',
         path: ref.path,
-        data: updateFieldsData(parsed.map((f) => ({ path: f.path, value: markUserWriteValue(f.value) }))),
+        data: updateFieldsData(parsed),
       });
       touchedPaths.add(ref.path);
       writes++;
@@ -289,7 +297,7 @@ export function writeBatch(db: Firestore): WriteBatch {
   };
   registerAtomicWriterCreate(batch, (ref, data) => {
     assertMatchingDatabaseTarget(target, ref as object);
-    const payload = convertSetData('WriteBatch.create', ref, data, target.adminBypass === true);
+    const payload = convertSetData('WriteBatch.create', ref, data, target);
     withBatchError(() => backing.create(database.doc(ref.path), payload));
     offlineMutations.push({ kind: 'set', path: ref.path, data: payload });
     touchedPaths.add(ref.path);

@@ -11,11 +11,37 @@
 
 /**
  * Split a Firestore path into segments, dropping leading/trailing
- * slashes. Empty input yields `['']` (downstream callers treat that as
- * an invalid path via the *Path predicates).
+ * slashes. Rejects paths containing `'//'` and empty inputs by returning
+ * `['']` (downstream callers treat that as an invalid path via the *Path
+ * predicates).
  */
 export function pathSegments(path: string): string[] {
-  return path.replace(/^\/+|\/+$/g, '').split('/');
+  if (typeof path !== 'string' || path.includes('//')) {
+    return [''];
+  }
+  const trimmed = path.replace(/^\/+|\/+$/g, '');
+  if (trimmed.length === 0) {
+    return [''];
+  }
+  return trimmed.split('/');
+}
+
+/** Normalize a valid resource path by stripping leading and trailing slashes. */
+export function normalizeResourcePath(path: string): string {
+  return pathSegments(path).join('/');
+}
+
+/** Join a base path with a relative path segment, normalizing edge slashes while rejecting `'//'`. */
+export function joinResourcePath(base: string, relative: string): string {
+  if (typeof base !== 'string' || typeof relative !== 'string' || base.includes('//') || relative.includes('//')) {
+    return '';
+  }
+  const baseTrimmed = base.replace(/^\/+|\/+$/g, '');
+  const relTrimmed = relative.replace(/^\/+|\/+$/g, '');
+  if (baseTrimmed.length === 0 || relTrimmed.length === 0) {
+    return '';
+  }
+  return `${baseTrimmed}/${relTrimmed}`;
 }
 
 /**

@@ -256,8 +256,8 @@ describe('#1816 and #1430 over the worker bridge, transactions, offline projecti
       const { db } = connectJsonClientToHost(host, 'worker://int64-bridge');
       const ref = client.doc(db, 'counters/c1');
 
-      // #1430: worker client rejects bigint on writes and queries.
-      await expect(client.setDoc(ref, { n: 1n })).rejects.toMatchObject({ code: 'invalid-argument' });
+      // #1430: worker client rejects bigint synchronously on writes and queries.
+      expect(() => client.setDoc(ref, { n: 1n })).toThrow(FirebaseError);
       expect(() => client.updateDoc(ref, { n: 1n })).toThrow(FirebaseError);
       expect(() =>
         client.query(client.collection(db, 'counters'), client.where('n', '==', 1n)),
@@ -403,10 +403,10 @@ describe('#1816 and #1430 over the worker bridge, transactions, offline projecti
       expect((txSyncErr as FirebaseError).code).toBe('invalid-argument');
 
       await disableNetwork(db);
-      await expect(client.setDoc(ref, { v: 1n })).rejects.toMatchObject({ code: 'invalid-argument' });
-      await expect(
+      expect(() => client.setDoc(ref, { v: 1n })).toThrow(FirebaseError);
+      expect(() =>
         client.addDoc(client.collection(db, 'items'), { nested: { v: 1n } }),
-      ).rejects.toMatchObject({ code: 'invalid-argument' });
+      ).toThrow(FirebaseError);
       await enableNetwork(db);
 
       const afterReconnect = await client.getDoc(ref);

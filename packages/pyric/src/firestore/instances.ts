@@ -31,6 +31,7 @@ import { ensureFirestoreBackendRegistered } from './sandbox/register-backend.js'
 
 import {
   TARGET_SYMBOL,
+  registerTargetFirestore,
   targetOf,
   type SandboxTarget,
   type SandboxLiveTarget,
@@ -153,7 +154,7 @@ export function getFirestore(target?: SandboxContext | Sandbox | FirebaseApp | s
       enumerable: false,
       configurable: true,
     });
-    instance = { [TARGET_SYMBOL]: t, type: 'firestore', app: target as FirebaseApp };
+    instance = registerTargetFirestore(t, { [TARGET_SYMBOL]: t, type: 'firestore', app: target as FirebaseApp });
     byDb.set(dbKey, instance);
     recordImplicitAppFirestoreSettings(target as object, databaseId, instance);
     return instance;
@@ -170,7 +171,7 @@ export function getFirestore(target?: SandboxContext | Sandbox | FirebaseApp | s
     if (namedDb !== undefined) {
       t.databaseId = namedDb;
     }
-    return { [TARGET_SYMBOL]: t, type: 'firestore' };
+    return registerTargetFirestore(t, { [TARGET_SYMBOL]: t, type: 'firestore' });
   }
   if (isSandbox(target)) {
     const lifecycle = createFirestoreTargetLifecycle();
@@ -198,7 +199,7 @@ export function getFirestore(target?: SandboxContext | Sandbox | FirebaseApp | s
     if (namedDb !== undefined) {
       t.databaseId = namedDb;
     }
-    return { [TARGET_SYMBOL]: t, type: 'firestore' };
+    return registerTargetFirestore(t, { [TARGET_SYMBOL]: t, type: 'firestore' });
   }
   throw new TypeError(
     'pyric/firestore is a sandbox-only mirror. Package resolution must leave firebase/firestore unchanged for production; activate pyric sandbox or @pyric/cli/register before importing to select the sandbox.',
@@ -315,11 +316,11 @@ export function getAdminFirestore(target: Sandbox | SandboxContext | FirebaseApp
       source: { kind: 'app' },
       authLens: { mode: 'admin' },
     }), databaseId);
-    return {
+    return registerTargetFirestore(adminHandle[TARGET_SYMBOL], {
       [TARGET_SYMBOL]: adminHandle[TARGET_SYMBOL],
       type: 'firestore',
       app: target as FirebaseApp,
-    };
+    });
   }
   const namedDb = normalizeDatabaseId(databaseId);
   const context = isSandboxContext(target)
@@ -336,7 +337,7 @@ export function getAdminFirestore(target: Sandbox | SandboxContext | FirebaseApp
   if (namedDb !== undefined) {
     t.databaseId = namedDb;
   }
-  return { [TARGET_SYMBOL]: t, type: 'firestore' };
+  return registerTargetFirestore(t, { [TARGET_SYMBOL]: t, type: 'firestore' });
 }
 
 /**

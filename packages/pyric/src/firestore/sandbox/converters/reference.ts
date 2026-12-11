@@ -30,6 +30,7 @@ import { KEEP, type ValueConverter } from '../value-resolver.js';
 import { Reference } from '@pyric/rules/internal/firestore-runtime';
 import { extractDuckReferenceDatabaseId } from '../admin-reference-database.js';
 import { registeredReferenceQueryValue } from '../query-value-registry.js';
+import { isUnescapedUserMap } from '../unescaped-map.js';
 
 /** Minimal duck-type for admin SDK DocumentReference. */
 interface AdminDocumentReferenceLike {
@@ -44,6 +45,7 @@ function isAdminDocumentReference(v: unknown): v is AdminDocumentReferenceLike {
   if (v === null || typeof v !== 'object') return false;
   // Must NOT be one of our own wrappers — those are already converted.
   if (v instanceof Reference) return false;
+  if (isUnescapedUserMap(v)) return false;
   const o = v as Record<string, unknown>;
   return (
     typeof o.path === 'string' &&

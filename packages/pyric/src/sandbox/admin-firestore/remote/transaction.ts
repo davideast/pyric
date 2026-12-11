@@ -48,6 +48,9 @@ export async function runRemoteTransaction<R>(
   fn: (tx: Transaction) => Promise<R> | R,
   maxAttempts = TXN_MAX_ATTEMPTS,
 ): Promise<R> {
+  if (maxAttempts < 1) {
+    throw new SandboxError('invalid-argument', 'Max attempts must be at least 1');
+  }
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     // Fresh attempt id + read-set + write buffer per attempt so all reads in
     // one attempt observe a single point-in-time snapshot on the worker host.

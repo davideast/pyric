@@ -25,6 +25,7 @@ declare function readBack(): Promise<{
   storageDeleteMissing: unknown;
   storageDeleteDeniedMissing: unknown;
   refusedEmptyInQuery: unknown;
+  refusedFunctionWrite: unknown;
   aggregateSemantics: unknown;
 }>;
 
@@ -147,6 +148,11 @@ export default scenario(async (app) => {
       'invalid-argument',
       /^Invalid Query\. A non-empty array is required for 'in' filters\.$/,
     );
+    expectOk(client, 'firestore.refusedFunctionWrite', {
+      threw: true,
+      code: 'invalid-argument',
+      message: 'Function setDoc() called with invalid data. Unsupported field value: a function (found in field f in document server/invalid-fn)',
+    });
   });
 
   await app.step('getAggregateFromServer aggregates over the host', () => {
@@ -296,6 +302,11 @@ export default scenario(async (app) => {
         threw: true,
         code: 'invalid-argument',
         message: "Invalid Query. A non-empty array is required for 'in' filters.",
+      },
+      refusedFunctionWrite: {
+        threw: true,
+        code: 'invalid-argument',
+        message: 'Function setDoc() called with invalid data. Unsupported field value: a function (found in field f in document server/invalid-fn)',
       },
       aggregateSemantics: {
         countAndSumY: { n: 2, sy: 16 },

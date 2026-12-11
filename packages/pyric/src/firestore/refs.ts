@@ -11,6 +11,7 @@ import { FirebaseError } from '../sandbox/internal/firebase-error.js';
 import { toFirestoreFirebaseError } from './errors.js';
 import {
   TARGET_SYMBOL,
+  firestoreForTarget,
   refToTarget,
   targetOf,
   sandboxDb,
@@ -36,7 +37,7 @@ import {
 } from './converter-method.js';
 
 registerDocumentParentCollectionResolver((owner, collectionPath, converter) => {
-  const rawColl = collection({ [TARGET_SYMBOL]: owner, type: 'firestore' }, collectionPath);
+  const rawColl = collection(firestoreForTarget(owner), collectionPath);
   if (converter !== null) {
     return rawColl.withConverter(converter);
   }
@@ -44,7 +45,7 @@ registerDocumentParentCollectionResolver((owner, collectionPath, converter) => {
 });
 
 registerCollectionParentDocumentResolver((owner, docPath) => {
-  return doc({ [TARGET_SYMBOL]: owner, type: 'firestore' }, docPath);
+  return doc(firestoreForTarget(owner), docPath);
 });
 
 registerDocumentReferenceFromJson((firestore, referencePath, converter) => {
@@ -67,6 +68,9 @@ function parsePathSegments(
   fnName: 'doc' | 'collection',
   rawSegments: readonly string[],
 ): string[] {
+  if (!rawSegments[0]) {
+    throw new FirebaseError('invalid-argument', `Function ${fnName}() cannot be called with an empty path.`);
+  }
   const segments: string[] = [];
   for (const raw of rawSegments) {
     if (typeof raw !== 'string') {
@@ -75,14 +79,12 @@ function parsePathSegments(
     if (raw.includes('//')) {
       throw new FirebaseError(
         'invalid-argument',
-        `Invalid path (${raw}). Paths must not contain '//' in them.`,
+        `Invalid segment (${raw}). Paths must not contain // in them.`,
       );
     }
-    const trimmed = raw.replace(/^\/+|\/+$/g, '');
-    if (trimmed.length === 0) {
-      throw new FirebaseError('invalid-argument', `Invalid path (${raw}). Paths must not be empty.`);
+    for (const piece of raw.split('/')) {
+      if (piece.length > 0) segments.push(piece);
     }
-    segments.push(...trimmed.split('/'));
   }
   return segments;
 }
@@ -120,14 +122,19 @@ export function doc<T = DocumentData>(
       );
     }
     const segments = parsePathSegments('doc', pathSegments);
-    if (segments.length % 2 !== 0) {
+    if (segments.length === 0 || segments.length % 2 !== 0) {
       throw new FirebaseError(
         'invalid-argument',
         `Invalid document reference. Document references must have an even number of segments, but ${segments.join('/')} has ${segments.length}.`,
       );
     }
     const path = segments.join('/');
-    const built = sandboxDb(target).doc(path);
+    let built;
+    try {
+      built = sandboxDb(target).doc(path);
+    } catch (err) {
+      throw toFirestoreFirebaseError(err);
+    }
     const tagged = tagSandboxRef(
       built,
       target,
@@ -160,7 +167,12 @@ export function doc<T = DocumentData>(
       );
     }
     const absPath = allSegments.join('/');
-    const built = sandboxDb(target).doc(absPath);
+    let built;
+    try {
+      built = sandboxDb(target).doc(absPath);
+    } catch (err) {
+      throw toFirestoreFirebaseError(err);
+    }
     const tagged = tagSandboxRef(
       built,
       target,
@@ -182,7 +194,11 @@ export function doc<T = DocumentData>(
         `Invalid document reference. Document references must have an even number of segments, but ${allSegments.join('/')} has ${allSegments.length}.`,
       );
     }
-    ref = coll.doc(relSegments.join('/'));
+    try {
+      ref = coll.doc(relSegments.join('/'));
+    } catch (err) {
+      throw toFirestoreFirebaseError(err);
+    }
   }
   const absPath = ref.path;
   const tagged = tagSandboxRef(
@@ -224,7 +240,7 @@ export function collectionGroup(db: Firestore, collectionId: string): Query {
   } catch (err) {
     throw toFirestoreFirebaseError(err);
   }
-  const q = attachConverterMethod(rawGroup, 'query');
+  const q = attachConverterMethod(rawGroup, 'query', null, target);
   return tagSandboxRef(
     q as unknown as Query,
     target,
@@ -254,7 +270,13 @@ export function collection(
       );
     }
     const path = segments.join('/');
-    const built = attachConverterMethod(sandboxDb(target).collection(path), 'collection');
+    let rawColl;
+    try {
+      rawColl = sandboxDb(target).collection(path);
+    } catch (err) {
+      throw toFirestoreFirebaseError(err);
+    }
+    const built = attachConverterMethod(rawColl, 'collection', null, target);
     return tagSandboxRef(
       built as unknown as CollectionReference,
       target,
@@ -285,7 +307,13 @@ export function collection(
     );
   }
   const absPath = allSegments.join('/');
-  const built = attachConverterMethod(sandboxDb(target).collection(absPath), 'collection');
+  let rawColl;
+  try {
+    rawColl = sandboxDb(target).collection(absPath);
+  } catch (err) {
+    throw toFirestoreFirebaseError(err);
+  }
+  const built = attachConverterMethod(rawColl, 'collection', null, target);
   return tagSandboxRef(
     built as unknown as CollectionReference,
     target,

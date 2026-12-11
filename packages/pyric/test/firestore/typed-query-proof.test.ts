@@ -7,6 +7,7 @@ import {
   Timestamp,
   collection,
   doc,
+  getAdminFirestore,
   getDoc,
   getDocs,
   getFirestore,
@@ -235,7 +236,8 @@ describe('typed where(...) list-query proof', () => {
         configurable: true,
       });
     }
-    await setDoc(doc(db, 'protoScalar', 'p1'), scalarPayload);
+    const adminDb = getAdminFirestore(sb);
+    await setDoc(doc(adminDb, 'protoScalar', 'p1'), scalarPayload);
     expect((await getDoc(doc(db, 'protoScalar', 'p1'))).exists()).toBe(true);
 
     const scalarList = await getDocs(
@@ -255,7 +257,7 @@ describe('typed where(...) list-query proof', () => {
       writable: true,
       configurable: true,
     });
-    await setDoc(doc(db, 'protoRef', 'r1'), refPayload);
+    await setDoc(doc(adminDb, 'protoRef', 'r1'), refPayload);
     expect((await getDoc(doc(db, 'protoRef', 'r1'))).exists()).toBe(true);
 
     const refList = await getDocs(

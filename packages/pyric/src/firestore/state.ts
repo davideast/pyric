@@ -28,7 +28,7 @@ import {
   Vector as RulesVector,
   Reference as RulesReference,
 } from '@pyric/rules/internal/firestore-runtime';
-import type { FirestoreDataConverter } from './types.js';
+import type { Firestore, FirestoreDataConverter } from './types.js';
 import type { ReferenceDecoder } from './internal/value-codec.js';
 import { FirebaseError } from '../sandbox/internal/firebase-error.js';
 import { Bytes, GeoPoint, vector } from './field-values.js';
@@ -103,6 +103,22 @@ export function sandboxDb(target: SandboxTarget | SandboxLiveTarget): SandboxFir
  * WeakMap keys let entries GC alongside the refs that produced them.
  */
 export const refToTarget = new WeakMap<object, Target>();
+const targetToFirestore = new WeakMap<Target, Firestore>();
+
+/** Associate a constructed `Firestore` handle with its backing target for `.firestore` on refs/queries. */
+export function registerTargetFirestore<H extends Firestore>(target: Target, handle: H): H {
+  targetToFirestore.set(target, handle);
+  return handle;
+}
+
+/** Return the `Firestore` handle registered for `target`, caching a fallback shell when needed. */
+export function firestoreForTarget(target: Target): Firestore {
+  const existing = targetToFirestore.get(target);
+  if (existing !== undefined) return existing;
+  const fallback: Firestore = { [TARGET_SYMBOL]: target, type: 'firestore' };
+  targetToFirestore.set(target, fallback);
+  return fallback;
+}
 
 export function tag<T extends object>(obj: T, target: Target): T {
   refToTarget.set(obj, target);

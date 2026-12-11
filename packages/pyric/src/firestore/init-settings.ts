@@ -36,6 +36,12 @@ interface NormalizedFirestoreSettings {
 const appSettingsByDb = new WeakMap<object, Map<string, NormalizedFirestoreSettings>>();
 const appSharedHandles = new WeakMap<object, Set<object>>();
 const defaultSlotLockedHandles = new WeakSet<object>();
+const ignoreUndefinedHandles = new WeakSet<object>();
+
+/** Whether writes routed through `handle` (`Firestore` or worker owner `ClientDb`) drop undefined values per `initializeFirestore`. */
+export function shouldIgnoreUndefinedForHandle(handle: object): boolean {
+  return ignoreUndefinedHandles.has(handle);
+}
 
 function normalizeDbKey(databaseId: string | undefined): string {
   if (typeof databaseId === 'string' && databaseId.length > 0) return databaseId;
@@ -163,6 +169,7 @@ export function clearAppFirestoreSettings(app: object): void {
   if (handles === undefined) return;
   for (const handle of handles) {
     defaultSlotLockedHandles.delete(handle);
+    ignoreUndefinedHandles.delete(handle);
     clearHandleCacheTier(handle);
   }
   appSharedHandles.delete(app);
@@ -182,6 +189,7 @@ export function clearAppFirestoreDatabaseSettings(
   }
   if (handle !== undefined) {
     defaultSlotLockedHandles.delete(handle);
+    ignoreUndefinedHandles.delete(handle);
     clearHandleCacheTier(handle);
     const handles = appSharedHandles.get(app);
     if (handles !== undefined) {
@@ -200,6 +208,9 @@ export function applySettingsCacheMode(
   ownerApp?: object,
 ): void {
   const normalized = normalizeSettings(settings);
+  if (normalized.ignoreUndefinedProperties) {
+    ignoreUndefinedHandles.add(handle);
+  }
   let tier: 'memory' | 'persistent' = 'memory';
   if (normalized.localCache.tier === 'persistent') tier = 'persistent';
   if (ownerApp === undefined) {

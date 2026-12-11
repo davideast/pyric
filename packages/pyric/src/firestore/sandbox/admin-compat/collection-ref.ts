@@ -1,7 +1,7 @@
 import type { LocalEnvironment } from '../local-environment.js';
 import { generateAutoId } from '../auto-id.js';
 import { makeError } from '../errors.js';
-import { isDocumentPath, lastSegment } from './paths.js';
+import { isDocumentPath, joinResourcePath, lastSegment, normalizeResourcePath } from './paths.js';
 import { DocumentRefImpl } from './doc-ref.js';
 import {
   FirestoreCompatError,
@@ -33,23 +33,24 @@ export class CollectionRefImpl extends QueryImpl implements CollectionReference 
   readonly path: string;
 
   constructor(env: LocalEnvironment, auth: AuthContext, path: string, bypassRules: boolean = false) {
+    const normalizedPath = normalizeResourcePath(path);
     super({
       env,
       auth,
-      collectionPath: path,
+      collectionPath: normalizedPath,
       bypassRules,
       documentRef: (docPath) => createDocumentRef(env, auth, docPath, bypassRules),
     });
-    this.path = path;
-    this.id = lastSegment(path);
+    this.path = normalizedPath;
+    this.id = lastSegment(normalizedPath);
   }
 
   doc(id?: string): DocumentReference {
     const finalId = id ?? generateAutoId();
-    const sub = `${this.path}/${finalId}`;
+    const sub = joinResourcePath(this.path, finalId);
     if (!isDocumentPath(sub)) {
       throw new FirestoreCompatError(
-        makeError('invalid-argument', `document path must have an even number of segments: ${sub}`),
+        makeError('invalid-argument', `document path must have an even number of segments: ${this.path}/${finalId}`),
       );
     }
     return createDocumentRef(this.env, this.auth, sub, this.bypassRules);

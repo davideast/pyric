@@ -168,7 +168,7 @@ test('worker client doc() and collection() synchronously validate non-empty even
     () => client.collection(fakeDb, ''),
     () => client.collection(fakeDb, '///'),
     () => client.collection(fakeDb, 'items//notes'),
-    () => client.collection(fakeDb, 'items', ''),
+    () => client.collection(fakeDb, 'items', 'i1'),
     () => client.collection(wDoc, 'notes/n1'),
     () => client.collection(wDoc, ''),
   ];

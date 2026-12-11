@@ -16,6 +16,7 @@ import { Reference as InternalReference } from '@pyric/rules/internal/wrappers';
 import {
   isCollectionPath,
   isDocumentPath,
+  joinResourcePath,
   lastSegment,
   parentCollectionPath,
 } from '../../../firestore/sandbox/admin-compat/paths.js';
@@ -54,7 +55,7 @@ export function makeCollectionRef(arm: RemoteArm, path: string): CollectionRefer
       if (id === undefined) {
         return makeDocRef(arm, `${path}/${generateAutoId()}`);
       }
-      const trimmed = id.replace(/^\/+|\/+$/g, '');
+      const trimmed = typeof id === 'string' && !id.includes('//') ? id.replace(/^\/+|\/+$/g, '') : '';
       const hasEmptySegment = trimmed.length === 0 || trimmed.split('/').some((seg) => seg.length === 0);
       if (hasEmptySegment) {
         throw invalidArgument(`document path must contain non-empty segments: ${path}/${id}`);
@@ -91,9 +92,9 @@ export function makeDocRef(arm: RemoteArm, path: string): DocumentReference {
       return makeCollectionRef(arm, parentCollectionPath(path));
     },
     collection(name: string): CollectionReference {
-      const sub = `${path}/${name}`;
+      const sub = joinResourcePath(path, name);
       if (!isCollectionPath(sub)) {
-        throw invalidArgument(`collection path must have an odd number of segments: ${sub}`);
+        throw invalidArgument(`collection path must have an odd number of segments: ${path}/${name}`);
       }
       return makeCollectionRef(arm, sub);
     },

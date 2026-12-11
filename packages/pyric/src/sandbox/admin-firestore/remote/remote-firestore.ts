@@ -55,6 +55,7 @@ import type {
 import {
   isCollectionPath,
   isDocumentPath,
+  normalizeResourcePath,
 } from '../../../firestore/sandbox/admin-compat/paths.js';
 import type { SandboxFirestore } from '../types.js';
 import { type RemoteArm } from './channel.js';
@@ -93,13 +94,13 @@ export function createRemoteFirestore(
       if (!isCollectionPath(path)) {
         throw invalidArgument(`collection path must have an odd number of segments: ${path}`);
       }
-      return makeCollectionRef(arm, path);
+      return makeCollectionRef(arm, normalizeResourcePath(path));
     },
     doc(path: string): DocumentReference {
       if (!isDocumentPath(path)) {
         throw invalidArgument(`document path must have an even number of segments: ${path}`);
       }
-      return makeDocRef(arm, path);
+      return makeDocRef(arm, normalizeResourcePath(path));
     },
     collectionGroup(collectionId: string): Query {
       if (collectionId.length === 0 || collectionId.includes('/')) {

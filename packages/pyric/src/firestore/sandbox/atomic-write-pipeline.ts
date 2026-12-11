@@ -86,7 +86,7 @@ export class AtomicWritePipeline {
     const projection = new Map<string, DocumentData | null>();
     for (const [index, input] of inputs.entries()) {
       try {
-        assertServerWriteLimits(input.path, input.method, input.data);
+        assertServerWriteLimits(input.path, input.method, input.data, { merge: input.merge });
         const updatesDeletedDocument = input.method === 'update' && projection.get(input.path) === null;
         if (updatesDeletedDocument) {
           throw new Error(`Cannot delete then update document '${input.path}' in the same atomic write.`);
@@ -100,14 +100,14 @@ export class AtomicWritePipeline {
           } else {
             prior = this.runtime.state.get(input.path);
           }
+          const { merge } = input;
+          const hasMerge = merge !== undefined && merge !== false;
           data = resolveValueTree(data, {
             path: input.path,
-            method: input.method as ResolveMethod,
+            method: (input.method === 'update' && hasMerge ? 'set' : input.method) as ResolveMethod,
             prior,
             serverTime,
           });
-          const { merge } = input;
-          const hasMerge = merge !== undefined && merge !== false;
           if (hasMerge) {
             const mergesAllFields = merge === true;
             const mergeFields = mergesAllFields ? undefined : merge.mergeFields;
@@ -117,6 +117,10 @@ export class AtomicWritePipeline {
         const resolved = { method: input.method, path: input.path, data };
         resolvedOps.push(resolved);
         this.runtime.buildBatchProjection([resolved], projection);
+        const projected = projection.get(input.path);
+        if (projected) {
+          assertServerWriteLimits(input.path, 'set', projected, { checkDocumentSize: true });
+        }
       } catch (error) {
         const message = (error as Error).message;
         const wrapped = makeError('invalid-argument', message);

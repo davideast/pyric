@@ -10,5 +10,7 @@ export {
   normalizeMergeFields,
   parseUpdateArguments,
   parseWebFieldPathArgument,
+  validateSetWriteData,
   type UpdateField,
+  type WriteValidationOptions,
 } from '../sandbox/update-fields.js';

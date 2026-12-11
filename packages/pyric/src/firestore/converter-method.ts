@@ -10,6 +10,8 @@ import {
   registerActivityValue,
 } from './sandbox/activity-value-registry.js';
 import {
+  firestoreForTarget,
+  refToTarget,
   targetOf,
   underlyingOf,
   buildSandboxShell,
@@ -92,6 +94,7 @@ export function registerDocumentReferenceValue<T = DocumentData>(
   const shell = buildSandboxShell(underlying, owner, converter);
   const reference = Object.assign(shell, {
     type: 'document' as const,
+    firestore: firestoreForTarget(owner),
     converter,
     withConverter: convert,
   });
@@ -140,14 +143,15 @@ export function convertedView(
     converter,
   );
   copyQueryValueRegistration(underlying, shell);
-  return attachConverterMethod(shell, refType, converter);
+  return attachConverterMethod(shell, refType, converter, target);
 }
 
-/** Attach Firebase's `type`, `converter`, and `withConverter` members to a collection or query value. */
+/** Attach Firebase's `type`, `firestore`, `converter`, and `withConverter` members to a collection or query value. */
 export function attachConverterMethod<V extends object>(
   value: V,
   refType: 'collection' | 'query' = 'query',
   converter: FirestoreDataConverter<unknown, DocumentData> | null = null,
+  owner?: Target,
 ): V {
   function convert<A, D extends DocumentData = DocumentData>(
     nextConverter: FirestoreDataConverter<A, D>,
@@ -158,8 +162,10 @@ export function attachConverterMethod<V extends object>(
   ): object {
     return convertedView(value, nextConverter);
   }
+  const resolvedOwner = owner ?? refToTarget.get(value);
   const decorated = Object.assign(value, {
     type: refType,
+    ...(resolvedOwner !== undefined ? { firestore: firestoreForTarget(resolvedOwner) } : {}),
     converter,
     withConverter: convert,
   });
@@ -174,7 +180,7 @@ export function attachConverterMethod<V extends object>(
         if (resolveCollectionParentDocument === undefined) {
           throw new Error('pyric/firestore: collection parent document resolver not initialized.');
         }
-        return resolveCollectionParentDocument(targetOf(decorated), parentDocPath);
+        return resolveCollectionParentDocument(resolvedOwner ?? targetOf(decorated), parentDocPath);
       },
       enumerable: true,
       configurable: true,
@@ -183,17 +189,24 @@ export function attachConverterMethod<V extends object>(
   return decorated;
 }
 
-/** Decorate a raw snapshot `.ref` object with `type`, `converter`, `parent`, and `withConverter`. */
+/** Decorate a raw snapshot `.ref` object with `type`, `firestore`, `converter`, `parent`, and `withConverter`. */
 export function decorateUntypedSnapshotRef(
   snapRef: { id?: string; path?: string },
   path: string,
   owner: Target,
 ): void {
   if ((snapRef as { type?: unknown }).type === undefined) {
-    Object.defineProperty(snapRef, 'type', { value: 'document', configurable: true });
+    Object.defineProperty(snapRef, 'type', { value: 'document', enumerable: true, configurable: true });
+  }
+  if ((snapRef as { firestore?: unknown }).firestore === undefined) {
+    Object.defineProperty(snapRef, 'firestore', {
+      value: firestoreForTarget(owner),
+      enumerable: true,
+      configurable: true,
+    });
   }
   if ((snapRef as { converter?: unknown }).converter === undefined) {
-    Object.defineProperty(snapRef, 'converter', { value: null, configurable: true, writable: true });
+    Object.defineProperty(snapRef, 'converter', { value: null, enumerable: true, configurable: true, writable: true });
   }
   if (Object.getOwnPropertyDescriptor(snapRef, 'parent') === undefined) {
     Object.defineProperty(snapRef, 'parent', {

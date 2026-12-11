@@ -433,10 +433,20 @@ service cloud.firestore {
     const db = getFirestore(sandbox);
 
     const b = writeBatch(db);
-    b.update(doc(db, 'docs/missing-nested'), { arr: [deleteField()] });
-    const err = await b.commit().catch((e) => e);
-    expect(err).toBeInstanceOf(FirebaseError);
-    expect((err as FirebaseError).code).toBe('invalid-argument');
+    let syncErr: unknown;
+    try {
+      b.update(doc(db, 'docs/missing-nested'), { arr: [deleteField()] });
+    } catch (caught) {
+      syncErr = caught;
+    }
+    expect(syncErr).toBeInstanceOf(FirebaseError);
+    expect((syncErr as FirebaseError).code).toBe('invalid-argument');
+
+    // Engine-level atomic commit also rejects nested deleteField on a missing doc before rules.
+    const adminBatch = compat.batch();
+    adminBatch.update(compat.doc('docs/missing-nested'), { arr: [deleteField()] });
+    const err = await adminBatch.commit().catch((e) => e);
+    expect((err as { code?: string }).code).toBe('invalid-argument');
   });
 
   it('forwards SetOptions ({ merge: true } and { mergeFields }) from remote batch.set and tx.set', async () => {

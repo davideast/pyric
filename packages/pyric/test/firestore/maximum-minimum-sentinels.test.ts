@@ -375,15 +375,20 @@ service cloud.firestore {
         () => upstreamQuery(upstreamCollection(upDb, 'invalid'), upstreamWhere('x', '==', upstreamMaximum(5))),
       );
 
-      await expect(setDoc(ref, { arr: arrayRemove(minimum(3)) })).rejects.toMatchObject({
-        code: 'invalid-argument',
-      });
-      await expect(setDoc(ref, { x: maximum(undefined as unknown as number) })).rejects.toMatchObject({
-        code: 'invalid-argument',
-      });
-      await expect(setDoc(ref, { x: minimum('bad' as unknown as number) })).rejects.toMatchObject({
-        code: 'invalid-argument',
-      });
+      for (const badSet of [
+        () => setDoc(ref, { arr: arrayRemove(minimum(3)) }),
+        () => setDoc(ref, { x: maximum(undefined as unknown as number) }),
+        () => setDoc(ref, { x: minimum('bad' as unknown as number) }),
+      ]) {
+        let caught: unknown;
+        try {
+          badSet();
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(FirebaseError);
+        expect((caught as FirebaseError).code).toBe('invalid-argument');
+      }
       expect(() => updateDoc(ref, { x: maximum('bad' as unknown as number) })).toThrow(FirebaseError);
     } finally {
       await deleteUpstreamApp(upApp);
