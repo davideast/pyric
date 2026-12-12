@@ -62,7 +62,6 @@ import { markServiceUsed } from './service-use.js';
 import * as wcRaw from '../worker/client.js';
 import { useWorker } from './worker-runtime.js';
 import { FirebaseError, getApp, type FirebaseApp } from 'pyric/app';
-import { registerAppCleanup } from 'pyric/app/internal';
 import { workerClientForApp } from './app-client.js';
 
 // The worker client mirrors pyric/firestore's DATA surface (same names + arg
@@ -168,17 +167,7 @@ export const getFirestore = ((appOrDbId?: FirebaseApp | string, databaseId?: str
     recordImplicitAppFirestoreSettings(resolved, effectiveDbId, existing);
     return existing;
   }
-  let terminateTarget: Parameters<typeof workerTerminate>[0] | undefined;
-  const releaseOnDelete = registerAppCleanup(resolved, () => {
-    if (terminateTarget !== undefined) return workerTerminate(terminateTarget);
-  });
-  let client: ReturnType<typeof workerClientForApp>;
-  try {
-    client = workerClientForApp(resolved);
-  } catch (error) {
-    releaseOnDelete();
-    throw error;
-  }
+  const client = workerClientForApp(resolved);
   const rawHandle: {
     __kind: 'client-db';
     port: typeof client.port;
@@ -194,14 +183,12 @@ export const getFirestore = ((appOrDbId?: FirebaseApp | string, databaseId?: str
   if (normalizedDb !== undefined) {
     rawHandle.databaseId = normalizedDb;
   }
-  terminateTarget = rawHandle as Parameters<typeof workerTerminate>[0];
   const handle = rawHandle as unknown as ReturnType<typeof pyricGetFirestore>;
   registerWorkerDbTeardown(handle as object, () => {
     if (byDb.get(dbKey) === handle) {
       byDb.delete(dbKey);
     }
     clearAppFirestoreDatabaseSettings(resolved, effectiveDbId, handle);
-    releaseOnDelete();
   });
   byDb.set(dbKey, handle);
   recordImplicitAppFirestoreSettings(resolved, effectiveDbId, handle);

@@ -6,6 +6,7 @@
  */
 import { FirebaseError } from 'pyric/app';
 import { markHandlePersistentCache } from 'pyric/firestore/internal';
+import { isDisconnectedPort } from './core.js';
 import type { ClientDb, ClientPort, CollRefHandle, DocRefHandle, QueryHandle } from './handles.js';
 
 type WorkerTarget = ClientDb | DocRefHandle<unknown> | CollRefHandle<unknown> | QueryHandle<unknown>;
@@ -113,6 +114,7 @@ function markWorkerPortStarted(port: object): void {
 }
 
 export function isWorkerDbStartedAndRunning(db: ClientDb): boolean {
+  if (isDisconnectedPort(db.port)) return false;
   const state = getOrCreateLifecycle(db);
   if (state.terminated) return false;
   return state.started || getOrCreateLifecycle(db.port).started;

@@ -6,6 +6,7 @@
 import { FirebaseError } from 'pyric/app';
 import { finishSdkRead, type SdkActivityHandle } from 'pyric/sandbox/internal';
 import type { TargetDescriptor } from '../protocol.js';
+import { isDisconnectedPort } from './core.js';
 import { clientDatabaseIdOf } from './firestore-database.js';
 import {
   assertWorkerFirestoreActive,
@@ -39,11 +40,18 @@ const CACHE_MISS_DOC_MESSAGE =
   "Failed to get document from cache. (However, this document may exist on the server. "
   + "Run again without setting 'source' in the GetOptions to attempt to retrieve the document from the server.)";
 
+function assertPortConnected(target: DocRefHandle<unknown> | CollRefHandle | QueryHandle): void {
+  if (isDisconnectedPort(target.port)) {
+    throw new FirebaseError('failed-precondition', 'The client has already been terminated.');
+  }
+}
+
 export function readWorkerOfflineDocument<T = DocumentData>(
   ref: DocRefHandle<T>,
   method: string,
   activity: SdkActivityHandle,
 ): ClientDocSnapshot<T> {
+  assertPortConnected(ref);
   const dbId = clientDatabaseIdOf(ref);
   const projected = readWorkerCachedDocProjection(ref.port, ref.descriptor.path, dbId);
   if (method === 'getDocFromServer') {
@@ -68,6 +76,7 @@ export function readWorkerOfflineQuery(
   sourceDescriptor: TargetDescriptor,
   activity: SdkActivityHandle,
 ): ClientQuerySnapshot {
+  assertPortConnected(source);
   if (method === 'getDocsFromServer') {
     throw new FirebaseError('unavailable', OFFLINE_DOCS_SERVER_MESSAGE);
   }
@@ -96,6 +105,7 @@ export async function readWorkerDocFromCache<T = DocumentData>(
   ref: DocRefHandle<T>,
 ): Promise<ClientDocSnapshot<T>> {
   assertWorkerFirestoreActive(ref);
+  assertPortConnected(ref);
   markWorkerHandleStarted(ref);
   const activity = beginWorkerFirestoreActivity(ref, 'getDocFromCache', 'operation');
   try {
@@ -119,6 +129,7 @@ export async function readWorkerQueryFromCache(
   source: CollRefHandle | QueryHandle,
 ): Promise<ClientQuerySnapshot> {
   assertWorkerFirestoreActive(source);
+  assertPortConnected(source);
   markWorkerHandleStarted(source);
   const activity = beginWorkerFirestoreActivity(source, 'getDocsFromCache', 'operation');
   try {
