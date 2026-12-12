@@ -408,13 +408,21 @@ describe('Firestore merge masks, nested deleteField, and pending serverTimestamp
       });
 
       // Deleting the doc in an offline chain clears pending state cleanly.
+      // Offline `getDoc` rejects unavailable when the projected view is empty
+      // (upstream `readDocumentViaSnapshotListener`), while `getDocFromCache`
+      // surfaces the pending `isNoDocument()` delete.
       await disableNetwork(db);
       const wSet = setDoc(ref, { ts1: serverTimestamp() });
       const wDel = deleteDoc(ref);
-      const afterDel = await getDoc(ref);
+      await expect(getDoc(ref)).rejects.toMatchObject({ code: 'unavailable' });
+      const afterDel = await getDocFromCache(ref);
       expect(afterDel.exists()).toBe(false);
+      const wSetAfter = setDoc(ref, { ts1: serverTimestamp(), other: 1 });
+      const recreated = await getDoc(ref);
+      expect(recreated.data()).toEqual({ ts1: null, other: 1 });
+      expect(recreated.data({ serverTimestamps: 'previous' })).toEqual({ ts1: null, other: 1 });
       await enableNetwork(db);
-      await Promise.all([wSet, wDel]);
+      await Promise.all([wSet, wDel, wSetAfter]);
     } finally {
       sandbox.dispose();
     }
