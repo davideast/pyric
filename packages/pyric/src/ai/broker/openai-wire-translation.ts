@@ -201,12 +201,13 @@ export function geminiToOpenAIRequest(
     if (g.frequencyPenalty !== undefined) out.frequency_penalty = g.frequencyPenalty;
     if (g.presencePenalty !== undefined) out.presence_penalty = g.presencePenalty;
     if (g.responseMimeType === 'application/json') {
-      if (g.responseSchema) {
+      const structuredSchema = g.responseSchema ?? g.responseJsonSchema;
+      if (structuredSchema) {
         out.response_format = {
           type: 'json_schema',
           json_schema: {
             name: 'response',
-            schema: normalizeSchema(g.responseSchema)!,
+            schema: normalizeSchema(structuredSchema)!,
             strict: true,
           },
         };
@@ -233,6 +234,9 @@ export function normalizeSchema(schema: unknown): Record<string, unknown> | unde
     );
   }
   if (s.items) s.items = normalizeSchema(s.items);
+  if (Array.isArray(s.anyOf)) {
+    s.anyOf = s.anyOf.map((branch) => normalizeSchema(branch));
+  }
   return s;
 }
 
