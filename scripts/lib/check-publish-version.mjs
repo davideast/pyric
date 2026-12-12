@@ -33,10 +33,15 @@ export function normalizeReleaseTarget(raw) {
 export function parseCheckPublishArgs(argv) {
   let target = 'pyric';
   let packedDir;
+  let skipRegistryChecks = false;
   const positional = [];
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+    if (arg === '--skip-registry-checks') {
+      skipRegistryChecks = true;
+      continue;
+    }
     if (arg === '--package') {
       const value = argv[index + 1];
       if (!value) return { error: '--package requires a target (pyric or rules)' };
@@ -75,12 +80,12 @@ export function parseCheckPublishArgs(argv) {
   const expectedVersion = positional[0];
   if (!expectedVersion) {
     return {
-      error: 'usage: check-publish-version.mjs [--package pyric|rules] [--packed <dir>] <version> [repo-root]',
+      error: 'usage: check-publish-version.mjs [--package pyric|rules] [--packed <dir>] [--skip-registry-checks] <version> [repo-root]',
     };
   }
   const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const rootDir = resolve(positional[1] ?? defaultRoot);
-  return { target, packedDir, expectedVersion, rootDir };
+  return { target, packedDir, skipRegistryChecks, expectedVersion, rootDir };
 }
 
 export function validatePublishableManifests(packages) {
@@ -420,7 +425,7 @@ async function main() {
     console.error(parsed.error);
     process.exit(2);
   }
-  const { target, packedDir, expectedVersion, rootDir } = parsed;
+  const { target, packedDir, skipRegistryChecks, expectedVersion, rootDir } = parsed;
 
   const packages = readPublishablePackages(rootDir, target);
   const privateProblems = validatePublishableManifests(packages);
@@ -450,6 +455,22 @@ async function main() {
   const workspaceVersions = {};
   for (const [name, info] of Object.entries(workspacePackages)) {
     workspaceVersions[name] = info.version;
+  }
+
+  if (skipRegistryChecks) {
+    // PR validation of stub/dry-run release plumbing can run while @pyric/rules
+    // on main has unbumped edits or after npm propagation delays; never set this
+    // on a real publish or real preflight. Still confirm packed tarball presence
+    // when --packed was supplied.
+    if (packedDir && target === 'pyric' && workspaceVersions['@pyric/rules']) {
+      const rulesTgz = join(packedDir, `pyric-rules-${workspaceVersions['@pyric/rules']}.tgz`);
+      if (!existsSync(rulesTgz)) {
+        console.error(`x expected packed tarball ${rulesTgz} alongside lockstep pack`);
+        process.exit(1);
+      }
+    }
+    console.log('check-publish-version: workspace versions ok; registry existence/drift checks skipped (--skip-registry-checks).');
+    return;
   }
 
   const unpublished = findUnpublishedWorkspaceDependencies(packages, workspaceVersions, npmHasVersion);

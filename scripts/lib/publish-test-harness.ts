@@ -45,7 +45,13 @@ function envWithoutReleaseSettings(): NodeJS.ProcessEnv {
     'PYRIC_PUBLISH_SKIP_GATES',
     'PYRIC_PUBLISH_TAG',
     'PYRIC_PUBLISH_INCLUDE_SLOW',
+    'PYRIC_PUBLISH_REQUIRE_OIDC_PROBE',
     'PYRIC_NPM_REGISTRY',
+    'NPM_TOKEN',
+    'NODE_AUTH_TOKEN',
+    'NPM_ID_TOKEN',
+    'ACTIONS_ID_TOKEN_REQUEST_URL',
+    'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
   ]) {
     delete env[name];
   }
@@ -70,12 +76,17 @@ export interface RunPublishOptions {
   packageTarget?: 'pyric' | 'rules';
   dryRunAfterPackage?: boolean;
   fromCi?: string;
+  oidc?: boolean;
+  ciRun?: string;
+  skipCiProof?: boolean;
+  allowPublishedVersion?: boolean;
   includeSlow?: boolean;
   version?: string;
   failBunCommand?: string;
   failCommand?: string;
   publishTag?: string;
   npmRegistry?: string;
+  githubActions?: boolean;
 }
 
 export function runPublish(tracker: TempDirTracker, options: RunPublishOptions = {}) {
@@ -100,6 +111,10 @@ if [ -n "\${FAIL_COMMAND:-}" ] && [ "$name $*" = "$FAIL_COMMAND" ]; then exit 17
   }
   const args = [join(REPO_ROOT, 'scripts/publish-alpha.sh')];
   if (options.dryRun && !options.dryRunAfterPackage) args.push('--dry-run');
+  if (options.oidc) args.push('--oidc');
+  if (options.ciRun) args.push('--ci-run', options.ciRun);
+  if (options.skipCiProof) args.push('--skip-ci-proof');
+  if (options.allowPublishedVersion) args.push('--allow-published-version');
   if (options.packageTarget) args.push('--package', options.packageTarget);
   if (options.fromCi) args.push('--from-ci', options.fromCi);
   if (options.dryRun && options.dryRunAfterPackage) args.push('--dry-run');
@@ -120,6 +135,8 @@ if [ -n "\${FAIL_COMMAND:-}" ] && [ "$name $*" = "$FAIL_COMMAND" ]; then exit 17
   };
   if (options.npmRegistry !== undefined) env.PYRIC_NPM_REGISTRY = options.npmRegistry;
   else delete env.PYRIC_NPM_REGISTRY;
+  if (options.githubActions) env.GITHUB_ACTIONS = 'true';
+  else delete env.GITHUB_ACTIONS;
 
   const result = spawnSync('/bin/bash', args, {
     cwd: REPO_ROOT,

@@ -41,18 +41,21 @@ describe('publish version validation and --package selector', () => {
     expect(parseCheckPublishArgs(['0.1.0-alpha.9', '/repo'])).toEqual({
       target: 'pyric',
       packedDir: undefined,
+      skipRegistryChecks: false,
       expectedVersion: '0.1.0-alpha.9',
       rootDir: '/repo',
     });
     expect(parseCheckPublishArgs(['--package', 'rules', '0.1.0', '/repo'])).toEqual({
       target: 'rules',
       packedDir: undefined,
+      skipRegistryChecks: false,
       expectedVersion: '0.1.0',
       rootDir: '/repo',
     });
-    expect(parseCheckPublishArgs(['--package=@pyric/rules', '--packed=/tmp/pkgs', '0.1.0', '/repo'])).toEqual({
+    expect(parseCheckPublishArgs(['--package=@pyric/rules', '--packed=/tmp/pkgs', '--skip-registry-checks', '0.1.0', '/repo'])).toEqual({
       target: 'rules',
       packedDir: '/tmp/pkgs',
+      skipRegistryChecks: true,
       expectedVersion: '0.1.0',
       rootDir: '/repo',
     });
