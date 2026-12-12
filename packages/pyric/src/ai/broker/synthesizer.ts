@@ -28,6 +28,7 @@
 
 import { stripModelResourcePrefix } from './model-resource.js';
 import type {
+  CountTokensRequest,
   CountTokensResponse,
   WireCandidate,
   WireErrorEnvelope,
@@ -50,9 +51,49 @@ export function resolveModelVersion(model: string): string {
 
 // ── Deterministic primitives ────────────────────────────────────────────────
 
-/** ~chars/4, floor 1 — the sandbox's stand-in for a tokenizer. */
+/** ~chars/4, floor 1 -- the sandbox's stand-in for a tokenizer. */
 export function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
+}
+
+/** Map a MIME type on inlineData/fileData to Gemini ContentModality. */
+function modalityForMimeType(mimeType: string | undefined): string {
+  const normalized = (mimeType ?? '').trim().toLowerCase();
+  if (normalized.startsWith('image/')) {
+    return 'IMAGE';
+  }
+  if (normalized.startsWith('video/')) {
+    return 'VIDEO';
+  }
+  if (normalized.startsWith('audio/')) {
+    return 'AUDIO';
+  }
+  if (normalized === 'application/pdf' || normalized.startsWith('text/')) {
+    return 'DOCUMENT';
+  }
+  return 'MODALITY_UNSPECIFIED';
+}
+
+const MODALITY_ORDER = [
+  'TEXT',
+  'IMAGE',
+  'VIDEO',
+  'AUDIO',
+  'DOCUMENT',
+  'MODALITY_UNSPECIFIED',
+] as const;
+
+function collectRequestParts(req: CountTokensRequest): WirePart[] {
+  const parts: WirePart[] = [];
+  for (const part of req.systemInstruction?.parts ?? []) {
+    parts.push(part);
+  }
+  for (const content of req.contents ?? []) {
+    for (const part of content.parts ?? []) {
+      parts.push(part);
+    }
+  }
+  return parts;
 }
 
 /** FNV-1a 32-bit — tiny, deterministic, dependency-free. */
@@ -350,13 +391,63 @@ export class Synthesizer {
     });
   }
 
-  /** countTokens envelope — exactly `{ totalTokens, promptTokensDetails }`. */
+  /** countTokens envelope -- exactly `{ totalTokens, promptTokensDetails }`. */
   countTokens(promptText: string): CountTokensResponse {
     const totalTokens = estimateTokens(promptText);
     return {
       totalTokens,
       promptTokensDetails: [{ modality: 'TEXT', tokenCount: totalTokens }],
     };
+  }
+
+  /**
+   * Deterministic per-modality countTokens estimate across text, code,
+   * inlineData, and fileData parts. Text-only requests return the exact same
+   * `{ totalTokens, promptTokensDetails: [{ modality: 'TEXT', tokenCount }] }`
+   * shape as `countTokens(promptText)`.
+   */
+  countTokensForRequest(req: CountTokensRequest): CountTokensResponse {
+    const parts = collectRequestParts(req);
+    let textBuffer = '';
+    const mediaCounts = new Map<string, number>();
+
+    for (const part of parts) {
+      if (typeof part.text === 'string') {
+        textBuffer += part.text;
+      } else if (typeof part.executableCode?.code === 'string') {
+        textBuffer += part.executableCode.code;
+      } else if (typeof part.codeExecutionResult?.output === 'string') {
+        textBuffer += part.codeExecutionResult.output;
+      } else if (part.inlineData !== undefined) {
+        const modality = modalityForMimeType(part.inlineData.mimeType);
+        const tokens = estimateTokens(part.inlineData.data ?? '');
+        mediaCounts.set(modality, (mediaCounts.get(modality) ?? 0) + tokens);
+      } else if (part.fileData !== undefined) {
+        const modality = modalityForMimeType(part.fileData.mimeType);
+        const tokens = estimateTokens(part.fileData.fileUri ?? '');
+        mediaCounts.set(modality, (mediaCounts.get(modality) ?? 0) + tokens);
+      }
+    }
+
+    if (mediaCounts.size === 0) {
+      return this.countTokens(textBuffer);
+    }
+
+    const countsByModality = new Map<string, number>(mediaCounts);
+    if (textBuffer.length > 0) {
+      countsByModality.set('TEXT', (countsByModality.get('TEXT') ?? 0) + estimateTokens(textBuffer));
+    }
+
+    const promptTokensDetails: Array<{ modality: string; tokenCount: number }> = [];
+    let totalTokens = 0;
+    for (const modality of MODALITY_ORDER) {
+      const count = countsByModality.get(modality);
+      if (count !== undefined && count > 0) {
+        promptTokensDetails.push({ modality, tokenCount: count });
+        totalTokens += count;
+      }
+    }
+    return { totalTokens, promptTokensDetails };
   }
 
   /**

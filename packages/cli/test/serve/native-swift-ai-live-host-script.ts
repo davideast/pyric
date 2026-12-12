@@ -1,3 +1,5 @@
+import { buildSwiftAiUnaryScript } from './native-swift-ai-unary-script.ts';
+
 function repeatEntry(
   count: number,
   entry: Record<string, unknown>,
@@ -482,5 +484,6 @@ export function buildSwiftAiScript(): Array<Record<string, unknown>> {
         chunks: ['Streamed ', 'item-stream-1 ', 'resolved.'],
       },
     },
+    ...buildSwiftAiUnaryScript(),
   ];
 }
