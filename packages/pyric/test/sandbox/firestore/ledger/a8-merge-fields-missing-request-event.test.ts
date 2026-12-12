@@ -104,7 +104,7 @@ describe('ledger A8 (#1379): mergeFields missing field refuses with invalid-argu
     }
   });
 
-  it('modular setDoc with missing mergeFields rejects with invalid-argument and records one request event', async () => {
+  it('modular setDoc with missing mergeFields throws invalid-argument synchronously before any execute (FW-5 parity)', () => {
     const sb = initializeSandbox();
     const env = getInternalEnv(sb);
     env.seed({ rules: OPEN_RULES, documents: { 'x/1': { a: 1, keep: true } } });
@@ -112,14 +112,11 @@ describe('ledger A8 (#1379): mergeFields missing field refuses with invalid-argu
     env.onRequest((event) => requests.push(event));
 
     const db = getFirestore(sb);
-    await expect(
+    expect(() =>
       setDoc(doc(db, 'x/1'), { a: 2 }, { mergeFields: ['b'] }),
-    ).rejects.toMatchObject({ code: 'invalid-argument' });
+    ).toThrow(expect.objectContaining({ code: 'invalid-argument' }));
 
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.result).toBe('deny');
-    expect(requests[0]?.path).toBe('x/1');
-    expect(requests[0]?.request?.merge).toEqual({ mergeFields: ['b'] });
+    expect(requests).toHaveLength(0);
     expect(env.getDocument('x/1')).toEqual({ a: 1, keep: true });
     sb.dispose();
   });

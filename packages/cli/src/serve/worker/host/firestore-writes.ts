@@ -31,6 +31,7 @@ import {
   type WriteBatch,
 } from 'pyric/firestore';
 import { atomicWriterCreate, getDatabaseAdmin } from 'pyric/firestore/internal';
+import { fieldPathKeySegments } from 'pyric/firestore/internal/update-fields';
 import { assertEncodedDocValueDepth, rehydrateEncodedDocValue, requireDocumentData, type DocValueEncoding } from 'pyric/firestore/internal/value-codec';
 import {
   Bytes as RulesBytes,
@@ -188,6 +189,19 @@ function callUpdate<R>(
   return withFields(first as FieldPath, value, ...moreFieldsAndValues);
 }
 
+function decodeWireSetOptions(options: unknown): SetOptions | undefined {
+  if (options === undefined) return undefined;
+  const raw = options as { merge?: boolean; mergeFields?: readonly string[] };
+  if (raw.merge === true) return { merge: true };
+  if (raw.mergeFields !== undefined) {
+    return {
+      ...(raw.merge !== undefined ? { merge: raw.merge } : {}),
+      mergeFields: raw.mergeFields.map((entry) => new FieldPath(...fieldPathKeySegments(entry))),
+    };
+  }
+  return raw as SetOptions;
+}
+
 // ─── Atomic write helper ──────────────────────────────────────────────────
 
 function applyAtomicWrite(
@@ -211,10 +225,11 @@ function applyAtomicWrite(
       assertNoTopLevelSetOptions(write as unknown as Record<string, unknown>);
       assertSetOptions(write.options);
       const data = prepareWriteData(write.data, write.valueEncoding) as Record<string, unknown>;
+      const decodedOptions = decodeWireSetOptions(write.options);
       if ('commit' in writer) {
-        writer.set(ref, data, write.options);
+        writer.set(ref, data, decodedOptions);
       } else {
-        writer.set(ref, data, write.options);
+        writer.set(ref, data, decodedOptions);
       }
       return;
     }
@@ -262,9 +277,10 @@ export async function handleFirestoreWriteOp(
       try {
         const path = requireFirestorePath(msg.path);
         assertNoTopLevelSetOptions(msg as unknown as Record<string, unknown>);
+        assertSetOptions(msg.options);
         const ref = pyricDoc(db, path);
         const data = prepareWriteData(msg.data, msg.valueEncoding) as Record<string, unknown>;
-        await sdkActivity.silence(() => setDoc(ref, data, msg.options as SetOptions | undefined));
+        await sdkActivity.silence(() => setDoc(ref, data, decodeWireSetOptions(msg.options)));
         await bestEffortFlush(ctx, msg.method);
         ok(port, msg.id, null);
       } catch (e) { fail(port, msg.id, e); }
