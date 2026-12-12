@@ -214,7 +214,7 @@ function normalizeDatabaseId(databaseId: string | undefined): string | undefined
 }
 
 function createFirestoreTargetLifecycle(): Required<
-  Pick<SandboxLiveTarget, 'own' | 'assertUsable' | 'terminate'>
+  Pick<SandboxLiveTarget, 'own' | 'assertUsable' | 'isTerminated' | 'terminate'>
 > {
   let terminated = false;
   const cleanups = new Set<() => void>();
@@ -231,6 +231,9 @@ function createFirestoreTargetLifecycle(): Required<
       if (terminated) {
         throw new FirebaseError('failed-precondition', 'The client has already been terminated.');
       }
+    },
+    isTerminated() {
+      return terminated;
     },
     terminate() {
       if (terminated) return;

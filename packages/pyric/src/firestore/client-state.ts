@@ -293,12 +293,16 @@ export class FirestoreClientState {
     }
   }
 
+  isPathCached(path: string): boolean {
+    return this.cachedPaths.has(path);
+  }
+
   assertPathCached(path: string): void {
     this.started = true;
     if (!this.cachedPaths.has(path)) {
       throw new FirebaseError(
         'unavailable',
-        'Failed to get document from cache. (However, this document may exist on the server.)',
+        "Failed to get document from cache. (However, this document may exist on the server. Run again without setting 'source' in the GetOptions to attempt to retrieve the document from the server.)",
       );
     }
   }

@@ -53,7 +53,6 @@ import {
   enableMultiTabIndexedDbPersistence as workerEnableMultiTabIndexedDbPersistence,
   ensureFirestoreConfigured as workerEnsureFirestoreConfigured,
   executeWrite as workerExecuteWrite,
-  markWorkerPortStarted,
   registerWorkerDbTeardown,
   terminate as workerTerminate,
 } from '../worker/client/firestore-lifecycle.js';
@@ -292,7 +291,13 @@ export function clearIndexedDbPersistence(db?: unknown): Promise<void> {
   if (db !== null && typeof db === 'object' && 'port' in db) {
     return workerClearIndexedDbPersistence(db as Parameters<typeof workerClearIndexedDbPersistence>[0]);
   }
-  if (db !== null && typeof db === 'object' && startedSurfaceHandles.has(db) && !terminatedSurfaceHandles.has(db)) {
+  if (
+    db !== null
+    && typeof db === 'object'
+    && !(ip.TARGET_SYMBOL in db)
+    && startedSurfaceHandles.has(db)
+    && !terminatedSurfaceHandles.has(db)
+  ) {
     throw new FirebaseError(
       'failed-precondition',
       'Persistence can only be cleared before a Firestore instance is initialized or after it is terminated.',
@@ -303,7 +308,6 @@ export function clearIndexedDbPersistence(db?: unknown): Promise<void> {
 
 export async function waitForPendingWrites(db?: unknown): Promise<void> {
   if (db !== null && typeof db === 'object' && 'port' in db) {
-    markWorkerPortStarted((db as { port: object }).port);
     return workerWaitForPendingWrites(db as Parameters<typeof workerWaitForPendingWrites>[0]);
   }
   if (db !== null && typeof db === 'object') {
@@ -316,7 +320,6 @@ export async function waitForPendingWrites(db?: unknown): Promise<void> {
 
 export async function disableNetwork(db?: unknown): Promise<void> {
   if (db !== null && typeof db === 'object' && 'port' in db) {
-    markWorkerPortStarted((db as { port: object }).port);
     return workerDisableNetwork(db as Parameters<typeof workerDisableNetwork>[0]);
   }
   if (db !== null && typeof db === 'object') {
@@ -329,7 +332,6 @@ export async function disableNetwork(db?: unknown): Promise<void> {
 
 export async function enableNetwork(db?: unknown): Promise<void> {
   if (db !== null && typeof db === 'object' && 'port' in db) {
-    markWorkerPortStarted((db as { port: object }).port);
     return workerEnableNetwork(db as Parameters<typeof workerEnableNetwork>[0]);
   }
   if (db !== null && typeof db === 'object') {
@@ -341,15 +343,10 @@ export async function enableNetwork(db?: unknown): Promise<void> {
 }
 
 /**
- * In-page fallback: forwards to `pyric/firestore`'s `terminate`, which
- * genuinely tears the sandbox down via `Sandbox.dispose()`.
- *
- * Worker path: accepted no-op. The SharedWorker-hosted sandbox is
- * shared across every tab on the page's origin — disposing it here
- * would tear down listener registries out from under other open tabs,
- * which the real `terminate()` contract (single-instance teardown)
- * never implies. Documented divergence: over the worker, `terminate`
- * settles without tearing anything down.
+ * Terminates only the selected Firestore handle on either plane: operations on
+ * that handle or its refs reject `failed-precondition` and owned listeners
+ * stop, while sibling instances, other services, and shared sandboxes (including
+ * other tabs connected to the SharedWorker or Node host) remain alive.
  */
 export async function terminate(db?: unknown): Promise<void> {
   if (db !== null && typeof db === 'object' && 'port' in db) {
@@ -408,8 +405,8 @@ export const memoryEagerGarbageCollector = ip.memoryEagerGarbageCollector;
 export const memoryLruGarbageCollector = ip.memoryLruGarbageCollector;
 export const setLogLevel = ip.setLogLevel;
 
-// Preserve the served alias contract: all four read the local authoritative
-// store. Only the observation method differs; this does not add cache behavior.
+// Route server/cache reads through the active backend so per-client cache
+// views and offline unavailable checks apply while preserving each method name.
 const documentRead = useWorker ? workerDocumentRead as unknown as typeof readDocumentAs : readDocumentAs;
 const queryRead = useWorker ? workerQueryRead as unknown as typeof readQueryAs : readQueryAs;
 export const getDocFromServer: typeof ip.getDoc = ref => documentRead(ref, 'getDocFromServer');

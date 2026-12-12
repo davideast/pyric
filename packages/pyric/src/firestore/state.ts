@@ -50,6 +50,7 @@ interface FirestoreTargetLifecycle {
   allowReservedKeys?: boolean;
   own?: (cleanup: () => void) => () => void;
   assertUsable?: () => void;
+  isTerminated?: () => boolean;
   terminate?: () => void;
 }
 
@@ -249,6 +250,11 @@ export function targetOf(refOrDb: object): Target {
 
 /** Resolve a target for idempotent termination without rejecting an already-terminated handle. */
 export function targetForTermination(refOrDb: object): Target {
+  return resolveTarget(refOrDb);
+}
+
+/** Resolve a target for synchronous ref/query construction and equality helpers without requiring an active client. */
+export function targetForConstruction(refOrDb: object): Target {
   return resolveTarget(refOrDb);
 }
 

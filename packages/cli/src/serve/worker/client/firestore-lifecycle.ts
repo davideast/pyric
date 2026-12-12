@@ -1,11 +1,12 @@
 /**
  * Per-Firestore-handle lifecycle state for the SharedWorker and Node-hosted
- * WebSocket client planes: persistence preconditions (`FS-140`, `FS-141`),
- * per-client warmed cache path tracking (`FS-148`), and handle-scoped
- * `terminate(db)` isolation (`FS-152`) without closing shared ports.
+ * WebSocket client planes: persistence preconditions (`FS-140`, `FS-141`) and
+ * handle-scoped `terminate(db)` isolation (`FS-152`) without closing shared
+ * ports. Warmed cache projections (`FS-148`) live in `firestore-network.ts`.
  */
 import { FirebaseError } from 'pyric/app';
 import { markHandlePersistentCache } from 'pyric/firestore/internal';
+import { isDisconnectedPort } from './core.js';
 import type { ClientDb, ClientPort, CollRefHandle, DocRefHandle, QueryHandle } from './handles.js';
 
 type WorkerTarget = ClientDb | DocRefHandle<unknown> | CollRefHandle<unknown> | QueryHandle<unknown>;
@@ -14,7 +15,6 @@ interface HandleLifecycleState {
   started: boolean;
   persistenceEnabled: boolean;
   terminated: boolean;
-  readonly cachedPaths: Set<string>;
   readonly stopCallbacks: Set<() => void>;
 }
 
@@ -23,6 +23,7 @@ const handleOwnerDb = new WeakMap<object, object>();
 const activeDbByPort = new WeakMap<ClientPort, ClientDb>();
 const dbTeardownCallbacks = new WeakMap<object, () => void>();
 const portTerminationResets = new Set<(port: ClientPort) => void>();
+const dbTerminationResets = new Set<(port: ClientPort, databaseId?: string) => void>();
 
 function getOrCreateLifecycle(owner: object): HandleLifecycleState {
   let state = lifecycleByOwner.get(owner);
@@ -31,7 +32,6 @@ function getOrCreateLifecycle(owner: object): HandleLifecycleState {
       started: false,
       persistenceEnabled: false,
       terminated: false,
-      cachedPaths: new Set(),
       stopCallbacks: new Set(),
     };
     lifecycleByOwner.set(owner, state);
@@ -41,6 +41,12 @@ function getOrCreateLifecycle(owner: object): HandleLifecycleState {
 
 export function registerPortTerminationReset(fn: (port: ClientPort) => void): void {
   portTerminationResets.add(fn);
+}
+
+export function registerDbTerminationReset(
+  fn: (port: ClientPort, databaseId?: string) => void,
+): void {
+  dbTerminationResets.add(fn);
 }
 
 export function registerWorkerDbTeardown(db: object, onTerminate: () => void): void {
@@ -92,7 +98,6 @@ export function assertWorkerFirestoreActive(target: WorkerTarget): void {
 }
 
 export function resolveWorkerParentOwner(parent: WorkerTarget): object {
-  assertWorkerFirestoreActive(parent);
   return ownerForTarget(parent);
 }
 
@@ -104,11 +109,12 @@ export function markWorkerHandleStarted(target: WorkerTarget): void {
   getOrCreateLifecycle(ownerForTarget(target)).started = true;
 }
 
-export function markWorkerPortStarted(port: object): void {
+function markWorkerPortStarted(port: object): void {
   getOrCreateLifecycle(ownerForPort(port)).started = true;
 }
 
 export function isWorkerDbStartedAndRunning(db: ClientDb): boolean {
+  if (isDisconnectedPort(db.port)) return false;
   const state = getOrCreateLifecycle(db);
   if (state.terminated) return false;
   return state.started || getOrCreateLifecycle(db.port).started;
@@ -118,22 +124,6 @@ export function registerWorkerOwnedListener(target: WorkerTarget, stop: () => vo
   const state = getOrCreateLifecycle(ownerForTarget(target));
   state.stopCallbacks.add(stop);
   return () => { state.stopCallbacks.delete(stop); };
-}
-
-export function markWorkerPathCached(port: ClientPort, path: string): void {
-  getOrCreateLifecycle(ownerForPort(port)).cachedPaths.add(path);
-}
-
-export function unmarkWorkerPathCached(port: ClientPort, path: string): void {
-  getOrCreateLifecycle(ownerForPort(port)).cachedPaths.delete(path);
-}
-
-export function isWorkerTargetPathCached(target: WorkerTarget, path: string): boolean {
-  return getOrCreateLifecycle(ownerForTarget(target)).cachedPaths.has(path);
-}
-
-export function hasWorkerCachedPaths(source: CollRefHandle<unknown> | QueryHandle<unknown>): boolean {
-  return getOrCreateLifecycle(ownerForTarget(source)).cachedPaths.size > 0;
 }
 
 function enableWorkerPersistence(db: unknown, fnName: string): Promise<void> {
@@ -175,7 +165,6 @@ export function terminate(db: ClientDb): Promise<void> {
   const state = getOrCreateLifecycle(db);
   if (state.terminated) return Promise.resolve();
   state.terminated = true;
-  state.cachedPaths.clear();
   for (const stop of [...state.stopCallbacks]) {
     state.stopCallbacks.delete(stop);
     stop();
@@ -183,8 +172,10 @@ export function terminate(db: ClientDb): Promise<void> {
   if (activeDbByPort.get(db.port) === db || activeDbByPort.get(db.port) === undefined) {
     activeDbByPort.delete(db.port);
     getOrCreateLifecycle(db.port).started = false;
-    getOrCreateLifecycle(db.port).cachedPaths.clear();
     for (const resetPort of portTerminationResets) resetPort(db.port);
+  } else {
+    const dbId = (db as { databaseId?: string }).databaseId;
+    for (const resetDb of dbTerminationResets) resetDb(db.port, dbId);
   }
   const teardown = dbTeardownCallbacks.get(db);
   if (teardown !== undefined) {

@@ -12,7 +12,7 @@ import {
 import {
   firestoreForTarget,
   refToTarget,
-  targetOf,
+  targetForConstruction,
   underlyingOf,
   buildSandboxShell,
   type Target,
@@ -136,7 +136,7 @@ export function convertedView(
   }
   const removesConverter = converter === null;
   if (removesConverter) return underlying;
-  const target = targetOf(source);
+  const target = targetForConstruction(source);
   const shell = buildSandboxShell(
     underlying as { id?: string; path?: string },
     target,
@@ -180,7 +180,7 @@ export function attachConverterMethod<V extends object>(
         if (resolveCollectionParentDocument === undefined) {
           throw new Error('pyric/firestore: collection parent document resolver not initialized.');
         }
-        return resolveCollectionParentDocument(resolvedOwner ?? targetOf(decorated), parentDocPath);
+        return resolveCollectionParentDocument(resolvedOwner ?? targetForConstruction(decorated), parentDocPath);
       },
       enumerable: true,
       configurable: true,

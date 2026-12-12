@@ -29,7 +29,6 @@ import {
   buildWorkerOfflineWire,
   isWorkerFirestoreOffline,
   isWorkerTargetWarm,
-  readWorkerOfflineDoc,
   recordWorkerOnlineDoc,
   registerWorkerManagedListener,
 } from './firestore-network.js';
@@ -39,7 +38,12 @@ import {
   ownerOfWorkerHandle,
   registerWorkerOwnedListener,
 } from './firestore-lifecycle.js';
-import { readWorkerDocFromCache, readWorkerQueryFromCache } from './firestore-cache-reads.js';
+import {
+  readWorkerDocFromCache,
+  readWorkerOfflineDocument,
+  readWorkerOfflineQuery,
+  readWorkerQueryFromCache,
+} from './firestore-cache-reads.js';
 import { beginWorkerFirestoreActivity } from './sdk-activity.js';
 import { finishSdkRead, type UsageEvidence } from 'pyric/sandbox/internal';
 import type { RawDocResult, RawQueryResult, ClientDocSnapshot, ClientQuerySnapshot, QueryChangeBaseline } from './snapshots.js';
@@ -59,15 +63,10 @@ export async function readDocumentAs<T = DocumentData>(ref: DocRefHandle<T>, met
   markWorkerHandleStarted(ref);
   const activity = beginWorkerFirestoreActivity(ref, method, 'operation');
   try {
-    const dbId = clientDatabaseIdOf(ref);
-    const offlineDoc = readWorkerOfflineDoc(ref.port, ref.descriptor.path, dbId);
-    if (offlineDoc !== undefined) {
-      const offlineMeta = Object.freeze({
-        fromCache: true,
-        hasPendingWrites: offlineDoc.hasPendingWrites === true,
-      });
-      return finishSdkRead(activity, makeDocSnapshot(offlineDoc, ref.port, ref, offlineMeta));
+    if (isWorkerFirestoreOffline(ref.port)) {
+      return readWorkerOfflineDocument(ref, method, activity);
     }
+    const dbId = clientDatabaseIdOf(ref);
     const result = await firestoreDataRpc(ref, {
       t: 'op',
       id: nextId(),
@@ -102,6 +101,9 @@ export async function readQueryAs(source: CollRefHandle | QueryHandle, method: s
     let sourceDescriptor: TargetDescriptor = (source as QueryHandle).descriptor;
     if (source.__kind === 'coll-ref') {
       sourceDescriptor = (source as CollRefHandle).descriptor;
+    }
+    if (isWorkerFirestoreOffline(source.port)) {
+      return readWorkerOfflineQuery(source, method, sourceDescriptor, activity);
     }
     const dbId = clientDatabaseIdOf(source);
     const result = await firestoreDataRpc(source, {

@@ -1,5 +1,5 @@
 /** `pyric/firestore` -- sandbox reference and snapshot equality helpers. */
-import { converterOf, refToTarget, targetOf, underlyingOf } from './state.js';
+import { converterOf, refToTarget, targetForConstruction, underlyingOf } from './state.js';
 import { taggedSnapshotsEqual } from './snapshots.js';
 import {
   CollectionReference,
@@ -9,8 +9,8 @@ import {
   type QuerySnapshot,
 } from './types.js';
 
-function assertRecognizedPair(a: object, b: object): [ReturnType<typeof targetOf>, ReturnType<typeof targetOf>] {
-  return [targetOf(a), targetOf(b)];
+function assertRecognizedPair(a: object, b: object): [ReturnType<typeof targetForConstruction>, ReturnType<typeof targetForConstruction>] {
+  return [targetForConstruction(a), targetForConstruction(b)];
 }
 
 function isReferenceHandle(candidate: unknown): candidate is object {
@@ -18,8 +18,8 @@ function isReferenceHandle(candidate: unknown): candidate is object {
 }
 
 function targetsShareOwner(
-  targetA: ReturnType<typeof targetOf>,
-  targetB: ReturnType<typeof targetOf>,
+  targetA: ReturnType<typeof targetForConstruction>,
+  targetB: ReturnType<typeof targetForConstruction>,
 ): boolean {
   if ((targetA.sandbox ?? targetA) !== (targetB.sandbox ?? targetB)) return false;
   if ((targetA.app ?? null) !== (targetB.app ?? null)) return false;
