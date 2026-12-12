@@ -10,6 +10,7 @@
  */
 import { appendFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { parseNpmViewScalar } from '../lib/check-publish-version.mjs';
 
 export type ReleaseTarget = 'pyric' | 'rules';
 export type DistTag = 'exp' | 'next' | 'latest';
@@ -371,20 +372,26 @@ export function makeRepoIo(cwd = process.cwd(), env: NodeJS.ProcessEnv = process
       return SHA_RE.test(sha) ? sha : null;
     },
     npmVersionPublished(pkg, version) {
+      let stdout: string;
       try {
-        const out = execFileSync('npm', ['view', `${pkg}@${version}`, 'version'], {
+        stdout = execFileSync('npm', ['view', `${pkg}@${version}`, 'version'], {
           cwd,
           encoding: 'utf8',
           stdio: ['ignore', 'pipe', 'pipe'],
           env: { ...env, NPM_CONFIG_REGISTRY: env.PYRIC_NPM_REGISTRY || 'https://registry.npmjs.org/' },
-        }).trim();
-        return out === version;
+        });
       } catch (error) {
         const err = error as { stderr?: string | Buffer; stdout?: string | Buffer; message?: string };
         const combined = `${String(err.stderr ?? '')}\n${String(err.stdout ?? '')}`;
         if (/\bE404\b/.test(combined)) return false;
-        throw new Error(`npm view ${pkg}@${version} failed: ${combined.trim().split('\n')[0] ?? err.message ?? 'unknown'}`);
+        const first = combined.split('\n').map((line) => line.trim()).find(Boolean);
+        throw new Error(`npm view ${pkg}@${version} failed: ${first ?? err.message ?? 'unknown'}`);
       }
+      const out = parseNpmViewScalar(stdout);
+      if (out !== version) {
+        throw new Error(`npm view ${pkg}@${version} returned unexpected version "${out}"`);
+      }
+      return true;
     },
   };
 }

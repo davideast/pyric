@@ -151,7 +151,41 @@ jobs:
       - name: Install workspace
         run: bun install --frozen-lockfile --filter '!@pyric/playground'
       - name: Run release stub unit tests
-        run: bun test scripts/ci/release-plan.test.ts scripts/publish-alpha-oidc.test.ts
+        run: bun test scripts/ci/release-plan.test.ts scripts/publish-alpha-oidc.test.ts scripts/check-publish-version.test.mjs
+      - name: Probe live npm view/dist-tag parsing under npm 12
+        # --skip-registry-checks below bypasses npm view dist --json in PR runs,
+        # so exercise npmHasVersion, npmFetchPublishedTarballHashes (tarball
+        # fetch + integrity + unpack, ignoring drift vs local), missing-version
+        # E404, and dist-tag ls against registry.npmjs.org directly. If the
+        # workspace rules version is unpublished (mid-bump PR), fall back to
+        # @pyric/rules latest so parsing is still verified.
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+        run: |
+          set -euo pipefail
+          npm dist-tag ls @pyric/rules
+          node --input-type=module <<'EOF'
+          import assert from 'node:assert/strict';
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+          import { npmFetchPublishedTarballHashes, npmHasVersion, parseNpmViewScalar } from './scripts/lib/check-publish-version.mjs';
+
+          let ver = JSON.parse(readFileSync('packages/rules/package.json', 'utf8')).version;
+          const hasWs = npmHasVersion('@pyric/rules', ver);
+          if (hasWs === false) {
+            const latest = parseNpmViewScalar(execFileSync('npm', ['view', '@pyric/rules', 'version'], { encoding: 'utf8' }));
+            console.log(`workspace @pyric/rules@${ver} not published yet; probing latest ${latest} instead`);
+            ver = latest;
+            assert.equal(npmHasVersion('@pyric/rules', ver), true);
+          } else {
+            assert.equal(hasWs, true, `unexpected npmHasVersion result: ${hasWs}`);
+          }
+          assert.equal(npmHasVersion('@pyric/rules', '0.0.0-nonexistent-probe'), false);
+          const hashes = await npmFetchPublishedTarballHashes('@pyric/rules', ver);
+          assert.ok(hashes instanceof Map, `expected Map from npmFetchPublishedTarballHashes, got: ${hashes}`);
+          assert.ok(hashes.has('package.json'), 'unpacked tarball missing package.json');
+          console.log(`npm 12 live probe ok: @pyric/rules@${ver} fetched + unpacked ${hashes.size} entries`);
+          EOF
       - name: Cache Playwright Chromium
         if: matrix.target == 'pyric'
         uses: actions/cache@v4
@@ -233,6 +267,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Install npm 12
+        run: npm install -g "npm@${NPM_VERSION}" && node --version && npm --version
       - name: Plan release
         id: plan
         env:

@@ -171,11 +171,38 @@ export function findUnpublishedWorkspaceDependencies(packages, workspaceVersions
   return refusals;
 }
 
+/**
+ * npm <=11 unwraps single-result `npm view ... --json` to a scalar/object,
+ * while npm 12+ always wraps non-array single results in a one-element array.
+ * For exact name@version or bare-name single-field queries, unwrap at most one.
+ */
+export function unwrapSingleNpmViewJson(value) {
+  if (!Array.isArray(value)) return value;
+  return value.length === 1 ? value[0] : undefined;
+}
+
+/** Parses `npm view <spec> <scalar-field>` stdout, tolerating leaked `NPM_CONFIG_JSON=true`. */
+export function parseNpmViewScalar(stdout) {
+  const trimmed = (stdout ?? '').trim();
+  if (trimmed.startsWith('[') || trimmed.startsWith('"')) {
+    try {
+      const unwrapped = unwrapSingleNpmViewJson(JSON.parse(trimmed));
+      if (typeof unwrapped === 'string') return unwrapped;
+    } catch {
+      // fall through to raw trimmed output
+    }
+  }
+  return trimmed;
+}
+
 /** Whether `name@version` is on the registry npm is configured for. */
 export function npmHasVersion(name, version) {
   const run = spawnSync('npm', ['view', `${name}@${version}`, 'version'], { encoding: 'utf8', env: process.env });
   const output = `${run.stderr ?? ''}\n${run.stdout ?? ''}`;
-  if (run.status === 0) return (run.stdout ?? '').trim() === version;
+  if (run.status === 0) {
+    const actual = parseNpmViewScalar(run.stdout);
+    return actual === version ? true : `unexpected version "${actual}" from npm view`;
+  }
   if (/\bE404\b/.test(output)) return false;
   if (run.error) return run.error.message;
   const lines = output.split('\n').map((line) => line.trim()).filter(Boolean);
@@ -323,13 +350,17 @@ export async function npmFetchPublishedTarballHashes(name, version) {
     const lines = `${view.stderr ?? ''}\n${view.stdout ?? ''}`.split('\n').map((line) => line.trim()).filter(Boolean);
     return lines[0] ?? `npm view dist exited ${view.status}`;
   }
-  let dist;
+  let parsed;
   try {
-    dist = JSON.parse(view.stdout ?? '{}');
+    parsed = JSON.parse(view.stdout ?? '{}');
   } catch {
     return 'npm view dist did not print JSON';
   }
-  if (!dist || typeof dist.tarball !== 'string' || dist.tarball === '') {
+  const dist = unwrapSingleNpmViewJson(parsed);
+  if (Array.isArray(parsed) && dist === undefined) {
+    return `npm view dist returned ${parsed.length} results for exact ${name}@${version}`;
+  }
+  if (!dist || typeof dist !== 'object' || Array.isArray(dist) || typeof dist.tarball !== 'string' || dist.tarball === '') {
     return 'npm view dist returned no tarball URL';
   }
   let response;
@@ -397,10 +428,20 @@ export async function findDriftedPinnedWorkspaceDependencies(
           localHashes = tarEntryHashesFromTgz(readFileSync(packedFile));
           publishedComparable = published;
         } else {
+          // Pre-pack callers (gate job, prepare-release.sh, publish-alpha preflight)
+          // do not require a built packages/rules/dist: shipped sources + manifest
+          // are diffed here, and post-pack `--packed` diffs compiled dist/** too.
           localHashes = collectShippedWorkspaceHashes(targetDir, targetManifest);
           publishedComparable = new Map(
             [...published.entries()].filter(([path]) => path !== 'dist' && !path.startsWith('dist/')),
           );
+        }
+
+        if (localHashes.size === 0 || publishedComparable.size === 0) {
+          refusals.push(
+            `vacuous drift check for ${dependency}@${version}: local=${localHashes.size} file(s), published=${publishedComparable.size} file(s)`,
+          );
+          continue;
         }
 
         const diffs = diffHashMaps(localHashes, publishedComparable);
@@ -411,6 +452,8 @@ export async function findDriftedPinnedWorkspaceDependencies(
               `Bump packages/rules/package.json (bash scripts/prepare-release.sh --package rules <next-version>) ` +
               `and publish ${dependency}@<next-version> before cutting this release.`,
           );
+        } else if (typeof options.onVerified === 'function') {
+          options.onVerified({ dependency, version, fileCount: localHashes.size, packed: Boolean(options.packedDir) });
         }
       }
     }
@@ -484,13 +527,20 @@ async function main() {
     packages,
     workspacePackages,
     npmFetchPublishedTarballHashes,
-    { packedDir },
+    {
+      packedDir,
+      onVerified: ({ dependency, version, fileCount, packed }) => {
+        const scope = packed ? 'packed shipped files (incl. dist/)' : 'non-dist shipped source files (dist/ checked later by --packed)';
+        console.log(`check-publish-version: ${dependency}@${version} matches published npm tarball across ${fileCount} ${scope}.`);
+      },
+    },
   );
   if (drifted.length > 0) {
     console.error(`x Refusing to publish ${expectedVersion}: pinned workspace package contents differ from the published registry version:`);
     for (const refusal of drifted) console.error(`  - ${refusal}`);
     process.exit(1);
   }
+  console.log(`check-publish-version: ${target}@${expectedVersion} ok.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
