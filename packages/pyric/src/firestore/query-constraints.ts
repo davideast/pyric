@@ -16,7 +16,7 @@ import type {
 } from 'pyric/sandbox/admin-firestore';
 
 import {
-  targetOf,
+  targetForConstruction,
   sandboxDb,
   converterOf,
   parentRebuild,
@@ -154,7 +154,7 @@ export function query<T = DocumentData>(
   source: CollectionReference<T> | Query<T>,
   ...constraints: QueryConstraint[]
 ): Query<T> {
-  const target = targetOf(source);
+  const target = targetForConstruction(source);
   const conv = converterOf(source);
   assertTopLevelCompositeFilterMixing(constraints);
   // For sandbox-live, the rebuild closure applies the same constraint chain

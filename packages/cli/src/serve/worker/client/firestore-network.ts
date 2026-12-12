@@ -16,9 +16,8 @@ import {
 import {
   assertWorkerFirestoreActive,
   markWorkerHandleStarted,
-  markWorkerPathCached,
+  registerDbTerminationReset,
   registerPortTerminationReset,
-  unmarkWorkerPathCached,
 } from './firestore-lifecycle.js';
 
 export type { WorkerOfflineMutation };
@@ -33,6 +32,7 @@ export interface WorkerManagedFirestoreListener {
 }
 
 interface PendingPortWrite {
+  readonly databaseId: string;
   readonly promise: Promise<unknown>;
   flush(): Promise<void>;
 }
@@ -66,16 +66,27 @@ registerPortTerminationReset((port) => {
   portStates.delete(port);
 });
 
+registerDbTerminationReset((port, databaseId) => {
+  const existing = portStates.get(port);
+  if (existing === undefined) return;
+  const dbPart = normalizedNetworkDbId(databaseId);
+  const prefix = `${dbPart}::`;
+  for (const key of [...existing.cachesByLens.keys()]) {
+    if (key.startsWith(prefix)) existing.cachesByLens.delete(key);
+  }
+  for (let i = existing.staged.length - 1; i >= 0; i -= 1) {
+    if (existing.staged[i]?.databaseId === dbPart) existing.staged.splice(i, 1);
+  }
+  for (const pending of [...existing.pendingWrites]) {
+    if (pending.databaseId === dbPart) existing.pendingWrites.delete(pending);
+  }
+});
+
 function stateForPort(port: ClientPort): PortFirestoreState {
   let state = portStates.get(port);
   if (state === undefined) {
     const cachesByLens = new Map<string, LensWarmCache>();
     const releaseLensWatch = subscribeLens(() => {
-      for (const cache of cachesByLens.values()) {
-        for (const p of cache.baseDocs.keys()) {
-          unmarkWorkerPathCached(port, p);
-        }
-      }
       cachesByLens.clear();
     });
     state = {
@@ -144,7 +155,6 @@ export function recordWorkerOnlineDoc(
   const cache = lensCacheFor(stateForPort(port), databaseId);
   cache.epoch += 1;
   cache.docEpochs.set(path, cache.epoch);
-  markWorkerPathCached(port, path);
   if (exists && data !== undefined) {
     cache.baseDocs.set(path, data);
     cache.warmExistingPaths.add(path);
@@ -173,16 +183,14 @@ export function markWorkerCommittedWrite(
   for (const [path, pathMutations] of byPath) {
     const last = pathMutations[pathMutations.length - 1];
     if (last?.kind === 'delete') {
-      cache.baseDocs.set(path, null);
+      cache.baseDocs.delete(path);
       cache.warmExistingPaths.delete(path);
-      unmarkWorkerPathCached(port, path);
       continue;
     }
     if (sinceEpoch !== undefined && (cache.docEpochs.get(path) ?? 0) > sinceEpoch) {
       const current = cache.baseDocs.get(path);
       if (current !== null && current !== undefined) {
         cache.warmExistingPaths.add(path);
-        markWorkerPathCached(port, path);
       }
       continue;
     }
@@ -190,7 +198,6 @@ export function markWorkerCommittedWrite(
     if (projected.result.exists && projected.result.data !== undefined) {
       cache.baseDocs.set(path, projected.result.data);
       cache.warmExistingPaths.add(path);
-      markWorkerPathCached(port, path);
     }
   }
 }
@@ -212,19 +219,6 @@ export function isWorkerTargetWarm(port: ClientPort, target: TargetDescriptor, d
     if (targetMatchesPath(target, path)) return true;
   }
   return false;
-}
-
-export function readWorkerOfflineDoc(
-  port: ClientPort,
-  path: string,
-  databaseId?: string,
-): RawDocResult | undefined {
-  const state = stateForPort(port);
-  if (state.networkEnabled) return undefined;
-  const cache = lensCacheFor(state, databaseId);
-  const projected = projectWorkerOfflineDoc(path, cache.baseDocs.get(path), stagedForDatabase(state, databaseId));
-  if (!projected.known) return undefined;
-  return projected.result;
 }
 
 export function buildWorkerOfflineWire(
@@ -260,13 +254,6 @@ export function enqueueWorkerOfflineWrite<T>(
 ): Promise<T> {
   const state = stateForPort(port);
   const dbPart = normalizedNetworkDbId(databaseId);
-  for (const m of mutations) {
-    if (m.kind === 'delete') {
-      unmarkWorkerPathCached(port, m.path);
-    } else {
-      markWorkerPathCached(port, m.path);
-    }
-  }
   const stageId = state.nextStageId;
   state.nextStageId += 1;
   state.staged.push({ id: stageId, databaseId: dbPart, mutations });
@@ -294,6 +281,7 @@ export function enqueueWorkerOfflineWrite<T>(
   };
   let flushed = false;
   const entry: PendingPortWrite = {
+    databaseId: dbPart,
     promise,
     flush: async () => {
       if (flushed) return;
@@ -302,7 +290,9 @@ export function enqueueWorkerOfflineWrite<T>(
         const sinceEpoch = captureWorkerFirestoreCacheEpoch(port, databaseId);
         const result = await sendOnline();
         clearStaged();
-        markWorkerCommittedWrite(port, mutations, databaseId, sinceEpoch);
+        if (portStates.get(port) === state && state.pendingWrites.has(entry)) {
+          markWorkerCommittedWrite(port, mutations, databaseId, sinceEpoch);
+        }
         state.pendingWrites.delete(entry);
         resolveOut?.(result);
       } catch (error) {

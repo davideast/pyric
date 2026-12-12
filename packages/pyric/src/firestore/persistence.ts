@@ -7,16 +7,15 @@
  * variants, `setLogLevel`, and `onSnapshotsInSync`. Read the section note
  * below before touching any function.
  */
-import { readDocument, readQuery } from './reads.js';
+import { readCachedDocument, readCachedQuery, readDocument, readQuery } from './reads.js';
 import { FirebaseError } from '../sandbox/internal/firebase-error.js';
 import { beginFirestoreActivity } from './sdk-activity.js';
-import { finishSdkRead } from '../sandbox/internal/sdk-activity.js';
 import { resolveClientApp } from '../sandbox/internal/client-app.js';
 import type { FirebaseApp } from '../app/types.js';
 import type { Sandbox, SandboxContext } from 'pyric/sandbox';
 import type { DocumentData } from 'pyric/sandbox/admin-firestore';
 
-import { tag, targetForTermination, targetOf } from './state.js';
+import { targetForTermination, targetOf } from './state.js';
 import {
   Firestore,
   type DocumentReference,
@@ -25,13 +24,9 @@ import {
   type QuerySnapshot,
   type Unsubscribe,
 } from './types.js';
-import { attachQuerySnapshotToJson } from './ssr-snapshots.js';
 import { EVICT_APP_CACHE_SYMBOL } from './internal/app-cache-symbol.js';
 import { getFirestore } from './instances.js';
 import { clientStateFor } from './client-state.js';
-import { createSnapshotMetadata } from './snapshot-metadata.js';
-import { forEachDocument } from './sandbox/for-each-document.js';
-import { createDocChanges } from './sandbox/snapshot-listeners.js';
 import { markHandlePersistentCache } from './cache-index-manager.js';
 import {
   applySettingsCacheMode,
@@ -121,8 +116,9 @@ export function enableMultiTabIndexedDbPersistence(db: Firestore): Promise<void>
  * same way as a `sandbox`/`sandbox-live` target's `.sandbox` field —
  * both variants do, in fact, so this always has a sandbox to call into.
  *
- * The real SDK requires this before Firestore starts; the sandbox's mapped
- * `clearPersistence()` has no such restriction.
+ * As in upstream `@firebase/firestore`, clearing a started, unterminated
+ * instance throws `failed-precondition` synchronously; clearing before first
+ * use or after `terminate(db)` is permitted.
  */
 const terminatedTargets = new WeakSet<object>();
 
@@ -134,7 +130,8 @@ export function clearIndexedDbPersistence(db: Firestore): Promise<void> {
     );
   }
   const target = targetForTermination(db);
-  if (clientStateFor(target).isStarted() && !terminatedTargets.has(target as object)) {
+  const isTerminated = terminatedTargets.has(target as object) || target.isTerminated?.() === true;
+  if (clientStateFor(target).isStarted() && !isTerminated) {
     throw new FirebaseError(
       'failed-precondition',
       'Persistence can only be cleared before a Firestore instance is initialized or after it is terminated.',
@@ -144,15 +141,10 @@ export function clearIndexedDbPersistence(db: Firestore): Promise<void> {
 }
 
 /**
- * Sandbox: no-op success. There is no network in the sandbox — every
- * op is a local call into the in-memory/IndexedDB-backed store — so
- * there is nothing to disable. This deliberately does NOT simulate an
- * offline mode: queued writes still commit immediately rather than
- * queuing, because the sandbox cannot honestly deliver "queued until
- * reconnected" when there is no connection to lose in the first place.
- * App code that calls this to prep for flaky connectivity will not
- * crash, but it also will not observe write-queuing behavior.
- *
+ * Suspends backend sync and commits for this Firestore client. While offline,
+ * writes stage in the client's local overlay and remain pending until
+ * {@link enableNetwork} flushes them; reads serve from warmed/pending local
+ * state or reject `unavailable` per upstream offline semantics.
  */
 export function disableNetwork(db: Firestore): Promise<void> {
   clientStateFor(targetOf(db)).disableNetwork();
@@ -160,9 +152,8 @@ export function disableNetwork(db: Firestore): Promise<void> {
 }
 
 /**
- * Sandbox: no-op success, symmetric with {@link disableNetwork} — since
- * network was never disabled locally, there is nothing to re-enable.
- *
+ * Re-enables backend access for this client, flushing queued offline writes
+ * and resuming suspended listeners.
  */
 export function enableNetwork(db: Firestore): Promise<void> {
   return clientStateFor(targetOf(db)).enableNetwork();
@@ -204,10 +195,10 @@ export function terminate(db: Firestore): Promise<void> {
 // cache-factory tokens below are aliases and honest no-op config
 // tokens, not new feature work: the sandbox is local-first with
 // persistence on by default, so there is no separate cache tier to
-// configure into existence. `getDocFromServer`/`getDocFromCache` and
-// their plural forms delegate to the same read path as `getDoc`/
-// `getDocs` (the sandbox store IS the authoritative, always-fresh source —
-// there's no cache/server split to honor). `setLogLevel` and
+// configure into existence. `getDocFromServer`/`getDocsFromServer` read the
+// live sandbox store and reject `unavailable` while offline;
+// `getDocFromCache`/`getDocsFromCache` read only warmed/pending entries in the
+// client's cache overlay. `setLogLevel` and
 // `onSnapshotsInSync` round out the surface a real app's init sequence
 // commonly touches alongside the persistence family.
 
@@ -233,89 +224,34 @@ export function initializeFirestore(
   return handle;
 }
 
-/**
- * Sandbox: delegates to {@link getDoc}. The sandbox store IS the
- * authoritative, always-fresh source — there is no separate server
- * round-trip to force, so "from server" and the default read are the
- * same honest thing.
- *
- */
+/** Server-only document read; rejects `unavailable` when network is disabled. */
 export async function getDocFromServer<T = DocumentData>(
   ref: DocumentReference<T>,
 ): Promise<DocumentSnapshot<T>> {
-  return readDocument(ref, beginFirestoreActivity(targetOf(ref), ref, 'getDocFromServer', 'operation'));
+  return readDocument(ref, beginFirestoreActivity(targetOf(ref), ref, 'getDocFromServer', 'operation'), 'server');
 }
 
 /** Query-plural form of {@link getDocFromServer}. */
 export async function getDocsFromServer<T = DocumentData>(
   query: Query<T>,
 ): Promise<QuerySnapshot<T>> {
-  return readQuery(query, beginFirestoreActivity(targetOf(query), query, 'getDocsFromServer', 'operation'));
+  return readQuery(query, beginFirestoreActivity(targetOf(query), query, 'getDocsFromServer', 'operation'), 'server');
 }
 
-/**
- * Sandbox: delegates to {@link getDoc}. Real Firebase THROWS
- * `'unavailable'` here on a cache miss (nothing local matches the
- * ref); pyric never misses — the local store always has whatever is
- * there — so this never throws for that reason. Documented divergence,
- * not a claim of parity.
- *
- */
+/** Explicit cache-only document read (`getDocFromCache`). */
 export function getDocFromCache<T = DocumentData>(
   ref: DocumentReference<T>,
 ): Promise<DocumentSnapshot<T>> {
   const target = targetOf(ref);
-  const client = clientStateFor(target);
-  const activity = beginFirestoreActivity(target, ref, 'getDocFromCache', 'operation');
-  try {
-    client.assertPathCached(ref.path);
-  } catch (error) {
-    activity.fail();
-    return Promise.reject(error);
-  }
-  return readDocument(ref, activity).then((snapshot) => {
-    Object.defineProperty(snapshot, 'metadata', {
-      value: createSnapshotMetadata(
-        true,
-        client.snapshotMetadata(ref.path).hasPendingWrites,
-      ),
-      configurable: true,
-    });
-    return snapshot;
-  });
+  return readCachedDocument(ref, beginFirestoreActivity(target, ref, 'getDocFromCache', 'operation'));
 }
 
-/** Query-plural form of {@link getDocFromCache} -- same cache-miss divergence. */
+/** Explicit cache-only query read (`getDocsFromCache`). */
 export function getDocsFromCache<T = DocumentData>(
   query: Query<T>,
 ): Promise<QuerySnapshot<T>> {
   const target = targetOf(query);
-  const client = clientStateFor(target);
-  const activity = beginFirestoreActivity(target, query, 'getDocsFromCache', 'operation');
-  if (!client.hasCachedQuery(query as object)) {
-    const emptySnap = tag({
-      query,
-      size: 0,
-      empty: true,
-      docs: [],
-      forEach: forEachDocument([]),
-      docChanges: createDocChanges([], false),
-      metadata: createSnapshotMetadata(true, false),
-      toJSON: () => ({}),
-    }, target) as QuerySnapshot<T>;
-    attachQuerySnapshotToJson(emptySnap, target, query as object);
-    return Promise.resolve(finishSdkRead(activity, emptySnap));
-  }
-  return readQuery(query, activity).then((snapshot) => {
-    Object.defineProperty(snapshot, 'metadata', {
-      value: createSnapshotMetadata(
-        true,
-        client.querySnapshotMetadata(snapshot.docs.map((d) => d.ref.path)).hasPendingWrites,
-      ),
-      configurable: true,
-    });
-    return snapshot;
-  });
+  return readCachedQuery(query, beginFirestoreActivity(target, query, 'getDocsFromCache', 'operation'));
 }
 
 /** Mirrors `firebase/firestore`'s `LogLevel` union. */

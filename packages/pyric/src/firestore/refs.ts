@@ -13,7 +13,7 @@ import {
   TARGET_SYMBOL,
   firestoreForTarget,
   refToTarget,
-  targetOf,
+  targetForConstruction,
   sandboxDb,
   tagSandboxRef,
   converterOf,
@@ -114,7 +114,7 @@ export function doc<T = DocumentData>(
   assertObjectParent('doc', parent);
   const isHandle = TARGET_SYMBOL in parent;
   if (isHandle) {
-    const target = targetOf(parent);
+    const target = targetForConstruction(parent);
     if (pathSegments.length === 0) {
       throw new FirebaseError(
         'invalid-argument',
@@ -149,7 +149,7 @@ export function doc<T = DocumentData>(
       'Expected first argument to doc() to be a Firestore, a CollectionReference or a DocumentReference',
     );
   }
-  const target = targetOf(parent);
+  const target = targetForConstruction(parent);
   if (refKind === 'document') {
     if (pathSegments.length === 0) {
       throw new FirebaseError(
@@ -227,7 +227,7 @@ export function collectionGroup(db: Firestore, collectionId: string): Query {
       'Expected first argument to collectionGroup() to be a Firestore instance.',
     );
   }
-  const target = targetOf(db);
+  const target = targetForConstruction(db);
   if (typeof collectionId !== 'string' || collectionId.length === 0 || collectionId.includes('/')) {
     throw new FirebaseError(
       'invalid-argument',
@@ -255,7 +255,7 @@ export function collection(
   assertObjectParent('collection', parent);
   const isHandle = TARGET_SYMBOL in parent;
   if (isHandle) {
-    const target = targetOf(parent);
+    const target = targetForConstruction(parent);
     if (pathSegments.length === 0) {
       throw new FirebaseError(
         'invalid-argument',
@@ -290,7 +290,7 @@ export function collection(
       'Expected first argument to collection() to be a Firestore, a CollectionReference or a DocumentReference',
     );
   }
-  const target = targetOf(parent);
+  const target = targetForConstruction(parent);
   if (pathSegments.length === 0) {
     throw new FirebaseError(
       'invalid-argument',
@@ -380,7 +380,7 @@ export function withConverter(
   source: object,
   converter: FirestoreDataConverter<unknown, DocumentData> | null,
 ): object {
-  const target = targetOf(source);
+  const target = targetForConstruction(source);
   const underlying = underlyingOf(source) as { id?: string; path?: string };
   const isDocument = underlying instanceof DocumentReference;
   if (isDocument) {

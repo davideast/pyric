@@ -90,7 +90,9 @@ describe('worker client firestore-lifecycle', () => {
       await expect(getDoc(heldDoc)).rejects.toMatchObject({ code: 'failed-precondition' });
       await expect(getDocs(heldColl)).rejects.toMatchObject({ code: 'failed-precondition' });
       await expect(setDoc(heldDoc, { stage: 'blocked' })).rejects.toMatchObject({ code: 'failed-precondition' });
-      expect(() => doc(primary, 'items/item-2')).toThrow();
+      const postTerminateDoc = doc(primary, 'items/item-2');
+      expect(postTerminateDoc.path).toBe('items/item-2');
+      await expect(getDoc(postTerminateDoc)).rejects.toMatchObject({ code: 'failed-precondition' });
       await expect(clearIndexedDbPersistence(primary)).resolves.toBeUndefined();
 
       // Auth on the SAME shared port continues to work after Firestore terminate.

@@ -1,20 +1,19 @@
 /**
- * Explicit client-cache read execution (`getDocFromCache`, `getDocsFromCache`)
- * for the SharedWorker and Node-hosted WebSocket Firestore planes (`FS-148`).
+ * Explicit client-cache (`getDocFromCache`, `getDocsFromCache`) and offline
+ * read execution for the SharedWorker and Node-hosted WebSocket Firestore
+ * planes (`FS-148`, `FW-16`).
  */
 import { FirebaseError } from 'pyric/app';
-import { finishSdkRead } from 'pyric/sandbox/internal';
+import { finishSdkRead, type SdkActivityHandle } from 'pyric/sandbox/internal';
 import type { TargetDescriptor } from '../protocol.js';
-import { dataRpc, nextId } from './core.js';
+import { clientDatabaseIdOf } from './firestore-database.js';
 import {
   assertWorkerFirestoreActive,
-  hasWorkerCachedPaths,
-  isWorkerTargetPathCached,
   markWorkerHandleStarted,
+  ownerOfWorkerHandle,
 } from './firestore-lifecycle.js';
 import {
   buildWorkerOfflineWire,
-  isWorkerFirestoreOffline,
   readWorkerCachedDocProjection,
 } from './firestore-network.js';
 import { assertExecutableQueryDescriptor } from './firestore-query-validation.js';
@@ -25,10 +24,73 @@ import {
   makeQuerySnapshot,
   type ClientDocSnapshot,
   type ClientQuerySnapshot,
-  type RawDocResult,
   type RawQueryResult,
 } from './snapshots.js';
 import type { DocumentData } from 'pyric/firestore';
+
+const OFFLINE_DOC_MESSAGE = 'Failed to get document because the client is offline.';
+const OFFLINE_DOC_SERVER_CACHED_MESSAGE =
+  'Failed to get document from server. (However, this document does exist in the local cache. '
+  + 'Run again without setting source to "server" to retrieve the cached document.)';
+const OFFLINE_DOCS_SERVER_MESSAGE =
+  'Failed to get documents from server. (However, these documents may exist in the local cache. '
+  + 'Run again without setting source to "server" to retrieve the cached documents.)';
+const CACHE_MISS_DOC_MESSAGE =
+  "Failed to get document from cache. (However, this document may exist on the server. "
+  + "Run again without setting 'source' in the GetOptions to attempt to retrieve the document from the server.)";
+
+export function readWorkerOfflineDocument<T = DocumentData>(
+  ref: DocRefHandle<T>,
+  method: string,
+  activity: SdkActivityHandle,
+): ClientDocSnapshot<T> {
+  const dbId = clientDatabaseIdOf(ref);
+  const projected = readWorkerCachedDocProjection(ref.port, ref.descriptor.path, dbId);
+  if (method === 'getDocFromServer') {
+    if (projected.known && projected.result.exists) {
+      throw new FirebaseError('unavailable', OFFLINE_DOC_SERVER_CACHED_MESSAGE);
+    }
+    throw new FirebaseError('unavailable', OFFLINE_DOC_MESSAGE);
+  }
+  if (projected.known && projected.result.exists) {
+    const offlineMeta = Object.freeze({
+      fromCache: true,
+      hasPendingWrites: projected.result.hasPendingWrites === true,
+    });
+    return finishSdkRead(activity, makeDocSnapshot(projected.result, ref.port, ref, offlineMeta));
+  }
+  throw new FirebaseError('unavailable', OFFLINE_DOC_MESSAGE);
+}
+
+export function readWorkerOfflineQuery(
+  source: CollRefHandle | QueryHandle,
+  method: string,
+  sourceDescriptor: TargetDescriptor,
+  activity: SdkActivityHandle,
+): ClientQuerySnapshot {
+  if (method === 'getDocsFromServer') {
+    throw new FirebaseError('unavailable', OFFLINE_DOCS_SERVER_MESSAGE);
+  }
+  const dbId = clientDatabaseIdOf(source);
+  const offlineResult = buildWorkerOfflineWire(source.port, sourceDescriptor, dbId) as RawQueryResult;
+  const offlineMeta = Object.freeze({
+    fromCache: true,
+    hasPendingWrites: offlineResult.docs.some((d) => d.hasPendingWrites === true),
+  });
+  return finishSdkRead(
+    activity,
+    makeQuerySnapshot(
+      offlineResult,
+      source.port,
+      source.converter,
+      undefined,
+      sourceDescriptor,
+      offlineMeta,
+      ownerOfWorkerHandle(source),
+      dbId,
+    ),
+  );
+}
 
 export async function readWorkerDocFromCache<T = DocumentData>(
   ref: DocRefHandle<T>,
@@ -36,18 +98,15 @@ export async function readWorkerDocFromCache<T = DocumentData>(
   assertWorkerFirestoreActive(ref);
   markWorkerHandleStarted(ref);
   const activity = beginWorkerFirestoreActivity(ref, 'getDocFromCache', 'operation');
-  if (!isWorkerTargetPathCached(ref, ref.descriptor.path)) {
-    activity.fail();
-    throw new FirebaseError(
-      'unavailable',
-      'Failed to get document from cache. (However, this document may exist on the server.)',
-    );
-  }
   try {
-    const projected = readWorkerCachedDocProjection(ref.port, ref.descriptor.path);
+    const dbId = clientDatabaseIdOf(ref);
+    const projected = readWorkerCachedDocProjection(ref.port, ref.descriptor.path, dbId);
+    if (!projected.known) {
+      throw new FirebaseError('unavailable', CACHE_MISS_DOC_MESSAGE);
+    }
     const metadata = Object.freeze({
       fromCache: true,
-      hasPendingWrites: Boolean(projected.result.hasPendingWrites),
+      hasPendingWrites: projected.result.exists && Boolean(projected.result.hasPendingWrites),
     });
     return finishSdkRead(activity, makeDocSnapshot(projected.result, ref.port, ref, metadata));
   } catch (error) {
@@ -70,54 +129,24 @@ export async function readWorkerQueryFromCache(
     if (source.__kind === 'coll-ref') {
       sourceDescriptor = (source as CollRefHandle).descriptor;
     }
-    if (!hasWorkerCachedPaths(source)) {
-      const coldMeta = Object.freeze({ fromCache: true, hasPendingWrites: false });
-      return finishSdkRead(
-        activity,
-        makeQuerySnapshot({ docs: [] }, source.port, source.converter, undefined, sourceDescriptor, coldMeta),
-      );
-    }
-    if (isWorkerFirestoreOffline(source.port) && sourceDescriptor.__ref !== 'query') {
-      const offlineResult = buildWorkerOfflineWire(source.port, sourceDescriptor) as RawQueryResult;
-      const offlineDocs = offlineResult.docs.filter(
-        (d) => d.path !== undefined && isWorkerTargetPathCached(source, d.path),
-      );
-      const offlineMeta = Object.freeze({
-        fromCache: true,
-        hasPendingWrites: offlineDocs.some((d) => d.hasPendingWrites === true),
-      });
-      return finishSdkRead(
-        activity,
-        makeQuerySnapshot({ docs: offlineDocs }, source.port, source.converter, undefined, sourceDescriptor, offlineMeta),
-      );
-    }
-    const hostResult = (await dataRpc(source.port, {
-      t: 'op',
-      id: nextId(),
-      method: 'getDocs',
-      source: sourceDescriptor,
-    })) as RawQueryResult;
-    const cachedDocs: RawDocResult[] = [];
-    for (const hostDoc of hostResult.docs) {
-      if (hostDoc.path === undefined || !isWorkerTargetPathCached(source, hostDoc.path)) {
-        continue;
-      }
-      const projected = readWorkerCachedDocProjection(source.port, hostDoc.path);
-      if (projected.known) {
-        if (projected.result.exists) {
-          cachedDocs.push(projected.result);
-        }
-      } else {
-        cachedDocs.push(hostDoc);
-      }
-    }
-    const warmMeta = Object.freeze({
+    const dbId = clientDatabaseIdOf(source);
+    const offlineResult = buildWorkerOfflineWire(source.port, sourceDescriptor, dbId) as RawQueryResult;
+    const cacheMeta = Object.freeze({
       fromCache: true,
-      hasPendingWrites: cachedDocs.some((d) => d.hasPendingWrites === true),
+      hasPendingWrites: offlineResult.docs.some((d) => d.hasPendingWrites === true),
     });
     return finishSdkRead(
       activity,
-      makeQuerySnapshot({ docs: cachedDocs }, source.port, source.converter, undefined, sourceDescriptor, warmMeta),
+      makeQuerySnapshot(
+        offlineResult,
+        source.port,
+        source.converter,
+        undefined,
+        sourceDescriptor,
+        cacheMeta,
+        ownerOfWorkerHandle(source),
+        dbId,
+      ),
     );
   } catch (error) {
     activity.fail();
