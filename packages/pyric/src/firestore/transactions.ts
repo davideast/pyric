@@ -34,18 +34,46 @@ import {
 } from './sandbox/update-fields.js';
 import { markUserWriteValue } from './sandbox/unescaped-map.js';
 import type { SetOptions } from './writes.js';
-import type {
-  DocumentData,
+import {
   DocumentReference,
-  DocumentSnapshot,
-  Firestore,
-  FirestoreDataConverter,
-  PartialWithFieldValue,
-  Transaction,
-  TransactionOptions,
-  WithFieldValue,
-  WriteBatch,
+  type DocumentData,
+  type DocumentSnapshot,
+  type Firestore,
+  type FirestoreDataConverter,
+  type PartialWithFieldValue,
+  type Transaction,
+  type TransactionOptions,
+  type WithFieldValue,
+  type WriteBatch,
 } from './types.js';
+
+const WRITE_BATCH_COMMITTED_MESSAGE =
+  'A write batch can no longer be used after commit() has been called.';
+const TRANSACTION_NON_PROMISE_MESSAGE =
+  'Transaction callback must return a Promise';
+
+function isPromiseReturn<R>(value: unknown): value is Promise<R> {
+  return value !== null
+    && value !== undefined
+    && typeof (value as { then?: unknown }).then === 'function'
+    && typeof (value as { catch?: unknown }).catch === 'function';
+}
+
+function assertTransactionDocumentReference(
+  candidate: unknown,
+): asserts candidate is DocumentReference<unknown> {
+  if (candidate !== null && typeof candidate === 'object' && candidate instanceof DocumentReference && !('where' in candidate)) {
+    return;
+  }
+  const kind = candidate !== null && typeof candidate === 'object' ? (candidate as { type?: unknown }).type : undefined;
+  let description = 'an invalid value';
+  if (kind === 'collection') {
+    description = 'a custom CollectionReference object';
+  } else if (kind === 'query') {
+    description = 'a custom Query object';
+  }
+  throw new FirebaseError('invalid-argument', `Expected type 'DocumentReference', but it was: ${description}`);
+}
 
 // ─── Transactions + batches ───────────────────────────────────────────
 
@@ -81,7 +109,9 @@ function assertMatchingDatabaseTarget(owner: Target, candidate: object): void {
   const refTarget = targetOf(candidate);
   const ownerDb = owner.databaseId ?? '(default)';
   const refDb = refTarget.databaseId ?? '(default)';
-  if (ownerDb !== refDb) {
+  const differentApp =
+    owner.app !== undefined && refTarget.app !== undefined && owner.app !== refTarget.app;
+  if (owner.sandbox !== refTarget.sandbox || ownerDb !== refDb || differentApp) {
     throw new FirebaseError(
       'invalid-argument',
       'Provided document reference is from a different Firestore instance.',
@@ -112,7 +142,7 @@ export function runTransaction<R>(
   return runSdkWrite(
     beginFirestoreGroupActivity(target, 'runTransaction'),
     async () => {
-      const result = await withFirestoreFirebaseError(() => database.runTransaction(async (backing) => {
+      const result = await withFirestoreFirebaseError(() => database.runTransaction((backing) => {
         touchedPaths.clear();
         let hasWrites = false;
         let stickyError: FirebaseError | undefined;
@@ -121,23 +151,24 @@ export function runTransaction<R>(
         const baseGet = modularTransactionRead(backing.get.bind(backing), database, target);
         function get<T = DocumentData>(reference: DocumentReference<T>): Promise<DocumentSnapshot<T> & { exists(): boolean }>;
         function get(query: ChainQuery): Promise<AdminQuerySnapshot>;
-        async function get<T>(reference: DocumentReference<T> | ChainQuery): Promise<(DocumentSnapshot<T> & { exists(): boolean }) | AdminQuerySnapshot> {
-          if (hasWrites) {
-            const err = new FirebaseError(
-              'invalid-argument',
-              'Firestore transactions require all reads to be executed before all writes.',
-            );
-            stickyError ??= err;
-            throw err;
-          }
-          const readsQuery = 'where' in reference;
-          if (readsQuery) return baseGet(reference);
+        function get<T>(reference: DocumentReference<T> | ChainQuery): Promise<(DocumentSnapshot<T> & { exists(): boolean }) | AdminQuerySnapshot> {
+          assertTransactionDocumentReference(reference);
           assertMatchingDatabaseTarget(target, reference as object);
-          const snap = await baseGet(reference);
-          if (!writtenPaths.has(reference.path) && !readExistence.has(reference.path)) {
-            readExistence.set(reference.path, snap.exists());
-          }
-          return snap;
+          return (async () => {
+            if (hasWrites) {
+              const err = new FirebaseError(
+                'invalid-argument',
+                'Firestore transactions require all reads to be executed before all writes.',
+              );
+              stickyError ??= err;
+              throw err;
+            }
+            const snap = await baseGet(reference as DocumentReference<T>);
+            if (!writtenPaths.has(reference.path) && !readExistence.has(reference.path)) {
+              readExistence.set(reference.path, snap.exists());
+            }
+            return snap;
+          })();
         }
         const transaction: Transaction = {
           get,
@@ -188,9 +219,14 @@ export function runTransaction<R>(
           backing.create(database.doc(ref.path), payload);
           touchedPaths.add(ref.path);
         });
-        const out = await fn(transaction);
-        if (stickyError) throw stickyError;
-        return out;
+        const rawOut = fn(transaction);
+        if (!isPromiseReturn<R>(rawOut)) {
+          throw new Error(TRANSACTION_NON_PROMISE_MESSAGE);
+        }
+        return rawOut.then((out) => {
+          if (stickyError) throw stickyError;
+          return out;
+        });
       }, options));
       for (const path of touchedPaths) client.cachePath(path);
       return result;
@@ -229,6 +265,12 @@ export function writeBatch(db: Firestore): WriteBatch {
   const offlineMutations: OfflineMutation[] = [];
   let writes = 0;
   let deletes = 0;
+  let committed = false;
+  function assertNotCommitted(): void {
+    if (committed) {
+      throw new FirebaseError('failed-precondition', WRITE_BATCH_COMMITTED_MESSAGE);
+    }
+  }
   function withBatchError<R>(fn: () => R): R {
     try {
       return fn();
@@ -242,6 +284,7 @@ export function writeBatch(db: Firestore): WriteBatch {
       data: PartialWithFieldValue<T> | WithFieldValue<T>,
       options?: SetOptions,
     ) {
+      assertNotCommitted();
       assertMatchingDatabaseTarget(target, ref as object);
       const payload = convertSetData('WriteBatch.set', ref, data, target, options);
       withBatchError(() => backing.set(database.doc(ref.path), payload, options));
@@ -261,6 +304,7 @@ export function writeBatch(db: Firestore): WriteBatch {
       return batch;
     },
     update(ref, dataOrField: unknown, ...rest: unknown[]) {
+      assertNotCommitted();
       assertMatchingDatabaseTarget(target, ref as object);
       const parsed = parseUpdateArguments('WriteBatch.update', ref.path, dataOrField, rest, validationOptionsForTarget(target))
         .map((f) => ({ path: f.path, value: markUserWriteValue(f.value) }));
@@ -276,6 +320,7 @@ export function writeBatch(db: Firestore): WriteBatch {
       return batch;
     },
     delete(ref) {
+      assertNotCommitted();
       assertMatchingDatabaseTarget(target, ref as object);
       withBatchError(() => backing.delete(database.doc(ref.path)));
       offlineMutations.push({ kind: 'delete', path: ref.path });
@@ -284,6 +329,8 @@ export function writeBatch(db: Firestore): WriteBatch {
       return batch;
     },
     commit(options) {
+      assertNotCommitted();
+      committed = true;
       return runSdkWrite(
         beginFirestoreGroupActivity(target, 'writeBatch.commit'),
         () => client.runWrite(
@@ -296,6 +343,7 @@ export function writeBatch(db: Firestore): WriteBatch {
     },
   };
   registerAtomicWriterCreate(batch, (ref, data) => {
+    assertNotCommitted();
     assertMatchingDatabaseTarget(target, ref as object);
     const payload = convertSetData('WriteBatch.create', ref, data, target);
     withBatchError(() => backing.create(database.doc(ref.path), payload));

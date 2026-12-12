@@ -292,6 +292,9 @@ export function wrapWithErrorTranslation<T extends object>(
           throw toSandboxError(e, ctx);
         }
         if (result instanceof Promise) {
+          if (prop === 'runTransaction') {
+            return result.catch((e) => { throw toSandboxError(e, ctx); });
+          }
           return result
             .then((v) => (v && typeof v === 'object' && !isModularValue(v as object)
               ? wrapWithErrorTranslation(v as object, ctx, bypassRules)

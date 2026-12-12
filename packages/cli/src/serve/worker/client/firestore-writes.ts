@@ -26,6 +26,14 @@ import type { RawDocResult, ClientDocSnapshot } from './snapshots.js';
 import { createDocumentReference } from './firestore-reference.js';
 import { TransactionRetryBackoff } from './firestore-transaction-backoff.js';
 import {
+  TRANSACTION_NON_PROMISE_MESSAGE,
+  assertSameFirestoreInstance,
+  assertTransactionDocumentReference,
+  assertWriteBatchNotCommitted,
+  isPromiseReturn,
+  isRetryableCallbackAbortedError,
+} from './firestore-transaction-validation.js';
+import {
   captureWorkerFirestoreCacheEpoch,
   enqueueWorkerOfflineWrite,
   generateWorkerAutoId,
@@ -302,31 +310,14 @@ export function writeBatch(db: ClientDb): ClientWriteBatch {
   const port = db.port;
   let committed = false;
 
-  function assertNotCommitted(): void {
-    if (committed) {
-      throw new FirebaseError('failed-precondition', 'WriteBatch has already been committed.');
-    }
-  }
-
-  function assertSameBatchInstance(ref: DocRefHandle<unknown>): void {
-    const ownerDbId = clientDatabaseIdOf(db) ?? '(default)';
-    const refDbId = clientDatabaseIdOf(ref) ?? '(default)';
-    if (ref.port !== db.port || ownerDbId !== refDbId) {
-      throw new FirebaseError(
-        'invalid-argument',
-        'Provided document reference is from a different Firestore instance.',
-      );
-    }
-  }
-
   const batch: ClientWriteBatch = {
     set<T = DocumentData>(
       ref: DocRefHandle<T>,
       data: PartialWithFieldValue<T> | WithFieldValue<T>,
       options?: ClientSetOptions,
     ) {
-      assertNotCommitted();
-      assertSameBatchInstance(ref);
+      assertWriteBatchNotCommitted(committed);
+      assertSameFirestoreInstance(db, ref);
       const capturedOptions = captureSetOptions(options);
       const payload = convertSetData('WriteBatch.set', ref, data, options);
       const encodedData = encodeDocValue(payload);
@@ -335,23 +326,27 @@ export function writeBatch(db: ClientDb): ClientWriteBatch {
       return batch;
     },
     update(ref: DocRefHandle, dataOrField: unknown, ...rest: unknown[]) {
-      assertNotCommitted();
-      assertSameBatchInstance(ref);
+      assertWriteBatchNotCommitted(committed);
+      assertSameFirestoreInstance(db, ref);
       const fields = encodeUpdate('WriteBatch.update', ref, dataOrField, rest);
       writes.push({ method: 'update', path: ref.descriptor.path, fields, valueEncoding: DOC_VALUE_ENCODING });
       offlineMutations.push({ kind: 'update', path: ref.descriptor.path, fields });
       return batch;
     },
     delete(ref) {
-      assertNotCommitted();
-      assertSameBatchInstance(ref);
+      assertWriteBatchNotCommitted(committed);
+      assertSameFirestoreInstance(db, ref);
       writes.push({ method: 'delete', path: ref.descriptor.path });
       offlineMutations.push({ kind: 'delete', path: ref.descriptor.path });
       return batch;
     },
-    async commit() {
-      assertWorkerFirestoreActive(db);
-      assertNotCommitted();
+    commit() {
+      assertWriteBatchNotCommitted(committed);
+      try {
+        assertWorkerFirestoreActive(db);
+      } catch (error) {
+        return Promise.reject(error);
+      }
       committed = true;
       const dbId = clientDatabaseIdOf(db);
       const sendOnline = async (): Promise<void> => {
@@ -362,7 +357,7 @@ export function writeBatch(db: ClientDb): ClientWriteBatch {
           writes: [...writes],
         });
       };
-      await runSdkWrite(
+      return runSdkWrite(
         beginGroupActivity(db, 'writeBatch.commit'),
         async () => {
           if (isWorkerFirestoreOffline(port)) {
@@ -435,16 +430,6 @@ export function runTransaction<R>(
     return Promise.reject(error);
   }
   markWorkerHandleStarted(db);
-  function assertSameTxnInstance(ref: DocRefHandle<unknown>): void {
-    const ownerDbId = clientDatabaseIdOf(db) ?? '(default)';
-    const refDbId = clientDatabaseIdOf(ref) ?? '(default)';
-    if (ref.port !== db.port || ownerDbId !== refDbId) {
-      throw new FirebaseError(
-        'invalid-argument',
-        'Provided document reference is from a different Firestore instance.',
-      );
-    }
-  }
 
   return runSdkWrite(beginGroupActivity(db, 'runTransaction'), async () => {
     const dbId = clientDatabaseIdOf(db);
@@ -467,47 +452,50 @@ export function runTransaction<R>(
       const writtenPaths = new Set<string>();
 
       const txn: ClientTransaction = {
-        async get(ref) {
-          assertWorkerFirestoreActive(ref);
-          assertSameTxnInstance(ref);
-          if (hasWrites) {
-            const err = new FirebaseError(
-              'invalid-argument',
-              'Firestore transactions require all reads to be executed before all writes.',
-            );
-            stickyError ??= err;
-            throw err;
-          }
-          const rawResult = await firestoreDataRpc(db, {
-            t: 'op',
-            id: nextId(),
-            method: 'getDoc',
-            path: ref.descriptor.path,
-            activity: { groupKind: 'transaction' },
-          }) as RawDocResult;
-          const serialized = rawResult.data;
-          const hasData = rawResult.exists && serialized !== undefined;
-          let readData: typeof serialized | null = null;
-          if (hasData) {
-            readData = serialized;
-          }
-          reads.push({
-            path: ref.descriptor.path,
-            data: readData,
-          });
-          if (!writtenPaths.has(ref.descriptor.path) && !readExistence.has(ref.descriptor.path)) {
-            readExistence.set(ref.descriptor.path, Boolean(rawResult.exists));
-          }
+        get<T = DocumentData>(ref: DocRefHandle<T>): Promise<ClientDocSnapshot<T>> {
+          assertTransactionDocumentReference(ref);
+          assertSameFirestoreInstance(db, ref);
+          return (async () => {
+            assertWorkerFirestoreActive(ref);
+            if (hasWrites) {
+              const err = new FirebaseError(
+                'invalid-argument',
+                'Firestore transactions require all reads to be executed before all writes.',
+              );
+              stickyError ??= err;
+              throw err;
+            }
+            const rawResult = await firestoreDataRpc(db, {
+              t: 'op',
+              id: nextId(),
+              method: 'getDoc',
+              path: ref.descriptor.path,
+              activity: { groupKind: 'transaction' },
+            }) as RawDocResult;
+            const serialized = rawResult.data;
+            const hasData = rawResult.exists && serialized !== undefined;
+            let readData: typeof serialized | null = null;
+            if (hasData) {
+              readData = serialized;
+            }
+            reads.push({
+              path: ref.descriptor.path,
+              data: readData,
+            });
+            if (!writtenPaths.has(ref.descriptor.path) && !readExistence.has(ref.descriptor.path)) {
+              readExistence.set(ref.descriptor.path, Boolean(rawResult.exists));
+            }
 
-          recordWorkerOnlineDoc(ref.port, ref.descriptor.path, rawResult.exists, rawResult.data, dbId);
-          return makeDocSnapshot(rawResult, ref.port, ref);
+            recordWorkerOnlineDoc(ref.port, ref.descriptor.path, rawResult.exists, rawResult.data, dbId);
+            return makeDocSnapshot(rawResult, ref.port, ref);
+          })();
         },
         set<T = DocumentData>(
           ref: DocRefHandle<T>,
           data: PartialWithFieldValue<T> | WithFieldValue<T>,
           options?: ClientSetOptions,
         ) {
-          assertSameTxnInstance(ref);
+          assertSameFirestoreInstance(db, ref);
           const capturedOptions = captureSetOptions(options);
           const payload = convertSetData('Transaction.set', ref, data, options);
           hasWrites = true;
@@ -516,7 +504,7 @@ export function runTransaction<R>(
           return txn;
         },
         update(ref: DocRefHandle, dataOrField: unknown, ...rest: unknown[]) {
-          assertSameTxnInstance(ref);
+          assertSameFirestoreInstance(db, ref);
           const fields = encodeUpdate('Transaction.update', ref, dataOrField, rest);
           hasWrites = true;
           if (readExistence.get(ref.descriptor.path) === false && !writtenPaths.has(ref.descriptor.path)) {
@@ -531,7 +519,7 @@ export function runTransaction<R>(
           return txn;
         },
         delete(ref) {
-          assertSameTxnInstance(ref);
+          assertSameFirestoreInstance(db, ref);
           hasWrites = true;
           writtenPaths.add(ref.descriptor.path);
           readExistence.set(ref.descriptor.path, false);
@@ -540,7 +528,20 @@ export function runTransaction<R>(
         },
       };
 
-      const result = await updateFn(txn);
+      const rawOut = updateFn(txn);
+      if (!isPromiseReturn<R>(rawOut)) {
+        throw new Error(TRANSACTION_NON_PROMISE_MESSAGE);
+      }
+      let result: R;
+      try {
+        result = await rawOut;
+      } catch (callbackErr) {
+        if (isRetryableCallbackAbortedError(callbackErr) && attemptsRemaining > 0) {
+          hasAttempts = true;
+          continue;
+        }
+        throw callbackErr;
+      }
       if (stickyError) throw stickyError;
 
       try {

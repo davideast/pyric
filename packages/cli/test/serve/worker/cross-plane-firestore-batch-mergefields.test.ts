@@ -196,29 +196,47 @@ describe('Cross-plane Firestore mergeFields FieldPath and WriteBatch commit life
       expect(() => compatBatch.create(compatDb.doc('items/b-compat-new'), { count: 4 })).toThrow();
       await expect(compatBatch.commit()).rejects.toMatchObject({ code: 'failed-precondition' });
 
-      // 2. in-process modular WriteBatch
+      // 2. in-process modular WriteBatch (matches firebase/firestore sync throw on post-commit use)
       const ipBatch = ipWriteBatch(ipDb);
       ipBatch.set(ipDoc(ipDb, 'items/b-ip'), { count: 1 });
       await ipBatch.commit();
 
-      expect(() => ipBatch.set(ipDoc(ipDb, 'items/b-ip'), { count: 2 })).toThrow();
-      expect(() => ipBatch.update(ipDoc(ipDb, 'items/b-ip'), { count: 3 })).toThrow();
-      expect(() => ipBatch.delete(ipDoc(ipDb, 'items/b-ip'))).toThrow();
-      await expect(ipBatch.commit()).rejects.toMatchObject({ code: 'failed-precondition' });
+      expect(() => ipBatch.set(ipDoc(ipDb, 'items/b-ip'), { count: 2 })).toThrow(
+        'A write batch can no longer be used after commit() has been called.',
+      );
+      expect(() => ipBatch.update(ipDoc(ipDb, 'items/b-ip'), { count: 3 })).toThrow(
+        'A write batch can no longer be used after commit() has been called.',
+      );
+      expect(() => ipBatch.delete(ipDoc(ipDb, 'items/b-ip'))).toThrow(
+        'A write batch can no longer be used after commit() has been called.',
+      );
+      expect(() => ipBatch.commit()).toThrow(
+        'A write batch can no longer be used after commit() has been called.',
+      );
 
-      // 3. worker modular WriteBatch
+      // 3. worker modular WriteBatch (matches firebase/firestore sync throw on post-commit use)
       const wkBatch = client.writeBatch(workerDb);
       wkBatch.set(client.doc(workerDb, 'items/b-wk'), { count: 1 });
       await wkBatch.commit();
 
-      expect(() => wkBatch.set(client.doc(workerDb, 'items/b-wk'), { count: 2 })).toThrow();
-      expect(() => wkBatch.update(client.doc(workerDb, 'items/b-wk'), { count: 3 })).toThrow();
-      expect(() => wkBatch.delete(client.doc(workerDb, 'items/b-wk'))).toThrow();
-      await expect(wkBatch.commit()).rejects.toMatchObject({ code: 'failed-precondition' });
+      expect(() => wkBatch.set(client.doc(workerDb, 'items/b-wk'), { count: 2 })).toThrow(
+        'A write batch can no longer be used after commit() has been called.',
+      );
+      expect(() => wkBatch.update(client.doc(workerDb, 'items/b-wk'), { count: 3 })).toThrow(
+        'A write batch can no longer be used after commit() has been called.',
+      );
+      expect(() => wkBatch.delete(client.doc(workerDb, 'items/b-wk'))).toThrow(
+        'A write batch can no longer be used after commit() has been called.',
+      );
+      expect(() => wkBatch.commit()).toThrow(
+        'A write batch can no longer be used after commit() has been called.',
+      );
 
       // Verify none of the post-commit mutations or re-commits modified stored data
       await adminDb.doc('items/b-wk').set({ count: 99 });
-      await expect(wkBatch.commit()).rejects.toMatchObject({ code: 'failed-precondition' });
+      expect(() => wkBatch.commit()).toThrow(
+        'A write batch can no longer be used after commit() has been called.',
+      );
       expect((await adminDb.doc('items/b-wk').get()).data()).toEqual({ count: 99 });
     } finally {
       dispose();
