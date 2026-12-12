@@ -22,6 +22,7 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseNpmViewScalar } from './check-publish-version.mjs';
 
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org/';
 const REAL_MIN_NPM = [12, 0, 0];
@@ -95,7 +96,7 @@ function defaultNpm(args, env) {
 function registryLookup(npmRunner, env, spec, field, expectedValue) {
   const run = npmRunner(['view', spec, field], env);
   if (run.status === 0) {
-    const actual = (run.stdout ?? '').trim();
+    const actual = parseNpmViewScalar(run.stdout);
     if (expectedValue === undefined || actual === expectedValue) return true;
     return `unexpected value "${actual}"`;
   }

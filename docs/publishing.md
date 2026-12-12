@@ -24,7 +24,15 @@ or publish the six lockstep packages:
    must already exist on npm.
 2. Every shipped file in `packages/rules` (`package.json`, `README.md`,
    `LICENSE`, `src/**`, and packed `dist/**`) must match the immutable tarball
-   published on npm for that version.
+   published on npm for that version. Pre-pack invocations (in
+   `prepare-release.sh`, the `release.yml` `gate` job, and the top of
+   `publish-alpha.sh` including `--from-ci` before download) run without
+   requiring `bun install` or a built `packages/rules/dist/`: they exclude
+   `dist/**` on both sides and diff all shipped source/manifest files against
+   the fetched npm tarball (refusing a vacuous empty comparison). The post-pack
+   `--packed dist/packages` invocation (after `pack-packages.sh` or `--from-ci`
+   artifact download) is the full drift gate and diffs the exact
+   `pyric-rules-<version>.tgz` entries including compiled `dist/**`.
 
 Because npm versions are immutable, any change to shipped files in
 `packages/rules` requires publishing a new `@pyric/rules` version **before**

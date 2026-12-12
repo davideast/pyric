@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createPrivateJobTmpDir, removePrivateJobTmpDir } from './lib/private-job-tmpdir.ts';
 import {
@@ -11,10 +11,12 @@ import {
   npmFetchPublishedTarballHashes,
   npmHasVersion,
   parseCheckPublishArgs,
+  parseNpmViewScalar,
   readPublishablePackages,
   readWorkspacePackages,
   readWorkspaceVersions,
   tarEntryHashesFromTgz,
+  unwrapSingleNpmViewJson,
   validatePublishableManifests,
   validatePublishVersions,
 } from './lib/check-publish-version.mjs';
@@ -290,4 +292,76 @@ describe('forgotten @pyric/rules bump guard (#1521)', () => {
     const workspaceHashes = collectShippedWorkspaceHashes(rulesDir, rulesManifest);
     expect(workspaceHashes).toEqual(packedNonDist);
   }, 20_000);
+
+  test('pre-pack drift check passes without dist/, reports onVerified, and refuses vacuous empty sets', async () => {
+    const { repo, rulesDir, pyricManifest, publishedHashes } = createRulesFixtureRepo();
+    rmSync(join(rulesDir, 'dist'), { recursive: true, force: true });
+    const verified = [];
+    const ok = await findDriftedPinnedWorkspaceDependencies(
+      [pyricManifest],
+      readWorkspacePackages(repo),
+      async () => publishedHashes,
+      { onVerified: (info) => verified.push(info) },
+    );
+    expect(ok).toEqual([]);
+    expect(verified).toEqual([{ dependency: '@pyric/rules', version: '0.1.0', fileCount: 4, packed: false }]);
+
+    const empty = await findDriftedPinnedWorkspaceDependencies(
+      [pyricManifest],
+      readWorkspacePackages(repo),
+      async () => new Map([['dist/index.js', 'deadbeef']]),
+    );
+    expect(empty[0]).toContain('vacuous drift check');
+  });
+
+  test('npm view parsing accepts both npm 11 unwrapped and npm 12 array-wrapped output, and rejects bad shapes', async () => {
+    expect(unwrapSingleNpmViewJson({ tarball: 'https://x' })).toEqual({ tarball: 'https://x' });
+    expect(unwrapSingleNpmViewJson([{ tarball: 'https://x' }])).toEqual({ tarball: 'https://x' });
+    expect(unwrapSingleNpmViewJson([])).toBeUndefined();
+    expect(unwrapSingleNpmViewJson([{ a: 1 }, { a: 2 }])).toBeUndefined();
+    expect(parseNpmViewScalar('0.1.3\n')).toBe('0.1.3');
+    expect(parseNpmViewScalar('"0.1.3"\n')).toBe('0.1.3');
+    expect(parseNpmViewScalar('[\n  "0.1.3"\n]\n')).toBe('0.1.3');
+
+    const { packOut, publishedHashes } = createRulesFixtureRepo();
+    const tgzBytes = readFileSync(join(packOut, 'pyric-rules-0.1.0.tgz'));
+    const server = Bun.serve({ port: 0, fetch: () => new Response(tgzBytes) });
+    const binDir = makeScratchDir('pyric-npm12-stub-');
+    const savedPath = process.env.PATH;
+    const savedMode = process.env.STUB_VIEW_MODE;
+    try {
+      const tarball = `http://127.0.0.1:${server.port}/rules-0.1.0.tgz`;
+      writeFileSync(
+        join(binDir, 'npm'),
+        `#!/bin/bash
+case "$STUB_VIEW_MODE" in
+  npm11) printf '{"tarball":"${tarball}"}\\n' ;;
+  npm12) printf '[{"tarball":"${tarball}"}]\\n' ;;
+  empty) printf '[]\\n' ;;
+  badver) printf '0.9.9\\n' ;;
+  jsonver) printf '["0.1.0"]\\n' ;;
+esac
+`,
+      );
+      chmodSync(join(binDir, 'npm'), 0o755);
+      process.env.PATH = `${binDir}:${savedPath}`;
+
+      for (const mode of ['npm11', 'npm12']) {
+        process.env.STUB_VIEW_MODE = mode;
+        const hashes = await npmFetchPublishedTarballHashes('@pyric/rules', '0.1.0');
+        expect(hashes).toEqual(publishedHashes);
+      }
+      process.env.STUB_VIEW_MODE = 'empty';
+      expect(await npmFetchPublishedTarballHashes('@pyric/rules', '0.1.0')).toContain('0 results');
+      process.env.STUB_VIEW_MODE = 'jsonver';
+      expect(npmHasVersion('@pyric/rules', '0.1.0')).toBe(true);
+      process.env.STUB_VIEW_MODE = 'badver';
+      expect(npmHasVersion('@pyric/rules', '0.1.0')).toContain('unexpected version "0.9.9"');
+    } finally {
+      server.stop(true);
+      process.env.PATH = savedPath;
+      if (savedMode === undefined) delete process.env.STUB_VIEW_MODE;
+      else process.env.STUB_VIEW_MODE = savedMode;
+    }
+  });
 });

@@ -28,6 +28,7 @@
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { parseNpmViewScalar } from './check-publish-version.mjs';
 
 export const ACK_ENV = 'PYRIC_PUBLISH_SCOPE_WRITE';
 
@@ -116,7 +117,10 @@ function refuse(lines) {
 
 function lookup(name) {
   const run = npm(['view', name, 'name']);
-  if (run.status === 0) return true;
+  if (run.status === 0) {
+    const actual = parseNpmViewScalar(run.stdout);
+    return actual === name ? true : `unexpected name "${actual}" from npm view`;
+  }
   if (/\bE404\b/.test(`${run.stderr}\n${run.stdout}`)) return false;
   return failure(run);
 }
@@ -128,7 +132,7 @@ function main() {
     process.exit(2);
   }
   const whoami = npm(['whoami']);
-  const account = whoami.stdout?.trim();
+  const account = parseNpmViewScalar(whoami.stdout);
   if (whoami.status !== 0 || !account) refuse([`npm whoami failed: ${failure(whoami)}`]);
 
   // A failed listing isn't a refusal yet: each package falls back to its
