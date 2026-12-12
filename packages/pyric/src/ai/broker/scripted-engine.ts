@@ -158,7 +158,7 @@ export class ScriptedEngine implements AnswerEngine {
   }
 
   async countTokens(req: CountTokensRequest, _model: string): Promise<CountTokensResponse> {
-    return this.synth.countTokens(promptTextOf(req));
+    return this.synth.countTokensForRequest(req);
   }
 
   // ── internals ─────────────────────────────────────────────────────────────

@@ -296,7 +296,7 @@ export class OpenAiEngine implements AnswerEngine {
     _appCheck?: AppCheckClaim,
     _options?: AnswerEngineCallOptions,
   ): Promise<CountTokensResponse> {
-    return this.synth.countTokens(promptTextOf(req));
+    return this.synth.countTokensForRequest(req);
   }
 
   private async readStream(
