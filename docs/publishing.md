@@ -139,12 +139,15 @@ Give the token every package in the release.
 
 This token flow is a short-term bridge, not the permanent release design. npm
 expects bypass-2FA granular access tokens to lose direct-publish capability
-around January 2027. Before that cutoff, migrate this repository to npm trusted
-publishing (OIDC) or staged publishing with human approval. Do not respond to
-the deprecation by making the token broader or longer-lived. The earlier August
-2026 restriction affects account, package, and organisation management; use an
-interactive 2FA session for those operations. See [npm install-time security
-and GAT bypass2fa deprecation](https://github.blog/changelog/2026-07-08-npm-install-time-security-and-gat-bypass2fa-deprecation/).
+around January 2027. A gated Phase 2 stub workflow,
+`.github/workflows/release.yml`, and `publish-alpha.sh --oidc` are now in-tree
+so npm trusted publishing can replace local bypass tokens before that cutoff
+(see [Phase 2: OIDC trusted-publishing stub and January 2027 switchover](#phase-2-oidc-trusted-publishing-stub-and-january-2027-switchover),
+including the staged-publishing fallback). Do not respond to the deprecation by
+making the token broader or longer-lived. The earlier August 2026 restriction
+affects account, package, and organisation management; use an interactive 2FA
+session for those operations. See [npm install-time security and GAT bypass2fa
+deprecation](https://github.blog/changelog/2026-07-08-npm-install-time-security-and-gat-bypass2fa-deprecation/).
 
 ---
 
@@ -512,9 +515,16 @@ Why `git merge v<version>` rather than `git cherry-pick`:
   run's `git describe --tags --abbrev=0 --match "v*"` resolves `v<version>` and
   emits `v<version>..BASE` containing **only** the commits that landed on `main`
   after `$PIN_REF` (with zero duplicate pre-pin changelog entries).
-- No GitHub Actions workflow runs `npm publish` on push or merge to `main`, so
-  landing `sync/v<version>` updates `main` without publishing unreleased `main`
-  work.
+- While `vars.NPM_OIDC_ENABLED` / `vars.NPM_OIDC_AUTO_EXP` are off, no GitHub
+  Actions workflow runs `npm publish` on push or merge to `main`. Even when
+  auto-`exp` is enabled, `scripts/ci/release-plan.ts` only matches `release: v*`
+  / `release: rules-v*` (or merges of `release/v*` / `release/rules-v*`
+  branches) and refuses already-tagged versions, so landing a
+  `chore(release): sync v<version> ...` back-sync updates `main` without
+  publishing unreleased `main` work. Note that OIDC `release.yml` also refuses
+  unmerged `release-base/*` heads for now; pinned cuts stay on local preflight
+  and publish until release-base support is added or migrated to `main`-tip /
+  staged flows.
 
 ## 6. Deploy the documentation site when required
 
@@ -576,6 +586,175 @@ bun scripts/ci/publish-kt-maven.ts --source-ref "v${RELEASE_VERSION}" --tag "v${
 ```
 
 - **Rotating `KT_MAVEN_DEPLOY_KEY`:** generate a passphrase-less `ed25519` keypair outside the repo, register the `.pub` key on `davideast/pyric-kt` with `--allow-write`, update `gh secret set KT_MAVEN_DEPLOY_KEY --repo davideast/pyric < <key>`, delete both local key files, verify a `workflow_dispatch` run, and remove the superseded key.
+
+## Phase 2: OIDC trusted-publishing stub and January 2027 switchover
+
+`.github/workflows/release.yml` (**Release npm packages**) implements token-free
+publishing via GitHub Actions OIDC on `ubuntu-latest` with `bun 1.3.11`, Node
+24, and `npm@12`. It is checked in inert so trusted publishers on npmjs.com can
+be bound to a real `main` workflow file and environment before direct-publish
+bypass-2FA tokens stop working in January 2027:
+
+- **Off by default:** `publish` and `tag` are gated on repository variable
+  `vars.NPM_OIDC_ENABLED == 'true'`. `workflow_run` auto-publish additionally
+  requires `vars.NPM_OIDC_AUTO_EXP == 'true'`. `workflow_dispatch` defaults
+  `dry_run: true` and refuses `dry_run: false` in the `gate` job unless
+  `NPM_OIDC_ENABLED == 'true'`. No `NPM_TOKEN` or `NODE_AUTH_TOKEN` secret or
+  env var is used (and `check-oidc-publish-access.mjs` rejects runs that carry
+  either). `id-token: write` is granted only to `publish`.
+- **Triggers (not tag-triggered):**
+  - `workflow_dispatch` with inputs `package` (`pyric` or `rules`, default
+    `pyric`), `version` (or `auto` to read from `package.json` at `ref`), `ref`
+    (default `main`, must resolve to an ancestor of `origin/main`), `dist_tag`
+    (`exp` / `next` / `latest`, default `exp`), `dry_run` (default `true`),
+    `push_tag` (default `true`), and `b_and_t_run_id` (default `auto`).
+  - `workflow_run` on `Build & Test` `completed` on `main` (push or merge-queue
+    bot dispatch): auto-detects `release: v<semver>` or `release: rules-v<semver>`
+    head commits (and PR merges from `release/v*` / `release/rules-v*`),
+    verifies manifest agreement and that first-parent was at a prior version,
+    then publishes under `exp` and tags at the end. Reruns of an already-tagged
+    release commit are idempotent no-ops. Merge release PRs on their own when
+    relying on auto-`exp`; use `workflow_dispatch` as fallback if a batched
+    landing buried the release commit below head.
+  - `pull_request` on release-plumbing paths: runs `validate-pr` (matrix
+    `pyric` + `rules`) with `publish-alpha.sh --dry-run --oidc --skip-ci-proof
+    --allow-published-version` to rehearse build/pack/gates/stamp on PRs
+    without `id-token: write`, environment binding, or uploads. Both override
+    flags are refused outside `--dry-run --oidc`.
+- **Hybrid proof + native provenance:** `gate` (and `publish`) run
+  `verify-ci-release-run.mjs --verify-only --require-main-push`, requiring a
+  successful `Build & Test` run on `main` for the exact merged SHA with green
+  `CI / required`, packaging, app-scenario shards, build/library shards, and
+  conformance jobs. `publish-alpha.sh --oidc` then skips re-running `bun run
+  test` and full app scenarios (or `rules-release-gate.ts proof` for rules),
+  but installs/checks Playwright Chromium, rebuilds and repacks uncached in-job
+  via `pack-packages.sh`, runs `check-publish-version.mjs --packed`,
+  `packaging-test.sh --packages dist/packages`, and `release-smoke.sh` (for
+  `--package rules`: rules typecheck + pack + tarball gate + `rules-standalone`
+  scenario), writes and verifies `proven.json` on upload copies, and uploads
+  with `npm publish --provenance`. Provenance caveat: npm's attestation records
+  workflow `GITHUB_SHA` (the `main` tip when dispatched or `workflow_run`
+  fired); the actual `RELEASE_SHA` checked out, built, and tagged may be an
+  older `main` ancestor if `main` advanced concurrently and is printed in the
+  gate summary and publish log.
+- **Dist-tags and async processing:** `npm publish --tag <dist_tag>` applies the
+  primary channel atomically, so `--oidc` omits the redundant post-publish
+  `npm dist-tag add ... <dist_tag>`. `exp` skips `alpha`, `fb*`, and
+  `compat:check` and has no post-publish dist-tag mutation. Direct `latest`
+  lockstep runs `compat:check` before any upload and then adds `alpha` plus
+  `fb<major>.<minor>` via npm 12's OIDC `dist-tag` exchange (`next` adds
+  `fb*` only). npm performs asynchronous publish-time scanning, so `npm view`
+  and `dist-tag ls` can lag for several minutes after `npm publish` returns;
+  the workflow intentionally does **not** poll `npm view` or retry uploads. If
+  an extra `alpha`/`fb*` `dist-tag add` on a `latest`/`next` run hits that lag,
+  the step fails loudly and `tag` is skipped; do not rerun publish for the same
+  version, add the tag once visible (or standardise on publish-to-`exp` then
+  promote after bake). Promoting an already-published `exp` version to `latest`
+  remains a manual `npm dist-tag add` operation outside this stub.
+- **Tag-at-end and mirror cascade:** after `publish` succeeds, `tag` creates
+  `v<version>` or `rules-v<version>` at `RELEASE_SHA` using
+  `secrets.MERGE_QUEUE_TOKEN || secrets.MERQUE_QUEUE_TOKEN` (fine-grained PAT
+  with repo contents write; the legacy typo alias is accepted until rotated) so
+  the push cascades to `mirror-swift-package.yml` and `publish-kt-maven.yml`.
+  If neither secret is set, `tag` falls back to `github.token` (which does not
+  cascade) and explicitly runs `gh workflow run` on both mirror workflows for
+  lockstep `pyric` releases. `publish` never receives the PAT secret.
+
+### Trusted publisher settings on npmjs.com
+
+Configure **all 7** packages before setting `NPM_OIDC_ENABLED=true`. Uploads are
+sequential and irreversible; `npm publish --dry-run --provenance` alone does not
+prove trusted-publisher auth end-to-end (unauthenticated dry-run only warns on
+missing creds). To reduce partial-publish risk if misconfigured,
+`check-oidc-publish-access.mjs` verifies npm 12+, package existence and
+version-not-yet-published, and probes the `/-/npm/v1/oidc/token/exchange/package/<name>`
+endpoint for every package in the set before building, and `publish-alpha.sh
+--oidc` also runs `npm publish --dry-run` across all tarballs before the first
+real upload and aborts loudly on the first upload failure naming any preceding
+successes. A failure between packages during upload (e.g. registry outage or
+policy change) is still a residual risk.
+
+Packages:
+
+1. `pyric`
+2. `pyric-admin`
+3. `create-pyric`
+4. `@pyric/cli`
+5. `@pyric/ui`
+6. `@pyric/live`
+7. `@pyric/rules`
+
+For each package, on npmjs.com open **Settings → Trusted publishing** and add:
+
+- **Provider:** GitHub Actions
+- **Organization or user:** `davideast`
+- **Repository:** `pyric`
+- **Workflow filename:** `release.yml`
+- **Environment name:** `npm-release`
+- **Allow npm dist-tag:** enabled (required for `latest` / `next` lockstep
+  `alpha` and `fb*` updates and any future OIDC `exp` → `latest` promotion;
+  harmless to enable consistently across all 7).
+
+### January 2027 switchover checklist
+
+1. Land `release.yml` on `main` (this stub). Optionally run a dispatch with
+   defaults (`dry_run: true`, `NPM_OIDC_ENABLED` unset); `rehearse` will run
+   unauthenticated against current `main`. If the manifest version is already on
+   npm, the plan marks `allow-published=true` and skips `npm publish --dry-run`
+   while still exercising CI proof, build, pack, packaging, smoke, and stamp.
+2. In GitHub repo settings, create environment `npm-release` restricted to
+   `main` / protected branches as desired. Note that all OIDC channels share
+   `npm-release` because npm's trusted publisher binds to one environment name;
+   if you enable required reviewers on `npm-release`, unattended auto-`exp`
+   will also pause for approval.
+3. Configure trusted publishers on all 7 npm packages per the table above
+   (requires an interactive 2FA npm session). Confirm `MERGE_QUEUE_TOKEN` (or
+   `MERQUE_QUEUE_TOKEN`) is healthy if relying on PAT cascade rather than
+   dispatch fallback.
+4. Enable publish capability but keep auto-publish off:
+   ```bash
+   gh variable set NPM_OIDC_ENABLED --repo davideast/pyric --body true
+   ```
+   Dispatch `release.yml` with `dry_run: true` for both `package: rules` and
+   `package: pyric`. With the var on, `publish` runs in `npm-release` with
+   `PYRIC_PUBLISH_REQUIRE_OIDC_PROBE=1`, proving every package's OIDC exchange
+   succeeds without uploading.
+5. On the next real release PR merge, let push-to-main `Build & Test` go green,
+   then dispatch `dry_run: false`, `dist_tag: exp`. Verify provenance appears
+   on npm once async scanning completes and that `tag` created the git tag and
+   mirrors ran. Remember ordering: if `@pyric/rules` also bumped, publish rules
+   and wait until it is visible on npm before publishing lockstep `pyric`.
+6. Once comfortable with `exp` dispatches, enable unattended `exp` on release
+   merges:
+   ```bash
+   gh variable set NPM_OIDC_AUTO_EXP --repo davideast/pyric --body true
+   ```
+7. Revoke superseded bypass-2FA granular access tokens on npmjs.com and tighten
+   each package's publishing access (e.g. require 2FA / disallow bypass tokens).
+   Rollback: set `NPM_OIDC_AUTO_EXP` and/or `NPM_OIDC_ENABLED` to `false` or
+   delete them with `gh variable delete`.
+
+### Fallback: staged publishing (npm 12) with human approval
+
+If OIDC direct publish is unavailable for a cut (e.g. a pinned `release-base/*`
+release, a transient `npm-release` issue, or stricter per-release 2FA sign-off
+once January 2027 disables bypass-2FA direct publish), use npm 12 staged
+publishing instead of broadening tokens:
+
+- Upgrade the publishing environment to `npm@12` (`npm stage` is not present in
+  npm 11).
+- Create a granular **stage-only** access token (or run stage under OIDC if
+  staging policy is configured); stage submits artifacts without 2FA but keeps
+  them unpublished.
+- Build, pack, and gate the commit as usual (e.g. `bun run release:preflight
+  "$RELEASE_VERSION"` up through proven tarballs), then stage each verified
+  tarball with `npm stage publish <tgz> --tag <dist_tag> --access public` and
+  approve from an interactive 2FA session via `npm stage list` /
+  `npm stage approve <stage-id>` (or reject with `npm stage reject <stage-id>`
+  / npmjs.com UI).
+- `publish-alpha.sh` does not yet wrap `npm stage`; wire a dedicated stage mode
+  or run the stage upload deliberately per tarball after gates, and only push
+  the git tag once every staged artifact is approved and live.
 
 ## If publishing stops part-way through
 

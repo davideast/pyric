@@ -1,0 +1,501 @@
+# npm OIDC trusted-publishing workflow (Phase 2 stub).
+#
+# Real uploads, trusted-publisher use, and tag pushes are gated behind
+# `vars.NPM_OIDC_ENABLED == 'true'`, so this workflow is inert on normal runs
+# until npm trusted publishers are configured for all seven packages pointing at
+# `davideast/pyric`, workflow `release.yml`, environment `npm-release` (with
+# "Allow npm dist-tag" enabled for lockstep `latest`/`next` extra tags).
+#
+# Not tag-triggered: publish runs first (from `workflow_dispatch` or gated
+# `workflow_run` auto-exp on `release: v...` / `release: rules-v...` main
+# commits), and `tag` pushes `v<version>` / `rules-v<version>` at the end so
+# SwiftPM + Kotlin Maven mirrors never race a failed npm upload.
+#
+# Proof is hybrid: gate + publish require a green push-to-main Build & Test run
+# for the exact merged-to-main SHA (covering `bun run test`, full app scenarios,
+# packaging, conformance, and `CI / required`), then rebuild and pack uncached
+# inside `publish` and run packaging + smoke (or rules typecheck + tarball +
+# rules-standalone) + proven-stamp before `npm publish --provenance`.
+# `release-base/*` pinned cuts not on main are rejected; use local publish for those.
+#
+# Provenance note: npm's SLSA attestation records workflow `GITHUB_SHA` (main tip
+# when dispatched / workflow_run fired), while the published tarballs and git tag
+# come from the gated `RELEASE_SHA` checked out below; both SHAs are logged.
+
+name: Release npm packages
+
+on:
+  pull_request:
+    # Rehearses the hybrid build/pack/gate/stamp/dry-run chain unauthenticated
+    # (no id-token, no environment, no publish) whenever release plumbing changes.
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/publish-alpha.sh'
+      - 'scripts/pack-packages.sh'
+      - 'scripts/release-smoke.sh'
+      - 'scripts/ci/release-plan.ts'
+      - 'scripts/lib/check-oidc-publish-access.mjs'
+      - 'scripts/lib/check-publish-access.mjs'
+      - 'scripts/lib/check-publish-version.mjs'
+      - 'scripts/lib/proven-stamp.mjs'
+      - 'scripts/lib/rules-release-gate.ts'
+      - 'scripts/lib/verify-ci-release-run.mjs'
+  workflow_run:
+    workflows: ['Build & Test']
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      package:
+        description: 'Release target: lockstep pyric packages or standalone @pyric/rules'
+        required: true
+        default: 'pyric'
+        type: choice
+        options:
+          - pyric
+          - rules
+      version:
+        description: 'Version to publish (leave "auto" to read from package.json at ref)'
+        required: false
+        default: 'auto'
+        type: string
+      ref:
+        description: 'Git ref or commit SHA merged to main to release from'
+        required: false
+        default: 'main'
+        type: string
+      dist_tag:
+        description: 'npm dist-tag channel'
+        required: true
+        default: 'exp'
+        type: choice
+        options:
+          - exp
+          - next
+          - latest
+      dry_run:
+        description: 'Rehearse gates and publish --dry-run without uploading or tagging (default true for stub bake)'
+        required: false
+        default: true
+        type: boolean
+      push_tag:
+        description: 'Push v<version> / rules-v<version> after a successful non-dry-run publish'
+        required: false
+        default: true
+        type: boolean
+      b_and_t_run_id:
+        description: 'Green push-to-main Build & Test run ID for the resolved SHA (or "auto")'
+        required: false
+        default: 'auto'
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: '1.3.11'
+  NODE_VERSION: '24.16'
+  NPM_VERSION: '12.2.3'
+
+concurrency:
+  # Non-release workflow_run completions use a per-run noop bucket and skip
+  # immediately so they cannot displace a queued pending release in
+  # release-npm-publish (GitHub keeps at most one pending run per group).
+  group: >-
+    ${{
+      github.event_name == 'pull_request' && format('release-npm-pr-{0}', github.ref) ||
+      (github.event_name == 'workflow_dispatch' && 'release-npm-publish') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       (startsWith(github.event.workflow_run.head_commit.message, 'release: v') ||
+        startsWith(github.event.workflow_run.head_commit.message, 'release: rules-v') ||
+        (startsWith(github.event.workflow_run.head_commit.message, 'Merge pull request #') &&
+         (contains(github.event.workflow_run.head_commit.message, 'release/v') ||
+          contains(github.event.workflow_run.head_commit.message, 'release/rules-v')))) &&
+       'release-npm-publish') ||
+      format('release-npm-noop-{0}', github.run_id)
+    }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate-pr:
+    name: Validate hybrid OIDC dry-run (${{ matrix.target }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [pyric, rules]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install npm 12
+        run: npm install -g "npm@${NPM_VERSION}" && node --version && npm --version
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+      - name: Install workspace
+        run: bun install --frozen-lockfile --filter '!@pyric/playground'
+      - name: Run release stub unit tests
+        run: bun test scripts/ci/release-plan.test.ts scripts/publish-alpha-oidc.test.ts
+      - name: Cache Playwright Chromium
+        if: matrix.target == 'pyric'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-${{ hashFiles('packages/cli/package.json', 'package.json') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-
+            playwright-chromium-${{ runner.os }}-
+      - name: Install Chromium browser
+        if: matrix.target == 'pyric'
+        run: bunx playwright install chromium
+      - name: Cache packaging npm downloads
+        if: matrix.target == 'pyric'
+        uses: actions/cache@v4
+        with:
+          path: /tmp/npm-cache-pyric-packaging-test
+          key: packaging-npm-${{ runner.os }}-${{ hashFiles('packages/*/package.json') }}
+          restore-keys: packaging-npm-${{ runner.os }}-
+      - name: Rehearse hybrid OIDC gates (unauthenticated dry-run, no publish)
+        # PR head has no completed main B&T and its package.json versions are
+        # typically already on npm, so --skip-ci-proof and --allow-published-version
+        # are passed (both rejected by publish-alpha.sh outside --dry-run --oidc).
+        env:
+          TARGET: ${{ matrix.target }}
+          PYRIC_PUBLISH_TAG: exp
+          PYRIC_TEST_JOBS: '2'
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = "rules" ]; then
+            VERSION="$(jq -r .version packages/rules/package.json)"
+          else
+            VERSION="$(jq -r .version packages/pyric/package.json)"
+          fi
+          bash scripts/publish-alpha.sh --dry-run --oidc --skip-ci-proof --allow-published-version --package "$TARGET" "$VERSION"
+
+  gate:
+    name: Resolve and verify release gate
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       vars.NPM_OIDC_ENABLED == 'true' &&
+       vars.NPM_OIDC_AUTO_EXP == 'true' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       (github.event.workflow_run.event == 'push' ||
+        (github.event.workflow_run.event == 'workflow_dispatch' &&
+         github.event.workflow_run.actor.login == 'github-actions[bot]')) &&
+       (startsWith(github.event.workflow_run.head_commit.message, 'release: v') ||
+        startsWith(github.event.workflow_run.head_commit.message, 'release: rules-v') ||
+        (startsWith(github.event.workflow_run.head_commit.message, 'Merge pull request #') &&
+         (contains(github.event.workflow_run.head_commit.message, 'release/v') ||
+          contains(github.event.workflow_run.head_commit.message, 'release/rules-v')))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      should-run: ${{ steps.plan.outputs.should-run }}
+      package: ${{ steps.plan.outputs.package }}
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+      dist-tag: ${{ steps.plan.outputs.dist-tag }}
+      dry-run: ${{ steps.plan.outputs.dry-run }}
+      push-tag: ${{ steps.plan.outputs.push-tag }}
+      run-id: ${{ steps.verify.outputs.run-id || steps.plan.outputs.run-id }}
+      tag-name: ${{ steps.plan.outputs.tag-name }}
+      allow-published: ${{ steps.plan.outputs.allow-published }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Plan release
+        id: plan
+        env:
+          RELEASE_EVENT_NAME: ${{ github.event_name }}
+          NPM_OIDC_ENABLED: ${{ vars.NPM_OIDC_ENABLED }}
+          NPM_OIDC_AUTO_EXP: ${{ vars.NPM_OIDC_AUTO_EXP }}
+          INPUT_PACKAGE: ${{ inputs.package }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_DIST_TAG: ${{ inputs.dist_tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_PUSH_TAG: ${{ inputs.push_tag }}
+          INPUT_B_AND_T_RUN_ID: ${{ inputs.b_and_t_run_id }}
+          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW_RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bun scripts/ci/release-plan.ts
+      - name: Verify manifest versions and green main Build & Test proof
+        id: verify
+        if: steps.plan.outputs.should-run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+          RELEASE_SHA: ${{ steps.plan.outputs.sha }}
+          RELEASE_PACKAGE: ${{ steps.plan.outputs.package }}
+          RELEASE_VERSION: ${{ steps.plan.outputs.version }}
+          RELEASE_RUN_ID: ${{ steps.plan.outputs.run-id }}
+        run: |
+          set -euo pipefail
+          git checkout --detach "$RELEASE_SHA"
+          if [ "$RELEASE_PACKAGE" = "rules" ]; then
+            node scripts/lib/check-publish-version.mjs --package rules "$RELEASE_VERSION" "$PWD"
+          else
+            node scripts/lib/check-publish-version.mjs "$RELEASE_VERSION" "$PWD"
+          fi
+          RESOLVED_RUN_ID="$(node scripts/lib/verify-ci-release-run.mjs --verify-only --require-main-push --print-run-id "$RELEASE_RUN_ID" "$PWD")"
+          echo "run-id=${RESOLVED_RUN_ID}" >> "$GITHUB_OUTPUT"
+
+  rehearse:
+    name: Rehearse hybrid release (OIDC disabled dry-run)
+    needs: gate
+    if: needs.gate.outputs.should-run == 'true' && needs.gate.outputs.dry-run == 'true' && vars.NPM_OIDC_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detach at gated release SHA
+        env:
+          RELEASE_SHA: ${{ needs.gate.outputs.sha }}
+        run: git checkout --detach "$RELEASE_SHA" && git status --short
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install npm 12
+        run: npm install -g "npm@${NPM_VERSION}" && node --version && npm --version
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+      - name: Install workspace
+        run: bun install --frozen-lockfile --filter '!@pyric/playground'
+      - name: Cache Playwright Chromium
+        if: needs.gate.outputs.package == 'pyric'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-${{ hashFiles('packages/cli/package.json', 'package.json') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-
+            playwright-chromium-${{ runner.os }}-
+      - name: Install Chromium browser
+        if: needs.gate.outputs.package == 'pyric'
+        run: bunx playwright install chromium
+      - name: Cache packaging npm downloads
+        if: needs.gate.outputs.package == 'pyric'
+        uses: actions/cache@v4
+        with:
+          path: /tmp/npm-cache-pyric-packaging-test
+          key: packaging-npm-${{ runner.os }}-${{ hashFiles('packages/*/package.json') }}
+          restore-keys: packaging-npm-${{ runner.os }}-
+      - name: Run hybrid OIDC dry-run (unauthenticated)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PYRIC_PUBLISH_TAG: ${{ needs.gate.outputs.dist-tag }}
+          PYRIC_TEST_JOBS: '2'
+          PYRIC_SURFACE_CENSUS_PATH: ${{ runner.temp }}/pyric-surface-census.json
+          RELEASE_PACKAGE: ${{ needs.gate.outputs.package }}
+          RELEASE_VERSION: ${{ needs.gate.outputs.version }}
+          RELEASE_RUN_ID: ${{ needs.gate.outputs.run-id }}
+          ALLOW_PUBLISHED: ${{ needs.gate.outputs.allow-published }}
+        run: |
+          set -euo pipefail
+          args=(--dry-run --oidc --ci-run "$RELEASE_RUN_ID" --package "$RELEASE_PACKAGE")
+          if [ "$ALLOW_PUBLISHED" = "true" ]; then
+            args+=(--allow-published-version)
+          fi
+          bash scripts/publish-alpha.sh "${args[@]}" "$RELEASE_VERSION"
+
+  publish:
+    name: Build, pack, gate, and publish via npm OIDC
+    needs: gate
+    if: needs.gate.outputs.should-run == 'true' && vars.NPM_OIDC_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detach at gated release SHA
+        env:
+          RELEASE_SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          echo "GITHUB_SHA (workflow / provenance invocation): ${GITHUB_SHA}"
+          echo "RELEASE_SHA (checked-out, built, published):   ${RELEASE_SHA}"
+          git checkout --detach "$RELEASE_SHA"
+          git status --short
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install npm 12
+        run: npm install -g "npm@${NPM_VERSION}" && node --version && npm --version
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+      - name: Install workspace
+        run: bun install --frozen-lockfile --filter '!@pyric/playground'
+      - name: Cache Playwright Chromium
+        if: needs.gate.outputs.package == 'pyric'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-${{ hashFiles('packages/cli/package.json', 'package.json') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-
+            playwright-chromium-${{ runner.os }}-
+      - name: Install Chromium browser
+        if: needs.gate.outputs.package == 'pyric'
+        run: bunx playwright install chromium
+      - name: Cache packaging npm downloads
+        if: needs.gate.outputs.package == 'pyric'
+        uses: actions/cache@v4
+        with:
+          path: /tmp/npm-cache-pyric-packaging-test
+          key: packaging-npm-${{ runner.os }}-${{ hashFiles('packages/*/package.json') }}
+          restore-keys: packaging-npm-${{ runner.os }}-
+      - name: Run hybrid OIDC publish (or enabled dry-run probe)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NPM_OIDC_ENABLED: ${{ vars.NPM_OIDC_ENABLED }}
+          PYRIC_PUBLISH_TAG: ${{ needs.gate.outputs.dist-tag }}
+          PYRIC_PUBLISH_REQUIRE_OIDC_PROBE: '1'
+          PYRIC_TEST_JOBS: '2'
+          PYRIC_SURFACE_CENSUS_PATH: ${{ runner.temp }}/pyric-surface-census.json
+          RELEASE_PACKAGE: ${{ needs.gate.outputs.package }}
+          RELEASE_VERSION: ${{ needs.gate.outputs.version }}
+          RELEASE_RUN_ID: ${{ needs.gate.outputs.run-id }}
+          RELEASE_DRY_RUN: ${{ needs.gate.outputs.dry-run }}
+          ALLOW_PUBLISHED: ${{ needs.gate.outputs.allow-published }}
+        run: |
+          set -euo pipefail
+          if [ "$NPM_OIDC_ENABLED" != "true" ]; then
+            echo "::error::NPM_OIDC_ENABLED is not true; refusing publish job." >&2
+            exit 1
+          fi
+          args=(--oidc --ci-run "$RELEASE_RUN_ID" --package "$RELEASE_PACKAGE")
+          if [ "$RELEASE_DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+            if [ "$ALLOW_PUBLISHED" = "true" ]; then
+              args+=(--allow-published-version)
+            fi
+          fi
+          bash scripts/publish-alpha.sh "${args[@]}" "$RELEASE_VERSION"
+
+  tag:
+    name: Push release tag and cascade mirrors
+    needs: [gate, publish]
+    if: >-
+      needs.gate.outputs.should-run == 'true' &&
+      needs.gate.outputs.dry-run != 'true' &&
+      needs.gate.outputs.push-tag == 'true' &&
+      vars.NPM_OIDC_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Create remote tag and dispatch lockstep mirrors when using workflow token
+        env:
+          MERGE_QUEUE_TOKEN: ${{ secrets.MERGE_QUEUE_TOKEN }}
+          MERQUE_QUEUE_TOKEN: ${{ secrets.MERQUE_QUEUE_TOKEN }}
+          WORKFLOW_TOKEN: ${{ github.token }}
+          RELEASE_PACKAGE: ${{ needs.gate.outputs.package }}
+          RELEASE_SHA: ${{ needs.gate.outputs.sha }}
+          TAG_NAME: ${{ needs.gate.outputs.tag-name }}
+        run: |
+          set -euo pipefail
+          # A fine-grained contents-write PAT makes the tag push cascade to
+          # mirror-swift-package.yml and publish-kt-maven.yml. MERQUE_QUEUE_TOKEN
+          # is accepted as fallback alias until rotated. Without either, github.token
+          # creates the tag (no cascade) and we dispatch both mirrors explicitly.
+          PUSH_TOKEN="${MERGE_QUEUE_TOKEN:-${MERQUE_QUEUE_TOKEN:-}}"
+          USING_WORKFLOW_TOKEN=false
+          if [ -z "$PUSH_TOKEN" ]; then
+            PUSH_TOKEN="$WORKFLOW_TOKEN"
+            USING_WORKFLOW_TOKEN=true
+            echo "::warning::Neither MERGE_QUEUE_TOKEN nor MERQUE_QUEUE_TOKEN is set; falling back to github.token for tag push and cascading lockstep mirrors via workflow_dispatch."
+          fi
+
+          if ! existing="$(GH_TOKEN="$WORKFLOW_TOKEN" gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG_NAME}" --jq .object.sha 2>/dev/null)"; then
+            existing=""
+          fi
+          if [ -n "$existing" ]; then
+            if [ "$existing" = "$RELEASE_SHA" ]; then
+              echo "::warning::Tag ${TAG_NAME} already points at ${RELEASE_SHA}; skipping create."
+            else
+              echo "::error::Tag ${TAG_NAME} already exists at ${existing}, not ${RELEASE_SHA}; refusing to move it." >&2
+              exit 1
+            fi
+          else
+            GH_TOKEN="$PUSH_TOKEN" gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f "ref=refs/tags/${TAG_NAME}" \
+              -f "sha=${RELEASE_SHA}" >/dev/null
+            echo "Pushed ${TAG_NAME} -> ${RELEASE_SHA} (using_workflow_token=${USING_WORKFLOW_TOKEN})."
+          fi
+
+          if [ "$USING_WORKFLOW_TOKEN" = "true" ] && [ "$RELEASE_PACKAGE" = "pyric" ]; then
+            GH_TOKEN="$WORKFLOW_TOKEN" gh workflow run mirror-swift-package.yml \
+              --repo "$GITHUB_REPOSITORY" --ref main \
+              -f "source_ref=${TAG_NAME}" -f "tag=${TAG_NAME}" -f dry_run=false
+            GH_TOKEN="$WORKFLOW_TOKEN" gh workflow run publish-kt-maven.yml \
+              --repo "$GITHUB_REPOSITORY" --ref main \
+              -f "source_ref=${TAG_NAME}" -f "tag=${TAG_NAME}" -f dry_run=false
+            echo "Dispatched SwiftPM and Kotlin Maven mirror workflows for ${TAG_NAME}."
+          fi
