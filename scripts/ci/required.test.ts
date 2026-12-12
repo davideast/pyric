@@ -253,6 +253,31 @@ describe('required CI result', () => {
     expect(requiredJob).toContain("CI_REQUIRE_DELETION_GUARD: ${{ github.event_name == 'pull_request' }}");
   });
 
+  test('requires privacy-generic on every pull request, whatever the check set', () => {
+    for (const checkSet of ['full', 'release-only', 'docs-only'] as const) {
+      expect(requiredFailures({
+        checkSet, requirePackaging: false, requirePrivacyGeneric: true,
+        results: { 'privacy-generic': 'failure' },
+      })).toContain('privacy-generic: failure');
+    }
+    expect(requiredFailures({
+      checkSet: 'docs-only', requirePackaging: false, requirePrivacyGeneric: true,
+      results: { 'privacy-generic': 'success', 'docs-tests': 'success' },
+    })).toEqual([]);
+    expect(requiredFailures({
+      checkSet: 'docs-only', requirePackaging: false, requirePrivacyGeneric: false,
+      results: { 'privacy-generic': 'skipped', 'docs-tests': 'success' },
+    })).toEqual([]);
+  });
+
+  test('the aggregate job receives the privacy-generic result, required on pull requests', () => {
+    const workflow = readFileSync(resolve(import.meta.dir, '../../.github/workflows/build.yml'), 'utf8');
+    const requiredJob = workflow.slice(workflow.indexOf('\n  required:'));
+    const needsLine = requiredJob.match(/\n    needs: \[([^\]]+)\]/)?.[1] ?? '';
+    expect(needsLine.split(',').map((job) => job.trim())).toContain('privacy-generic');
+    expect(requiredJob).toContain("CI_REQUIRE_PRIVACY_GENERIC: ${{ github.event_name == 'pull_request' }}");
+  });
+
   test('rejects a skipped conformance-gates job on the full check set', () => {
     expect(requiredFailures({
       checkSet: 'full',

@@ -18,6 +18,9 @@ interface RequiredInput {
   /** The run is a pull request, so the test and CI job removal guard ran.
    *  It is required whatever the check set, docs-only included. */
   requireDeletionGuard?: boolean;
+  /** The run is a pull request, so the generic privacy and line-limit gate ran.
+   *  Required whatever the check set, docs-only and release-only included. */
+  requirePrivacyGeneric?: boolean;
   results: Record<string, string | undefined>;
 }
 
@@ -43,6 +46,7 @@ export function requiredFailures(input: RequiredInput): string[] {
   // The Node 24.16 stop job runs with the app scenarios, on the same tarballs.
   if (input.requireAppScenarios) required.push('app-scenarios', 'node-24-stop');
   if (input.requireDeletionGuard) required.push('deletion-guard');
+  if (input.requirePrivacyGeneric) required.push('privacy-generic');
   // The app scenarios and the packaging gate test the tarballs the one pack
   // job made, so either one requires that pack to have succeeded.
   const needsPackedTarballs = input.requirePackaging
@@ -70,6 +74,7 @@ function main(): void {
     requireFirestoreDifferential: process.env.CI_REQUIRE_FIRESTORE_DIFFERENTIAL === 'true',
     requireAppScenarios: process.env.CI_REQUIRE_APP_SCENARIOS === 'true',
     requireDeletionGuard: process.env.CI_REQUIRE_DELETION_GUARD === 'true',
+    requirePrivacyGeneric: process.env.CI_REQUIRE_PRIVACY_GENERIC === 'true',
     results,
   });
   const report = [

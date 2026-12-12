@@ -219,6 +219,64 @@ jobs:
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bun scripts/ci/deletion-guard.ts "$CI_BASE_SHA" "$CI_HEAD_SHA"
 
+  privacy-generic:
+    # Fails pull requests whose title, body, commits, changed paths, or added
+    # lines contain workstation/internal markers or credential shapes, or whose
+    # diff adds/grows code files past the 600-line trigger without an explicit
+    # `Oversize-Exempt: <reason>` trailer. No plan dependency so it runs on
+    # every pull request regardless of check-set.
+    name: Generic privacy and line-limit gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch PR endpoints and resolve merge base
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$CI_BASE_SHA" "$CI_HEAD_SHA"
+          depth=50
+          until git merge-base "$CI_BASE_SHA" "$CI_HEAD_SHA" >/dev/null 2>&1; do
+            if [ "$depth" -gt 6400 ]; then
+              git fetch --no-tags --unshallow origin
+              break
+            fi
+            git fetch --no-tags --deepen="$depth" origin
+            depth=$((depth * 4))
+          done
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Test the gate
+        run: bun test scripts/ci/privacy-generic.test.ts
+      - name: Read the pull request title and body
+        # Live fetch so re-running after editing PR metadata picks up redactions;
+        # falls back to GITHUB_EVENT_PATH when the API read fails.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json title,body > "$RUNNER_TEMP/pr-meta.json"; then
+            jq -r '.title // ""' "$RUNNER_TEMP/pr-meta.json" > "$RUNNER_TEMP/pr-title.txt"
+            jq -r '.body // ""' "$RUNNER_TEMP/pr-meta.json" > "$RUNNER_TEMP/pr-body.md"
+            {
+              echo "PR_TITLE_FILE=$RUNNER_TEMP/pr-title.txt"
+              echo "PR_BODY_FILE=$RUNNER_TEMP/pr-body.md"
+            } >> "$GITHUB_ENV"
+          fi
+      - name: Check generic hygiene and file sizes against the merge base
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: bun scripts/ci/privacy-generic.ts "$CI_BASE_SHA" "$CI_HEAD_SHA"
+
   knip-audit:
     name: Advisory Knip audit
     runs-on: ubuntu-latest
@@ -1394,7 +1452,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: always()
-    needs: [plan, deletion-guard, build-packages, pack-packages, build-and-test, library-tests, conformance-suite, browser-conformance, conformance-gates, native-conformance, release-contract, docs-tests, packaging, install-matrix, standalone, rtdb-differential, firestore-differential, app-scenarios, node-24-stop]
+    needs: [plan, deletion-guard, privacy-generic, build-packages, pack-packages, build-and-test, library-tests, conformance-suite, browser-conformance, conformance-gates, native-conformance, release-contract, docs-tests, packaging, install-matrix, standalone, rtdb-differential, firestore-differential, app-scenarios, node-24-stop]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -1410,6 +1468,7 @@ jobs:
           CI_REQUIRE_FIRESTORE_DIFFERENTIAL: ${{ needs.plan.outputs.firestore-differential }}
           CI_REQUIRE_APP_SCENARIOS: ${{ needs.plan.outputs.app-scenarios }}
           CI_REQUIRE_DELETION_GUARD: ${{ github.event_name == 'pull_request' }}
+          CI_REQUIRE_PRIVACY_GENERIC: ${{ github.event_name == 'pull_request' }}
           CI_NEEDS_JSON: ${{ toJSON(needs) }}
         run: bun scripts/ci/required.ts
       - name: Download the app shard reports
