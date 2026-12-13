@@ -21,6 +21,7 @@ export type RouteId =
   | 'functions'
   | 'crashlytics'
   | 'app-check'
+  | 'messaging'
   | 'traffic'
   | 'assurance'
   | 'settings';
@@ -75,6 +76,11 @@ const ROUTES_WITH_DEFERRED_SURFACES: readonly StudioRoute[] = [
     id: 'app-check',
     label: 'App Check',
     description: 'Inspect minted token metadata, consumed limited-use IDs, and local enforcement state.',
+  },
+  {
+    id: 'messaging',
+    label: 'Messaging',
+    description: 'Inspect registered FCM tokens, topic subscriptions, and local message deliveries.',
   },
   {
     id: 'traffic',

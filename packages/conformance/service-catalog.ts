@@ -217,7 +217,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     events: 'required',
     readSurfaces: {
       cliMcp: ['messaging.tokens', 'messaging.deliveries'],
-      studioExemption: 'Traffic-only activity viewer plus CLI/MCP token and delivery queries.',
+      studioRoute: 'messaging',
       runtimeChip: true,
       runtimeChipKeys: ['messaging'],
       docsSlug: 'cloud-messaging',

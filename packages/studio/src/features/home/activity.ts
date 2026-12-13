@@ -206,7 +206,9 @@ export function toActivityRow(event: SandboxEvent): ActivityRow | null {
             ? { tab: 'storage', rest: event.path.split('/').filter(Boolean) }
             : event.service === 'rtdb'
               ? { tab: 'rtdb' }
-              : null;
+              : event.service === 'messaging'
+                ? { tab: 'messaging' }
+                : null;
       return {
         ...base,
         denied: false,
