@@ -6,7 +6,7 @@ const COLLECTION_ID = 'sdkfl30_idx_probe';
 export const scenario: FirestoreScenario = {
   observation: {
     name: 'firestore-query-composite-index-required',
-    rowIds: ['firestore#composite-index-required'],
+    rowIds: ['firestore#66', 'firestore#composite-index-required'],
     description: 'Queries on a collection id no composite index covers: two controls that need only single-field indexes, and four shapes that need a composite index (equality plus orderBy on another field, range plus orderBy on another field, ranges on two fields, array-contains plus orderBy).',
   },
   async run({ db, fs, base }) {

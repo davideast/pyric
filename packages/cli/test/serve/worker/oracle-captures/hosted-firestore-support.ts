@@ -37,6 +37,7 @@ import {
   WriteBatch,
 } from 'pyric/firestore';
 import { getFirestore as getAdminFirestore } from 'pyric/sandbox/admin-firestore';
+import type { IndexesConfig } from 'pyric/sandbox/firestore';
 import { openStorageBackend } from '../../../../../pyric/src/storage/persistence.js';
 import type { BridgeMessage } from '../../../../src/bridge/protocol.js';
 import { createRemoteSandboxCore, createRemoteSandboxHandle } from '../../../../src/remote/index.js';
@@ -139,7 +140,9 @@ export interface HostedFirestoreScenarioContext extends FirestoreScenarioContext
  * plane) over loopback JSON WebSockets wired through `getHostedFirestore` and
  * `createRemoteSandboxCore`.
  */
-export async function hostedFirestoreContext(): Promise<HostedFirestoreScenarioContext> {
+export async function hostedFirestoreContext(
+  options?: { indexes?: IndexesConfig | null },
+): Promise<HostedFirestoreScenarioContext> {
   const projectDir = createPrivateJobTmpDir('hosted-firestore-capture');
   const sockets = new Map<string, { send(data: string): void }>();
   const clientPorts: Array<{ close(): void }> = [];
@@ -159,6 +162,7 @@ export async function hostedFirestoreContext(): Promise<HostedFirestoreScenarioC
     {
       rules: OPEN_FIRESTORE_RULES,
       rulesHash: null,
+      ...(options?.indexes ? { firestoreIndexes: { '(default)': options.indexes } } : {}),
       databaseRules: null,
       databaseRulesHash: null,
       bridgeUrl: '/__pyric/sandbox',

@@ -479,9 +479,11 @@ export function reapplyActiveHostRulesAfterReset(
 
 /** Helper to preserve rules while fully resetting the sandbox. */
 export async function resetHostSandbox<T>(ctx: HostCtx, scope: string, doReset: () => Promise<T>): Promise<T> {
+  const defaultIndexes = scope === 'all' ? getInternalEnv(ctx.sandbox).getIndexes() : null;
   const result = await withDatabaseRulesPreservedOnReset(ctx.sandbox, doReset);
   if (scope === 'all') {
     reapplyActiveHostRulesAfterReset(ctx);
+    if (defaultIndexes !== null) getInternalEnv(ctx.sandbox).setIndexes(defaultIndexes);
   } else if (scope === 'firestore') {
     const firestoreRules = ctx.activeRules?.firestore;
     const source = firestoreRules?.source;

@@ -132,18 +132,10 @@ export class LocalEnvironment {
     // without requiring `setRules(...)` first; callers deploy real rules explicitly.
     this.rules = new RulesState(DEFAULT_OPEN_RULES, false);
     // Rules-gated reads need live keyspace access (`seed()` replaces state).
-    this.reads = new RulesReadEngine(
-      this.events,
-      this.triggerScope,
-      this.rules,
-      this.simulator,
-      {
-        get state() { return engine.readStateOverride ?? engine.state; },
-        get databaseId() { return engine.databaseId; },
-      },
-      this.eventLog,
-      clock,
-    );
+    this.reads = new RulesReadEngine(this.events, this.triggerScope, this.rules, this.simulator, {
+      get state() { return engine.readStateOverride ?? engine.state; },
+      get databaseId() { return engine.databaseId; },
+    }, this.eventLog, clock);
     // Listener dispatch calls back into the engine only for rules-gated
     // silent reads — RulesReadEngine IS its ListenerDispatchHost, plus a
     // per-write read-view capture (FL-23) and raw doc read used exclusively
@@ -397,18 +389,24 @@ export class LocalEnvironment {
   }
 
   /** Get current rules source. */
-  getRules(): string {
-    return this.rules.source;
-  }
+  getRules(): string { return this.rules.source; }
 
   /** Whether Firestore rules were explicitly installed rather than the built-in default. */
-  hasExplicitRules(): boolean {
-    return this.rules.isExplicit;
-  }
+  hasExplicitRules(): boolean { return this.rules.isExplicit; }
 
   /** Explicitly installed Firestore rules source, or null when only the built-in default is active. */
   getExplicitRules(): string | null {
     return this.rules.isExplicit && this.rules.source !== '' ? this.rules.source : null;
+  }
+
+  /** Install or clear the project's `firestore.indexes.json` config used for query enforcement. */
+  setIndexes(config: import('../../indexes/types.js').IndexesConfig | null): void {
+    this.rules.setIndexes(config);
+    this.listeners.reEvaluateAllListeners();
+  }
+
+  getIndexes(): import('../../indexes/types.js').IndexesConfig | null {
+    return this.rules.indexes === null ? null : structuredClone(this.rules.indexes);
   }
 
   /**

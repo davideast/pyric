@@ -2,8 +2,10 @@ import type { LocalSandbox } from 'pyric/sandbox';
 import { setRules } from 'pyric/sandbox/firestore';
 import { rulesSourceRejection } from 'pyric/rules/internal';
 import {
+  applyFirestoreIndexesUpdate,
   applyFirestoreRulesUpdate,
   firestoreRulesUpdateNotice,
+  type FirestoreIndexesUpdate,
   type FirestoreRulesUpdate,
 } from '../firestore-rules-install.js';
 import {
@@ -67,6 +69,17 @@ export function setupInPageRulesEvents(
       reportError(err);
       const detail = err instanceof Error ? err.message : String(err);
       console.error('[pyric sandbox] firestore rules hot-reload failed:', detail);
+    }
+  });
+  events.addEventListener('firestore-indexes-update', (e) => {
+    try {
+      const update = JSON.parse((e as MessageEvent).data as string) as FirestoreIndexesUpdate;
+      applyFirestoreIndexesUpdate(sandbox, update);
+      console.info('[pyric sandbox] firestore indexes hot-reloaded');
+    } catch (err) {
+      reportError(err);
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error('[pyric sandbox] firestore indexes hot-reload failed:', detail);
     }
   });
   events.addEventListener('rtdb-rules-update', (e) => {

@@ -96,6 +96,8 @@ pyric firestore indexes generate src --out firestore.indexes.json
 
 Review the generated file with the query open, then deploy it with the rest of the Firebase configuration when you [ship to production](../ship/ship-to-production.md).
 
+When `firebase.json` points at an existing `firestore.indexes.json` (or a default `firestore.indexes.json` sits in a project with no Firestore block), Pyric rejects unindexed queries and multi-field `sum`/`average` aggregations with `failed-precondition`, the same as production, and hot-reloads the file on save. Without a configured index file, queries still run locally and Pyric warns once per missing index shape with the JSON entry to add. In programmatic sandbox tests you can opt in via `setIndexes(sandbox, config)` from `pyric/sandbox/firestore`.
+
 ## Use from Flutter apps
 
 If you are building with Flutter, `pyric_firestore` redirects standard FlutterFire `cloud_firestore` calls to the local Pyric sandbox bridge during development without changing your application data code. See [Flutter development setup](../get-started/flutter.md).

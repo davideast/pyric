@@ -16,22 +16,62 @@ function constraint(value: QueryConstraintDescriptor): unknown {
   if ('values' in value) return { ...value, values: value.values.map(activityValue) };
   return value;
 }
+const CURSOR_KINDS = new Set(['startAt', 'startAfter', 'endAt', 'endBefore']);
+
+function activityAggregateFields(spec: unknown): string[] {
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return [];
+  const out = new Set<string>();
+  const escape = (seg: string): string => /^[A-Za-z_][A-Za-z0-9_]*$/.test(seg)
+    ? seg
+    : `\`${seg.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
+  for (const entry of Object.values(spec as Record<string, unknown>)) {
+    if (entry === null || typeof entry !== 'object') continue;
+    const typed = entry as { kind?: unknown; field?: unknown; path?: unknown };
+    if (typed.kind !== 'sum' && typed.kind !== 'average') continue;
+    if (Array.isArray(typed.path) && typed.path.every((seg) => typeof seg === 'string' && seg.length > 0)) {
+      out.add((typed.path as string[]).map(escape).join('.'));
+    } else if (typeof typed.field === 'string' && typed.field.length > 0) {
+      const parts = typed.field.split('.');
+      out.add(parts.every((part) => part.length > 0) ? parts.map(escape).join('.') : typed.field);
+    }
+  }
+  return [...out].sort();
+}
+
 export function beginWorkerFirestoreActivity(
   target: DocRefHandle | CollRefHandle | QueryHandle,
   method: string,
   kind: SdkActivityRecord['kind'],
   owners: readonly ListenerOwner[] | undefined = pageListenerOwners(undefined),
+  aggregateSpec?: unknown,
 ): SdkActivityHandle {
   const descriptor = target.descriptor;
   const base = descriptor.__ref === 'query' ? descriptor.source : descriptor;
   const path = base.__ref === 'group' ? base.collectionId : base.path;
   const constraints = descriptor.__ref === 'query' ? descriptor.constraints : [];
+  const aggregateFields = aggregateSpec === undefined ? undefined : activityAggregateFields(aggregateSpec);
   return sdkActivity.begin({
     app: target.port, method, kind, owners,
     source: {
       service: 'firestore', target: path, isQuery: descriptor.__ref !== 'doc',
-      ...(descriptor.__ref === 'doc' ? {} : { indexQuery: captureIndexQuery(path, base.__ref === 'group', constraints.filter(item => ['where', 'and', 'or'].includes(item.kind)), constraints.filter(item => item.kind === 'orderBy').map(item => ({ ...item, direction: item.direction ?? 'asc' }))) }),
-      key: activityStructuralIdentity({ base, constraints: descriptor.__ref === 'query' ? descriptor.constraints.map(constraint) : [] }),
+      ...(descriptor.__ref === 'doc' ? {} : {
+        indexQuery: captureIndexQuery(
+          path,
+          base.__ref === 'group',
+          constraints.filter(item => ['where', 'and', 'or'].includes(item.kind)),
+          constraints.filter(item => item.kind === 'orderBy').map(item => ({ ...item, direction: item.direction ?? 'asc' })),
+          {
+            ...(aggregateFields !== undefined ? { aggregateFields } : {}),
+            limitToLast: constraints.filter(item => item.kind === 'limit' || item.kind === 'limitToLast').at(-1)?.kind === 'limitToLast',
+            hasCursor: constraints.some(item => CURSOR_KINDS.has(item.kind)),
+          },
+        ),
+      }),
+      key: activityStructuralIdentity({
+        base,
+        constraints: descriptor.__ref === 'query' ? descriptor.constraints.map(constraint) : [],
+        ...(aggregateFields !== undefined ? { aggregateFields } : {}),
+      }),
     },
   });
 }

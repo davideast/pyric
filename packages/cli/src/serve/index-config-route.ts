@@ -3,11 +3,16 @@ import { z } from 'zod';
 import { answerAndClose, collectBody, isBodyTooLarge } from '../bridge/server/peer.js';
 import type { IndexConfigStore } from './index-config-store.js';
 
+const firestoreFilterLeafSchema = z.object({ field: z.string().min(1).max(1500), op: z.string().max(24) });
 const firestoreQuerySchema = z.object({
   collectionGroup: z.string().min(1).max(1500).refine(value => !value.includes('/')),
   queryScope: z.enum(['COLLECTION', 'COLLECTION_GROUP']),
-  filters: z.array(z.object({ field: z.string().min(1).max(1500), op: z.string().max(24) })).max(64),
+  filters: z.array(firestoreFilterLeafSchema).max(64),
+  disjunctions: z.array(z.array(firestoreFilterLeafSchema).max(64)).max(30).optional(),
   orders: z.array(z.object({ field: z.string().min(1).max(1500), direction: z.enum(['asc', 'desc']) })).max(64),
+  aggregateFields: z.array(z.string().min(1).max(1500)).max(64).optional(),
+  limitToLast: z.boolean().optional(),
+  hasCursor: z.boolean().optional(),
   unsupported: z.string().max(200).optional(),
 });
 

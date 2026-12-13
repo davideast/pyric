@@ -227,7 +227,7 @@ function attachNamedEnv(
         listenerId,
         target: targetShape,
         auth: err.request?.auth ?? null,
-        error: { code: 'permission-denied', message: err.message },
+        error: { code: err.code, message: err.message },
       };
       emitSandboxEvent(sandbox, stampDatabaseOnEvent(ev, entry.id));
     }),
@@ -288,11 +288,13 @@ export function getOrCreateDatabaseRegistry(sandbox: Sandbox): SandboxDatabaseRe
       const clock = getClock(sandbox);
       for (const entry of registry.entries.values()) {
         const explicitRules = entry.env.getExplicitRules();
+        const indexes = entry.env.getIndexes();
         detachNamedEnv(entry);
         entry.env.dispose();
         entry.env = createNamedLocalEnvironment(clock, entry.id);
         if (explicitRules !== null) entry.env.deployRules(explicitRules);
         else applyInitialRules(entry.env, entry.lockedByDefault);
+        if (indexes !== null) entry.env.setIndexes(indexes);
         attachNamedEnv(sandbox, registry, entry);
         entry.generation += 1;
         entry.dirtyAll = true;

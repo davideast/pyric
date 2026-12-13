@@ -52,6 +52,8 @@ import {
   type RunQueryResult,
 } from './query-execution.js';
 import { SandboxClock } from '../../sandbox/clock.js';
+import type { IndexesConfig } from '../../indexes/types.js';
+import { checkExecutionIndex, filterRowsForAggregateFields } from './index-enforcement.js';
 
 /**
  * The engine capability read paths need from the facade. `state` is a live
@@ -60,6 +62,7 @@ import { SandboxClock } from '../../sandbox/clock.js';
 export interface RulesReadHost {
   readonly state: DocStore;
   readonly databaseId?: string;
+  readonly indexes?: IndexesConfig | null;
 }
 
 export class RulesReadEngine implements ListenerDispatchHost {
@@ -294,6 +297,7 @@ export class RulesReadEngine implements ListenerDispatchHost {
       at: this.clock.now(),
     };
     const triggeredBy = this.triggerScope.current();
+    const indexCheck = checkExecutionIndex(captured, execution, this.host.indexes !== undefined ? this.host.indexes : this.rules.indexes, this.host.databaseId);
     const authorization = this.listAuthorizer.authorize({
       path: captured.kind === 'collection' ? captured.path : captured.collectionId,
       collectionGroup: captured.kind === 'collection-group',
@@ -301,6 +305,7 @@ export class RulesReadEngine implements ListenerDispatchHost {
       constraints: structured,
       bypassRules,
       ...(constraints?.activityQuery ? { activityQuery: constraints.activityQuery } : {}),
+      ...(indexCheck.error !== undefined ? { missingIndex: true } : {}),
       execution,
       origin: 'listener',
       ...(triggeredBy ? { triggeredBy } : {}),
@@ -309,7 +314,10 @@ export class RulesReadEngine implements ListenerDispatchHost {
     if (!authorization.allowed) return authorization;
     const docs = gatherQueryRows(this.state, captured);
     try {
-      return { allowed: true, docs: execution ? executeQuery(docs, execution) : docs };
+      const executed = execution ? executeQuery(docs, execution) : docs;
+      if (indexCheck.error !== undefined) return { allowed: false, error: indexCheck.error };
+      indexCheck.warnIfAllowed?.();
+      return { allowed: true, docs: executed };
     } catch (error) {
       const simError = error instanceof FirestoreCompatError
         ? error.simError
@@ -359,7 +367,11 @@ export class RulesReadEngine implements ListenerDispatchHost {
     const auth = request.auth;
     const bypassRules = request.bypassRules;
     const activityQuery = request.activityQuery;
-    const candidates = gatherQueryRows(this.state, scope);
+    const aggregateFields = request.aggregateFields === undefined
+      ? undefined
+      : Object.freeze(Array.from(request.aggregateFields));
+    const indexCheck = checkExecutionIndex(scope, execution, this.host.indexes !== undefined ? this.host.indexes : this.rules.indexes, this.host.databaseId, aggregateFields);
+    const candidates = filterRowsForAggregateFields(gatherQueryRows(this.state, scope), aggregateFields);
     const listPath = scope.kind === 'collection' ? scope.path : scope.collectionId;
     const proof = queryConstraintsForProof(execution);
     const authorization = this.listAuthorizer.authorize({
@@ -369,10 +381,14 @@ export class RulesReadEngine implements ListenerDispatchHost {
       constraints: proof,
       bypassRules,
       ...(activityQuery !== undefined ? { activityQuery } : {}),
+      ...(indexCheck.error !== undefined ? { missingIndex: true } : {}),
       execution,
       origin: 'user',
     });
     if (!authorization.allowed) return authorization;
-    return { allowed: true, docs: executeQuery(candidates, execution) };
+    const docs = executeQuery(candidates, execution);
+    if (indexCheck.error !== undefined) return { allowed: false, error: indexCheck.error };
+    indexCheck.warnIfAllowed?.();
+    return { allowed: true, docs };
   }
 }

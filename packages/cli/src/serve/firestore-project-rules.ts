@@ -37,6 +37,7 @@ import {
   rulesHashOf,
   type LoadedRules,
 } from './rules.js';
+import { loadInProcessFirestoreProjectIndexes } from './firestore-project-indexes.js';
 
 export interface FirestoreRulesProject extends FirebaseProjectResolution {
   readRc?: () => FirebaseRc | null;
@@ -568,6 +569,7 @@ export function loadInProcessFirestoreProjectRules(
     };
   }
 
+  loadInProcessFirestoreProjectIndexes(sandbox, cwd, config, { projectId, readRc }, onWarning);
   void firestoreRulesInForce;
   return defaultResult;
 }

@@ -4,7 +4,7 @@
 // app at the end and then exits on its own, with no process.exit.
 import { initializeApp, deleteApp } from "firebase/app";
 import { getDatabase, ref, set, get, onValue, onDisconnect, goOffline, goOnline, runTransaction } from "firebase/database";
-import { getFirestore, doc, setDoc, getDoc, collection, query, where, limit, onSnapshot, serverTimestamp, deleteField, increment, Timestamp, getAggregateFromServer, count, sum, average } from "firebase/firestore";
+import { getFirestore, doc, setDoc, getDoc, getDocs, collection, query, where, limit, onSnapshot, serverTimestamp, deleteField, increment, Timestamp, getAggregateFromServer, count, sum, average } from "firebase/firestore";
 import { getAuth, createUserWithEmailAndPassword, signOut } from "firebase/auth";
 import { getStorage, ref as storageRef, uploadString, uploadBytesResumable, getBytes, getMetadata, getDownloadURL, deleteObject } from "firebase/storage";
 import { getFunctions, httpsCallable } from "firebase/functions";
@@ -132,6 +132,17 @@ await outcome("firestore.aggregateSemantics", async () => ({
     (await getAggregateFromServer(collection(fsDb, "server/agg/inf"), { s: sum("v"), a: average("v"), n: count() })).data(),
   ),
 }));
+
+// No firestore.indexes.json configured: composite shapes run and warn once per shape on the host.
+await setDoc(doc(fsDb, "server/idx/twoRange/p"), { a: 2, b: 1 });
+await setDoc(doc(fsDb, "server/idx/twoRange/q"), { a: 1, b: 2 });
+await outcome("firestore.unconfiguredTwoRange", async () => {
+  const twoRange = query(collection(fsDb, "server/idx/twoRange"), where("b", ">", 0), where("a", ">", 0));
+  const first = (await getDocs(twoRange)).docs.map((d) => d.id);
+  const second = (await getDocs(twoRange)).docs.map((d) => d.id);
+  const multi = (await getAggregateFromServer(collection(fsDb, "server/agg/sparse"), { n: count(), sx: sum("x"), sy: sum("y") })).data();
+  return { first, second, multi };
+});
 
 await outcome("firestore.warmedCacheMerge", async () => {
   const target = doc(fsDb, "writeOnly/d1");

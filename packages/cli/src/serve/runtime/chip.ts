@@ -497,7 +497,7 @@ function trafficBadgeHtml(verdict: ChipRequest['verdict'], indexMissing: boolean
       attributes: `data-verdict-production="${badge.outcome}"`,
     });
   }
-  if (bypassed) {
+  if (bypassed && (!indexMissing || verdict === 'denied')) {
     return verdictHtml({ label: 'Bypassed', icon: 'check', tone: 'bypassed', title: BYPASSED_TITLE });
   }
   const badges = {
@@ -1073,7 +1073,7 @@ export function mountPyricRuntimeChip(options: PyricRuntimeChipOptions): PyricRu
         reasonFact = production.reason;
         evidenceDetails = production.evidence;
       } else if (request.service === 'firestore') {
-        reasonFact = fact('Reason', rulesSummary(request), '');
+        if (!request.indexFailure) reasonFact = fact('Reason', rulesSummary(request), '');
         evidenceDetails = rulesEvidenceHtml(request, escapeAttribute, iconHtml('chevron'));
       }
       if (request.aiRequest) {

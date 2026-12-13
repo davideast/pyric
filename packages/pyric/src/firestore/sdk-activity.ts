@@ -10,10 +10,11 @@ export function beginFirestoreActivity(
   method: string,
   kind: SdkActivityRecord['kind'],
   attribution?: ListenerAttribution,
+  aggregateFields?: readonly string[],
 ): SdkActivityHandle {
   const raw = underlyingOf(ref) as QueryImpl & { path?: string };
   const source = typeof raw.sdkActivitySource === 'function'
-    ? raw.sdkActivitySource()
+    ? raw.sdkActivitySource(aggregateFields)
     : { service: 'firestore' as const, target: raw.path!, key: `doc:${raw.path}` };
   return sdkActivity.begin({
     app: target.activityApp ?? target,

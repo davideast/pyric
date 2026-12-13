@@ -62,6 +62,8 @@ export interface RunQueryRequest {
   readonly execution: QueryExecutionSpec;
   readonly bypassRules?: boolean;
   readonly activityQuery?: unknown;
+  /** Distinct sum/average field keys when `runQuery` backs an aggregate; `[]` for count-only. */
+  readonly aggregateFields?: readonly string[];
 }
 export type RunQueryResult =
   | { allowed: true; docs: QueryRow[] }
@@ -419,7 +421,7 @@ export function gatherQueryRows(state: DocStore, scope: QueryScope): QueryRow[] 
 const KEY_FIELD = '__name__';
 
 /** Query field paths decode backtick-escaped literal segments and split unquoted segments on `.`. */
-function dataFieldValue(data: QueryDocumentData, path: string): unknown {
+export function queryDataFieldValue(data: QueryDocumentData, path: string): unknown {
   let value: unknown = data;
   for (const segment of fieldPathKeySegments(path)) {
     if (!isPlainObject(value) || !Object.hasOwn(value, segment)) return undefined;
@@ -430,9 +432,7 @@ function dataFieldValue(data: QueryDocumentData, path: string): unknown {
 
 /** Operators that make a `where` clause an inequality filter — these imply
  *  an orderBy on the filtered field (mirrors `getInequalityFilterFields`). */
-const INEQUALITY_OPS: ReadonlySet<QueryWhereFilterOp> = new Set<QueryWhereFilterOp>([
-  '<', '<=', '>', '>=', '!=', 'not-in',
-]);
+const INEQUALITY_OPS: ReadonlySet<QueryWhereFilterOp> = new Set<QueryWhereFilterOp>(['<', '<=', '>', '>=', '!=', 'not-in']);
 
 /** A document key as a query value. It is a class instance, not a plain
  *  map, so `compareValues` ranks it as a reference and compares its path
@@ -444,7 +444,7 @@ class DocumentKeyValue {
 /** Read the order value for a row at `field`. `__name__` resolves to the
  *  row's document key; all other fields read from the doc data. */
 function orderValue(row: { path: string; data: QueryDocumentData }, field: string): unknown {
-  return field === KEY_FIELD ? new DocumentKeyValue(row.path) : dataFieldValue(row.data, field);
+  return field === KEY_FIELD ? new DocumentKeyValue(row.path) : queryDataFieldValue(row.data, field);
 }
 
 /** The set of fields a filter constrains with an inequality operator —
@@ -548,7 +548,7 @@ function matchesWhere(
  * (FL-5); operands become keys via {@link normalizeNameOperand}.
  */
 function filterFieldValue(row: QueryRow, field: string): unknown {
-  return field === KEY_FIELD ? new DocumentKeyValue(row.path) : dataFieldValue(row.data, field);
+  return field === KEY_FIELD ? new DocumentKeyValue(row.path) : queryDataFieldValue(row.data, field);
 }
 
 function parentPath(path: string): string {
@@ -653,7 +653,7 @@ function applyCursors(
 // key order never excludes a doc.
 function orderPresent(docs: QueryRow[], orders: QueryOrderClause[]): QueryRow[] {
   return docs.filter((d) =>
-    orders.every((o) => o.field === KEY_FIELD || dataFieldValue(d.data, o.field) !== undefined),
+    orders.every((o) => o.field === KEY_FIELD || queryDataFieldValue(d.data, o.field) !== undefined),
   );
 }
 

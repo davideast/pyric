@@ -62,6 +62,8 @@ export interface ListAuthorizationRequest {
   origin: 'listener' | 'user';
   bypassRules?: boolean;
   activityQuery?: unknown;
+  /** Attached to allow-path request detail when execution will reject a missing index. */
+  missingIndex?: boolean;
   execution?: QueryExecutionSpec;
   triggeredBy?: TriggerInfo;
   /** Preserve the established request.time → event.at capture order. */
@@ -96,6 +98,7 @@ export class RulesListAuthorizer {
       ...(request.activityQuery !== undefined ? { activityQuery: request.activityQuery } : {}),
     };
     const detail = Object.keys(requestDetail).length > 0 ? requestDetail : undefined;
+    const allowDetail = request.missingIndex ? { ...requestDetail, failure: 'missing-index' as const } : detail;
     const requestTime = request.timing?.requestTime ?? (
       request.bypassRules ? undefined : Timestamp.fromMillis(this.clock.now())
     );
@@ -113,7 +116,7 @@ export class RulesListAuthorizer {
           ? 'admin lens — rules bypassed'
           : 'admin lens — rules bypassed (Studio Gap #2)'],
         origin,
-        ...(detail ? { detail } : {}),
+        ...(allowDetail ? { detail: allowDetail } : {}),
         ...(triggeredBy ? { triggeredBy } : {}),
       });
       return { allowed: true };
@@ -276,7 +279,7 @@ export class RulesListAuthorizer {
       evaluatedRule: lastEvaluatedRule,
       rulesEvidence: lastRulesEvidence,
       origin,
-      ...(detail ? { detail } : {}),
+      ...(allowDetail ? { detail: allowDetail } : {}),
       ...(triggeredBy ? { triggeredBy } : {}),
     });
     return { allowed: true };

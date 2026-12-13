@@ -19,6 +19,7 @@ import {
   DEFAULT_FIRESTORE_DATABASE,
   MAX_FIRESTORE_DATABASES,
   declareFirestoreDatabase,
+  getIndexes as getIndexesRuntime,
   inspect as inspectRuntime,
   isFirestoreDatabaseDeclared,
   isValidFirestoreDatabaseId,
@@ -26,6 +27,7 @@ import {
   normalizeFirestoreDatabaseId,
   redo as redoRuntime,
   seedDocuments as seedDocumentsRuntime,
+  setIndexes as setIndexesRuntime,
   setRules as setRulesRuntime,
   snapshotDocuments as snapshotDocumentsRuntime,
   undeclareFirestoreDatabase,
@@ -35,7 +37,10 @@ import {
   type FirestoreRedoSummary,
   type FirestoreUndoSummary,
 } from './sandbox-controls-runtime.js';
+import type { IndexesConfig, IndexesConfigEntry, IndexField } from '../indexes/types.js';
 import type { DocumentData, LintResult } from './types.js';
+
+export type { IndexesConfig, IndexesConfigEntry, IndexField };
 
 export {
   DEFAULT_FIRESTORE_DATABASE,
@@ -64,6 +69,18 @@ ensureFullFirestoreControls();
 export function setRules(sandbox: LocalSandbox, source: string, databaseId?: string): LintResult {
   ensureFullFirestoreControls();
   return setRulesRuntime(sandbox, source, databaseId);
+}
+
+/** Install or clear a sandbox database's `firestore.indexes.json` config. */
+export function setIndexes(sandbox: LocalSandbox, config: IndexesConfig | null, databaseId?: string): void {
+  ensureFullFirestoreControls();
+  setIndexesRuntime(sandbox, config, databaseId);
+}
+
+/** Read back the installed Firestore index config for a database, or null if unconfigured. */
+export function getIndexes(sandbox: LocalSandbox, databaseId?: string): IndexesConfig | null {
+  ensureFullFirestoreControls();
+  return getIndexesRuntime(sandbox, databaseId);
 }
 
 /** Replace Firestore documents in bulk, preserving rules and bypassing evaluation. */

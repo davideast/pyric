@@ -30,6 +30,11 @@ import {
   loadProjectFirestoreRules,
 } from './firestore-project-rules.js';
 import {
+  createFirestoreIndexesController,
+  loadProjectFirestoreIndexes,
+  type FirestoreIndexesReloadResult,
+} from './firestore-project-indexes.js';
+import {
   formatUnresolvedDatabaseTargets,
   formatUnresolvedStorageTargets,
   loadPendingStorageTarget,
@@ -72,7 +77,7 @@ export interface SandboxSessionOptions {
   hostInstanceId?: () => string | undefined;
   /** Deploys file rules to the Node sandbox. A null database or Storage source
    *  clears the rules, so the sandbox's default policy applies. */
-  deployHostedRules?: (service: 'firestore' | 'database' | 'storage', source: string | null, destination?: RulesDestination) => Promise<void>;
+  deployHostedRules?: (service: 'firestore' | 'firestore-indexes' | 'database' | 'storage', source: string | null, destination?: RulesDestination) => Promise<void>;
   ai?: InitPayload['ai'];
   aiProxyUpstream?: string;
   /** The gemini engine the dev server's gemini proxy sends for a browser engine. */
@@ -134,7 +139,10 @@ export interface SandboxSession {
   reloadDatabaseRules(file: string): Promise<DatabaseRulesReloadResult[]>;
   /** Reload the Storage rules of each bucket that deploys `file`. */
   reloadStorageRules(file: string): Promise<StorageRulesReloadResult[]>;
+  /** Reload Firestore composite indexes from `firestore.indexes.json` targets bound to `file` (or all when omitted). */
+  reloadFirestoreIndexes(file?: string): Promise<FirestoreIndexesReloadResult[]>;
   firestoreRulesFiles(): readonly string[];
+  firestoreIndexesFiles(): readonly string[];
   databaseRulesFiles(): readonly string[];
   storageRulesFiles(): readonly string[];
   storageSourceFiles(): readonly string[];
@@ -177,6 +185,7 @@ export async function createSandboxSession(
 ): Promise<SandboxSession> {
   // Preserve the established fail-fast order: Firestore, then RTDB, then Storage.
   const firestore = await loadProjectFirestoreRules(options.projectDir, options.firebaseConfig, options.project);
+  const firestoreIndexesLoaded = await loadProjectFirestoreIndexes(options.projectDir, options.firebaseConfig, options.project);
   for (const warning of firestore.warnings) options.logger?.note(`  \u26a0 ${warning}`);
   const database = await loadProjectDatabaseRules(options.projectDir, options.firebaseConfig, options.project);
   const storage = await loadProjectStorageRules(options.projectDir, options.firebaseConfig, options.project);
@@ -347,6 +356,15 @@ export async function createSandboxSession(
       return out;
     };
 
+    const indexesController = createFirestoreIndexesController({
+      loaded: firestoreIndexesLoaded,
+      broadcast: (event, data) => events.broadcast(event, data),
+      clientCount: () => events.clientCount(),
+      deployHosted: options.deployHostedRules === undefined
+        ? undefined
+        : (source, destination) => options.deployHostedRules!('firestore-indexes', source, destination),
+    });
+
     const payload = (): InitPayload => {
       const hasPersistedState = state?.exists() === true;
       const defaultDatabase = liveDatabase.get(database.defaultInstance) ?? null;
@@ -360,12 +378,15 @@ export async function createSandboxSession(
         authUsers = storedAuth?.users ?? null;
       }
       const fsDatabases = firestoreDatabasesPayload();
+      const fsIndexes = indexesController.payloadMap();
       const fsPending = firestore.pending.map((target) => {
         const current = livePendingFirestore.get(target.target);
+        const targetIndexes = indexesController.pendingIndexes(target.target);
         return {
           target: target.target,
           rules: current?.rules ?? null,
           rulesHash: current?.rulesHash ?? null,
+          ...(targetIndexes !== null ? { indexes: targetIndexes } : {}),
           databasesByProject: target.databasesByProject,
         };
       });
@@ -405,6 +426,9 @@ export async function createSandboxSession(
       }
       if (fsPending.length > 0) {
         built.firestorePendingTargets = fsPending;
+      }
+      if (fsIndexes !== undefined) {
+        built.firestoreIndexes = fsIndexes;
       }
       return built;
     };
@@ -466,7 +490,11 @@ export async function createSandboxSession(
       boundHost: options.boundHost,
       allowedHosts: options.allowedHosts,
       appPorts: options.appPorts,
-      indexes: createIndexConfigStore(options.projectDir),
+      indexes: createIndexConfigStore(options.projectDir, {
+        onApplied: async (service) => {
+          if (service === 'firestore') await indexesController.reload();
+        },
+      }),
       thresholds: createThresholdConfigStore(options.projectDir),
       rateCaptures: createRateCaptureStore(options.projectDir),
       sdkDir: options.sdk.dir,
@@ -528,6 +556,8 @@ export async function createSandboxSession(
         return (await flowTreatments.handle(req, res, url)) || namespace(req, res, url);
       },
       ...reloaders,
+      reloadFirestoreIndexes: indexesController.reload,
+      firestoreIndexesFiles: indexesController.files,
       close,
     };
   } catch (error) {

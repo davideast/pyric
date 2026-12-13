@@ -1,3 +1,4 @@
+import type { IndexesConfig } from 'pyric/sandbox/internal';
 import type { AiEngineConfigWire } from './worker/protocol.js';
 import type { OwnersConfig } from './owners-config.js';
 
@@ -73,6 +74,8 @@ export interface PendingFirestoreTargetRules {
   rules: string | null;
   /** Hash of `rules` when non-null. */
   rulesHash?: string | null;
+  /** The target's parsed `firestore.indexes.json` when configured and present on disk. */
+  indexes?: IndexesConfig | null;
   /** The database ids `.firebaserc` maps the target to, by project id. */
   databasesByProject: Record<string, string[]>;
 }
@@ -97,6 +100,8 @@ export interface InitPayload {
   firestoreDatabases?: FirestoreDatabasesRules | null;
   /** Firestore deploy targets no project resolved at startup; resolved once app config names a project. */
   firestorePendingTargets?: PendingFirestoreTargetRules[];
+  /** Parsed `firestore.indexes.json` configs by database id (`(default)` or named) for files present on disk. */
+  firestoreIndexes?: Record<string, IndexesConfig> | null;
   /** The default instance's Realtime Database rules, for consumers that serve one database. */
   databaseRules?: RtdbRulesJson | null;
   databaseRulesHash?: string | null;
