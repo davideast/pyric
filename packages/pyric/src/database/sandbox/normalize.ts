@@ -33,11 +33,11 @@
 import {
   errorPrefix,
   isInvalidJSONNumber,
+  validateData as validateFirebaseData,
   type InlinePriority,
 } from '@pyric/rules/internal/rtdb-runtime';
 import { validateUpdatePaths } from '../writable-path.js';
 import { pathSegments, setOwnProperty, type JsonValue } from './data-tree.js';
-import { validateFirebaseData } from './write-limits.js';
 
 export { inlinePriorities, writePriority } from '@pyric/rules/internal/rtdb-runtime';
 export type { InlinePriority } from '@pyric/rules/internal/rtdb-runtime';
