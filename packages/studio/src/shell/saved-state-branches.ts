@@ -40,6 +40,13 @@ import {
   type SandboxSnapshot,
   type StorageObjectState,
 } from 'pyric/sandbox';
+import {
+  normalizeAiSnapshot,
+  normalizeAppCheckSnapshot,
+  normalizeCrashlyticsSnapshot,
+  normalizeFunctionsSnapshot,
+  normalizeMessagingSnapshot,
+} from 'pyric/sandbox/internal';
 import { setRules as setFirestoreRules } from 'pyric/sandbox/firestore';
 
 import type { WorkspaceBranchStorageReference } from '../ports.js';
@@ -347,10 +354,33 @@ export function snapshotWithNamedFirestore(sandbox: LocalSandbox): SavedNamedFir
   return enriched;
 }
 
+/** Lift any valid retained sibling-service slices from a snapshot or workspace branch. */
+export function liftSiblingServices(
+  services: Record<string, unknown> | undefined,
+): Pick<FullSandboxState, 'messaging' | 'crashlytics' | 'app-check' | 'ai' | 'functions'> {
+  const lifted: Pick<
+    FullSandboxState,
+    'messaging' | 'crashlytics' | 'app-check' | 'ai' | 'functions'
+  > = {};
+  if (services === undefined) return lifted;
+  const messaging = normalizeMessagingSnapshot(services.messaging);
+  if (messaging !== undefined) lifted.messaging = messaging;
+  const crashlytics = normalizeCrashlyticsSnapshot(services.crashlytics);
+  if (crashlytics !== undefined) lifted.crashlytics = crashlytics;
+  const appCheck = normalizeAppCheckSnapshot(services['app-check']);
+  if (appCheck !== undefined) lifted['app-check'] = appCheck;
+  const ai = normalizeAiSnapshot(services.ai);
+  if (ai !== undefined) lifted.ai = ai;
+  const functions = normalizeFunctionsSnapshot(services.functions);
+  if (functions !== undefined) lifted.functions = functions;
+  return lifted;
+}
+
 /**
- * The full-state view of one saved state: its Firestore documents plus any
- * SHA-256 Storage object references the saved state explicitly carries.
- * Services the saved state does not describe stay empty so they cancel out.
+ * The full-state view of one saved state: its Firestore documents, any
+ * SHA-256 Storage object references, and any retained sibling-service slices
+ * the saved state explicitly carries. Services neither side describes stay
+ * empty so they cancel out.
  */
 export function savedStateOf(saved: SandboxSnapshot): FullSandboxState {
   const rawStorage = rawStorageSliceOf(saved);
@@ -361,7 +391,12 @@ export function savedStateOf(saved: SandboxSnapshot): FullSandboxState {
       if (lifted !== null) storage.push(lifted);
     }
   }
-  return { ...emptyState(), firestore: saved.firestore, storage };
+  return {
+    ...emptyState(),
+    firestore: saved.firestore,
+    storage,
+    ...liftSiblingServices(saved.services),
+  };
 }
 
 function hydrateNamedFirestoreOntoSandbox(

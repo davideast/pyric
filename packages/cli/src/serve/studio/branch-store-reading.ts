@@ -14,18 +14,42 @@ import { createHash } from 'node:crypto';
 import {
   captureFullState,
   holdsBytesInline,
+  type AppCheckSnapshot,
+  type FullSandboxState,
   type StorageObjectState,
 } from 'pyric/sandbox';
+import { consumedTokenDiffKey } from 'pyric/sandbox/internal';
 import { listBranches, loadBranch } from 'pyric/sandbox/branches/store';
 
 import type {
   WorkspaceBranch,
+  WorkspaceBranchServices,
   WorkspaceBranchStorageReference,
 } from './store-types.js';
 
 interface RebuiltBranchSlice {
   documents: Record<string, Record<string, unknown>>;
   storage: WorkspaceBranchStorageReference[];
+  services?: WorkspaceBranchServices;
+}
+
+function sanitizeAppCheckForPort(snapshot: AppCheckSnapshot): AppCheckSnapshot {
+  const consumedTokens = snapshot.consumedTokens.map(consumedTokenDiffKey);
+  return snapshot.tokens !== undefined
+    ? { consumedTokens, tokens: snapshot.tokens }
+    : { consumedTokens };
+}
+
+function summarizeSiblingServices(fullState: FullSandboxState): WorkspaceBranchServices | undefined {
+  const services: WorkspaceBranchServices = {};
+  if (fullState.messaging !== undefined) services.messaging = fullState.messaging;
+  if (fullState.crashlytics !== undefined) services.crashlytics = fullState.crashlytics;
+  if (fullState['app-check'] !== undefined) {
+    services['app-check'] = sanitizeAppCheckForPort(fullState['app-check']);
+  }
+  if (fullState.ai !== undefined) services.ai = fullState.ai;
+  if (fullState.functions !== undefined) services.functions = fullState.functions;
+  return Object.keys(services).length > 0 ? services : undefined;
 }
 
 function summarizeStorageReference(
@@ -68,6 +92,9 @@ export async function readBranches(projectDir: string): Promise<WorkspaceBranch[
     if (slice.storage.length > 0) {
       branchSummary.storage = slice.storage;
     }
+    if (slice.services !== undefined) {
+      branchSummary.services = slice.services;
+    }
     rebuilt.push(branchSummary);
   }
   return rebuilt;
@@ -89,7 +116,8 @@ async function rebuiltSliceOf(
       const documents = loaded.branch.sandbox.snapshot().firestore;
       const fullState = await captureFullState(loaded.branch.sandbox);
       const storage = fullState.storage.map(summarizeStorageReference);
-      return { documents, storage };
+      const services = summarizeSiblingServices(fullState);
+      return services === undefined ? { documents, storage } : { documents, storage, services };
     } finally {
       loaded.branch.sandbox.dispose();
     }

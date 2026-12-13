@@ -378,11 +378,16 @@ export {
   checkAppCheckToken,
   clearConsumedAppCheckTokens,
   consumeAppCheckToken,
+  isAppCheckSnapshot,
+  isConsumedAppCheckSnapshot,
   listConsumedAppCheckTokens,
   MAX_CONSUMED_TOKEN_ID_LENGTH,
   mintAppCheckToken,
+  resetAppCheckState,
+  restoreAppCheckSnapshot,
   signAppCheckToken,
   type AppCheckIdentity,
+  type AppCheckSnapshot,
   type AppCheckTokenCheck,
   type AppCheckTokenClaims,
   type AppCheckTokenParts,
@@ -394,14 +399,25 @@ export {
   clearAppCheckTokenRecords,
   emitAppCheckEvent,
   extractAppCheckTokenClaimsMeta,
+  isAppCheckTokenRecord,
   isRawJwtLike,
   listAppCheckTokenRecords,
   recordAppCheckTokenMint,
+  restoreAppCheckTokenRecords,
+  snapshotAppCheckTokenRecords,
   type AppCheckTokenIssuer,
   type AppCheckTokenRecord,
   type DecodedAppCheckTokenMeta,
   type ListAppCheckTokenOptions,
 } from './app-check-observability.js';
+export { consumedTokenDiffKey } from '../branches/state-diff-services.js';
+export {
+  normalizeAiSnapshot,
+  normalizeAppCheckSnapshot,
+  normalizeCrashlyticsSnapshot,
+  normalizeFunctionsSnapshot,
+  normalizeMessagingSnapshot,
+} from './service-full-state.js';
 // The JWT codec and sandbox signer every sandbox token kind shares.
 export {
   base64url,

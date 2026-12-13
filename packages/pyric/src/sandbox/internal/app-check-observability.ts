@@ -43,15 +43,55 @@ export interface DecodedAppCheckTokenMeta {
 }
 
 const RECORDS_BY_SANDBOX = Symbol.for('pyric.sandbox.appCheck.recordsBySandbox');
+const MINT_OBSERVERS = Symbol.for('pyric.sandbox.appCheck.mintObservers');
 
 type GlobalRecordStores = {
   [RECORDS_BY_SANDBOX]?: WeakMap<object, AppCheckTokenRecord[]>;
+  [MINT_OBSERVERS]?: Set<(sandbox: Sandbox) => void>;
 };
 
 function recordMap(): WeakMap<object, AppCheckTokenRecord[]> {
   const host = globalThis as GlobalRecordStores;
   host[RECORDS_BY_SANDBOX] ??= new WeakMap();
   return host[RECORDS_BY_SANDBOX];
+}
+
+function mintObservers(): Set<(sandbox: Sandbox) => void> {
+  const host = globalThis as GlobalRecordStores;
+  host[MINT_OBSERVERS] ??= new Set();
+  return host[MINT_OBSERVERS];
+}
+
+/** Register an internal callback notified after metadata-only token mint records are appended. */
+export function registerAppCheckMintObserver(observer: (sandbox: Sandbox) => void): () => void {
+  const set = mintObservers();
+  set.add(observer);
+  return () => {
+    set.delete(observer);
+  };
+}
+
+/** Validate a metadata-only App Check token record (always rejects raw JWTs in `jti`). */
+export function isAppCheckTokenRecord(value: unknown): value is AppCheckTokenRecord {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  const validIssuer =
+    candidate.issuedBy === 'client' ||
+    candidate.issuedBy === 'admin' ||
+    candidate.issuedBy === 'worker';
+  if (!validIssuer) return false;
+  if (typeof candidate.appId !== 'string' || typeof candidate.projectId !== 'string') return false;
+  if (
+    typeof candidate.jti !== 'string' ||
+    candidate.jti.length === 0 ||
+    isRawJwtLike(candidate.jti)
+  ) {
+    return false;
+  }
+  if (typeof candidate.limitedUse !== 'boolean') return false;
+  if (typeof candidate.iat !== 'number' || !Number.isFinite(candidate.iat)) return false;
+  if (typeof candidate.exp !== 'number' || !Number.isFinite(candidate.exp)) return false;
+  return true;
 }
 
 function isLocalSandbox(sandbox: Sandbox | undefined): sandbox is Sandbox {
@@ -113,9 +153,52 @@ export function recordAppCheckTokenMint(
     if (ring.length > MAX_APP_CHECK_TOKEN_RECORDS) {
       ring.splice(0, ring.length - MAX_APP_CHECK_TOKEN_RECORDS);
     }
+    for (const observer of [...mintObservers()]) {
+      try {
+        observer(sandbox);
+      } catch {
+        // Observational -- never break token minting.
+      }
+    }
   } catch {
     // Observational -- never break token minting.
   }
+}
+
+/** Pure oldest-to-newest clone of recorded minted-token metadata (never raw JWTs). */
+export function snapshotAppCheckTokenRecords(sandbox: Sandbox): AppCheckTokenRecord[] {
+  if (!isLocalSandbox(sandbox)) return [];
+  const ring = recordMap().get(sandbox as object);
+  if (ring === undefined || ring.length === 0) return [];
+  return ring.map((entry) => ({ ...entry }));
+}
+
+/** Replace recorded minted-token metadata without emitting events (bounded to ring cap). */
+export function restoreAppCheckTokenRecords(
+  sandbox: Sandbox,
+  records: readonly AppCheckTokenRecord[],
+): void {
+  if (!isLocalSandbox(sandbox)) return;
+  const sanitized: AppCheckTokenRecord[] = [];
+  const start = Math.max(0, records.length - MAX_APP_CHECK_TOKEN_RECORDS);
+  for (let index = start; index < records.length; index += 1) {
+    const entry = records[index];
+    if (entry === undefined) continue;
+    sanitized.push({
+      appId: entry.appId,
+      projectId: entry.projectId,
+      jti: isRawJwtLike(entry.jti) ? 'redacted' : entry.jti,
+      limitedUse: entry.limitedUse,
+      iat: entry.iat,
+      exp: entry.exp,
+      issuedBy: entry.issuedBy,
+    });
+  }
+  if (sanitized.length === 0) {
+    recordMap().delete(sandbox as object);
+    return;
+  }
+  recordMap().set(sandbox as object, sanitized);
 }
 
 /** Read recorded token metadata newest-first (read-only; emits zero events). */

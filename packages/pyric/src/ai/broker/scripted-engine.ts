@@ -18,6 +18,12 @@
  */
 
 import {
+  deserializeAiScriptSlot,
+  isAiSnapshot,
+  serializeAiScriptSlot,
+  type AiSnapshot,
+} from '../persistence.js';
+import {
   AiBrokerError,
   Synthesizer,
   type SynthesizeOptions,
@@ -78,6 +84,7 @@ function isRawEnvelope(respond: ScriptRespond): respond is RawEnvelope {
 
 export class ScriptedEngine implements AnswerEngine {
   private readonly queue: Array<{ entry: ScriptEntry; consumed: boolean }>;
+  private readonly listeners = new Set<() => void>();
   private readonly synth: Synthesizer;
   /** True only if this engine has NEVER had a script entry (constructor or push). */
   private everScripted: boolean;
@@ -89,10 +96,25 @@ export class ScriptedEngine implements AnswerEngine {
     this.everScripted = script.length > 0;
   }
 
+  private notify(): void {
+    for (const listener of [...this.listeners]) {
+      listener();
+    }
+  }
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
   /** Append entries after construction (test-driver convenience). */
   push(...entries: ScriptEntry[]): void {
-    if (entries.length > 0) this.everScripted = true;
+    if (entries.length === 0) return;
+    this.everScripted = true;
     for (const entry of entries) this.queue.push({ entry, consumed: false });
+    this.notify();
   }
 
   /**
@@ -183,6 +205,7 @@ export class ScriptedEngine implements AnswerEngine {
               : m(req, model);
       if (hit) {
         slot.consumed = true;
+        this.notify();
         return slot.entry.respond;
       }
     }
@@ -191,12 +214,43 @@ export class ScriptedEngine implements AnswerEngine {
 
   /** Empty the queue. Nothing already answered is affected. */
   clear(): void {
+    if (this.queue.length === 0) return;
     this.queue.length = 0;
+    this.notify();
   }
 
   /** The queue as it stands, each entry beside whether it has been consumed. */
   list(): ReadonlyArray<{ entry: ScriptEntry; consumed: boolean }> {
     return this.queue.map((slot) => ({ entry: slot.entry, consumed: slot.consumed }));
+  }
+
+  snapshot(): AiSnapshot {
+    return {
+      version: 1,
+      scripts: this.queue.map((slot) => serializeAiScriptSlot(slot)),
+    };
+  }
+
+  restore(raw: unknown): void {
+    const hadEntries = this.queue.length > 0;
+    this.queue.length = 0;
+    this.everScripted = false;
+    if (!isAiSnapshot(raw)) {
+      if (hadEntries) this.notify();
+      return;
+    }
+    for (const slot of raw.scripts) {
+      this.queue.push(deserializeAiScriptSlot(slot));
+    }
+    if (this.queue.length > 0) this.everScripted = true;
+    this.notify();
+  }
+
+  reset(): void {
+    const hadEntries = this.queue.length > 0;
+    this.queue.length = 0;
+    this.everScripted = false;
+    if (hadEntries) this.notify();
   }
 
   private expandUnary(respond: ScriptShorthand, opts: SynthesizeOptions): WireResponse {

@@ -3,6 +3,12 @@
  * for `pyric-admin/functions`.
  */
 import { randomUUID } from 'node:crypto';
+import {
+  existingFunctionsStore,
+  getFunctionsStore,
+  type FunctionsStateStore,
+  type FunctionsTaskSnapshot,
+} from 'pyric/functions/internal';
 import { getClock, isRemoteSandbox, type LocalSandbox, type Sandbox } from 'pyric/sandbox';
 import { explicitProjectId } from '../app/project-id.js';
 import type { PyricAdminApp } from '../app/index.js';
@@ -16,22 +22,7 @@ import {
   type NormalizedAdminTaskEnqueue,
 } from './types.js';
 
-export interface StoredLocalTask {
-  id: string;
-  queueName: string;
-  locationId: string;
-  projectId: string;
-  data: unknown;
-  scheduledTime: string;
-  dispatchDeadlineSeconds: number;
-  headers: Record<string, string>;
-  uri?: string;
-}
-
-interface QueueBucket {
-  seenIds: Set<string>;
-  pendingById: Map<string, StoredLocalTask>;
-}
+export type StoredLocalTask = FunctionsTaskSnapshot;
 
 interface GlobalTaskQueueRegistry {
   [SANDBOX_TASK_QUEUE_DISPATCHER]?: WeakMap<object, AdminTaskQueueDispatcher>;
@@ -57,42 +48,25 @@ function serializeTaskDataWire(rawData: unknown): unknown {
 }
 
 class LocalAdminTaskStore implements AdminTaskQueueDispatcher {
-  readonly #queues = new Map<string, QueueBucket>();
+  readonly #store: FunctionsStateStore;
   readonly #now: () => number;
   readonly #defaultProjectId: string;
 
-  constructor(options: { now: () => number; defaultProjectId?: string }) {
+  constructor(options: {
+    store: FunctionsStateStore;
+    now: () => number;
+    defaultProjectId?: string;
+  }) {
+    this.#store = options.store;
     this.#now = options.now;
     this.#defaultProjectId = options.defaultProjectId ?? 'demo-project';
-  }
-
-  #bucketFor(locationId: string, queueName: string): QueueBucket {
-    const key = `${locationId}/${queueName}`;
-    let existing = this.#queues.get(key);
-    if (existing === undefined) {
-      existing = {
-        seenIds: new Set<string>(),
-        pendingById: new Map<string, StoredLocalTask>(),
-      };
-      this.#queues.set(key, existing);
-    }
-    return existing;
   }
 
   async enqueue(request: NormalizedAdminTaskEnqueue): Promise<void> {
     const locationId = request.locationId ?? 'us-central1';
     const projectId = request.projectId ?? this.#defaultProjectId;
-    const bucket = this.#bucketFor(locationId, request.queueName);
-
     const taskId = request.id ?? randomUUID().replace(/-/g, '');
-    if (request.id !== undefined && bucket.seenIds.has(taskId)) {
-      throw new FirebaseFunctionsError(
-        'task-already-exists',
-        `A task with ID ${taskId} already exists`,
-      );
-    }
     const wireData = serializeTaskDataWire(request.data);
-    bucket.seenIds.add(taskId);
 
     const nowMs = this.#now();
     let scheduledTime = new Date(nowMs).toISOString();
@@ -124,21 +98,22 @@ class LocalAdminTaskStore implements AdminTaskQueueDispatcher {
     if (request.uri !== undefined) {
       stored.uri = request.uri;
     }
-    bucket.pendingById.set(taskId, stored);
+    const accepted = this.#store.enqueueTask(stored, request.id !== undefined);
+    if (!accepted) {
+      throw new FirebaseFunctionsError(
+        'task-already-exists',
+        `A task with ID ${taskId} already exists`,
+      );
+    }
   }
 
   async delete(request: NormalizedAdminTaskDelete): Promise<void> {
     const locationId = request.locationId ?? 'us-central1';
-    const bucket = this.#bucketFor(locationId, request.queueName);
-    bucket.pendingById.delete(request.id);
+    this.#store.deleteTask(locationId, request.queueName, request.id);
   }
 
   listPending(queueName: string, locationId = 'us-central1'): StoredLocalTask[] {
-    const bucket = this.#queues.get(`${locationId}/${queueName}`);
-    if (bucket === undefined) return [];
-    return Array.from(bucket.pendingById.values()).map(
-      (task) => JSON.parse(JSON.stringify(task)) as StoredLocalTask,
-    );
+    return this.#store.listPendingTasks(queueName, locationId);
   }
 }
 
@@ -170,6 +145,10 @@ export function listStandaloneLocalTasks(
   queueName: string,
   locationId = 'us-central1',
 ): StoredLocalTask[] {
+  const functionsStore = existingFunctionsStore(sandbox as Sandbox);
+  if (functionsStore !== undefined) {
+    return functionsStore.listPendingTasks(queueName, locationId);
+  }
   const store = getLocalStoreRegistry().get(sandbox);
   if (store === undefined) return [];
   return store.listPending(queueName, locationId);
@@ -210,6 +189,7 @@ export function resolveTaskQueueDispatcher(app: PyricAdminApp): AdminTaskQueueDi
       process.env.GOOGLE_CLOUD_PROJECT ??
       'demo-project';
     localStore = new LocalAdminTaskStore({
+      store: getFunctionsStore(app.sandbox),
       now: () => readSandboxClockNow(app.sandbox),
       defaultProjectId,
     });

@@ -12,6 +12,7 @@
  * the bridge surface context. Emission is best effort, the storage precedent:
  * a throw from the emit path must never fail the run that caused it.
  */
+import { notifyFunctionsExecutionRecorded } from 'pyric/functions/internal';
 import { getClock, type LocalSandbox, type ServiceEventOperation } from 'pyric/sandbox';
 import { emitSandboxEvent, makeServiceMutationEvent } from 'pyric/sandbox/internal';
 import { redactActiveSecretString, redactActiveSecretValue } from './secret-redaction.js';
@@ -101,4 +102,5 @@ export function emitExecutionFinished(
   if (outcome.status === 'rejected') detail.error = outcome.error;
   if (outcome.retryConfig !== undefined) detail.retryConfig = outcome.retryConfig;
   emit(sandbox, 'execution_finished', outcome.ref, detail);
+  notifyFunctionsExecutionRecorded(sandbox);
 }

@@ -223,7 +223,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
       docsSlug: 'cloud-messaging',
     },
     liveMode: 'observed-row',
-    branchDiff: false,
+    branchDiff: true,
     reproCapture: false,
   },
   {
@@ -249,7 +249,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
       docsSlug: 'ai-logic',
     },
     liveMode: 'observed-row',
-    branchDiff: false,
+    branchDiff: true,
     reproCapture: false,
   },
   {
@@ -274,7 +274,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
       docsSlug: 'cloud-functions',
     },
     liveMode: 'pass-through-only',
-    branchDiff: false,
+    branchDiff: true,
     reproCapture: false,
   },
   {
@@ -301,7 +301,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
       docsSlug: 'app-check',
     },
     liveMode: 'observed-row',
-    branchDiff: false,
+    branchDiff: true,
     reproCapture: false,
   },
   {
@@ -334,7 +334,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
       docsSlug: 'crashlytics',
     },
     liveMode: 'noop-local',
-    branchDiff: false,
+    branchDiff: true,
     reproCapture: false,
   },
   {
