@@ -42,6 +42,11 @@ export interface WireContent {
 export interface GenerateContentRequest {
   contents: WireContent[];
   systemInstruction?: { role?: string; parts: WirePart[] };
+  safetySettings?: Array<{
+    category: string;
+    threshold: string;
+    method?: string;
+  }>;
   tools?: Array<{
     functionDeclarations?: Array<{
       name: string;
@@ -67,6 +72,7 @@ export interface GenerateContentRequest {
     temperature?: number;
     topP?: number;
     topK?: number;
+    candidateCount?: number;
     maxOutputTokens?: number;
     stopSequences?: string[];
     responseMimeType?: string;
@@ -84,6 +90,8 @@ export interface GenerateContentRequest {
 export interface CountTokensRequest {
   contents: WireContent[];
   systemInstruction?: { role?: string; parts: WirePart[] };
+  tools?: GenerateContentRequest['tools'];
+  generationConfig?: GenerateContentRequest['generationConfig'];
 }
 
 // ── Response side ───────────────────────────────────────────────────────────
@@ -96,16 +104,28 @@ export interface WireCandidate {
   /** Production adds this on function-call candidates (`ai-function-call-shape` raw). */
   finishMessage?: string;
   safetyRatings?: unknown[];
+  citationMetadata?: {
+    citationSources?: unknown[];
+    citations?: unknown[];
+  };
+  groundingMetadata?: Record<string, unknown>;
+  urlContextMetadata?: Record<string, unknown>;
 }
 
 export interface WireUsageMetadata {
   promptTokenCount: number;
+  cachedContentTokenCount?: number;
   candidatesTokenCount: number;
+  toolUsePromptTokenCount?: number;
+  thoughtsTokenCount?: number;
   totalTokenCount: number;
   /** Always present on the captured wire; optional here only because the pure
    *  OpenAI translation step produces usage before the synthesizer's decorate
    *  pass fills the synthesized fields in. */
   promptTokensDetails?: Array<{ modality: string; tokenCount: number }>;
+  cacheTokensDetails?: Array<{ modality: string; tokenCount: number }>;
+  candidatesTokensDetails?: Array<{ modality: string; tokenCount: number }>;
+  toolUsePromptTokensDetails?: Array<{ modality: string; tokenCount: number }>;
   /** Undeclared by the SDK typings but always on the captured wire. */
   serviceTier?: string;
 }

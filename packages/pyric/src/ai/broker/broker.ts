@@ -428,6 +428,7 @@ export class AiBroker {
     // No claim, no gate, and no extra turn: the request reaches the engine synchronously as before.
     if (appCheck !== undefined) await this.admitAppCheck(model, appCheck);
     this.validateModelIfEnabled(model);
+    this.validateSystemInstruction(req, model);
     this.validateContents(req, model);
     try {
       const response =
@@ -465,12 +466,16 @@ export class AiBroker {
     }
   }
 
-  private validate(req: GenerateContentRequest, model: string): void {
-    this.validateModelIfEnabled(model);
-    const sys = (req as { systemInstruction?: unknown }).systemInstruction;
+  private validateSystemInstruction(req: { systemInstruction?: unknown }, model: string): void {
+    const sys = req.systemInstruction;
     if (sys !== undefined && (typeof sys !== 'object' || sys === null || Array.isArray(sys))) {
       this.reject(model, invalidSystemInstruction(sys));
     }
+  }
+
+  private validate(req: GenerateContentRequest, model: string): void {
+    this.validateModelIfEnabled(model);
+    this.validateSystemInstruction(req, model);
     this.validateContents(req, model);
     // Model turns threading a functionCall back in MUST carry the
     // thoughtSignature production minted (`ai-error-fncall-missing-thought-signature`).
