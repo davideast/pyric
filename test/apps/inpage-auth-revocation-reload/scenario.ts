@@ -9,6 +9,7 @@
 // The in-page sandbox used to persist the accounts but not their revocation
 // times or the sessions' sign-in times, so the reloaded laptop refreshed again.
 import assert from 'node:assert/strict';
+import type { Response } from '@playwright/test';
 import { scenario } from '../driver.ts';
 
 interface Refreshed { code: string | null; currentUid: string | null }
@@ -21,8 +22,21 @@ interface Devices {
 }
 declare const devices: Devices;
 
-/** Production stores a revocation on a whole second, so a session signed in during that second stays valid. */
-const PAST_THE_SIGN_IN_SECOND_MS = 1100;
+const EMAIL = 'two-devices@example.com';
+const INITIAL_PASSWORD = 'initial-secret-pw';
+const CHANGED_PASSWORD = 'changed-secret-pw';
+const SAVE_TIMEOUT_MS = 30_000;
+
+/**
+ * Matches a `/__pyric/state` save whose body contains `needle`, so a delayed
+ * auto-flush from startup or sign-in cannot satisfy the password-change wait.
+ */
+function isStateSaveWith(section: 'firestore' | 'auth', needle: string): (response: Response) => boolean {
+  return (response) =>
+    response.url().includes(`/__pyric/state?section=${section}`)
+    && response.request().method() === 'POST'
+    && (response.request().postData()?.includes(needle) ?? false);
+}
 
 export default scenario(async (app) => {
   const host = await app.step('start the dev server with persisted state', () => app.devServer());
@@ -38,16 +52,32 @@ export default scenario(async (app) => {
     return page;
   });
 
-  const uid = await app.step('the laptop and the phone sign in to one account', async () => {
-    return page.evaluate(() => devices.signInBoth('two-devices@example.com', 'secret-pw'));
+  const { uid, signedInSecond } = await app.step('the laptop and the phone sign in to one account', async () => {
+    const stateSaved = page.waitForResponse(isStateSaveWith('firestore', INITIAL_PASSWORD), { timeout: SAVE_TIMEOUT_MS });
+    const accountsSaved = page.waitForResponse(isStateSaveWith('auth', INITIAL_PASSWORD), { timeout: SAVE_TIMEOUT_MS });
+    const result = await page.evaluate(
+      async ([email, password]) => ({
+        uid: await devices.signInBoth(email, password),
+        signedInSecond: Math.floor(Date.now() / 1000),
+      }),
+      [EMAIL, INITIAL_PASSWORD] as const,
+    );
+    assert.ok((await stateSaved).ok(), 'the sign-in state save failed');
+    assert.ok((await accountsSaved).ok(), 'the sign-in accounts save failed');
+    return result;
   });
 
   await app.step('the phone changes the password, and the state is saved', async () => {
-    await page.waitForTimeout(PAST_THE_SIGN_IN_SECOND_MS);
-    // The sandbox's saved state, Auth's included, is the `firestore` section.
-    const saved = page.waitForResponse((response) => response.url().includes('/__pyric/state?section=firestore') && response.request().method() === 'POST');
-    await page.evaluate(() => devices.changePasswordOnPhone('changed-secret-pw'));
-    assert.ok((await saved).ok(), 'the state save failed');
+    // Production stores a revocation on a whole second, so a session signed in during that second stays valid.
+    await page.waitForFunction((second) => Math.floor(Date.now() / 1000) > second, signedInSecond, { polling: 50, timeout: 10_000 });
+    // The sandbox's saved state (revocation history and session times included)
+    // is the `firestore` section; also drain the serialized `auth` flush so
+    // reload cannot race an in-flight write.
+    const stateSaved = page.waitForResponse(isStateSaveWith('firestore', CHANGED_PASSWORD), { timeout: SAVE_TIMEOUT_MS });
+    const accountsSaved = page.waitForResponse(isStateSaveWith('auth', CHANGED_PASSWORD), { timeout: SAVE_TIMEOUT_MS });
+    await page.evaluate((password) => devices.changePasswordOnPhone(password), CHANGED_PASSWORD);
+    assert.ok((await stateSaved).ok(), 'the state save failed');
+    assert.ok((await accountsSaved).ok(), 'the accounts save failed');
   });
 
   await app.step('after a reload, both apps restore their sessions', async () => {
