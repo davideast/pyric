@@ -182,7 +182,7 @@ service cloud.firestore {
 
     const harness = createHarness(
       dir,
-      { appOptions: { projectId: 'digchatapp' } },
+      { appOptions: { projectId: 'demo-chatapp' } },
       { baseUrl: () => serverUrl },
     );
 
@@ -191,9 +191,9 @@ service cloud.firestore {
     try {
       const begin = await host1.sendOp('admin-uploader', {
         method: 'storage.beginUpload',
-        bucket: 'digchatapp.firebasestorage.app',
-        defaultBucket: 'digchatapp.firebasestorage.app',
-        path: 'spaces/s1/pixel.bin',
+        bucket: 'demo-chatapp.firebasestorage.app',
+        defaultBucket: 'demo-chatapp.firebasestorage.app',
+        path: 'rooms/r1/pixel.bin',
         size: 5,
         downloadTokens: 'tok-persist-1',
         actAs: { mode: 'admin' },
@@ -217,14 +217,14 @@ service cloud.firestore {
     const host2 = await harness.start();
     activeRuntime = host2.runtime;
     try {
-      const okRes = await fetch(\`\${serverUrl}/__pyric/storage/v0/b/digchatapp.firebasestorage.app/o/spaces%2Fs1%2Fpixel.bin?alt=media&token=tok-persist-1\`);
+      const okRes = await fetch(\`\${serverUrl}/__pyric/storage/v0/b/demo-chatapp.firebasestorage.app/o/rooms%2Fr1%2Fpixel.bin?alt=media&token=tok-persist-1\`);
       assert.equal(okRes.status, 200);
       assert.equal(await okRes.text(), 'hello');
 
-      const badTokenRes = await fetch(\`\${serverUrl}/__pyric/storage/v0/b/digchatapp.firebasestorage.app/o/spaces%2Fs1%2Fpixel.bin?alt=media&token=wrong\`);
+      const badTokenRes = await fetch(\`\${serverUrl}/__pyric/storage/v0/b/demo-chatapp.firebasestorage.app/o/rooms%2Fr1%2Fpixel.bin?alt=media&token=wrong\`);
       assert.equal(badTokenRes.status, 403);
 
-      const otherBucketRes = await fetch(\`\${serverUrl}/__pyric/storage/v0/b/unrelated-secondary-bucket/o/spaces%2Fs1%2Fpixel.bin?alt=media&token=tok-persist-1\`);
+      const otherBucketRes = await fetch(\`\${serverUrl}/__pyric/storage/v0/b/unrelated-secondary-bucket/o/rooms%2Fr1%2Fpixel.bin?alt=media&token=tok-persist-1\`);
       assert.equal(otherBucketRes.status, 403);
     } finally {
       await host2.runtime.close();

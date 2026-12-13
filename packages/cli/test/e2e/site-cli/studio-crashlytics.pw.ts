@@ -96,7 +96,7 @@ test('Studio Crashlytics enforces content hierarchy, groups bursts, reveals filt
   const appId = '1:100000000000:web:e2e-crashlytics-a1b2';
   const baseTs = Date.UTC(2026, 11, 2, 7, 22, 11);
   const longMessage =
-    "Failed to register a ServiceWorker for scope ('https://example-long-proxy-origin.proxy.googlers.com/') with script ('https://example-long-proxy-origin.proxy.googlers.com/sw.js'): The origin of the provided scriptURL does not match the current origin.";
+    "Failed to register a ServiceWorker for scope ('https://example-long-proxy-origin.proxy.example.test/') with script ('https://example-long-proxy-origin.proxy.example.test/sw.js'): The origin of the provided scriptURL does not match the current origin.";
 
   try {
     const app = await context.newPage();

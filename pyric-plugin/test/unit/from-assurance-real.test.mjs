@@ -18,7 +18,7 @@ import {
 } from '../../skills/improve-firebase/scripts/lib/from-assurance.mjs';
 import { prepareIsolatedSandboxInputs } from '../../skills/improve-firebase/scripts/record.mjs';
 
-// A trimmed copy of a real `firebase_assurance_export` bundle (Spaces chat-overwrite campaign).
+// A trimmed copy of a real `firebase_assurance_export` bundle (ChatApp chat-overwrite campaign).
 // Rules are cut down to the chat subtree and sandbox events are dropped; target hashes were
 // recomputed for the trimmed target so verification matching still works.
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '../fixtures');
@@ -26,7 +26,7 @@ const REAL_EXPORT = path.join(FIXTURES, 'assurance-export-real.json');
 const FIXED_RULES = path.join(FIXTURES, 'assurance-export-real.fixed.rules.json');
 const FIXED_ROOTONLY_RULES = path.join(FIXTURES, 'assurance-export-real.fixed-rootonly.rules.json');
 const PROBE = 'bob-overwrites-alice-message';
-const M1 = '/spaces_app/spaces/s1/chatHistory/pub/m1/content';
+const M1 = '/chat_app/spaces/s1/chatHistory/pub/m1/content';
 
 const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 const loadExport = () => parseCampaignExport(readJson(REAL_EXPORT));
@@ -37,14 +37,14 @@ test('parseCampaignExport reads the real nested export shape (report.results)', 
 
   const campaign = parseCampaignExport(raw);
   assert.equal(campaign.schema, 'pyric.assurance.export.v1');
-  assert.equal(campaign.campaignId, 'spaces-chat-assurance');
+  assert.equal(campaign.campaignId, 'chat-overwrite-assurance');
   assert.deepEqual(
     campaign.probes.map((p) => p.probeId),
     ['bob-overwrites-alice-message', 'alice-overwrites-bob-message'],
   );
   assert.deepEqual(campaign.target, { rulesHash: raw.report.targetHash });
   // Context later stages need survives normalization.
-  assert.equal(campaign.campaign.id, 'spaces-chat-assurance');
+  assert.equal(campaign.campaign.id, 'chat-overwrite-assurance');
   assert.equal(campaign.observations.length, 2);
   assert.equal(campaign.verifications.length, 2);
   // The fixture's hashes are consistent with the runner's hashing.
@@ -55,7 +55,7 @@ test('selectProbeFromExport finds real probes by id and lists them when ambiguou
   const campaign = loadExport();
   assert.equal(selectProbeFromExport(campaign, PROBE).probeId, PROBE);
   assert.throws(() => selectProbeFromExport(campaign), /Multiple probes present.*bob-overwrites-alice-message/);
-  assert.throws(() => selectProbeFromExport(campaign, 'nope'), /not found in campaign "spaces-chat-assurance"/);
+  assert.throws(() => selectProbeFromExport(campaign, 'nope'), /not found in campaign "chat-overwrite-assurance"/);
 });
 
 test('buildScenarioFromAssurance on the real export: owner control from observations, honest copy', () => {
@@ -104,7 +104,7 @@ test('buildScenarioFromAssurance on the real export: owner control from observat
 
   // stateDiff in real exports is { changed, before, after } for the mutated path.
   assert.deepEqual(plan.initialSeedValue, { text: 'Hello from Alice' });
-  assert.equal(plan.scenario.finding.campaign, 'spaces-chat-assurance');
+  assert.equal(plan.scenario.finding.campaign, 'chat-overwrite-assurance');
   assert.equal(plan.scenario.finding.targetHash, campaign.report.targetHash);
 });
 
@@ -142,7 +142,7 @@ test('selectControlObservation picks the owner, skips the peer, denials, and unr
   });
   assert.equal(fallback.controlSource.kind, 'probe-control');
 
-  const sibling = '/spaces_app/spaces/s1/chatHistory/pub/m9';
+  const sibling = '/chat_app/spaces/s1/chatHistory/pub/m9';
   const variant = {
     ...campaign,
     observations: [
@@ -151,9 +151,9 @@ test('selectControlObservation picks the owner, skips the peer, denials, and unr
       // a denial is not a known-good write
       { id: 'alice-denied', actorId: 'alice', result: 'DENY', operation: { service: 'rtdb', method: 'set', path: M1, data: 2 } },
       // unrelated subtree
-      { id: 'alice-elsewhere', actorId: 'alice', result: 'ALLOW', operation: { service: 'rtdb', method: 'set', path: '/spaces_app/userinfo/alice/displayName', data: 3 } },
+      { id: 'alice-elsewhere', actorId: 'alice', result: 'ALLOW', operation: { service: 'rtdb', method: 'set', path: '/chat_app/userinfo/alice/displayName', data: 3 } },
       // sibling of the mutated parent: accepted when nothing exact exists
-      { id: 'alice-sibling', actorId: 'alice', result: 'ALLOW', operation: { service: 'rtdb', method: 'set', path: '/spaces_app/spaces/s1/chatHistory/pub/m1/meta', data: 4 } },
+      { id: 'alice-sibling', actorId: 'alice', result: 'ALLOW', operation: { service: 'rtdb', method: 'set', path: '/chat_app/spaces/s1/chatHistory/pub/m1/meta', data: 4 } },
       { id: 'alice-far', actorId: 'alice', result: 'ALLOW', operation: { service: 'rtdb', method: 'set', path: sibling, data: 5 } },
     ],
   };
@@ -171,7 +171,7 @@ test('extractInlineTarget and materializeInlineTarget write the campaign rules a
   const campaign = loadExport();
   const inline = extractInlineTarget(campaign);
   assert.ok(inline.rtdbRules?.rules, 'inline rtdb rules is the whole { rules } document');
-  assert.ok(inline.rtdbState?.spaces_app, 'inline rtdb state is the database tree');
+  assert.ok(inline.rtdbState?.chat_app, 'inline rtdb state is the database tree');
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyric-inline-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -225,7 +225,7 @@ test('prepareIsolatedSandboxInputs uses inline campaign rules/state unless the s
   const otherRules = path.join(projectDir, 'other.rules.json');
   const otherSeed = path.join(projectDir, 'other.seed.json');
   fs.writeFileSync(otherRules, JSON.stringify({ rules: { '.read': true, '.write': true } }));
-  fs.writeFileSync(otherSeed, JSON.stringify({ database: { spaces_app: {} } }));
+  fs.writeFileSync(otherSeed, JSON.stringify({ database: { chat_app: {} } }));
   const supplied = prepare({ rules: { rtdb: otherRules }, seedFile: otherSeed });
   assert.equal(readJson(supplied.firebaseConfigPath).database.rules, otherRules);
   assert.equal(supplied.seedDir, otherSeed);

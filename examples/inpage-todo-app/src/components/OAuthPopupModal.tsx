@@ -221,7 +221,7 @@ export const OAuthPopupModal: React.FC<OAuthPopupModalProps> = ({
                 <input
                   id="oauth-create-email"
                   type="email"
-                  placeholder="jane.developer@google.com"
+                  placeholder="jane.developer@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required

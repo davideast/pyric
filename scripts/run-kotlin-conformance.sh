@@ -27,18 +27,42 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 fi
 
 # 1. Resolve Toolchain & Environment
-DEFAULT_JAVA_HOME="/Users/deast/.jdk/jdk-21.0.12.1+1/Contents/Home"
 if [[ -n "${JAVA_HOME:-}" ]]; then
   if [[ ! -d "$JAVA_HOME" ]]; then
     echo "Error: Specified JAVA_HOME directory does not exist: $JAVA_HOME" >&2
     exit 1
   fi
   export JAVA_HOME="$JAVA_HOME"
-elif [[ -d "$DEFAULT_JAVA_HOME" ]]; then
-  export JAVA_HOME="$DEFAULT_JAVA_HOME"
 else
-  echo "Error: JAVA_HOME is not set and default JDK at $DEFAULT_JAVA_HOME does not exist." >&2
-  exit 1
+  JAVA_CANDIDATES=()
+  if [[ -n "${HOME:-}" ]]; then
+    for candidate in "$HOME"/.jdk/jdk-21*/Contents/Home "$HOME"/.jdk/jdk-21*; do
+      JAVA_CANDIDATES+=("$candidate")
+    done
+  fi
+  JAVA_CANDIDATES+=(
+    "/usr/lib/jvm/java-21-openjdk-amd64"
+    "/usr/lib/jvm/java-21-openjdk-arm64"
+  )
+  for candidate in "${JAVA_CANDIDATES[@]}"; do
+    if [[ -x "$candidate/bin/java" ]]; then
+      export JAVA_HOME="$candidate"
+      break
+    fi
+  done
+  if [[ -z "${JAVA_HOME:-}" && -x /usr/libexec/java_home ]]; then
+    JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || true)"
+    [[ -n "$JAVA_HOME" ]] && export JAVA_HOME
+  fi
+  if [[ -z "${JAVA_HOME:-}" ]] && command -v java >/dev/null 2>&1; then
+    RESOLVED_JAVA="$(readlink -f "$(command -v java)" 2>/dev/null || python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$(command -v java)")"
+    CANDIDATE_HOME="$(dirname "$(dirname "$RESOLVED_JAVA")")"
+    [[ -x "$CANDIDATE_HOME/bin/java" ]] && export JAVA_HOME="$CANDIDATE_HOME"
+  fi
+  if [[ -z "${JAVA_HOME:-}" ]]; then
+    echo "Error: JAVA_HOME is not set and no JDK 21 installation was found on PATH or standard locations." >&2
+    exit 1
+  fi
 fi
 
 JAVA_BIN="$JAVA_HOME/bin/java"
@@ -56,9 +80,14 @@ fi
 export PATH="$JAVA_HOME/bin:$PATH"
 
 # Optional Android SDK toolchain integration
-DEFAULT_ANDROID_HOME="/Users/deast/Library/Android/sdk"
-if [[ -d "$DEFAULT_ANDROID_HOME" && -z "${ANDROID_HOME:-}" ]]; then
-  export ANDROID_HOME="$DEFAULT_ANDROID_HOME"
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  if [[ -n "${ANDROID_SDK_ROOT:-}" && -d "$ANDROID_SDK_ROOT" ]]; then
+    export ANDROID_HOME="$ANDROID_SDK_ROOT"
+  elif [[ -n "${HOME:-}" && -d "$HOME/Library/Android/sdk" ]]; then
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+  elif [[ -n "${HOME:-}" && -d "$HOME/Android/Sdk" ]]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  fi
 fi
 
 # Default bridge URL if needed by test environment
