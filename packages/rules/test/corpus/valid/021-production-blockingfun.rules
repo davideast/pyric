@@ -60,7 +60,7 @@ service cloud.firestore {
     function isAdmin() {
       return isAuthenticated() &&
         (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
-          (request.auth.token.email == "deast@google.com" && request.auth.token.email_verified == true)); // Default admin
+          (request.auth.token.email == "admin@example.com" && request.auth.token.email_verified == true)); // Default admin
     }
 
     function isValidEmail(email) {

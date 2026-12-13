@@ -6,7 +6,7 @@ import { canonicalRtdbExpression } from '../../src/rtdb/grammar/canonical.js';
 import { toStrictRulesJson } from '../../src/rtdb/rules-text.js';
 import { findCounterexample } from './grammar/equivalence-harness.js';
 
-const FIXTURES = join(import.meta.dir, 'fixtures', 'spaces-legacy-vs-compiled');
+const FIXTURES = join(import.meta.dir, 'fixtures', 'chat-legacy-vs-compiled');
 const readRules = (name: string): Record<string, unknown> =>
   JSON.parse(toStrictRulesJson(readFileSync(join(FIXTURES, name), 'utf8'))).rules;
 
@@ -49,19 +49,19 @@ describe('diffRtdbRules ignoreEquivalent', () => {
 });
 
 /**
- * Acceptance: the hand-written rules of google-labs-code/spaces against the
- * rules its constraints definition compiles to (fixture README names the
- * source commit). Every remaining entry is one this module declines to call
- * equivalent: `'…/members/' + auth.uid` against `.child('members').child(auth.uid)`,
+ * Acceptance: hand-written RTDB rules against the rules the constraints
+ * definition compiles to (paired fixtures in `chat-legacy-vs-compiled/`).
+ * Every remaining entry is one this module declines to call equivalent:
+ * `'.../members/' + auth.uid` against `.child('members').child(auth.uid)`,
  * since a concatenated `auth.uid` is not split (canonical.ts, childSegments).
  */
 const DECLINED_CHAT_HISTORY = [
-  { path: '/spaces_app/spaces/$spaceid/chatHistory/$tabid', kind: '.read' },
-  { path: '/spaces_app/spaces/$spaceid/chatHistory/$tabid', kind: '.write' },
+  { path: '/chat_app/rooms/$roomid/chatHistory/$tabid', kind: '.read' },
+  { path: '/chat_app/rooms/$roomid/chatHistory/$tabid', kind: '.write' },
 ];
 
 for (const [instance, rawCount] of [['main', 35], ['shard', 32]] as const) {
-  describe(`spaces ${instance}: legacy rules against compiled rules`, () => {
+  describe(`chat ${instance}: legacy rules against compiled rules`, () => {
     const legacy = readRules(`legacy-${instance}.rules.json`);
     const compiled = readRules(`compiled-${instance}.rules.json`);
 
@@ -92,27 +92,27 @@ for (const [instance, rawCount] of [['main', 35], ['shard', 32]] as const) {
 
     test('dropping the removed check from one compiled .read is reported at exactly that path', () => {
       const mutated = structuredClone(compiled) as any;
-      const node = mutated.spaces_app.spaces.$spaceid.log;
-      const removedCheck = " && !(root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true)";
+      const node = mutated.chat_app.rooms.$roomid.log;
+      const removedCheck = " && !(root.child('chat_app').child('rooms').child($roomid).child('metadata').child('members').child(auth.uid).child('removed').val() == true)";
       expect(node['.read']).toContain(removedCheck);
       node['.read'] = node['.read'].replace(removedCheck, '');
       const diff = diffRtdbRules(legacy, mutated, { ignoreEquivalent: true });
       expect(diff.map(({ path, kind }) => ({ path, kind }))).toEqual([
         ...DECLINED_CHAT_HISTORY,
-        { path: '/spaces_app/spaces/$spaceid/log', kind: '.read' },
+        { path: '/chat_app/rooms/$roomid/log', kind: '.read' },
       ]);
     });
 
     test("changing the admin check to a member check is reported at exactly that path", () => {
       const mutated = structuredClone(compiled) as any;
-      const node = mutated.spaces_app.spaces.$spaceid.metadata.anyoneCanJoin;
+      const node = mutated.chat_app.rooms.$roomid.metadata.anyoneCanJoin;
       expect(node['.write']).toContain("== 'admin'");
       node['.write'] = node['.write'].replace("== 'admin'", "== 'member'");
       const diff = diffRtdbRules(legacy, mutated, { ignoreEquivalent: true });
       expect(diff.map(({ path, kind }) => ({ path, kind }))).toEqual([
-        { path: '/spaces_app/spaces/$spaceid/chatHistory/$tabid', kind: '.read' },
-        { path: '/spaces_app/spaces/$spaceid/chatHistory/$tabid', kind: '.write' },
-        { path: '/spaces_app/spaces/$spaceid/metadata/anyoneCanJoin', kind: '.write' },
+        { path: '/chat_app/rooms/$roomid/chatHistory/$tabid', kind: '.read' },
+        { path: '/chat_app/rooms/$roomid/chatHistory/$tabid', kind: '.write' },
+        { path: '/chat_app/rooms/$roomid/metadata/anyoneCanJoin', kind: '.write' },
       ]);
     });
   });

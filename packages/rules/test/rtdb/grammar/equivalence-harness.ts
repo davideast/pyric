@@ -172,7 +172,7 @@ export function* generateContexts(raws: readonly string[], options: GenerateOpti
       const base = pick(random, ['root', 'data', 'newData']);
       setAt(values[base]!, [pick(random, [...facts.strings, 'x']).replace(/\//g, '_') || 'x'], randomLeaf());
     }
-    const dataPath = '/spaces_app/spaces/s1/data/x';
+    const dataPath = '/chat_app/rooms/r1/data/x';
     const rootValue = values.root!;
     const dataValue = random() < 0.2 ? randomLeaf() : values.data;
     const newDataValue = random() < 0.2 ? randomLeaf() : values.newData;
