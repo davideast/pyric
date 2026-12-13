@@ -7,7 +7,7 @@
     "storage-rules#128"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"upload-primitives-boundaries\" (STORAGE-P2-PRIMITIVES). Boundary-first evidence for Storage size, MIME, metadata, path, identity, and time helpers, including production-pinned metadata collection methods.",
-  "observedAt": "2026-11-25T16:46:52.646Z",
+  "observedAt": "2026-12-13T18:51:43.663Z",
   "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
@@ -105,28 +105,28 @@
     "list: removeAll: a Set argument is an error": "DENY",
     "list: removeAll: a Set receiver is an error": "DENY",
     "list: removeAll: a Map receiver is an error": "DENY",
-    "list: in: a float is not in a List of the equal int": "DENY",
-    "list: in: !(float in a List of the equal int) is true": "ALLOW",
-    "list: in: an int is not in a List of the equal float": "DENY",
+    "list: in: a float is not in a List of the equal int": "ALLOW",
+    "list: in: !(float in a List of the equal int) is true": "DENY",
+    "list: in: an int is not in a List of the equal float": "ALLOW",
     "list: in: -0.0 is in a List of 0.0": "ALLOW",
-    "list: in: an int zero is not in a List of -0.0": "DENY",
+    "list: in: an int zero is not in a List of -0.0": "ALLOW",
     "list: in: NaN is not in a List of NaN": "DENY",
     "list: in: a List of an int is not in a List of a List of the equal float": "DENY",
     "list: in: a Map of an int is not in a List of a Map of the equal float": "DENY",
     "list: in: a List of 0.0 is not in a List of a List of -0.0": "DENY",
     "list: in: a float is in a List of the same float": "ALLOW",
-    "list: hasAny: an int List has no float of the same value": "DENY",
-    "list: hasAny: != true for a float of the same value": "ALLOW",
-    "list: hasAny: a float List has no int of the same value": "DENY",
-    "list: hasAll: an int List does not have all of a float List": "DENY",
-    "list: hasOnly: an int List does not have only a float List": "DENY",
+    "list: hasAny: an int List has no float of the same value": "ALLOW",
+    "list: hasAny: != true for a float of the same value": "DENY",
+    "list: hasAny: a float List has no int of the same value": "ALLOW",
+    "list: hasAll: an int List does not have all of a float List": "ALLOW",
+    "list: hasOnly: an int List does not have only a float List": "ALLOW",
     "list: hasAll: a mixed List has all of a float List": "ALLOW",
     "list: hasAny: a List of 0.0 has -0.0": "ALLOW",
     "list: hasAny: a List of an int List has no List of the equal float": "DENY",
     "list: hasAny: a List of a 0.0 List has no List of -0.0": "DENY",
-    "list: removeAll: a float argument leaves the equal int": "ALLOW",
-    "list: removeAll: a float argument does not remove the equal int": "DENY",
-    "list: removeAll: an int argument leaves the equal float": "ALLOW",
+    "list: removeAll: a float argument leaves the equal int": "DENY",
+    "list: removeAll: a float argument does not remove the equal int": "ALLOW",
+    "list: removeAll: an int argument leaves the equal float": "DENY",
     "list: removeAll: an int argument removes the equal int": "ALLOW",
     "list: removeAll: a 0.0 argument removes -0.0": "ALLOW",
     "list: removeAll: a float List argument leaves the equal int List": "ALLOW",
@@ -1589,7 +1589,7 @@
               "currentOffset": 8674,
               "endOffset": 8676
             },
-            "value": false
+            "value": true
           }
         ]
       }
@@ -1604,7 +1604,7 @@
               "currentOffset": 8747,
               "endOffset": 8747
             },
-            "value": true
+            "value": false
           }
         ]
       }
@@ -1619,7 +1619,7 @@
               "currentOffset": 8823,
               "endOffset": 8823
             },
-            "value": false
+            "value": true
           }
         ]
       }
@@ -1649,7 +1649,7 @@
               "currentOffset": 8972,
               "endOffset": 8972
             },
-            "value": false
+            "value": true
           }
         ]
       }
@@ -1739,7 +1739,7 @@
               "currentOffset": 9458,
               "endOffset": 9458
             },
-            "value": false
+            "value": true
           }
         ]
       }
@@ -1754,7 +1754,7 @@
               "currentOffset": 9538,
               "endOffset": 9538
             },
-            "value": true
+            "value": false
           }
         ]
       }
@@ -1769,7 +1769,7 @@
               "currentOffset": 9626,
               "endOffset": 9626
             },
-            "value": false
+            "value": true
           }
         ]
       }
@@ -1784,7 +1784,7 @@
               "currentOffset": 9706,
               "endOffset": 9706
             },
-            "value": false
+            "value": true
           }
         ]
       }
@@ -1799,7 +1799,7 @@
               "currentOffset": 9786,
               "endOffset": 9786
             },
-            "value": false
+            "value": true
           }
         ]
       }
@@ -1874,7 +1874,7 @@
               "currentOffset": 10206,
               "endOffset": 10206
             },
-            "value": true
+            "value": false
           }
         ]
       }
@@ -1889,7 +1889,7 @@
               "currentOffset": 10302,
               "endOffset": 10302
             },
-            "value": false
+            "value": true
           }
         ]
       }
@@ -1904,7 +1904,7 @@
               "currentOffset": 10395,
               "endOffset": 10395
             },
-            "value": true
+            "value": false
           }
         ]
       }
