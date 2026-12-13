@@ -155,20 +155,63 @@ void main() {
     test('normalizes appCheck error prefixes and rejects malformed responses', () {
       expect(normalizeAppCheckErrorCode('appCheck/throttled'), equals('throttled'));
       expect(normalizeAppCheckErrorCode('app-check/fetch-status-error'), equals('fetch-status-error'));
+      expect(normalizeAppCheckErrorCode('app_check/PERMISSION_DENIED'), equals('permission-denied'));
+      expect(normalizeAppCheckErrorCode('firebase_app_check/unavailable'), equals('unavailable'));
+      expect(normalizeAppCheckErrorCode('appCheck/'), equals('unknown'));
+      expect(normalizeAppCheckErrorCode('   '), equals('unknown'));
       expect(normalizeAppCheckErrorCode('internal'), equals('internal'));
 
-      expect(
-        () => decodeWireAppCheckToken('not-a-map', nowMillis: nowMillis),
-        throwsA(
-          isA<FirebaseException>()
-              .having((e) => e.plugin, 'plugin', 'firebase_app_check')
-              .having((e) => e.code, 'code', 'invalid-response'),
+      final remapped = mapToAppCheckFirebaseException(
+        FirebaseException(
+          plugin: 'core',
+          code: 'appCheck/invalid-argument',
+          message: 'bad payload',
+          stackTrace: StackTrace.current,
         ),
       );
-      expect(
-        () => decodeWireAppCheckToken(<String, Object?>{'token': ''}, nowMillis: nowMillis),
-        throwsA(isA<FirebaseException>()),
+      expect(remapped.plugin, equals('firebase_app_check'));
+      expect(remapped.code, equals('invalid-argument'));
+      expect(remapped.stackTrace, isNull);
+
+      final wrappedUnknown = mapToAppCheckFirebaseException(
+        StateError('boom'),
+        StackTrace.current,
       );
+      expect(wrappedUnknown.plugin, equals('firebase_app_check'));
+      expect(wrappedUnknown.code, equals('unknown'));
+      expect(wrappedUnknown.stackTrace, isNull);
+
+      Matcher isInvalidResponse() => isA<FirebaseException>()
+          .having((e) => e.plugin, 'plugin', 'firebase_app_check')
+          .having((e) => e.code, 'code', 'invalid-response');
+
+      for (final malformed in <Object?>[
+        null,
+        'not-a-map',
+        <String, Object?>{},
+        <String, Object?>{'token': ''},
+        <String, Object?>{'token': '   '},
+        <String, Object?>{'token': 'bad token'},
+        <String, Object?>{'token': 42},
+        <String, Object?>{'token': 'ok-jwt', 'expireTimeMillis': 'soon'},
+        <String, Object?>{'token': 'ok-jwt', 'expireTimeMillis': double.nan},
+        <String, Object?>{'token': 'ok-jwt', 'expireTimeMillis': double.infinity},
+        <String, Object?>{'token': 'ok-jwt', 'expireTimeMillis': 0},
+        <String, Object?>{'token': 'ok-jwt', 'expireTimeMillis': 9000000000000000},
+      ]) {
+        expect(
+          () => decodeWireAppCheckToken(malformed, nowMillis: nowMillis),
+          throwsA(isInvalidResponse()),
+          reason: 'Expected invalid-response for $malformed',
+        );
+      }
+
+      final fallback = decodeWireAppCheckToken(
+        <String, Object?>{'token': 'ok-jwt'},
+        nowMillis: nowMillis,
+        defaultTtlMillis: defaultLimitedUseAppCheckTtlMillis,
+      );
+      expect(fallback.expireTimeMillis, equals(nowMillis + defaultLimitedUseAppCheckTtlMillis));
     });
   });
 

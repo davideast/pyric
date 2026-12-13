@@ -205,25 +205,7 @@ final class FirebaseAI {
   static PyricFirebaseAppCheckPlatform? _resolveActivatedRegisteredAppCheck(
     FirebaseApp? app,
   ) {
-    try {
-      final root = FirebaseAppCheckPlatform.instance;
-      if (root is! PyricFirebaseAppCheckPlatform) {
-        return null;
-      }
-      if (app != null) {
-        final delegate = FirebaseAppCheckPlatform.instanceFor(app: app);
-        if (delegate is PyricFirebaseAppCheckPlatform && delegate.isActivated) {
-          return delegate;
-        }
-      }
-      if ((app == null || app.name == defaultFirebaseAppName) &&
-          root.isActivated) {
-        return root;
-      }
-    } catch (_) {
-      return null;
-    }
-    return null;
+    return PyricFirebaseAppCheckPlatform.resolveActivatedRegistered(app);
   }
 
   /// Connects this [FirebaseAI] instance to `ws://<host>:<port>/__pyric/sandbox`.
@@ -294,7 +276,9 @@ final class FirebaseAI {
   Future<Map<String, dynamic>?> _resolveAppCheckClaim() async {
     final explicit = _explicitAppCheck;
     if (explicit != null) {
-      if (explicit is PyricFirebaseAppCheckPlatform && !explicit.isActivated) {
+      if (explicit is PyricFirebaseAppCheckPlatform &&
+          !explicit.isDisposed &&
+          !explicit.isActivated) {
         return const <String, dynamic>{'token': null};
       }
       final token = useLimitedUseAppCheckTokens

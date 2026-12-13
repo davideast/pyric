@@ -229,6 +229,33 @@ void main() {
           .call<Map<String, dynamic>>(<String, Object?>{'seq': 2});
       final secondApp = consumedSecond.data['app'] as Map<String, dynamic>;
       expect(secondApp['alreadyConsumed'], isFalse);
+
+      // Default-app Functions without an explicit or registered appCheckPlatform
+      // resolves the activated [DEFAULT] delegate via FirebaseAppCheckPlatform.instance.
+      await functions.dispose();
+      FirebaseFunctions.registerWith(
+        bridgeClient: h.liveClient,
+        authPlatform: h.liveAuth,
+        gatewayOrigin: h.functionsGatewayUri?.toString(),
+      );
+      final implicitFunctions = FirebaseFunctions.instance;
+      h.liveFunctions = implicitFunctions;
+      final implicitEcho = await implicitFunctions
+          .httpsCallable('pyricCallableEnforced')
+          .call<Map<String, dynamic>>(<String, Object?>{'step': 'implicit-appcheck'});
+      final implicitApp = implicitEcho.data['app'] as Map<String, dynamic>;
+      expect(implicitApp['present'], isTrue);
+      expect(implicitApp['appIdPresent'], isTrue);
+
+      final implicitConsume = await implicitFunctions
+          .httpsCallable(
+            'pyricCallableConsume',
+            options: const HttpsCallableOptions(limitedUseAppCheckToken: true),
+          )
+          .call<Map<String, dynamic>>(<String, Object?>{'seq': 3});
+      final implicitConsumeApp = implicitConsume.data['app'] as Map<String, dynamic>;
+      expect(implicitConsumeApp['present'], isTrue);
+      expect(implicitConsumeApp['alreadyConsumed'], isFalse);
     });
 
     test('functions-live#4: streams progressive Chunk packets and terminal Result or mid-stream HttpsError over SSE', () async {

@@ -12,6 +12,14 @@ import 'chat_session.dart';
 /// Resolves the optional `appCheck: { token }` wire claim for an AI operation.
 typedef AiAppCheckWireResolver = Future<Map<String, dynamic>?> Function();
 
+String? _appCheckTokenFromClaim(Map<String, dynamic>? claim) {
+  final token = claim?['token'];
+  if (token is String && token.isNotEmpty) {
+    return token;
+  }
+  return null;
+}
+
 /// Generative AI model bound to a Pyric WebSocket bridge and backend target.
 final class GenerativeModel {
   /// Normalized model resource path (`models/<id>` on Google AI,
@@ -113,11 +121,13 @@ final class GenerativeModel {
       );
       await _ensureBridgeConnected();
       final appCheckClaim = await resolveAppCheckWire();
+      final appCheckToken = _appCheckTokenFromClaim(appCheckClaim);
       final params = <String, dynamic>{
         'model': model,
         'request': requestJson,
         if (_engineWire != null) 'engine': _engineWire,
         if (appCheckClaim != null) 'appCheck': appCheckClaim,
+        if (appCheckToken != null) 'appCheckToken': appCheckToken,
       };
       final raw = await bridgeClient.op('ai.generateContent', params);
       return decodeGenerateContentResponse(raw);
@@ -148,6 +158,7 @@ final class GenerativeModel {
         );
         await _ensureBridgeConnected();
         final appCheckClaim = await resolveAppCheckWire();
+        final appCheckToken = _appCheckTokenFromClaim(appCheckClaim);
         return <String, dynamic>{
           'target': const <String, dynamic>{
             'service': 'ai',
@@ -157,6 +168,7 @@ final class GenerativeModel {
           'request': requestJson,
           if (_engineWire != null) 'engine': _engineWire,
           if (appCheckClaim != null) 'appCheck': appCheckClaim,
+          if (appCheckToken != null) 'appCheckToken': appCheckToken,
         };
       },
       decodeChunk: decodeGenerateContentResponse,
@@ -200,11 +212,13 @@ final class GenerativeModel {
       );
       await _ensureBridgeConnected();
       final appCheckClaim = await resolveAppCheckWire();
+      final appCheckToken = _appCheckTokenFromClaim(appCheckClaim);
       final params = <String, dynamic>{
         'model': model,
         'request': requestJson,
         if (_engineWire != null) 'engine': _engineWire,
         if (appCheckClaim != null) 'appCheck': appCheckClaim,
+        if (appCheckToken != null) 'appCheckToken': appCheckToken,
       };
       final raw = await bridgeClient.op('ai.countTokens', params);
       return decodeCountTokensResponse(raw);

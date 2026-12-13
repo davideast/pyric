@@ -16,16 +16,26 @@ const Set<String> _internalAppCheckSkipSubTargets = <String>{
   'presence',
 };
 
+/// Reports whether [method] is a bridge-internal RPC or belongs to a service
+/// that resolves App Check per instance (including limited-use and unactivated
+/// null claims), so generic bridge fallback must not bleed standard tokens
+/// across apps sharing a [PyricBridgeClient].
+bool shouldSkipAppCheckForOpMethod(String method) {
+  return method.startsWith('appCheck.') ||
+      method.startsWith('ai.') ||
+      method.startsWith('crashlytics.') ||
+      _internalAppCheckSkipMethods.contains(method);
+}
+
 /// Returns [params] with `appCheckToken` attached when [tokenProvider] is set
-/// and [method] is not an internal or `appCheck.*` RPC.
+/// and [method] is not skipped per [shouldSkipAppCheckForOpMethod].
 Future<Map<String, dynamic>> attachAppCheckTokenToOpParams(
   String method,
   Map<String, dynamic> params,
   BridgeAppCheckTokenProvider? tokenProvider,
 ) async {
   if (tokenProvider == null) return params;
-  if (method.startsWith('appCheck.') ||
-      _internalAppCheckSkipMethods.contains(method)) {
+  if (shouldSkipAppCheckForOpMethod(method)) {
     return params;
   }
   final existing = params['appCheckToken'];
@@ -51,14 +61,24 @@ bool isInternalAppCheckSubscriptionTarget(Object? target) {
   return target is String && _internalAppCheckSkipSubTargets.contains(target);
 }
 
-/// Resolves a token for a non-internal subscription target, returning `null` on
-/// skip or provider failure.
+/// Reports whether generic subscription fallback should omit `appCheckToken`
+/// for [target]. AI streams attach their own per-instance `appCheck` claim and
+/// token (or `null` when unactivated).
+bool shouldSkipAppCheckForSubscriptionTarget(Object? target) {
+  if (isInternalAppCheckSubscriptionTarget(target)) {
+    return true;
+  }
+  return target is Map && target['service'] == 'ai';
+}
+
+/// Resolves a token for a subscription target eligible for generic attachment,
+/// returning `null` on skip or provider failure.
 Future<String?> resolveAppCheckTokenForSubscription(
   Object? target,
   BridgeAppCheckTokenProvider? tokenProvider,
 ) async {
   if (tokenProvider == null) return null;
-  if (isInternalAppCheckSubscriptionTarget(target)) return null;
+  if (shouldSkipAppCheckForSubscriptionTarget(target)) return null;
   try {
     final token = await tokenProvider();
     return (token != null && token.isNotEmpty) ? token : null;
