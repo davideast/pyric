@@ -497,7 +497,7 @@ function trafficBadgeHtml(verdict: ChipRequest['verdict'], indexMissing: boolean
       attributes: `data-verdict-production="${badge.outcome}"`,
     });
   }
-  if (bypassed && !indexMissing && verdict === 'ok') {
+  if (bypassed && (!indexMissing || verdict === 'denied')) {
     return verdictHtml({ label: 'Bypassed', icon: 'check', tone: 'bypassed', title: BYPASSED_TITLE });
   }
   const badges = {
@@ -1132,7 +1132,7 @@ export function mountPyricRuntimeChip(options: PyricRuntimeChipOptions): PyricRu
         s1: `<span class="mono">${clockTime(request.at)}</span>`,
         s2: context,
         slot: request.aiRequest && !request.production ? `<span class="listener-fact">${requestStatusLabel(request.aiRequest.status)}</span>` : trafficBadgeHtml(request.verdict, indexMissing, bypassed, request.production !== undefined, productionIndex),
-        className: `traffic-row${(indexMissing || productionIndex) && request.verdict !== 'denied' ? ' pending' : request.verdict === 'ok' || (bypassed && request.verdict !== 'error') ? '' : ' problem'}`,
+        className: `traffic-row${(indexMissing || productionIndex) && request.verdict !== 'denied' ? ' pending' : request.verdict === 'ok' || bypassed ? '' : ' problem'}`,
         title: [productionLabel, sourceLabel, call, what, request.identity].filter(Boolean).join(' —'),
         attributes: `data-request-row="${escapeAttribute(request.id)}" data-inspect-request="${escapeAttribute(request.id)}" data-traffic-row-call="${escapeAttribute(call)}"${identityAttribute}`,
         label: `Inspect ${productionLabel ? `${productionLabel.toLowerCase()} ` : ''}${sourceLabel ? `${sourceLabel} ` : ''}${call}: ${what}. ${bypassed ? 'bypassed' : request.verdict}${request.localDrift ? `. ${DRIFT_TITLE}` : ''}`,
