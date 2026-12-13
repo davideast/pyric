@@ -59,6 +59,10 @@ class FirebaseAiJavaAbiAndCodecEdgeTest {
             "getInstance" to emptyArray<Class<*>>(),
             "getInstance" to arrayOf<Class<*>>(FirebaseApp::class.java),
             "getInstance" to arrayOf<Class<*>>(GenerativeBackend::class.java),
+            "getInstance" to arrayOf<Class<*>>(
+                GenerativeBackend::class.java,
+                Boolean::class.javaPrimitiveType!!
+            ),
             "getInstance" to arrayOf<Class<*>>(FirebaseApp::class.java, GenerativeBackend::class.java),
             "getInstance" to arrayOf<Class<*>>(
                 FirebaseApp::class.java,

@@ -41,6 +41,13 @@ function errorEntry(
   return { match, respond: { error } };
 }
 
+function repeatEntry(
+  count: number,
+  build: () => Record<string, unknown>,
+): Array<Record<string, unknown>> {
+  return Array.from({ length: count }, build);
+}
+
 const thoughtText = (text: string, thoughtSignature: string) => ({
   text,
   thought: true,
@@ -519,5 +526,28 @@ export function buildKotlinAiScript(
       },
     },
     { match: 'SCRIPT_FN_LOOP_SUMMARY', respond: { text: 'Item item-42 is OPEN.' } },
+    ...repeatEntry(10, () => ({
+      match: 'SCRIPT_BACKEND_NORM_UNARY',
+      respond: { text: 'Backend normalization unary ok.' },
+    })),
+    ...repeatEntry(5, () => ({
+      match: 'SCRIPT_BACKEND_NORM_STREAM',
+      respond: { chunks: ['Backend ', 'stream ok.'] },
+    })),
+    ...repeatEntry(3, () => ({
+      match: 'SCRIPT_AGENT_PLATFORM_PING',
+      respond: { text: 'Agent Platform ping ok.' },
+    })),
+    { match: 'SCRIPT_BACKENDS_AFTER_REJECT', respond: { text: 'Valid request after local rejection ok.' } },
+    ...repeatEntry(15, () => ({
+      match: 'SCRIPT_SCOPE_PING',
+      respond: { text: 'Instance scope ping ok.' },
+    })),
+    ...repeatEntry(2, () => ({
+      match: 'SCRIPT_SCOPE_STREAM',
+      respond: { chunks: ['Scoped ', 'stream ok.'] },
+    })),
+    { match: 'SCRIPT_RESET_HOLD_AWAIT', respond: { text: 'Reset hold observed.' } },
+    { match: 'SCRIPT_RESET_HOLD_STREAM', respond: { chunks: ['held-reset-chunk'] } },
   ];
 }

@@ -18,7 +18,12 @@ internal object BridgeAppCheckAttachment {
         tokenProvider: (suspend () -> String?)?
     ): Map<String, Any?> {
         if (tokenProvider == null) return params
-        if (method.startsWith("appCheck.") || method in INTERNAL_METHODS) return params
+        // AI ops resolve App Check per FirebaseAI instance (including limited-use and
+        // unconfigured-app null claims); generic fallback would bleed standard tokens
+        // across apps sharing an explicit bridge.
+        if (method.startsWith("appCheck.") || method.startsWith("ai.") || method in INTERNAL_METHODS) {
+            return params
+        }
         if (params.containsKey("appCheckToken")) return params
         val token = try {
             tokenProvider.invoke()

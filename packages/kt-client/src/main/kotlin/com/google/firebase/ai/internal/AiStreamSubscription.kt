@@ -8,6 +8,7 @@ import dev.pyric.bridge.OkHttpBridgeTransport
 import dev.pyric.bridge.OkHttpBridgeTransportFactory
 import dev.pyric.codecs.JsonCodec
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -45,6 +46,7 @@ internal object AiStreamSubscription {
         appCheckClaimProvider: (suspend () -> Map<String, Any?>?)? = null,
         engine: Map<String, Any?>? = null,
         timeoutMs: Long = BridgeProtocol.DEFAULT_OP_TIMEOUT_MS,
+        disposalSignal: Deferred<Throwable>? = null,
         parseChunk: (Map<String, Any?>) -> T,
         mapError: (code: String, message: String, aiEnvelope: Map<String, Any?>?, cause: Throwable?) -> Throwable
     ): Flow<T> = callbackFlow<T> {
@@ -70,6 +72,18 @@ internal object AiStreamSubscription {
             return@callbackFlow
         }
 
+        if (disposalSignal != null && disposalSignal.isCompleted) {
+            val disposalError = disposalSignal.await()
+            val mapped = mapError(
+                "INVALID_STATE",
+                disposalError.message ?: "FirebaseAI instance has been reset.",
+                null,
+                disposalError
+            )
+            close(mapped)
+            return@callbackFlow
+        }
+
         val effectiveTimeoutMs = timeoutMs.coerceAtLeast(1L)
         val firstResponseTimeoutJob = launch {
             delay(effectiveTimeoutMs)
@@ -84,6 +98,24 @@ internal object AiStreamSubscription {
             }
         }
 
+        val disposalWatchJob = if (disposalSignal != null) {
+            launch {
+                val disposalError = disposalSignal.await()
+                if (terminalReached.compareAndSet(false, true)) {
+                    firstResponseTimeoutJob.cancel()
+                    val mapped = mapError(
+                        "INVALID_STATE",
+                        disposalError.message ?: "FirebaseAI instance has been reset.",
+                        null,
+                        disposalError
+                    )
+                    close(mapped)
+                }
+            }
+        } else {
+            null
+        }
+
         fun failStream(
             code: String,
             message: String,
@@ -92,6 +124,7 @@ internal object AiStreamSubscription {
         ) {
             if (!terminalReached.compareAndSet(false, true)) return
             firstResponseTimeoutJob.cancel()
+            disposalWatchJob?.cancel()
             val mapped = mapError(code, message, aiEnvelope, cause)
             close(mapped)
         }
@@ -228,6 +261,7 @@ internal object AiStreamSubscription {
 
                         if (snapValue["done"] == true) {
                             if (terminalReached.compareAndSet(false, true)) {
+                                disposalWatchJob?.cancel()
                                 close()
                             }
                             return
@@ -246,6 +280,7 @@ internal object AiStreamSubscription {
                             throw c
                         } catch (validationError: Throwable) {
                             if (terminalReached.compareAndSet(false, true)) {
+                                disposalWatchJob?.cancel()
                                 close(validationError)
                             }
                             return
@@ -286,9 +321,12 @@ internal object AiStreamSubscription {
             factory.create(url, headers, listener)
         } catch (c: CancellationException) {
             firstResponseTimeoutJob.cancel()
+            disposalWatchJob?.cancel()
             throw c
         } catch (t: Throwable) {
+            terminalReached.set(true)
             firstResponseTimeoutJob.cancel()
+            disposalWatchJob?.cancel()
             val mapped = mapError("UNAVAILABLE", "Failed to open AI stream transport: ${t.message}", null, t)
             close(mapped)
             return@callbackFlow
@@ -306,6 +344,7 @@ internal object AiStreamSubscription {
 
         awaitClose {
             firstResponseTimeoutJob.cancel()
+            disposalWatchJob?.cancel()
             synchronized(stateLock) {
                 terminalReached.set(true)
                 val activeTransport = transportRef.get()

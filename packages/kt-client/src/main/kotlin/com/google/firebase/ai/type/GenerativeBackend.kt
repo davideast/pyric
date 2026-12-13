@@ -5,7 +5,8 @@ import java.util.Objects
 /** Represents a reference to a backend for Firebase AI Logic. */
 class GenerativeBackend internal constructor(
     val location: String,
-    internal val backendKind: GenerativeBackendKind
+    internal val backendKind: GenerativeBackendKind,
+    private val isAgentPlatformAlias: Boolean = false
 ) {
     internal val isGoogleAI: Boolean
         get() = backendKind == GenerativeBackendKind.GOOGLE_AI
@@ -14,6 +15,14 @@ class GenerativeBackend internal constructor(
         val trimmed = modelName.trim()
         if (trimmed.isEmpty()) {
             throw InvalidStateException("Model name must not be blank.")
+        }
+        if (trimmed.any { it.isWhitespace() }) {
+            throw InvalidStateException("Model name must not contain whitespace.")
+        }
+        if (trimmed.split("/").any { it.isEmpty() }) {
+            throw InvalidStateException(
+                "Model name must not be blank or contain empty path segments."
+            )
         }
         return when (backendKind) {
             GenerativeBackendKind.GOOGLE_AI -> {
@@ -44,11 +53,19 @@ class GenerativeBackend internal constructor(
         }
     }
 
-    override fun hashCode(): Int = Objects.hash(backendKind, location)
+    override fun hashCode(): Int {
+        val effectiveLocation = if (backendKind == GenerativeBackendKind.GOOGLE_AI) "" else location
+        return Objects.hash(backendKind, effectiveLocation)
+    }
 
     override fun toString(): String = when (backendKind) {
         GenerativeBackendKind.GOOGLE_AI -> "GenerativeBackend.googleAI()"
-        GenerativeBackendKind.VERTEX_AI -> "GenerativeBackend.vertexAI(location=$location)"
+        GenerativeBackendKind.VERTEX_AI ->
+            if (isAgentPlatformAlias) {
+                "GenerativeBackend.agentPlatform(location=$location)"
+            } else {
+                "GenerativeBackend.vertexAI(location=$location)"
+            }
     }
 
     companion object {
@@ -73,7 +90,11 @@ class GenerativeBackend internal constructor(
         @JvmOverloads
         fun agentPlatform(location: String = DEFAULT_AGENT_PLATFORM_LOCATION): GenerativeBackend {
             validateLocation(location)
-            return GenerativeBackend(location, GenerativeBackendKind.VERTEX_AI)
+            return GenerativeBackend(
+                location = location,
+                backendKind = GenerativeBackendKind.VERTEX_AI,
+                isAgentPlatformAlias = true
+            )
         }
 
         private fun validateLocation(location: String) {
