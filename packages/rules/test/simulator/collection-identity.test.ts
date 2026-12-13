@@ -2,12 +2,13 @@
  * How the Firestore simulator and the Storage evaluator compare values in
  * collections, order Map keys, and run `join()` and the other List methods.
  *
- * - `==` compares an int and a float by value, but a List or Map equals
- *   another only when each element has the same numeric type, and inside a
- *   List or Map `0.0` differs from `-0.0` and NaN equals nothing.
+ * - `==` compares an int and a float by exact numeric value, but a List or Map
+ *   equals another only when each element has the same numeric type, and inside
+ *   a List or Map `0.0` differs from `-0.0` and NaN equals nothing.
  * - List membership (`in`, `hasAny()`, `hasAll()`, `hasOnly()`) and
- *   `removeAll()` compare an element's numeric type, where `-0.0` matches
- *   `0.0`.
+ *   `removeAll()` compare top-level numbers by exact numeric value (so `1.0 in [1]`
+ *   and `0 in [-0.0]` hold while `9007199254740993 in [9007199254740992.0]` and
+ *   `NaN in [NaN]` do not), and nested Lists/Maps by identical element equality.
  * - A Set and `diff()` compare by numeric value at every depth, and NaN
  *   matches NaN.
  * - `keys()` is in ascending Unicode code point order, and `values()` in the
@@ -198,11 +199,14 @@ describe('value equality relations', () => {
   const float = (value: number) => new RulesFloat(value);
   const nan = () => float(Number.NaN);
 
-  test('== compares numbers by value and collections by element type', () => {
+  test('== compares numbers by exact value and collections by element type', () => {
     expect(rulesValuesEqual(int(1), float(1))).toBe(true);
     expect(rulesValuesEqual(int(0), float(-0))).toBe(true);
+    expect(rulesValuesEqual(9007199254740992n, float(9007199254740992))).toBe(true);
+    expect(rulesValuesEqual(9007199254740993n, float(9007199254740992))).toBe(false);
     expect(rulesValuesEqual(nan(), nan())).toBe(false);
     expect(rulesValuesEqual([int(1)], [float(1)])).toBe(false);
+    expect(rulesValuesEqual([9007199254740992n], [float(9007199254740992)])).toBe(false);
     expect(rulesValuesEqual({ a: int(1) }, { a: float(1) })).toBe(false);
     expect(rulesValuesEqual([float(0)], [float(-0)])).toBe(false);
     expect(rulesValuesEqual([float(-0)], [float(-0)])).toBe(true);
@@ -212,13 +216,16 @@ describe('value equality relations', () => {
     expect(rulesValuesEqual([1.5], [float(1.5)])).toBe(true);
   });
 
-  test('List membership compares element type and treats zeros alike', () => {
-    expect(listElementsEqual(int(1), float(1))).toBe(false);
+  test('List membership compares top-level numbers by exact value and nested collections identically', () => {
+    expect(listElementsEqual(int(1), float(1))).toBe(true);
     expect(listElementsEqual(float(-0), float(0))).toBe(true);
-    expect(listElementsEqual(int(0), float(-0))).toBe(false);
+    expect(listElementsEqual(int(0), float(-0))).toBe(true);
+    expect(listElementsEqual(9007199254740992n, float(9007199254740992))).toBe(true);
+    expect(listElementsEqual(9007199254740993n, float(9007199254740992))).toBe(false);
     expect(listElementsEqual(nan(), nan())).toBe(false);
     expect(listElementsEqual([float(0)], [float(-0)])).toBe(false);
     expect(listElementsEqual([int(1)], [float(1)])).toBe(false);
+    expect(listElementsEqual({ a: int(1) }, { a: float(1) })).toBe(false);
   });
 
   test('Set and diff() comparison is by numeric value at every depth', () => {

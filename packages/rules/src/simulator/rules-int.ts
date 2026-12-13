@@ -148,9 +148,9 @@ export type OrderingOperator = '<' | '>' | '<=' | '>=';
 /**
  * `left op right` on two rules numbers, or undefined when either is not a
  * number. Two ints order exactly, above 2^53 too. When either side is a
- * float, the int converts to a double, as arithmetic and equality convert
- * it, so `9007199254740993 > 9007199254740992.0` is false and the two are
- * equal. Firestore and Storage both order numbers here.
+ * float, the int converts to a double as arithmetic converts it, so
+ * `9007199254740993 > 9007199254740992.0` is false. Firestore and Storage both
+ * order numbers here.
  */
 export function orderNumbers(op: OrderingOperator, left: unknown, right: unknown): boolean | undefined {
   const l = rulesInt(left);

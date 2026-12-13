@@ -791,7 +791,7 @@ service cloud.firestore {
       expect(snap.docs.map((d) => d.data())).toEqual([{ scores: [-1, 5] }]);
     });
 
-    test('distinguishes CEL int vs float in list membership and fails closed past safe int64 precision while equating -1 == -1.0', async () => {
+    test('matches exact int/float values in list membership and fails closed past safe int64 precision while equating -1 == -1.0', async () => {
       const floatInListRules = `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -803,14 +803,14 @@ service cloud.firestore {
       const floatInListSim = firestoreRules(floatInListRules).simulate([
         {
           description: 'list items where scores array-contains int -1 against float -1.0 rule',
-          expectation: 'DENY',
+          expectation: 'ALLOW',
           method: 'list',
           path: 'items',
           query: { where: [{ field: 'scores', op: 'array-contains', value: -1 }] },
         },
       ]).cases[0]!;
-      expect(floatInListSim.decision).toBe('DENY');
-      expect(floatInListSim.queryProof?.verdict).toBe('UNPROVABLE');
+      expect(floatInListSim.decision).toBe('ALLOW');
+      expect(floatInListSim.queryProof?.verdict).toBe('PROVABLE');
 
       const hasAnyFloatRules = `rules_version = '2';
 service cloud.firestore {
@@ -823,36 +823,36 @@ service cloud.firestore {
       const hasAnyFloatSim = firestoreRules(hasAnyFloatRules).simulate([
         {
           description: 'list items where scores array-contains int -1 against hasAny([-1.0])',
-          expectation: 'DENY',
+          expectation: 'ALLOW',
           method: 'list',
           path: 'items',
           query: { where: [{ field: 'scores', op: 'array-contains', value: -1 }] },
         },
       ]).cases[0]!;
-      expect(hasAnyFloatSim.decision).toBe('DENY');
-      expect(hasAnyFloatSim.queryProof?.verdict).toBe('UNPROVABLE');
+      expect(hasAnyFloatSim.decision).toBe('ALLOW');
+      expect(hasAnyFloatSim.queryProof?.verdict).toBe('PROVABLE');
 
-      const int64MinScoresRules = `rules_version = '2';
+      const lossyInt64ScoresRules = `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /items/{id} {
-      allow read: if -9223372036854775808 in resource.data.scores;
+      allow read: if -9223372036854775807 in resource.data.scores;
     }
   }
 }`;
-      const int64MinSim = firestoreRules(int64MinScoresRules).simulate([
+      const lossyInt64Sim = firestoreRules(lossyInt64ScoresRules).simulate([
         {
-          description: 'list items where scores array-contains -9223372036854775808',
+          description: 'list items where scores array-contains -9223372036854775807 (lossy JS double)',
           expectation: 'DENY',
           method: 'list',
           path: 'items',
           query: {
-            where: [{ field: 'scores', op: 'array-contains', value: -9223372036854775808 }],
+            where: [{ field: 'scores', op: 'array-contains', value: -9223372036854775807 }],
           },
         },
       ]).cases[0]!;
-      expect(int64MinSim.decision).toBe('DENY');
-      expect(int64MinSim.queryProof?.verdict).toBe('UNPROVABLE');
+      expect(lossyInt64Sim.decision).toBe('DENY');
+      expect(lossyInt64Sim.queryProof?.verdict).toBe('UNPROVABLE');
 
       const tierInFloatListRules = `rules_version = '2';
 service cloud.firestore {
@@ -865,14 +865,14 @@ service cloud.firestore {
       const tierInFloatSim = firestoreRules(tierInFloatListRules).simulate([
         {
           description: 'list items where tier == -1 against tier in [-1.0]',
-          expectation: 'DENY',
+          expectation: 'ALLOW',
           method: 'list',
           path: 'items',
           query: { where: [{ field: 'tier', op: '==', value: -1 }] },
         },
       ]).cases[0]!;
-      expect(tierInFloatSim.decision).toBe('DENY');
-      expect(tierInFloatSim.queryProof?.verdict).toBe('UNPROVABLE');
+      expect(tierInFloatSim.decision).toBe('ALLOW');
+      expect(tierInFloatSim.queryProof?.verdict).toBe('PROVABLE');
 
       const unsafeIntEqRules = `rules_version = '2';
 service cloud.firestore {
@@ -919,32 +919,18 @@ service cloud.firestore {
 
       setRules(sandbox, floatInListRules);
       seedDocuments(sandbox, { 'items/a': { scores: [-1] } });
-      await expect(getDoc(doc(db, 'items/a'))).rejects.toMatchObject({
-        code: 'permission-denied',
-      });
-      await expect(
-        getDocs(query(collection(db, 'items'), where('scores', 'array-contains', -1))),
-      ).rejects.toMatchObject({ code: 'permission-denied' });
+      expect((await getDoc(doc(db, 'items/a'))).data()).toEqual({ scores: [-1] });
+      expect((await getDocs(query(collection(db, 'items'), where('scores', 'array-contains', -1)))).docs.map((d) => d.data())).toEqual([{ scores: [-1] }]);
 
-      setRules(sandbox, int64MinScoresRules);
-      seedDocuments(sandbox, { 'items/a': { scores: [-9223372036854775808] } });
-      await expect(getDoc(doc(db, 'items/a'))).rejects.toMatchObject({
-        code: 'permission-denied',
-      });
-      await expect(
-        getDocs(
-          query(collection(db, 'items'), where('scores', 'array-contains', -9223372036854775808)),
-        ),
-      ).rejects.toMatchObject({ code: 'permission-denied' });
+      setRules(sandbox, lossyInt64ScoresRules);
+      seedDocuments(sandbox, { 'items/a': { scores: [-9223372036854775807] } });
+      await expect(getDoc(doc(db, 'items/a'))).rejects.toMatchObject({ code: 'permission-denied' });
+      await expect(getDocs(query(collection(db, 'items'), where('scores', 'array-contains', -9223372036854775807)))).rejects.toMatchObject({ code: 'permission-denied' });
 
       setRules(sandbox, tierInFloatListRules);
       seedDocuments(sandbox, { 'items/a': { tier: -1 } });
-      await expect(getDoc(doc(db, 'items/a'))).rejects.toMatchObject({
-        code: 'permission-denied',
-      });
-      await expect(
-        getDocs(query(collection(db, 'items'), where('tier', '==', -1))),
-      ).rejects.toMatchObject({ code: 'permission-denied' });
+      expect((await getDoc(doc(db, 'items/a'))).data()).toEqual({ tier: -1 });
+      expect((await getDocs(query(collection(db, 'items'), where('tier', '==', -1)))).docs.map((d) => d.data())).toEqual([{ tier: -1 }]);
 
       setRules(sandbox, crossTypeEqRules);
       seedDocuments(sandbox, { 'items/a': { tier: -1 } });

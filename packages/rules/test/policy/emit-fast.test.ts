@@ -65,9 +65,17 @@ describe('Unboxed float and fast-path standalone codegen', () => {
       export function divZeroInt() { return (1 / 0 == 0) || true; }
       export function intMinDiv() { return (-9223372036854775808) / (-1); }
       export function roundHalfPosInf(x) { return math.round(x); }
+      export function staticBigEq() {
+        return {
+          'eqLost': 9007199254740993 == 9007199254740992.0,
+          'neLost': 9007199254740993 != 9007199254740992.0,
+          'eqExact': 9007199254740992 == 9007199254740992.0,
+        };
+      }
     `);
     const pairs: Array<[unknown, unknown]> = [
       [9007199254740993n, 9007199254740992],
+      [9007199254740992n, 9007199254740992],
       [1, 1.0],
       [-0, 0],
       [-0, 0.0],
@@ -81,21 +89,31 @@ describe('Unboxed float and fast-path standalone codegen', () => {
       expect(mod.tiers!(a, b)).toEqual(interp.tiers!(a, b));
     }
     expect(mod.tiers!(9007199254740993n, 9007199254740992)).toEqual({
-      eq: true,
-      ne: false,
+      eq: false,
+      ne: true,
       nested: false,
       inList: false,
       inSet: false,
+      negZero: false,
+    });
+    expect(mod.tiers!(9007199254740992n, 9007199254740992)).toEqual({
+      eq: true,
+      ne: false,
+      nested: false,
+      inList: true,
+      inSet: true,
       negZero: false,
     });
     expect(mod.tiers!(-0, 0)).toEqual({
       eq: true,
       ne: false,
       nested: false,
-      inList: false,
+      inList: true,
       inSet: true,
       negZero: true,
     });
+    expect(mod.staticBigEq!()).toEqual(interp.staticBigEq!());
+    expect(mod.staticBigEq!()).toEqual({ eqLost: false, neLost: true, eqExact: true });
     expect(Object.is(mod.negZeroLit!(), -0)).toBe(true);
     expect(mod.divZeroFloat!()).toBe(Number.POSITIVE_INFINITY);
     expect(mod.divZeroInt!()).toBe(true);

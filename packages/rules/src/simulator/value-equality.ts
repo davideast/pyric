@@ -5,44 +5,50 @@ import { rulesFloatValue, rulesInt } from './rules-int.js';
 
 /**
  * Rules value equality, shared by the Firestore simulator and the Storage
- * evaluator. Production compares numbers three ways, depending on where they
- * sit:
+ * evaluator. Production compares numbers two ways at top level and two ways
+ * inside collections, depending on where they sit:
  *
- * - `rulesValuesEqual` is the `==` operator. Two numbers compare by value,
- *   so `1 == 1.0` and `0 == -0.0` hold and NaN equals nothing. Two Lists or
- *   two Maps are equal when each element or value is identical: of the same
- *   numeric type and value, with `0.0` distinct from `-0.0` and NaN
- *   identical to nothing, so `[1] == [1.0]` and `[0.0] == [-0.0]` are false.
+ * - `rulesValuesEqual` is the `==` operator. Two numbers compare by exact
+ *   value: an int and a float are equal only when the float holds that exact
+ *   integer, so `1 == 1.0`, `0 == -0.0` and `9007199254740992 == 9007199254740992.0`
+ *   hold while `9007199254740993 == 9007199254740992.0` is false and NaN
+ *   equals nothing. Two Lists or two Maps are equal when each element or value
+ *   is identical: of the same numeric type and value, with `0.0` distinct from
+ *   `-0.0` and NaN identical to nothing, so `[1] == [1.0]`, `[0.0] == [-0.0]`
+ *   and `[9007199254740992] == [9007199254740992.0]` are false.
  * - `listElementsEqual` is List membership: `in` over a List, a List
- *   receiver's `hasAny()`, `hasAll()` and `hasOnly()`, and `removeAll()`. Two
- *   numbers match when they have the same numeric type and value, so
- *   `1.0 in [1]` is false while `-0.0 in [0.0]` is true; a List or Map
- *   element compares as `==` compares it.
+ *   receiver's `hasAny()`, `hasAll()` and `hasOnly()`, and `removeAll()`. Top-
+ *   level elements compare as `==` compares them: two numbers match when they
+ *   have the same exact numeric value (`1.0 in [1]`, `0 in [-0.0]` and
+ *   `9007199254740992 in [9007199254740992.0]` are true, while
+ *   `9007199254740993 in [9007199254740992.0]` and `NaN in [NaN]` are false),
+ *   and a List or Map element compares by nested `identical` equality
+ *   (`[1] in [[1.0]]` and `[0.0] in [[-0.0]]` are false).
  * - `setElementsEqual` is how a Set and a map diff compare values: numbers
  *   by exact value at every depth, with NaN matching NaN, so `[1, 1.0].toSet()`,
  *   `[[1], [1.0]].toSet()` and `[NaN, NaN].toSet()` each have one element
  *   and `{'a': 1}.diff({'a': 1.0})` changes nothing. An int and a float
  *   match only when the float holds that exact int, so past 2^53
- *   `9007199254740993 in [9007199254740992.0].toSet()` is false, where
- *   `9007199254740993 == 9007199254740992.0` is true.
+ *   `9007199254740993 in [9007199254740992.0].toSet()` is false.
  *
  * An int is a bigint or a bare integral number (`rules-int.ts`), and two
  * ints compare exactly, above 2^53 too. A float is a `RulesFloat` or a bare
  * number with a fraction. Timestamp, Duration, Bytes and other wrappers own
  * their equality; Map key order never matters. Corpus scenarios
  * `cross-type-operator-overloads`, `list-methods-concat-removeall-toset`,
+ * `int64-conversions-and-mixed-equality`, `mixed-number-collections`,
  * `set-algebra-difference-union-intersection` and
  * `required-fields-and-mapdiff` (Firestore) and `list-map-literals-and-slice`,
  * `upload-primitives-boundaries` and `stdlib-sets-and-mapdiff` (Storage)
  * record production's verdicts, which are the same in both services.
  */
 export function rulesValuesEqual(a: unknown, b: unknown): boolean {
-  return valuesEqual(a, b, sameValue, identical);
+  return valuesEqual(a, b, sameExactValue, identical);
 }
 
-/** List membership: numbers match by numeric type and value. See `rulesValuesEqual`. */
+/** List membership: elements match under `rulesValuesEqual` (exact numeric value, identical inside nested collections). */
 export function listElementsEqual(a: unknown, b: unknown): boolean {
-  return valuesEqual(a, b, (l, r) => l.float === r.float && sameValue(l, r), identical);
+  return rulesValuesEqual(a, b);
 }
 
 /** Set and map diff comparison: numbers by exact value at every depth, NaN matching NaN. See `rulesValuesEqual`. */

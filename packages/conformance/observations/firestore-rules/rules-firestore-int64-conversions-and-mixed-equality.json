@@ -5,7 +5,7 @@
     "firestore-rules#225"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"int64-conversions-and-mixed-equality\" (Coverage: int64 conversions and mixed int and float equality). int() of strings and floats saturates or fails as production does, math functions and int64 overflow keep production's results, and an int and a float past 2^53 are equal under == but distinct in a List, a Map, a Set and a map diff.",
-  "observedAt": "2026-11-25T16:46:45.986Z",
+  "observedAt": "2026-12-13T18:51:36.745Z",
   "oracleTier": "live-firebase-backend",
   "fbSdkVersion": "13.4.0",
   "projectId": "digame-mas",
@@ -33,7 +33,7 @@
     "if3: int(float('Infinity')) == 9223372036854775807": "ALLOW",
     "if4: int(-2.7) == -2": "ALLOW",
     "fl0: float(9007199254740993) == 9007199254740992.0": "ALLOW",
-    "eq0: 9007199254740993 == 9007199254740992.0": "ALLOW",
+    "eq0: 9007199254740993 == 9007199254740992.0": "DENY",
     "eq1: [9007199254740993] == [9007199254740992.0]": "DENY",
     "eq2: 9007199254740993 in [9007199254740992.0]": "DENY",
     "eq3: {'a': 9007199254740993} == {'a': 9007199254740992.0}": "DENY",

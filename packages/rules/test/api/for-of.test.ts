@@ -235,13 +235,25 @@ test('a checked bound reads no rejected elements and a successful first guard sk
 });
 
 test('consumed collection comparisons and methods keep nested SDK numeric tags', () => {
-  for (const predicate of ['!(0 in data.list)', 'data == {"list": [-0.0]}', 'data.list.removeAll([0]).size() == 1']) {
+  for (const predicate of [
+    'data == {"list": [-0.0]}',
+    '!([0] in [data.list])',
+    '[data.list].removeAll([[0]]).size() == 1',
+  ]) {
     const fn = compileFunction(`use extension loops; function check(data) {
       for (const key of [0]) { if (${predicate}) return true; }
       return false;
     }`);
     expect(fn({list:[-0]})).toBe(true);
     expect(fn({list:[0]})).toBe(false);
+  }
+  for (const predicate of ['0 in data.list', 'data.list.removeAll([0]).size() == 0']) {
+    const fn = compileFunction(`use extension loops; function check(data) {
+      for (const key of [0]) { if (${predicate}) return true; }
+      return false;
+    }`);
+    expect(fn({list:[-0]})).toBe(true);
+    expect(fn({list:[0]})).toBe(true);
   }
 });
 
