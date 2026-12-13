@@ -6,6 +6,7 @@ import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.CountTokensResponse
 import com.google.firebase.ai.type.GenerateContentResponse
 import com.google.firebase.ai.type.GenerationConfig
+import com.google.firebase.ai.type.InvalidStateException
 import com.google.firebase.ai.type.RequestOptions
 import com.google.firebase.ai.type.SafetySetting
 import com.google.firebase.ai.type.Tool
@@ -32,6 +33,7 @@ class GenerativeModel internal constructor(
     /** Generates a response from [prompt] turns. */
     suspend fun generateContent(prompt: List<Content>): GenerateContentResponse {
         try {
+            firebaseAI.requireUsable()
             val requestPayload = AiWireCodec.encodeGenerateContentRequest(
                 prompt = prompt,
                 generationConfig = generationConfig,
@@ -67,6 +69,7 @@ class GenerativeModel internal constructor(
      */
     fun generateContentStream(prompt: List<Content>): Flow<GenerateContentResponse> = flow {
         val requestPayload = try {
+            firebaseAI.requireUsable()
             AiWireCodec.encodeGenerateContentRequest(
                 prompt = prompt,
                 generationConfig = generationConfig,
@@ -80,6 +83,9 @@ class GenerativeModel internal constructor(
             throw AiWireCodec.mapBridgeException(e)
         }
         val bridge = firebaseAI.bridgeClient
+        if (bridge.isDisposed) {
+            throw InvalidStateException("FirebaseAI bridge client has been terminated.")
+        }
         val chunkFlow = AiStreamSubscription.openChunkStream(
             url = bridge.url,
             headers = bridge.headers,
@@ -87,12 +93,14 @@ class GenerativeModel internal constructor(
             model = normalizedModelName,
             request = requestPayload,
             appCheckClaimProvider = {
+                firebaseAI.requireUsable()
                 AiWireCodec.resolveAppCheckClaim(
                     app = firebaseAI.app,
                     useLimitedUseTokens = firebaseAI.useLimitedUseAppCheckTokens
                 )?.let { mapOf("token" to it.token) }
             },
             timeoutMs = requestOptions.timeoutInMillis,
+            disposalSignal = firebaseAI.disposalSignal,
             parseChunk = { rawChunk ->
                 AiWireCodec.validateResponse(AiWireCodec.decodeGenerateContentResponse(rawChunk))
             },
@@ -118,6 +126,7 @@ class GenerativeModel internal constructor(
     /** Counts tokens in [prompt] turns using the broker's deterministic tokenizer. */
     suspend fun countTokens(prompt: List<Content>): CountTokensResponse {
         try {
+            firebaseAI.requireUsable()
             val requestPayload = AiWireCodec.encodeCountTokensRequest(
                 prompt = prompt,
                 systemInstruction = systemInstruction,
@@ -145,10 +154,15 @@ class GenerativeModel internal constructor(
         method: String,
         requestPayload: Map<String, Any?>
     ): Any? {
+        val bridge = firebaseAI.bridgeClient
         val claim = AiWireCodec.resolveAppCheckClaim(
             app = firebaseAI.app,
             useLimitedUseTokens = firebaseAI.useLimitedUseAppCheckTokens
         )
+        firebaseAI.requireUsable()
+        if (bridge.isDisposed) {
+            throw InvalidStateException("FirebaseAI bridge client has been terminated.")
+        }
         val params = LinkedHashMap<String, Any?>(4)
         params["model"] = normalizedModelName
         params["request"] = requestPayload
@@ -156,10 +170,12 @@ class GenerativeModel internal constructor(
             params["appCheck"] = mapOf("token" to claim.token)
             params["appCheckToken"] = claim.token
         }
-        return firebaseAI.bridgeClient.op(
+        val response = bridge.op(
             method = method,
             params = params,
             timeoutMs = requestOptions.timeoutInMillis
         )
+        firebaseAI.requireUsable()
+        return response
     }
 }

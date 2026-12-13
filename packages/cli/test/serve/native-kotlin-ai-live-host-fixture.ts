@@ -27,6 +27,11 @@ const LOCKED_FIRESTORE_RULES =
 const LOCKED_RTDB_RULES: RtdbRulesJson = { rules: { '.read': false, '.write': false } };
 const TIMEOUT_HOLD_MARKER = 'SCRIPT_TIMEOUT_HOLD_';
 const TIMEOUT_HOLD_DELAY_MS = 1_500;
+const RESET_HOLD_STREAM_MARKER = 'SCRIPT_RESET_HOLD_STREAM';
+const RESET_HOLD_AWAIT_MARKER = 'SCRIPT_RESET_HOLD_AWAIT';
+const RESET_HOLD_DELAY_MS = 10_000;
+const SHOULD_NOT_REACH_HOST_MARKER = 'SCRIPT_SHOULD_NOT_REACH_HOST';
+const BACKEND_NORM_MARKER = 'SCRIPT_BACKEND_NORM_';
 const CHAT_GUARD_HOLD_MARKER = 'SCRIPT_CHAT_GUARD_HOLD_';
 const CHAT_GUARD_RELEASE_MARKER = 'SCRIPT_CHAT_GUARD_RELEASE';
 const CHAT_GUARD_SAFETY_TIMEOUT_MS = 5_000;
@@ -163,6 +168,17 @@ function isVerifiedForcedSecondToolRequest(rawRequest: unknown): boolean {
   return Array.isArray(secondRequired) && secondRequired.length === 1 && secondRequired[0] === 'itemId';
 }
 
+function hasSeveritySafetyMethod(rawRequest: unknown): boolean {
+  if (rawRequest === null || typeof rawRequest !== 'object') {
+    return false;
+  }
+  const settings = (rawRequest as { safetySettings?: Array<{ method?: unknown }> }).safetySettings;
+  if (!Array.isArray(settings)) {
+    return false;
+  }
+  return settings.some((entry) => entry?.method === 'SEVERITY');
+}
+
 export interface ObservedAiBridgeTraffic {
   aiOpModels: string[];
   aiStreamModels: string[];
@@ -177,6 +193,13 @@ export interface ObservedAiBridgeTraffic {
   delayedTimeoutOpCount: number;
   delayedTimeoutStreamSubIds: string[];
   heldChatGuardOpCount: number;
+  backendNormOpModels: string[];
+  backendNormStreamModels: string[];
+  agentPlatformSeverityCount: number;
+  noBleedOpCount: number;
+  noBleedWithAttachedTokenCount: number;
+  leakedRejectedRequestCount: number;
+  resetHeldStreamSubIds: string[];
 }
 
 export async function startLiveAiBridgeHost() {
@@ -198,11 +221,22 @@ export async function startLiveAiBridgeHost() {
     delayedTimeoutOpCount: 0,
     delayedTimeoutStreamSubIds: [],
     heldChatGuardOpCount: 0,
+    backendNormOpModels: [],
+    backendNormStreamModels: [],
+    agentPlatformSeverityCount: 0,
+    noBleedOpCount: 0,
+    noBleedWithAttachedTokenCount: 0,
+    leakedRejectedRequestCount: 0,
+    resetHeldStreamSubIds: [],
   };
   const pendingLimitedMintIds = new Set<string>();
   const pendingDelayTimers = new Set<ReturnType<typeof setTimeout>>();
   const pendingStreamTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const heldChatOps: Array<{
+    inbound: Parameters<typeof hostedRuntime.receive>[0];
+    timer: ReturnType<typeof setTimeout>;
+  }> = [];
+  const heldResetAwaitOps: Array<{
     inbound: Parameters<typeof hostedRuntime.receive>[0];
     timer: ReturnType<typeof setTimeout>;
   }> = [];
@@ -255,6 +289,15 @@ export async function startLiveAiBridgeHost() {
     }
   };
 
+  const releaseHeldResetAwaitOps = (): void => {
+    const queued = heldResetAwaitOps.splice(0, heldResetAwaitOps.length);
+    for (const entry of queued) {
+      clearTimeout(entry.timer);
+      pendingDelayTimers.delete(entry.timer);
+      hostedRuntime.receive(entry.inbound);
+    }
+  };
+
   const unregisterPeer = bridge.registerSandboxPeer(
     (inbound) => {
       if (inbound.type === 'worker-op') {
@@ -282,6 +325,46 @@ export async function startLiveAiBridgeHost() {
             isVerifiedForcedSecondToolRequest(opRecord.request)
           ) {
             traffic.verifiedToolConfigRequestCount += 1;
+          }
+          if (requestContainsMarker(opRecord.request, SHOULD_NOT_REACH_HOST_MARKER)) {
+            traffic.leakedRejectedRequestCount += 1;
+          }
+          if (
+            typeof opRecord.model === 'string' &&
+            requestContainsMarker(opRecord.request, BACKEND_NORM_MARKER)
+          ) {
+            traffic.backendNormOpModels.push(`${method}:${opRecord.model}`);
+          }
+          if (
+            requestContainsMarker(opRecord.request, 'SCRIPT_AGENT_PLATFORM_PING') &&
+            hasSeveritySafetyMethod(opRecord.request)
+          ) {
+            traffic.agentPlatformSeverityCount += 1;
+          }
+          if (requestContainsMarker(opRecord.request, 'SCOPE_NO_BLEED')) {
+            traffic.noBleedOpCount += 1;
+            if (opRecord.appCheck !== undefined || opRecord.appCheckToken !== undefined) {
+              traffic.noBleedWithAttachedTokenCount += 1;
+            }
+          }
+          if (
+            requestContainsMarker(opRecord.request, RESET_HOLD_AWAIT_MARKER) &&
+            traffic.resetHeldStreamSubIds.length === 0
+          ) {
+            const entry = {
+              inbound,
+              timer: setTimeout(() => {
+                pendingDelayTimers.delete(entry.timer);
+                const idx = heldResetAwaitOps.indexOf(entry);
+                if (idx !== -1) {
+                  heldResetAwaitOps.splice(idx, 1);
+                  hostedRuntime.receive(inbound);
+                }
+              }, CHAT_GUARD_SAFETY_TIMEOUT_MS),
+            };
+            pendingDelayTimers.add(entry.timer);
+            heldResetAwaitOps.push(entry);
+            return;
           }
           if (requestContainsMarker(opRecord.request, TIMEOUT_HOLD_MARKER)) {
             traffic.delayedTimeoutOpCount += 1;
@@ -337,6 +420,27 @@ export async function startLiveAiBridgeHost() {
             isVerifiedRichSchemaRequest(subRecord.request)
           ) {
             traffic.verifiedRichSchemaRequestCount += 1;
+          }
+          if (requestContainsMarker(subRecord.request, SHOULD_NOT_REACH_HOST_MARKER)) {
+            traffic.leakedRejectedRequestCount += 1;
+          }
+          if (
+            typeof subRecord.model === 'string' &&
+            requestContainsMarker(subRecord.request, BACKEND_NORM_MARKER)
+          ) {
+            traffic.backendNormStreamModels.push(subRecord.model);
+          }
+          if (requestContainsMarker(subRecord.request, RESET_HOLD_STREAM_MARKER)) {
+            traffic.resetHeldStreamSubIds.push(inbound.subId);
+            const timer = setTimeout(() => {
+              pendingDelayTimers.delete(timer);
+              pendingStreamTimers.delete(inbound.subId);
+              hostedRuntime.receive(inbound);
+            }, RESET_HOLD_DELAY_MS);
+            pendingDelayTimers.add(timer);
+            pendingStreamTimers.set(inbound.subId, timer);
+            releaseHeldResetAwaitOps();
+            return;
           }
           if (requestContainsMarker(subRecord.request, TIMEOUT_HOLD_MARKER)) {
             traffic.delayedTimeoutStreamSubIds.push(inbound.subId);
@@ -401,6 +505,7 @@ export async function startLiveAiBridgeHost() {
       pendingDelayTimers.clear();
       pendingStreamTimers.clear();
       heldChatOps.length = 0;
+      heldResetAwaitOps.length = 0;
       for (const client of wss.clients) {
         client.terminate();
       }

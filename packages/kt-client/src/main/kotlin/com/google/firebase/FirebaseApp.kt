@@ -42,6 +42,14 @@ class FirebaseApp private constructor(
     internal fun ownsSharedBridgeClient(client: PyricBridgeClient): Boolean =
         synchronized(bridgeLock) { sharedBridgeClient === client }
 
+    internal fun clearSharedBridgeClientIfSame(client: PyricBridgeClient) {
+        synchronized(bridgeLock) {
+            if (sharedBridgeClient === client) {
+                sharedBridgeClient = null
+            }
+        }
+    }
+
     internal fun existingSharedBridgeClientOrNull(): PyricBridgeClient? =
         synchronized(bridgeLock) { sharedBridgeClient?.takeIf { !it.isDisposed } }
 

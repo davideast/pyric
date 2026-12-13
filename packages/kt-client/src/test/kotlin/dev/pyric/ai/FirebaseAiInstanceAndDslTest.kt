@@ -74,6 +74,28 @@ class FirebaseAiInstanceAndDslTest {
         )
         assertNotSame(defaultAi, limitedUse)
         assertTrue(limitedUse.useLimitedUseAppCheckTokens)
+        assertSame(
+            limitedUse,
+            Firebase.ai(useLimitedUseAppCheckTokens = true)
+        )
+        assertSame(
+            limitedUse,
+            FirebaseAI.getInstance(GenerativeBackend.googleAI(), true)
+        )
+
+        val agentLimited = FirebaseAI.getInstance(
+            backend = GenerativeBackend.agentPlatform(),
+            useLimitedUseAppCheckTokens = true
+        )
+        assertNotSame(agentGlobal, agentLimited)
+        assertNotSame(limitedUse, agentLimited)
+        assertSame(
+            agentLimited,
+            Firebase.ai(
+                backend = GenerativeBackend.agentPlatform("global"),
+                useLimitedUseAppCheckTokens = true
+            )
+        )
 
         val secondaryApp = FirebaseApp.initializeApp(
             "secondary-ai-app",
@@ -88,8 +110,13 @@ class FirebaseAiInstanceAndDslTest {
         assertSame(secondaryAi, FirebaseAI.getInstance(secondaryApp))
 
         FirebaseAI.reset()
+        assertThrows<InvalidStateException> { defaultAi.generativeModel("gemini-2.5-flash") }
         val afterReset = Firebase.ai
         assertNotSame(defaultAi, afterReset)
+
+        secondaryApp.delete()
+        assertThrows<IllegalStateException> { FirebaseAI.getInstance(secondaryApp) }
+        assertThrows<IllegalStateException> { Firebase.ai(secondaryApp, GenerativeBackend.agentPlatform()) }
     }
 
     @Test
@@ -103,12 +130,32 @@ class FirebaseAiInstanceAndDslTest {
             GenerativeBackend.agentPlatform("global"),
             GenerativeBackend.agentPlatform()
         )
+        assertEquals("global", GenerativeBackend.agentPlatform().location)
+        assertEquals(
+            "GenerativeBackend.agentPlatform(location=global)",
+            GenerativeBackend.agentPlatform().toString()
+        )
+        // agentPlatform is the renamed vertexAI backend; matching locations share backend kind and cache.
+        assertEquals(GenerativeBackend.vertexAI("global"), GenerativeBackend.agentPlatform())
+        assertEquals(
+            GenerativeBackend.vertexAI("global").hashCode(),
+            GenerativeBackend.agentPlatform().hashCode()
+        )
         assertNotEquals(GenerativeBackend.googleAI(), GenerativeBackend.vertexAI())
+        assertNotEquals(GenerativeBackend.googleAI(), GenerativeBackend.agentPlatform())
 
-        assertThrows<InvalidLocationException> { GenerativeBackend.vertexAI("") }
+        val blankVertex = assertThrows<InvalidLocationException> { GenerativeBackend.vertexAI("") }
+        assertEquals("Invalid location \"\"", blankVertex.message)
         assertThrows<InvalidLocationException> { GenerativeBackend.vertexAI("   ") }
         assertThrows<InvalidLocationException> { GenerativeBackend.vertexAI("us/central1") }
-        assertThrows<InvalidLocationException> { GenerativeBackend.agentPlatform("projects/foo") }
+        assertThrows<InvalidLocationException> { GenerativeBackend.agentPlatform("") }
+        assertThrows<InvalidLocationException> { GenerativeBackend.agentPlatform("\t\n ") }
+        val slashAgent = assertThrows<InvalidLocationException> {
+            GenerativeBackend.agentPlatform("projects/foo")
+        }
+        assertEquals("Invalid location \"projects/foo\"", slashAgent.message)
+        assertThrows<InvalidLocationException> { GenerativeBackend.agentPlatform("/global") }
+        assertThrows<InvalidLocationException> { GenerativeBackend.agentPlatform("global/") }
 
         val googleAi = FirebaseAI.getInstance(GenerativeBackend.googleAI())
         assertEquals(
@@ -134,9 +181,21 @@ class FirebaseAiInstanceAndDslTest {
             vertexAi.generativeModel("publishers/acme/models/custom-1").normalizedModelName
         )
 
-        assertThrows<InvalidStateException> {
-            googleAi.generativeModel("   ")
-        }
+        val agentAi = FirebaseAI.getInstance(GenerativeBackend.agentPlatform())
+        assertEquals(
+            "publishers/google/models/gemini-2.5-flash",
+            agentAi.generativeModel("  gemini-2.5-flash  ").normalizedModelName
+        )
+        assertEquals(
+            "publishers/google/models/gemini-2.5-flash",
+            agentAi.generativeModel("publishers/google/models/gemini-2.5-flash").normalizedModelName
+        )
+
+        assertThrows<InvalidStateException> { googleAi.generativeModel("   ") }
+        assertThrows<InvalidStateException> { googleAi.generativeModel("models/") }
+        assertThrows<InvalidStateException> { vertexAi.generativeModel("publishers/google/models/") }
+        assertThrows<InvalidStateException> { agentAi.generativeModel("gemini 2.5 flash") }
+        assertThrows<InvalidStateException> { agentAi.generativeModel("models//gemini-2.5-flash") }
     }
 
     @Test

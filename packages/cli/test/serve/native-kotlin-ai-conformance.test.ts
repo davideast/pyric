@@ -219,6 +219,8 @@ describe('native Kotlin AI Logic live-host conformance', () => {
           'dev.pyric.e2e.AiLiveHostErrorsAndTimeoutsConformanceTest',
           '--tests',
           'dev.pyric.e2e.AiLiveHostStructuredOutputAndWireConformanceTest',
+          '--tests',
+          'dev.pyric.e2e.AiLiveHostInstanceAndBackendsConformanceTest',
           '--stacktrace',
           '--no-daemon',
         ];
@@ -242,6 +244,7 @@ describe('native Kotlin AI Logic live-host conformance', () => {
         assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostConcurrencyConformanceTest.xml', 4);
         assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostErrorsAndTimeoutsConformanceTest.xml', 3);
         assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostStructuredOutputAndWireConformanceTest.xml', 3);
+        assertCleanJUnitXml('TEST-dev.pyric.e2e.AiLiveHostInstanceAndBackendsConformanceTest.xml', 5);
 
         expect(host.traffic.verifiedInboundSpectrumCount).toBe(1);
         expect(host.traffic.verifiedRichSchemaRequestCount).toBe(2);
@@ -255,18 +258,67 @@ describe('native Kotlin AI Logic live-host conformance', () => {
         }
         expect(host.traffic.aiStreamUnsubIds).toContain(timedOutSubId);
 
+        expect(host.traffic.leakedRejectedRequestCount).toBe(0);
+        expect(host.traffic.agentPlatformSeverityCount).toBe(1);
+        expect(host.traffic.noBleedOpCount).toBe(2);
+        expect(host.traffic.noBleedWithAttachedTokenCount).toBe(0);
+        expect(host.traffic.resetHeldStreamSubIds.length).toBe(1);
+        const resetHeldSubId = host.traffic.resetHeldStreamSubIds[0];
+        if (resetHeldSubId === undefined) {
+          throw new Error('Expected reset-held stream subscription');
+        }
+        expect(host.traffic.aiStreamUnsubIds).toContain(resetHeldSubId);
+
+        expect([...host.traffic.backendNormOpModels].sort()).toEqual(
+          [
+            'ai.countTokens:models/gemini-2.5-flash',
+            'ai.countTokens:publishers/google/models/gemini-2.5-pro',
+            'ai.generateContent:models/gemini-2.5-flash',
+            'ai.generateContent:models/gemini-2.5-flash',
+            'ai.generateContent:models/gemini-2.5-flash',
+            'ai.generateContent:models/gemini-2.5-flash',
+            'ai.generateContent:publishers/custom/models/custom-gemini',
+            'ai.generateContent:publishers/google/models/gemini-2.5-pro',
+            'ai.generateContent:publishers/google/models/gemini-2.5-pro',
+            'ai.generateContent:publishers/google/models/gemini-2.5-pro',
+            'ai.generateContent:publishers/google/models/gemini-2.5-pro',
+          ].sort(),
+        );
+        expect([...host.traffic.backendNormStreamModels].sort()).toEqual(
+          [
+            'models/gemini-2.5-flash',
+            'publishers/custom/models/custom-gemini',
+            'publishers/google/models/gemini-2.5-flash',
+            'publishers/google/models/gemini-2.5-pro',
+          ].sort(),
+        );
+
+        const allObservedModels = [...host.traffic.aiOpModels, ...host.traffic.aiStreamModels];
+        for (const observed of allObservedModels) {
+          expect(observed.trim()).toBe(observed);
+          expect(observed.length).toBeGreaterThan(0);
+          expect(/\s/.test(observed)).toBe(false);
+          expect(observed.endsWith('/')).toBe(false);
+          expect(observed).not.toContain('models/models/');
+          expect(observed).not.toContain('publishers/google/publishers/');
+          const hasValidRoot = observed.startsWith('models/') || observed.startsWith('publishers/');
+          expect(hasValidRoot).toBe(true);
+        }
+
         expect(host.traffic.aiOpModels).toContain('models/gemini-2.5-flash');
         expect(host.traffic.aiOpModels).toContain('publishers/google/models/gemini-2.5-pro');
+        expect(host.traffic.aiOpModels).toContain('publishers/google/models/gemini-2.5-flash-lite');
         expect(host.traffic.aiStreamModels).toContain('models/gemini-2.5-flash');
-        expect(host.traffic.aiStreamSubIds.length).toBeGreaterThanOrEqual(22);
-        expect(host.traffic.aiStreamUnsubIds.length).toBeGreaterThanOrEqual(6);
+        expect(host.traffic.aiStreamModels).toContain('publishers/google/models/gemini-2.5-flash');
+        expect(host.traffic.aiStreamSubIds.length).toBeGreaterThanOrEqual(28);
+        expect(host.traffic.aiStreamUnsubIds.length).toBeGreaterThanOrEqual(7);
 
-        expect(host.traffic.aiAppCheckClaims.length).toBe(5);
-        expect(host.traffic.aiStreamAppCheckClaims.length).toBe(5);
+        expect(host.traffic.aiAppCheckClaims.length).toBe(7);
+        expect(host.traffic.aiStreamAppCheckClaims.length).toBe(6);
         const validClaims = [...host.traffic.aiAppCheckClaims, ...host.traffic.aiStreamAppCheckClaims].filter(
           (tok): tok is string => typeof tok === 'string' && tok !== 'forged.unsigned.jwt',
         );
-        expect(validClaims.length).toBe(8);
+        expect(validClaims.length).toBe(11);
 
         const adminAppCheck = getAppCheck(adminApp);
         for (const jwt of validClaims) {
@@ -275,32 +327,23 @@ describe('native Kotlin AI Logic live-host conformance', () => {
           expect(verified.token.aud).toContain(`projects/${PROJECT_ID}`);
         }
 
-        expect(host.traffic.mintedLimitedUseTokens.length).toBe(4);
+        expect(host.traffic.mintedLimitedUseTokens.length).toBe(6);
         const distinctLimited = new Set(host.traffic.mintedLimitedUseTokens);
-        expect(distinctLimited.size).toBe(4);
+        expect(distinctLimited.size).toBe(6);
 
-        const limUnary = host.traffic.mintedLimitedUseTokens[0];
-        const limStream = host.traffic.mintedLimitedUseTokens[2];
-        if (limUnary === undefined || limStream === undefined) {
-          throw new Error('Expected unary and stream limited-use tokens');
+        for (const limitedJwt of host.traffic.mintedLimitedUseTokens) {
+          const firstConsume = await adminAppCheck.verifyToken(limitedJwt, { consume: true });
+          expect(firstConsume.appId).toBe(LIMITED_APP_ID);
+          expect(firstConsume.alreadyConsumed).toBe(false);
+          const replayConsume = await adminAppCheck.verifyToken(limitedJwt, { consume: true });
+          expect(replayConsume.alreadyConsumed).toBe(true);
         }
-        const firstConsume = await adminAppCheck.verifyToken(limUnary, { consume: true });
-        expect(firstConsume.appId).toBe(LIMITED_APP_ID);
-        expect(firstConsume.alreadyConsumed).toBe(false);
-        const secondConsume = await adminAppCheck.verifyToken(limUnary, { consume: true });
-        expect(secondConsume.alreadyConsumed).toBe(true);
-
-        const streamConsume = await adminAppCheck.verifyToken(limStream, { consume: true });
-        expect(streamConsume.appId).toBe(LIMITED_APP_ID);
-        expect(streamConsume.alreadyConsumed).toBe(false);
-        const streamReplay = await adminAppCheck.verifyToken(limStream, { consume: true });
-        expect(streamReplay.alreadyConsumed).toBe(true);
       } finally {
         await deleteApp(adminApp);
         verifySandbox.dispose();
         await host.close();
       }
     },
-    180_000,
+    300_000,
   );
 });
