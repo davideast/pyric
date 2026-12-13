@@ -48,7 +48,7 @@ import {
   vector,
   WriteBatch,
 } from 'pyric/firestore';
-import { setRules } from 'pyric/sandbox/firestore';
+import { setIndexes, setRules, type IndexesConfig } from 'pyric/sandbox/firestore';
 import * as ipDatabase from 'pyric/database';
 import { queryIdentifier } from 'pyric/database/internal';
 import { openStorageBackend } from '../../../../../pyric/src/storage/persistence.js';
@@ -154,11 +154,12 @@ export async function loadServedFirestoreSurface(
   return import('../../../../src/serve/entries/firestore-surface.js');
 }
 
-export async function servedFirestoreContext(): Promise<
-  FirestoreScenarioContext & { dispose(): void }
-> {
+export async function servedFirestoreContext(
+  options?: { indexes?: IndexesConfig | null },
+): Promise<FirestoreScenarioContext & { dispose(): void }> {
   const ctx = await makeHostCtx();
   setRules(ctx.sandbox, OPEN_FIRESTORE_RULES);
+  if (options?.indexes !== undefined) setIndexes(ctx.sandbox, options.indexes);
   // The served entry routes these two reads through the worker client (entries/firestore-surface.ts).
   const fs = {
     ...client,
@@ -229,18 +230,9 @@ function databaseSdk(): DatabaseSdk {
   }
   // The served entry builds queries with pyric/database over worker refs (entries/database-surface.ts).
   const constraints = [
-    'orderByChild',
-    'orderByValue',
-    'orderByKey',
-    'orderByPriority',
-    'limitToFirst',
-    'limitToLast',
-    'startAt',
-    'startAfter',
-    'endAt',
-    'endBefore',
-    'equalTo',
-    'increment',
+    'orderByChild', 'orderByValue', 'orderByKey', 'orderByPriority',
+    'limitToFirst', 'limitToLast', 'startAt', 'startAfter',
+    'endAt', 'endBefore', 'equalTo', 'increment',
   ] as const;
   for (const name of constraints) named[name] = ipDatabase[name];
   named.query = (

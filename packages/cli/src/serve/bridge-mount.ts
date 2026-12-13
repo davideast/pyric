@@ -133,7 +133,7 @@ export interface BridgeMount {
   /** A null database or Storage source clears the rules, so the default policy applies. */
   /** `instance` names the RTDB instance a database ruleset deploys to, absent
    *  for the default instance, or an unresolved deploy target. */
-  deployHostedRules(service: 'firestore' | 'database' | 'storage', source: string | null, instance?: RulesDestination): Promise<void>;
+  deployHostedRules(service: 'firestore' | 'firestore-indexes' | 'database' | 'storage', source: string | null, instance?: RulesDestination): Promise<void>;
   startHostedSandbox(payload: InitPayload, baseUrl: string | (() => string), ai?: HostedRuntimeOptions): Promise<void>;
   /** Stable per-process identity (mirrors `/__pyric/health`'s instanceId).
    *  The pointer writer records this so the proxy can verify it reached this

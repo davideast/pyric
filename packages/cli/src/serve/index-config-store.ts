@@ -50,7 +50,10 @@ function configuredPaths(section: unknown, field: 'rules' | 'indexes'): unknown[
 }
 
 /** The existing Firebase config selects the only writable file. No path comes from the browser. */
-export function createIndexConfigStore(projectDir: string) {
+export function createIndexConfigStore(
+  projectDir: string,
+  options: { onApplied?: (service: 'firestore' | 'rtdb') => Promise<void> | void } = {},
+) {
   const root = resolve(projectDir);
   let queue = Promise.resolve();
   async function read(service?: 'firestore' | 'rtdb'): Promise<IndexConfigRecord> {
@@ -118,6 +121,7 @@ export function createIndexConfigStore(projectDir: string) {
         if ((await read(indexService(query))).revision !== revision) throw new Error('The index configuration changed. Preview the change again.');
         await rename(temporary, resolveWorkspacePath(root, current.path));
       } finally { await rm(temporary, { force: true }); }
+      try { await options.onApplied?.(indexService(query)); } catch { /* watcher / reload reports separately */ }
       return preview(query);
     });
     queue = action.then(() => {}, () => {});

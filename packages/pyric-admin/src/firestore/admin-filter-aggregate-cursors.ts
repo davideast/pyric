@@ -38,6 +38,7 @@ import {
 } from './admin-query-validation.js';
 import {
   computePostOffsetAggregates,
+  filterDocsForAggregateSpec,
   sliceQueryDocsForOffsetAndLimit,
 } from './admin-query-extensions.js';
 import { isAdminQueryEqual } from './admin-reference-and-snapshot-equality.js';
@@ -314,8 +315,22 @@ export function buildAdminAggregateQuery(
             computed[alias] = Math.max(0, preOffsetCount - activeOffset);
           }
         } else {
-          const snap = await liveTarget.get();
-          const sliced = sliceQueryDocsForOffsetAndLimit(snap.docs, meta) ?? snap.docs;
+          // Probe aggregate first so index enforcement and warnings see sum/average fields on both local and remote arms.
+          await liveTarget.aggregate(normalizedSpec);
+          let scanTarget = liveTarget;
+          if (meta.pendingLimitType === 'first') scanTarget = liveTarget.limit(2_147_483_647);
+          else if (meta.pendingLimitType === 'last') scanTarget = liveTarget.limitToLast(2_147_483_647);
+          const aggregateFields = [...new Set(
+            Object.entries(normalizedSpec).flatMap(([alias, entry]) =>
+              entry.kind === 'count' ? [] : [new CompatFieldPath(...(entry.path ?? validateStringOrFieldPath(alias, entry.field))).toString()],
+            ),
+          )];
+          const snap = await (scanTarget as unknown as { get(opts?: unknown): ReturnType<Query['get']> }).get({ _aggregateFields: aggregateFields });
+          let present = filterDocsForAggregateSpec(snap.docs, normalizedSpec);
+          if (meta.pendingLimitType === 'last' && meta.limitCount !== undefined) {
+            present = present.slice(-(activeOffset + meta.limitCount));
+          }
+          const sliced = sliceQueryDocsForOffsetAndLimit(present, meta) ?? present;
           computed = computePostOffsetAggregates(sliced, normalizedSpec);
         }
         const readTime = nextAdminTimestamp(rawDb);

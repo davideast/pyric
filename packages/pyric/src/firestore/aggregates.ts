@@ -21,14 +21,32 @@ import {
 import { clientStateFor } from './client-state.js';
 import { queryEqual } from './equality.js';
 import type { FieldPath } from './field-values.js';
+import { fieldPathKey } from './sandbox/update-fields.js';
 import type { Query, CollectionReference } from './types.js';
+
+function activityAggregateFields(spec: unknown): string[] {
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return [];
+  const out = new Set<string>();
+  for (const entry of Object.values(spec as Record<string, unknown>)) {
+    if (entry === null || typeof entry !== 'object') continue;
+    const typed = entry as { kind?: unknown; field?: unknown; path?: unknown };
+    if (typed.kind !== 'sum' && typed.kind !== 'average') continue;
+    if (Array.isArray(typed.path) && typed.path.every((seg) => typeof seg === 'string' && seg.length > 0)) {
+      out.add(fieldPathKey(typed.path as string[]));
+    } else if (typeof typed.field === 'string' && typed.field.length > 0) {
+      const parts = typed.field.split('.');
+      out.add(parts.every((part) => part.length > 0) ? fieldPathKey(parts) : typed.field);
+    }
+  }
+  return [...out];
+}
 
 function normalizeAggregateField(field: string | FieldPath): { field: string; path?: readonly string[] } {
   if (typeof field === 'string') return { field };
   const segments = field._internalPath.segments;
   const joined = segments.join('.');
-  if (segments.some((s) => s.includes('.'))) {
-    return { field: joined, path: segments };
+  if (segments.some((s) => /[.`.\\]/.test(s))) {
+    return { field: joined, path: [...segments] };
   }
   return { field: joined };
 }
@@ -170,7 +188,7 @@ export async function getCountFromServer(
 ): Promise<AggregateQuerySnapshot<{ count: number }>> {
   const target = targetOf(source);
   clientStateFor(target).markStarted();
-  const activity = beginFirestoreActivity(target, source, 'getCountFromServer', 'operation');
+  const activity = beginFirestoreActivity(target, source, 'getCountFromServer', 'operation', undefined, []);
   try {
     const snap = await withFirestoreFirebaseError(() => chainQueryFor(target, source).aggregate({ count: { kind: 'count' } }));
     const data = snap.data();
@@ -195,7 +213,7 @@ export async function getAggregateFromServer<S extends AggregateSpec>(
 ): Promise<AggregateQuerySnapshot<{ [K in keyof S]: number | null }>> {
   const target = targetOf(source);
   clientStateFor(target).markStarted();
-  const activity = beginFirestoreActivity(target, source, 'getAggregateFromServer', 'operation');
+  const activity = beginFirestoreActivity(target, source, 'getAggregateFromServer', 'operation', undefined, activityAggregateFields(spec));
   try {
     if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) {
       throw new FirebaseError(

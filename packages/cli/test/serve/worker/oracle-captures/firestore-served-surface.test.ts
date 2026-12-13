@@ -9,11 +9,12 @@
 import { describe, expect, it } from 'bun:test';
 import * as ip from 'pyric/firestore';
 import { initializeSandbox } from 'pyric/sandbox';
-import { setRules } from 'pyric/sandbox/firestore';
+import { setIndexes, setRules, type IndexesConfig } from 'pyric/sandbox/firestore';
 import * as client from '../../../../src/serve/worker/index.js';
 import { readDocumentAs } from '../../../../src/serve/worker/client/firestore-reads.js';
 import { connectClientToHost, makeHostCtx } from '../integration-support.js';
 import { scenario as aggregates } from '../../../../../conformance/src/capture/sdk-scenarios/firestore/firestore-aggregate-field-semantics.scenario.ts';
+import { scenario as compositeIndex } from '../../../../../conformance/src/capture/sdk-scenarios/firestore/firestore-query-composite-index-required.scenario.ts';
 import { replayTiming } from '../../../../../conformance/src/capture/sdk-scenarios/scenario-timing.ts';
 import type { FirestoreScenarioContext, FirestoreSdk } from '../../../../../conformance/src/capture/sdk-scenarios/scenario-types.ts';
 import { hostedFirestoreContext } from './hosted-firestore-support.ts';
@@ -24,7 +25,6 @@ import {
   restoreSharedWorker,
   servedFirestoreContext,
   withoutMessages,
-  type Pin,
   type ServedFirestoreSurface,
 } from './support.ts';
 
@@ -37,29 +37,26 @@ service cloud.firestore {
   }
 }`;
 
-function inPageDb() {
+const EMPTY_INDEXES: IndexesConfig = { indexes: [], fieldOverrides: [] };
+
+function inPageDb(indexes?: IndexesConfig) {
   const sandbox = initializeSandbox();
   setRules(sandbox, OPEN_RULES);
+  if (indexes !== undefined) setIndexes(sandbox, indexes);
   return ip.getFirestore(sandbox.withAuth({ uid: 'alice' }));
 }
-
-/** The aggregate findings other items own (#1374); the in-page replay pins the same answers. */
-const AGGREGATE_PINS: Pin[] = [
-  { key: 'multi', finding: 'FL-30: aggregations on several fields need a composite index', production: { error: 'failed-precondition' }, pyric: { n: 4, sx: 6, sy: 16, ay: 16 / 3 } },
-  { key: 'nullField', finding: 'FL-30: aggregations on several fields need a composite index', production: { error: 'failed-precondition' }, pyric: { n: 2, sx: 3, sy: 4 } },
-];
 
 /** A replay context on the plane the surface picked at load: the worker client and host, or the in-page sandbox. */
 async function surfacePlaneContext(surface: ServedFirestoreSurface): Promise<FirestoreScenarioContext> {
   const servedOverWorker = surface.getAggregateFromServer === (client.getAggregateFromServer as unknown);
-  if (servedOverWorker) return servedFirestoreContext();
+  if (servedOverWorker) return servedFirestoreContext({ indexes: EMPTY_INDEXES });
   return {
     ...replayTiming,
     fs: ip as unknown as FirestoreSdk,
-    db: inPageDb() as never,
+    db: inPageDb(EMPTY_INDEXES) as never,
     base: 'pyric_oracle/replay',
     deniedDocPath: 'pyric_oracle_denied_replay/x',
-    newClient: async () => ({ db: inPageDb() as never }),
+    newClient: async () => ({ db: inPageDb(EMPTY_INDEXES) as never }),
   };
 }
 
@@ -80,25 +77,30 @@ describe('served firestore surface', () => {
     expect(aggregate).toBe(countOnly);
   });
 
-  it('the served getAggregateFromServer aggregates as production does, apart from the aggregate findings', async () => {
+  it('the served getAggregateFromServer aggregates as production does when indexes are configured', async () => {
     const surface = await loadServedFirestoreSurface();
     const context = await surfacePlaneContext(surface);
     const fs = { ...context.fs, getAggregateFromServer: surface.getAggregateFromServer } as unknown as FirestoreSdk;
     const pyric = withoutMessages(await aggregates.run({ ...context, fs }));
-    expectReplay({ production: AGGREGATE_PRODUCTION(), pyric, pins: AGGREGATE_PINS });
+    expectReplay({ production: AGGREGATE_PRODUCTION(), pyric, pins: [] });
   });
 
   it('getAggregateFromServer over the worker client and host aggregates as in-page', async () => {
-    const pyric = withoutMessages(await aggregates.run(await servedFirestoreContext()));
-    expectReplay({ production: AGGREGATE_PRODUCTION(), pyric, pins: AGGREGATE_PINS });
+    const pyric = withoutMessages(await aggregates.run(await servedFirestoreContext({ indexes: EMPTY_INDEXES })));
+    expectReplay({ production: AGGREGATE_PRODUCTION(), pyric, pins: [] });
   });
 
   it('getAggregateFromServer over the Node host WebSocket aggregates as in-page', async () => {
-    const context = await hostedFirestoreContext();
+    const context = await hostedFirestoreContext({ indexes: EMPTY_INDEXES });
     const pyric = withoutMessages(await aggregates.run(context));
-    expectReplay({ production: AGGREGATE_PRODUCTION(), pyric, pins: AGGREGATE_PINS });
+    expectReplay({ production: AGGREGATE_PRODUCTION(), pyric, pins: [] });
 
     const adminDb = await context.openRemoteAdminFirestore();
+    await expect(adminDb.collection(`${context.base}/agm`).aggregate({
+      sx: { kind: 'sum', field: 'x' },
+      sy: { kind: 'sum', field: 'y' },
+    })).rejects.toMatchObject({ code: 'failed-precondition' });
+
     const nanAdmin = await adminDb.collection(`${context.base}/agnan`).aggregate({
       s: { kind: 'sum', field: 'v' },
       a: { kind: 'average', field: 'v' },
@@ -114,6 +116,18 @@ describe('served firestore surface', () => {
       n: { kind: 'count' },
     });
     expect(infAdmin.data()).toEqual({ s: Infinity, a: Infinity, n: 2 });
+  });
+
+  it('missing composite query indexes fail with failed-precondition on worker and hosted planes', async () => {
+    const production = load('firestore-query-composite-index-required');
+    const served = await servedFirestoreContext({ indexes: EMPTY_INDEXES });
+    try {
+      expectReplay({ production, pyric: await compositeIndex.run(served), pins: [] });
+    } finally {
+      served.dispose();
+    }
+    const hosted = await hostedFirestoreContext({ indexes: EMPTY_INDEXES });
+    expectReplay({ production, pyric: await compositeIndex.run(hosted), pins: [] });
   });
 
   describe('FP-9: network, cache, persistence, and termination lifecycle conform across served planes', () => {

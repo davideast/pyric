@@ -34,8 +34,12 @@ export function readProjectedNested(
   segments: readonly string[],
 ): { readonly found: boolean; readonly value: unknown } {
   let cursor: unknown = source;
-  for (const seg of segments) {
-    if (cursor === null || typeof cursor !== 'object' || !Object.hasOwn(cursor, seg)) {
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i] as string;
+    if (cursor === null || typeof cursor !== 'object' || Array.isArray(cursor)) {
+      return { found: false, value: undefined };
+    }
+    if ((i > 0 && !isPlainMap(cursor)) || !Object.hasOwn(cursor, seg)) {
       return { found: false, value: undefined };
     }
     cursor = (cursor as Record<string, unknown>)[seg];
@@ -82,21 +86,42 @@ export function sliceQueryDocsForOffsetAndLimit<TDoc>(
   return afterOffset;
 }
 
+export function filterDocsForAggregateSpec(
+  docs: readonly QueryDocumentSnapshot[],
+  spec: AggregateSpec,
+): readonly QueryDocumentSnapshot[] {
+  const paths: Array<readonly string[]> = [];
+  for (const [alias, entry] of Object.entries(spec)) {
+    if (entry.kind === 'sum' || entry.kind === 'average') {
+      paths.push(entry.path ?? validateStringOrFieldPath(alias, entry.field));
+    }
+  }
+  if (paths.length === 0) return docs;
+  return docs.filter((doc) => {
+    const data = doc.data();
+    return paths.every((segments) => {
+      const resolved = readProjectedNested(data, segments);
+      return resolved.found && resolved.value !== undefined;
+    });
+  });
+}
+
 export function computePostOffsetAggregates(
   docs: readonly QueryDocumentSnapshot[],
   spec: AggregateSpec,
 ): Record<string, number | null> {
+  const scoped = filterDocsForAggregateSpec(docs, spec);
   const out: Record<string, number | null> = {};
   for (const [alias, entry] of Object.entries(spec)) {
     if (entry.kind === 'count') {
-      out[alias] = docs.length;
+      out[alias] = scoped.length;
       continue;
     }
     const segments = entry.path ?? validateStringOrFieldPath(alias, entry.field);
     let sum = 0;
     let numericCount = 0;
     let sawNaN = false;
-    for (const doc of docs) {
+    for (const doc of scoped) {
       const resolved = readProjectedNested(doc.data(), segments);
       if (!resolved.found || typeof resolved.value !== 'number') {
         continue;

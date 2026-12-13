@@ -123,6 +123,9 @@ function translateAdminError(err: unknown, appBacked: boolean): unknown {
   if (mappedCode === (GrpcStatus.NOT_FOUND as number) && message.startsWith('The database ')) {
     return createPrefixedAdminGrpcError(mappedCode, 'NOT_FOUND', message, sourceStack);
   }
+  if (mappedCode === (GrpcStatus.FAILED_PRECONDITION as number) && message.startsWith('The query requires an index.')) {
+    return createPrefixedAdminGrpcError(mappedCode, 'FAILED_PRECONDITION', message, sourceStack);
+  }
   if (
     mappedCode === (GrpcStatus.INVALID_ARGUMENT as number) &&
     message.startsWith("The request was for database '")

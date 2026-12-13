@@ -7,6 +7,7 @@ import { withDefaultFirestoreRules, type FirebaseJson } from './firebase-json.js
 import type { PyricConfig } from './pyric-config.js';
 import { watchRulesFiles } from '../serve/rules-files-watch.js';
 import {
+  firestoreDatabaseSuffix,
   formatFirestoreReloadNotes,
   formatFirestoreWatcherErrorNote,
 } from '../serve/firestore-project-rules.js';
@@ -106,6 +107,38 @@ export function attachServeRulesWatchers(opts: ServeRulesWatchersOptions): void 
     server.once('close', () => {
       if (debounce !== null) clearTimeout(debounce);
       rulesFiles.close();
+    });
+  }
+
+  // Firestore index config files are watched for missing-index hot reload.
+  if (typeof session.firestoreIndexesFiles === 'function' && typeof session.reloadFirestoreIndexes === 'function') {
+    let debounceIdx: ReturnType<typeof setTimeout> | null = null;
+    const changedIdx = new Set<string>();
+    const idxFiles = watchRulesFiles(
+      () => session.firestoreIndexesFiles(),
+      (file) => {
+        changedIdx.add(file);
+        if (debounceIdx !== null) clearTimeout(debounceIdx);
+        debounceIdx = setTimeout(() => {
+          const files = [...changedIdx];
+          changedIdx.clear();
+          for (const changed of files) {
+            void session.reloadFirestoreIndexes(changed).then((results) => {
+              for (const res of results) {
+                const named = firestoreDatabaseSuffix(res.database, res.target);
+                if (res.kind === 'reloaded') logger.note(`  \u21bb firestore indexes reloaded${named} \u2192 ${res.clients ?? 0} page(s)`);
+                else if (res.kind === 'removed') logger.note(`  \u26a0 firestore indexes removed${named}; missing-index checks now warn.`);
+                else if (res.kind === 'rejected') logger.note(`  \u26a0 firestore indexes NOT reloaded (last-good stays live): ${res.error?.message ?? 'unknown error'}${named}`);
+              }
+            });
+          }
+        }, 150);
+      },
+      (error) => logger.note(`  \u26a0 firestore indexes watcher failed (hot reload off): ${serveErrorMessage(error)}`),
+    );
+    server.once('close', () => {
+      if (debounceIdx !== null) clearTimeout(debounceIdx);
+      idxFiles.close();
     });
   }
 

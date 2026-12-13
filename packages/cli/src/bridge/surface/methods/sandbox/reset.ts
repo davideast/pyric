@@ -130,6 +130,7 @@ export default {
     const scope = (typeof args.scope === 'string' ? args.scope : 'all') as Scope;
     if (scope === 'all') {
       const firestoreRules = getInternalEnv(ctx.sandbox).getExplicitRules();
+      const firestoreIndexes = getInternalEnv(ctx.sandbox).getIndexes();
       const heldNamedDbs = [...heldDatabaseInstances(ctx.sandbox)];
       const namedDbRules = new Map(
         heldNamedDbs.map((instance) => [
@@ -148,6 +149,7 @@ export default {
 
       const outcome = await withDatabaseRulesPreservedOnReset(ctx.sandbox, () => ctx.sandbox.resetAll());
       if (firestoreRules !== null) setFirestoreRules(ctx.sandbox, firestoreRules);
+      if (firestoreIndexes !== null) getInternalEnv(ctx.sandbox).setIndexes(firestoreIndexes);
       for (const [instance, rules] of namedDbRules) {
         if (rules !== null) {
           setDatabaseRules(getAdminDatabase(ctx.sandbox, instance), structuredClone(rules));

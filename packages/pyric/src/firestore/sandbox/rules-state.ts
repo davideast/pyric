@@ -28,6 +28,8 @@ import { resolveFirestoreModulesIfRegistered } from './rules-linter-registry.js'
 import type { TestResult } from '@pyric/rules/internal/firestore-runtime';
 import { captureRulesEvidence, captureQueryEvidence } from './rules-evidence.js';
 import type { RulesEvidence } from '../../sandbox/types/rules-evidence.js';
+import { readIndexConfig } from '../../indexes/query-analysis.js';
+import type { IndexesConfig } from '../../indexes/types.js';
 
 // Diagnostic identity only; rules evaluation also works outside secure contexts.
 function rulesVersion(): string {
@@ -57,6 +59,16 @@ export class RulesState {
 
   private currentSource: string;
   private explicitRules: boolean;
+  private currentIndexes: IndexesConfig | null = null;
+
+  /** Installed `firestore.indexes.json` config, or null when missing-index checks only warn. */
+  get indexes(): IndexesConfig | null {
+    return this.currentIndexes;
+  }
+
+  setIndexes(config: IndexesConfig | null): void {
+    this.currentIndexes = config === null ? null : structuredClone(readIndexConfig(config));
+  }
 
   /**
    * RULES-B11 — parsed-AST cache, keyed on the exact source string.

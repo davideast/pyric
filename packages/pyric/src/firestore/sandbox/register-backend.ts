@@ -47,7 +47,7 @@ function createFirestoreAdapter(clock: SandboxClock): FirestoreSandboxAdapter {
                   },
             auth: err.request?.auth ?? null,
             error: {
-              code: 'permission-denied',
+              code: err.code,
               message: err.message,
             },
           };

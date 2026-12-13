@@ -128,8 +128,8 @@ export class ConversationService {
       let cursor: QueryDocumentSnapshot | null = null;
       while (true) {
         const messageQuery = (cursor
-          ? query(messageCollection(id), where('ownerUid', '==', uid), orderBy('createdAt'), startAfter(cursor), limit(100))
-          : query(messageCollection(id), where('ownerUid', '==', uid), orderBy('createdAt'), limit(100))) as Query<MessageDocument>;
+          ? query(messageCollection(id), where('ownerUid', '==', uid), orderBy('createdAt', 'desc'), startAfter(cursor), limit(100))
+          : query(messageCollection(id), where('ownerUid', '==', uid), orderBy('createdAt', 'desc'), limit(100))) as Query<MessageDocument>;
         const snapshots: QuerySnapshot<MessageDocument> = await getDocs(messageQuery);
         if (!snapshots.docs.length) break;
         const batch = writeBatch(db);

@@ -117,3 +117,12 @@ export {
   type CursorMethodName,
   type QueryScopeHint,
 } from '../query-validation.js';
+export { resetMissingIndexWarnings } from '../sandbox/index-enforcement.js';
+export {
+  evaluateIndexRequirement,
+  missingIndexErrorMessage,
+  missingIndexWarningMessage,
+  type IndexRequirementQuery,
+  type IndexRequirementResult,
+} from '../sandbox/index-requirement.js';
+export { getIndexes, setIndexes } from '../sandbox-controls-runtime.js';

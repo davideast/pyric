@@ -279,6 +279,8 @@ function readSnapshotField(data: Record<string, unknown>, fieldPath: string): un
   let current: unknown = data;
   for (const segment of fieldPathKeySegments(fieldPath)) {
     if (current === null || typeof current !== 'object' || Array.isArray(current)) return undefined;
+    const proto = Object.getPrototypeOf(current);
+    if (proto !== Object.prototype && proto !== null) return undefined;
     if (!Object.hasOwn(current, segment)) return undefined;
     current = (current as Record<string, unknown>)[segment];
   }

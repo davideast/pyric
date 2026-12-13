@@ -62,8 +62,9 @@ export function indexPresentation(query: ServiceIndexQuery, definition?: Service
     }
   } else {
     if (query.filters.length) {
+      const hasOr = query.disjunctions !== undefined && query.disjunctions.length > 1;
       facts.push({
-        label: 'Filters',
+        label: hasOr ? 'Filters (OR)' : 'Filters',
         values: query.filters.map(filter => ({ code: filter.field, text: filter.op === '==' ? '' : `(${filter.op})` })),
       });
     }
@@ -71,6 +72,12 @@ export function indexPresentation(query: ServiceIndexQuery, definition?: Service
       facts.push({
         label: 'Sort',
         values: query.orders.map(order => ({ code: order.field, text: order.direction === 'asc' ? 'Ascending' : 'Descending' })),
+      });
+    }
+    if (query.aggregateFields && query.aggregateFields.length > 0) {
+      facts.push({
+        label: 'Aggregates',
+        values: query.aggregateFields.map(field => ({ code: field })),
       });
     }
     facts.push({

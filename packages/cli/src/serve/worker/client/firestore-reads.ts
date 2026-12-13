@@ -164,7 +164,7 @@ export async function getCountFromServer(
 ): Promise<{ readonly type: 'AggregateQuerySnapshot'; readonly query: CollRefHandle | QueryHandle; data(): { count: number } }> {
   assertWorkerFirestoreActive(source);
   markWorkerHandleStarted(source);
-  const activity = beginWorkerFirestoreActivity(source, 'getCountFromServer', 'operation');
+  const activity = beginWorkerFirestoreActivity(source, 'getCountFromServer', 'operation', undefined, {});
   try {
     assertExecutableTarget(source);
     const result = await firestoreDataRpc(source, {
@@ -189,8 +189,8 @@ function normalizeAggregateField(field: string | FieldPath): { field: string; pa
   if (typeof field === 'string') return { field };
   const segments = field._internalPath.segments;
   const joined = segments.join('.');
-  if (segments.some((s) => s.includes('.'))) {
-    return { field: joined, path: segments };
+  if (segments.some((s) => /[.`.\\]/.test(s))) {
+    return { field: joined, path: [...segments] };
   }
   return { field: joined };
 }
@@ -224,7 +224,7 @@ export async function getAggregateFromServer<S extends AggregateSpecDescriptor>(
 ): Promise<{ readonly type: 'AggregateQuerySnapshot'; readonly query: CollRefHandle | QueryHandle; data(): { [K in keyof S]: number | null } }> {
   assertWorkerFirestoreActive(source);
   markWorkerHandleStarted(source);
-  const activity = beginWorkerFirestoreActivity(source, 'getAggregateFromServer', 'operation');
+  const activity = beginWorkerFirestoreActivity(source, 'getAggregateFromServer', 'operation', undefined, spec ?? null);
   try {
     assertExecutableTarget(source);
     let targetDescriptor: TargetDescriptor;

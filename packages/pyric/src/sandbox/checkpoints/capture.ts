@@ -15,6 +15,7 @@ import { withDatabaseRulesPreservedOnReset } from '../../database/sandbox/backen
 import { applyFullState, captureFullState, type FullSandboxState, type FullStateCaptureOptions } from '../full-state.js';
 import type { LocalSandbox } from '../types/service.js';
 import { getClock } from '../clock.js';
+import { getInternalEnv } from '../internal/sandbox-impl.js';
 import { CHECKPOINT_FORMAT, type Checkpoint, type CheckpointCounts } from './types.js';
 import { assertCheckpointState } from './validation.js';
 
@@ -87,8 +88,10 @@ export async function restoreCheckpoint(
   checkpoint: Checkpoint,
 ): Promise<void> {
   assertCheckpointState(checkpoint.state);
+  const indexes = getInternalEnv(sandbox).getIndexes();
   await withDatabaseRulesPreservedOnReset(sandbox, async () => {
     sandbox.reset();
+    if (indexes !== null) getInternalEnv(sandbox).setIndexes(indexes);
     await applyFullState(sandbox, checkpoint.state);
   });
 }

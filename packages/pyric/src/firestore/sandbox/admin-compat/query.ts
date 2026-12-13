@@ -64,6 +64,7 @@ import {
   type WhereFilterOp,
 } from './types.js';
 import {
+  aggregateSpecFieldKeys,
   assertValidAggregationCount,
   executeAggregateSpec,
 } from './query-aggregate.js';
@@ -282,14 +283,29 @@ export class QueryImpl implements Query {
   }
 
   /** SDK diagnostics reuse the engine's captured query identity without reading operands again. */
-  sdkActivitySource(): SdkActivitySource {
+  sdkActivitySource(aggregateFields?: readonly string[]): SdkActivitySource {
     const scope = this.queryScope();
+    const sortedAgg = aggregateFields === undefined ? undefined : [...new Set(aggregateFields)].sort();
     return {
       service: 'firestore',
       target: scope.kind === 'collection' ? scope.path : scope.collectionId,
-      key: activityStructuralIdentity({ scope, query: this.activityQuery() }),
+      key: activityStructuralIdentity({
+        scope,
+        query: this.activityQuery(),
+        ...(sortedAgg !== undefined ? { aggregateFields: sortedAgg } : {}),
+      }),
       isQuery: true,
-      indexQuery: captureIndexQuery(scope.kind === 'collection' ? scope.path : scope.collectionId, scope.kind === 'collection-group', this.clauses, this.orders),
+      indexQuery: captureIndexQuery(
+        scope.kind === 'collection' ? scope.path : scope.collectionId,
+        scope.kind === 'collection-group',
+        this.clauses,
+        this.orders,
+        {
+          ...(sortedAgg !== undefined ? { aggregateFields: sortedAgg } : {}),
+          limitToLast: this.limitFromEnd,
+          hasCursor: this.start !== undefined || this.end !== undefined,
+        },
+      ),
     };
   }
 
@@ -303,8 +319,12 @@ export class QueryImpl implements Query {
    * `LocalEnvironment.runQuery` owns candidate gathering, RULES-B11 proof,
    * and executable constraints so no raw candidate array crosses the seam.
    */
-  protected readQueryRows(opts?: OperationOptions): { path: string; data: DocumentData }[] {
+  protected readQueryRows(opts?: OperationOptions, aggregateFields?: readonly string[]): { path: string; data: DocumentData }[] {
     const auth = opts?.auth !== undefined ? opts.auth : this.auth;
+    const baseActivity = this.activityQuery();
+    const activityQuery = aggregateFields === undefined
+      ? baseActivity
+      : { ...(baseActivity as Record<string, unknown>), aggregateFields: [...aggregateFields].sort() };
     let result: ReturnType<LocalEnvironment['runQuery']>;
     try {
       result = this.env.runQuery({
@@ -312,7 +332,8 @@ export class QueryImpl implements Query {
         auth,
         execution: this.executionSpec(),
         bypassRules: this.bypassRules,
-        activityQuery: this.activityQuery(),
+        activityQuery,
+        ...(aggregateFields !== undefined ? { aggregateFields } : {}),
       });
     } catch (error) {
       const simError = (error as { simError?: unknown })?.simError;
@@ -564,13 +585,13 @@ export class QueryImpl implements Query {
     // to the rule eval the same way the single-doc/write paths use it.
     // Phantom parent docs are a discover-crawler affordance. The engine's
     // candidate gatherer strips them before rule proof and execution.
-    const rows = this.readQueryRows(opts);
+    const rows = this.readQueryRows(opts, (opts as { _aggregateFields?: readonly string[] } | undefined)?._aggregateFields);
     return this.buildQuerySnapshot(rows);
   }
 
   async aggregate(spec: AggregateSpec, opts?: OperationOptions): Promise<AggregateQuerySnapshot> {
     assertValidAggregationCount(spec);
-    const rows = this.readQueryRows(opts);
+    const rows = this.readQueryRows(opts, aggregateSpecFieldKeys(spec));
     return executeAggregateSpec(spec, rows);
   }
 }

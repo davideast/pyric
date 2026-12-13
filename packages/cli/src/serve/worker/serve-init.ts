@@ -15,9 +15,11 @@ import { getAdminDatabase, sandbox as rtdbSandbox } from 'pyric/database';
 import { heldDatabaseInstances } from 'pyric/database/internal';
 import { sandbox as authOps, type SeedUser } from 'pyric/auth';
 import {
+  applyFirestoreIndexesUpdate,
   applyFirestoreRulesUpdate,
   firestoreRulesUpdateNotice,
   installServedFirestoreRules,
+  type FirestoreIndexesUpdate,
   type FirestoreRulesUpdate,
 } from '../firestore-rules-install.js';
 import {
@@ -104,6 +106,17 @@ export function setupWorkerHotReload(
       if (err instanceof Error) reason = err.message;
       // eslint-disable-next-line no-console
       console.error('[pyric worker] firestore rules hot-reload failed:', reason);
+    }
+  });
+  events.addEventListener('firestore-indexes-update', (ev) => {
+    try {
+      applyFirestoreIndexesUpdate(ctx.sandbox, JSON.parse(ev.data) as FirestoreIndexesUpdate);
+      // eslint-disable-next-line no-console
+      console.info('[pyric worker] firestore indexes hot-reloaded');
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      // eslint-disable-next-line no-console
+      console.error('[pyric worker] firestore indexes hot-reload failed:', reason);
     }
   });
   events.addEventListener('rtdb-rules-update', (ev) => {

@@ -29,6 +29,7 @@ import {
   normalizeFirestoreDatabaseId,
   undeclareFirestoreDatabase,
 } from './sandbox/named-databases.js';
+import type { IndexesConfig } from '../indexes/types.js';
 import type { DocumentData, LintResult } from './types.js';
 
 export {
@@ -62,6 +63,32 @@ export function setRules(sandbox: LocalSandbox, source: string, databaseId?: str
   }
   declareFirestoreDatabase(sandbox, normalized);
   return getDatabaseEnv(sandbox, normalized).deployRules(source);
+}
+
+/**
+ * Install or clear a sandbox database's `firestore.indexes.json` config. When
+ * non-null, unindexed queries and aggregations reject with
+ * `failed-precondition`; when null (the default), they run and warn once.
+ */
+export function setIndexes(sandbox: LocalSandbox, config: IndexesConfig | null, databaseId?: string): void {
+  ensureFirestoreBackendRegistered();
+  const normalized = normalizeFirestoreDatabaseId(databaseId);
+  if (normalized === DEFAULT_FIRESTORE_DATABASE) {
+    getInternalEnv(sandbox).setIndexes(config);
+    return;
+  }
+  if (config === null && !isFirestoreDatabaseDeclared(sandbox, normalized)) return;
+  declareFirestoreDatabase(sandbox, normalized);
+  getDatabaseEnv(sandbox, normalized).setIndexes(config);
+}
+
+/** Read back the installed Firestore index config for a database, or null if unconfigured. */
+export function getIndexes(sandbox: LocalSandbox, databaseId?: string): IndexesConfig | null {
+  ensureFirestoreBackendRegistered();
+  const normalized = normalizeFirestoreDatabaseId(databaseId);
+  if (normalized === DEFAULT_FIRESTORE_DATABASE) return getInternalEnv(sandbox).getIndexes();
+  if (!isFirestoreDatabaseDeclared(sandbox, normalized)) return null;
+  return getDatabaseEnv(sandbox, normalized).getIndexes();
 }
 
 /** Replace Firestore documents in bulk, preserving rules and bypassing evaluation. */

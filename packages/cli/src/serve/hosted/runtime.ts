@@ -28,7 +28,7 @@ import { sandbox as rtdbSandbox } from 'pyric/database';
 import { sandbox as authSandbox } from 'pyric/auth';
 import { FirebaseError } from 'pyric/app';
 import { DEFAULT_BUCKET, installStorageBackend } from 'pyric/storage/internal';
-import { deployHostedFirestoreDestination } from '../firestore-rules-install.js';
+import { applyHostedFirestoreIndexes, deployHostedFirestoreDestination } from '../firestore-rules-install.js';
 import { applyStorageRulesUpdate, storageRulesUpdateFor } from '../storage-rules-install.js';
 import {
   assertJsonSafeRelayValue,
@@ -714,15 +714,15 @@ export async function createHostedRuntime(
      *  `instance` names the RTDB instance a database ruleset deploys to, as
      *  {@link setDatabaseRules} takes it, absent for the default instance, or
      *  an unresolved deploy target, as {@link setDatabaseTargetRules} takes it. */
-    async deployRules(service: 'firestore' | 'database' | 'storage', source: string | null, instance?: RulesDestination): Promise<void> {
+    async deployRules(service: 'firestore' | 'firestore-indexes' | 'database' | 'storage', source: string | null, instance?: RulesDestination): Promise<void> {
       if (closed) throw new Error('The hosted sandbox is closed.');
+      if (service === 'firestore-indexes') { applyHostedFirestoreIndexes(ctx, source, instance); return; }
       if (service === 'storage') {
         // A bucket by name gets its own rules, a pending deploy target its
         // buckets' once resolved, and without either the default bucket (#1313).
         const update = storageRulesUpdateFor(source, instance);
         await applyStorageRulesUpdate(ctx.sandbox, update);
-        const isDefaultBucket = update.bucket === undefined && update.target === undefined;
-        if (isDefaultBucket) recorder?.note({ kind: 'rules', at: Date.now(), service, source });
+        if (update.bucket === undefined && update.target === undefined) recorder?.note({ kind: 'rules', at: Date.now(), service, source });
         return;
       }
       if (instance !== undefined && typeof instance === 'object' && 'bucket' in instance) {

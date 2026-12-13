@@ -326,9 +326,28 @@ function projectRequest(event: SandboxEvent): ChipRequest | null {
     }
     if (event.kind === 'request' && event.rulesEvidenceExpired) request.evidenceExpired = true;
     if (event.kind === 'request' && event.method === 'list') {
-      const diagnostic = event.detail?.activityQuery as { scope?: { kind?: string }; filters?: unknown[]; orderBy?: unknown[] } | undefined;
+      const diagnostic = event.detail?.activityQuery as {
+        scope?: { kind?: string };
+        filters?: unknown[];
+        orderBy?: unknown[];
+        aggregateFields?: unknown[];
+        limitFromEnd?: unknown;
+        start?: unknown;
+        end?: unknown;
+      } | undefined;
       if (diagnostic && Array.isArray(diagnostic.filters) && Array.isArray(diagnostic.orderBy)) {
-        request.indexQuery = captureIndexQuery(event.path, diagnostic.scope?.kind === 'collection-group', diagnostic.filters, diagnostic.orderBy);
+        const aggregateFields = Array.isArray(diagnostic.aggregateFields) && diagnostic.aggregateFields.every((f) => typeof f === 'string')
+          ? diagnostic.aggregateFields as string[]
+          : undefined;
+        request.indexQuery = captureIndexQuery(event.path, diagnostic.scope?.kind === 'collection-group', diagnostic.filters, diagnostic.orderBy, {
+          ...(aggregateFields !== undefined ? { aggregateFields } : {}),
+          limitToLast: diagnostic.limitFromEnd === true,
+          hasCursor: (diagnostic.start !== undefined && diagnostic.start !== null) || (diagnostic.end !== undefined && diagnostic.end !== null),
+        });
+      }
+      if (event.detail?.failure === 'missing-index' && request.verdict === 'ok') {
+        request.verdict = 'error';
+        request.indexFailure = true;
       }
     }
     if (event.kind === 'operation' && event.service === 'rtdb' && event.path && event.request?.query) {

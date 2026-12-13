@@ -16,8 +16,10 @@ import {
   DEFAULT_FIRESTORE_DATABASE,
   declareFirestoreDatabase,
   isValidFirestoreDatabaseId,
+  setIndexes,
   setRules,
 } from 'pyric/sandbox/firestore';
+import { readIndexConfig, type IndexesConfig } from 'pyric/sandbox/internal';
 import { rulesSourceRejection } from 'pyric/rules/internal';
 import type { HostCtx } from './worker/host.js';
 import { deployFirestoreRulesToHost } from './worker/host/rules.js';
@@ -123,7 +125,7 @@ function deployDatabaseRules(
 
 export function installServedFirestoreRules(
   sandbox: Sandbox,
-  payload: Pick<InitPayload, 'firestoreDatabases' | 'firestorePendingTargets' | 'permissive'>,
+  payload: Pick<InitPayload, 'firestoreDatabases' | 'firestorePendingTargets' | 'firestoreIndexes' | 'permissive'>,
   deployHook?: FirestoreDeployHook,
 ): string[] {
   let policy: FirestoreDefaultPolicy = 'deny';
@@ -144,6 +146,17 @@ export function installServedFirestoreRules(
         rulesText = deployed.rules;
       }
       deployDatabaseRules(sandbox, state, dbId, rulesText, notices);
+    }
+  }
+  if (payload.firestoreIndexes) {
+    for (const [dbId, config] of Object.entries(payload.firestoreIndexes)) {
+      if (config === null || config === undefined) continue;
+      if (dbId === DEFAULT_FIRESTORE_DATABASE) {
+        setIndexes(sandbox as LocalSandbox, config);
+      } else if (isValidFirestoreDatabaseId(dbId)) {
+        declareFirestoreDatabase(sandbox, dbId, { locked: state.policy !== 'allow' });
+        setIndexes(sandbox as LocalSandbox, config, dbId);
+      }
     }
   }
 
@@ -208,6 +221,9 @@ export function resolvePendingFirestoreTargets(
     try {
       for (const dbId of mapped) {
         deployDatabaseRules(sandbox, state, dbId, target.entry.rules, notices);
+        if (target.entry.indexes !== undefined && target.entry.indexes !== null) {
+          setIndexes(sandbox as LocalSandbox, target.entry.indexes, dbId === DEFAULT_FIRESTORE_DATABASE ? undefined : dbId);
+        }
       }
       notices.push(
         `Firestore deploy target "${name}" resolved with the app config project "${projectId}": its configuration now applies to ${mapped.join(', ')}.`,
@@ -305,4 +321,51 @@ export function deployHostedFirestoreDestination(
     }
   });
   restoreFirestoreSubscriptions(ctx);
+}
+
+export interface FirestoreIndexesUpdate {
+  indexes: IndexesConfig | null;
+  database?: string;
+  target?: string;
+}
+
+export function applyFirestoreIndexesUpdate(sandbox: Sandbox, update: FirestoreIndexesUpdate): void {
+  const indexes = update.indexes === null || update.indexes === undefined ? null : readIndexConfig(update.indexes);
+  if (update.target !== undefined) {
+    const pending = pendingTargetsBySandbox.get(sandbox)?.get(update.target);
+    if (pending === undefined) return;
+    pending.entry.indexes = indexes;
+    for (const dbId of pending.databases ?? []) {
+      setIndexes(sandbox as LocalSandbox, indexes, dbId === DEFAULT_FIRESTORE_DATABASE ? undefined : dbId);
+    }
+    return;
+  }
+  const dbId = update.database ?? DEFAULT_FIRESTORE_DATABASE;
+  if (dbId !== DEFAULT_FIRESTORE_DATABASE && !isValidFirestoreDatabaseId(dbId)) return;
+  if (dbId !== DEFAULT_FIRESTORE_DATABASE && indexes !== null) {
+    const policy = stateBySandbox.get(sandbox)?.policy ?? 'deny';
+    declareFirestoreDatabase(sandbox, dbId, { locked: policy !== 'allow' });
+  }
+  setIndexes(sandbox as LocalSandbox, indexes, dbId === DEFAULT_FIRESTORE_DATABASE ? undefined : dbId);
+}
+
+export function applyHostedFirestoreIndexes(
+  ctx: HostCtx,
+  source: string | null,
+  destination: RulesDestination | undefined,
+): void {
+  const indexes = source === null ? null : readIndexConfig(JSON.parse(source));
+  if (destination === undefined) {
+    applyFirestoreIndexesUpdate(ctx.sandbox, { indexes });
+    return;
+  }
+  if (typeof destination === 'string') {
+    applyFirestoreIndexesUpdate(ctx.sandbox, { indexes, database: destination });
+    return;
+  }
+  if ('target' in destination) {
+    applyFirestoreIndexesUpdate(ctx.sandbox, { indexes, target: destination.target });
+    return;
+  }
+  throw new Error('A Firestore index config deploys to a database or deploy target, not a Storage bucket.');
 }

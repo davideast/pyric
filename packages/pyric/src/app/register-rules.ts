@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { LocalSandbox } from 'pyric/sandbox';
 import {
   declareFirestoreDatabase,
+  setIndexes as setFirestoreIndexes,
   setRules as setFirestoreRules,
 } from 'pyric/sandbox/firestore';
 import { setRules as setDatabaseRules, toStrictRulesJson } from 'pyric/sandbox/database';
@@ -30,6 +31,7 @@ import {
   DEFAULT_FIRESTORE_DATABASE,
   firestoreRulesConfig,
   isValidFirestoreDatabaseConfigId,
+  readIndexConfig,
   storageRulesConfig,
   unservedFirestoreDatabaseWarnings,
 } from 'pyric/sandbox/internal';
@@ -223,6 +225,18 @@ function loadFirestoreRules(
     const isDefault = entry.database === DEFAULT_FIRESTORE_DATABASE;
     if (!isDefault) {
       declareFirestoreDatabase(sandbox, entry.database, { locked: true });
+    }
+    const indexesFile = entry.indexesFile ?? (databases.form === 'absent' && isDefault ? 'firestore.indexes.json' : undefined);
+    if (indexesFile !== undefined) {
+      const indexesPath = resolve(projectDir, indexesFile);
+      if (existsSync(indexesPath)) {
+        try {
+          const parsed = readIndexConfig(JSON.parse(readFileSync(indexesPath, 'utf8')));
+          setFirestoreIndexes(sandbox, parsed, isDefault ? undefined : entry.database);
+        } catch (error) {
+          report(isDefault ? indexesFile : `${indexesFile} for Firestore database "${entry.database}"`, error);
+        }
+      }
     }
     if (!entry.configured || entry.rulesFile === undefined) {
       continue;

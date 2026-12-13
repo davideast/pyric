@@ -195,7 +195,7 @@ function createServiceInspector(
         const addition = preview.value.addition;
         const value = await client.apply(query, preview.value.revision);
         config = value;
-        preview = { key, value: { ...value, addition } };
+        preview = { key, value: { ...value, addition: value.addition ?? addition } };
       }),
     copy: (query: ServiceIndexQuery, clipboard: Pick<Clipboard, 'writeText'> | undefined) =>
       run('copy', async () => {

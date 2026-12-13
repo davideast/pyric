@@ -8,7 +8,7 @@ import { expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { initializeSandbox } from 'pyric/sandbox';
-import { setRules } from 'pyric/sandbox/firestore';
+import { setIndexes, setRules, type IndexesConfig } from 'pyric/sandbox/firestore';
 import * as pyricFirestore from '../../../src/firestore/index.js';
 import { replayTiming } from '../../../../conformance/src/capture/sdk-scenarios/scenario-timing.ts';
 import { replayMismatches, type Behavior, type Replay } from '../../../../conformance/src/capture/sdk-scenarios/replay-comparison.ts';
@@ -37,9 +37,10 @@ export function load(name: string): Behavior {
 }
 
 /** A scenario context over a fresh in-page sandbox with the oracle rules. */
-export function inPageContext(): FirestoreScenarioContext & { dispose(): void } {
+export function inPageContext(options?: { indexes?: IndexesConfig | null }): FirestoreScenarioContext & { dispose(): void } {
   const sandbox = initializeSandbox();
   setRules(sandbox, ORACLE_RULES);
+  if (options?.indexes !== undefined) setIndexes(sandbox, options.indexes);
   const fs = pyricFirestore as unknown as FirestoreSdk;
   const open = (uid: string) => ({ db: fs.getFirestore(sandbox.withAuth({ uid }) as never) });
   return {

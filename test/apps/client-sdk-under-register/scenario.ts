@@ -29,7 +29,7 @@ declare function readBack(): Promise<{
   aggregateSemantics: unknown;
 }>;
 
-type Outcome = { ok: true; value: unknown } | { ok: false; code: string | null; message: string };
+type Outcome = { ok: true; value: unknown } | { ok: false; code: string | number | null; message: string };
 
 function outcome(output: string, name: string): Outcome {
   const match = output.match(new RegExp(`^${name.replaceAll('.', '\\.')} (.*)$`, 'm'));
@@ -41,7 +41,7 @@ function expectOk(output: string, name: string, value: unknown): void {
   assert.deepEqual(outcome(output, name), { ok: true, value }, `${name}:\n${output}`);
 }
 
-function expectCode(output: string, name: string, code: string, message?: RegExp): void {
+function expectCode(output: string, name: string, code: string | number, message?: RegExp): void {
   const result = outcome(output, name);
   assert.equal(result.ok, false, `${name} must fail:\n${output}`);
   if (result.ok) return;
@@ -162,6 +162,15 @@ export default scenario(async (app) => {
       nan: { s: 'NaN', a: 'NaN', n: 3 },
       inf: { s: 'Infinity', a: 'Infinity', n: 2 },
     });
+    expectOk(client, 'firestore.unconfiguredTwoRange', {
+      first: ['q', 'p'],
+      second: ['q', 'p'],
+      multi: { n: 1, sx: 1, sy: 10 },
+    });
+    const hostWarnings = host.process.output.split('\n').filter((line) => line.includes('requires an index in production'));
+    assert.equal(hostWarnings.filter((line) => line.includes('"twoRange"')).length, 1, host.process.output);
+    assert.equal(hostWarnings.filter((line) => line.includes('"sparse"')).length, 1, host.process.output);
+    assert.ok(hostWarnings.every((line) => line.includes('pyric firestore indexes generate')), host.process.output);
   });
 
   await app.step('hosted Firestore warmed-cache merges and removed serverTimestamps match sandbox parity', () => {
@@ -400,5 +409,36 @@ export default scenario(async (app) => {
     assert.equal(notices.length, 1, movers.names.output);
     const firstNotice = notices[0];
     assert.ok(firstNotice !== undefined && firstNotice.includes(`:${moved.port}`), movers.names.output);
+  });
+
+  await app.step('configured firestore.indexes.json fails missing composites and hot-reloads new indexes on the host', async () => {
+    await moved.process.stop();
+    app.writeFile('firebase.json', JSON.stringify({
+      database: { rules: 'database.rules.json' },
+      firestore: { rules: 'firestore.rules', indexes: 'firestore.indexes.json' },
+      storage: { rules: 'storage.rules' },
+    }, null, 2));
+    app.writeFile('firestore.indexes.json', JSON.stringify({ indexes: [], fieldOverrides: [] }, null, 2));
+    const indexed = await app.devServer({ name: 'indexed dev server', port: await app.freePort() });
+    const indexedEnv = { PYRIC_SANDBOX: `remote:${indexed.url}` };
+    const { output: missing } = await app.serverScript('missing-index.mjs', [], { env: indexedEnv, timeoutMs: 30_000 });
+    expectOk(missing, 'index.control', ['q', 'p']);
+    expectCode(missing, 'index.twoRange', 'failed-precondition', /requires an index/i);
+    expectCode(missing, 'index.multiAgg', 'failed-precondition', /requires an index/i);
+    expectCode(missing, 'index.adminTwoRange', 9, /FAILED_PRECONDITION.*requires an index/i);
+
+    app.writeFile('firestore.indexes.json', JSON.stringify({
+      indexes: [{
+        collectionGroup: 'twoRange',
+        queryScope: 'COLLECTION',
+        fields: [{ fieldPath: 'a', order: 'ASCENDING' }, { fieldPath: 'b', order: 'ASCENDING' }],
+      }],
+      fieldOverrides: [],
+    }, null, 2));
+    await indexed.process.waitForLog(/firestore indexes reloaded/i, { timeoutMs: 10_000 });
+    const { output: covered } = await app.serverScript('missing-index.mjs', [], { env: indexedEnv, timeoutMs: 30_000 });
+    expectOk(covered, 'index.twoRange', ['q', 'p']);
+    expectOk(covered, 'index.multiAgg', { sa: 3, sb: 3 });
+    expectOk(covered, 'index.adminTwoRange', ['q', 'p']);
   });
 });

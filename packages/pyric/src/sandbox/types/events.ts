@@ -468,7 +468,7 @@ export interface ListenerLifecycleEvent {
   auth: AuthState;
   /** Populated on `listener_errored` only. */
   error?: {
-    code: 'permission-denied';
+    code: string;
     message: string;
     reasons?: string[];
   };
