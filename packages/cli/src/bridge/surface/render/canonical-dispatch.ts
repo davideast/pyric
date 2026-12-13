@@ -177,7 +177,7 @@ const ROUTES: Readonly<Record<string, CanonicalRoute>> = {
     toMethodArgs: (args) => pick(args, ['since']),
   },
 
-  // Crashlytics: local telemetry inspection and per-app buffer clearing.
+  // Crashlytics: local telemetry inspection, collection toggle, unsent controls, and clearing.
   list_crashlytics_apps: { key: 'crashlytics.list' },
   inspect_crashlytics_app: {
     key: 'crashlytics.inspect',
@@ -186,6 +186,18 @@ const ROUTES: Readonly<Record<string, CanonicalRoute>> = {
   clear_crashlytics_app: {
     key: 'crashlytics.clear',
     toMethodArgs: (args) => pick(args, ['appId', 'all', 'scope']),
+  },
+  set_crashlytics_collection_enabled: {
+    key: 'crashlytics.setCollectionEnabled',
+    toMethodArgs: (args) => pick(args, ['appId', 'enabled']),
+  },
+  send_crashlytics_unsent_reports: {
+    key: 'crashlytics.sendUnsentReports',
+    toMethodArgs: (args) => pick(args, ['appId']),
+  },
+  delete_crashlytics_unsent_reports: {
+    key: 'crashlytics.deleteUnsentReports',
+    toMethodArgs: (args) => pick(args, ['appId']),
   },
 
   // App Check: metadata-only token inspection and consumed-token clearing.

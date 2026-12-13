@@ -13,8 +13,11 @@ import {
 import { createSandboxSurfaceContext } from '../../../bridge/surface/sandbox-context.js';
 import type { OperationResult, SurfaceContext } from '../../../bridge/surface/types.js';
 import crashlyticsClear from '../../../bridge/surface/methods/crashlytics/clear.js';
+import crashlyticsDeleteUnsentReports from '../../../bridge/surface/methods/crashlytics/deleteUnsentReports.js';
 import crashlyticsInspect from '../../../bridge/surface/methods/crashlytics/inspect.js';
 import crashlyticsList from '../../../bridge/surface/methods/crashlytics/list.js';
+import crashlyticsSendUnsentReports from '../../../bridge/surface/methods/crashlytics/sendUnsentReports.js';
+import crashlyticsSetCollectionEnabled from '../../../bridge/surface/methods/crashlytics/setCollectionEnabled.js';
 import type { HostCtx } from '../host-context.js';
 import { hostDatabaseInstances } from './rtdb-instance-catalog.js';
 
@@ -22,6 +25,9 @@ const ENTRIES: ReadonlyArray<readonly [string, string, SandboxMethodRecord]> = [
   ['crashlytics', 'list', crashlyticsList],
   ['crashlytics', 'inspect', crashlyticsInspect],
   ['crashlytics', 'clear', crashlyticsClear],
+  ['crashlytics', 'setCollectionEnabled', crashlyticsSetCollectionEnabled],
+  ['crashlytics', 'sendUnsentReports', crashlyticsSendUnsentReports],
+  ['crashlytics', 'deleteUnsentReports', crashlyticsDeleteUnsentReports],
 ];
 
 const WORKER_SURFACE_METHODS: ReadonlyMap<string, SandboxMethod> = new Map(

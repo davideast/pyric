@@ -12,6 +12,9 @@ describe('discriminator telemetry routes', () => {
       ['list', 'list_crashlytics_apps'],
       ['inspect', 'inspect_crashlytics_app'],
       ['clear', 'clear_crashlytics_app'],
+      ['set_collection_enabled', 'set_crashlytics_collection_enabled'],
+      ['send_unsent_reports', 'send_crashlytics_unsent_reports'],
+      ['delete_unsent_reports', 'delete_crashlytics_unsent_reports'],
     ]);
   });
 
@@ -26,7 +29,27 @@ describe('discriminator telemetry routes', () => {
       all: true,
       scope: 'logs',
     });
+    const toggleRoute = CRASHLYTICS_ROUTES.find((r) => r.action === 'set_collection_enabled')!;
+    expect(
+      toggleRoute.translate({ action: 'set_collection_enabled', appId: 'app-1', enabled: false }),
+    ).toEqual({
+      appId: 'app-1',
+      enabled: false,
+    });
+    expect(
+      toggleRoute.translate({ action: 'set_collection_enabled', enabled: null }),
+    ).toEqual({ enabled: null });
+    const sendRoute = CRASHLYTICS_ROUTES.find((r) => r.action === 'send_unsent_reports')!;
+    expect(sendRoute.translate({ action: 'send_unsent_reports', appId: 'app-1' })).toEqual({
+      appId: 'app-1',
+    });
+    const deleteRoute = CRASHLYTICS_ROUTES.find((r) => r.action === 'delete_unsent_reports')!;
+    expect(deleteRoute.translate({ action: 'delete_unsent_reports' })).toEqual({});
     expect(manageCrashlyticsSchema.safeParse({ action: 'list' }).success).toBe(true);
+    expect(
+      manageCrashlyticsSchema.safeParse({ action: 'set_collection_enabled', enabled: false })
+        .success,
+    ).toBe(true);
   });
 
   it('maps manage_app_check actions to canonical operations', () => {

@@ -143,8 +143,12 @@ export function WorkerPendingCard({
  */
 export function CrashlyticsExceptionNotice({
   detail,
+  togglingCollection = false,
+  onToggleCollection,
 }: {
   readonly detail: CrashlyticsInspectData;
+  readonly togglingCollection?: boolean;
+  readonly onToggleCollection?: () => void;
 }) {
   const reportsAtCap = detail.totalReportCount >= detail.reportsCap;
   const logsAtCap = detail.totalLogCount >= detail.logsCap;
@@ -155,9 +159,27 @@ export function CrashlyticsExceptionNotice({
   return (
     <div className="crashlytics__notices">
       {collectionDisabled ? (
-        <p className="crashlytics__notice" role="status" data-crashlytics-notice="collection-disabled">
-          Collection is disabled for this app. New reports are held until it is enabled.
-        </p>
+        <div
+          className="crashlytics__notice-row"
+          role="status"
+          data-crashlytics-notice="collection-disabled"
+        >
+          <p className="crashlytics__notice">
+            Collection is disabled for this app. New reports are held in Unsent until it is
+            enabled.
+          </p>
+          {onToggleCollection ? (
+            <button
+              type="button"
+              className="studio-button"
+              data-crashlytics-control="enable-collection"
+              disabled={togglingCollection}
+              onClick={onToggleCollection}
+            >
+              {togglingCollection ? 'Updating...' : 'Enable collection'}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {reportsAtCap || logsAtCap ? (
         <p
@@ -189,11 +211,15 @@ export function CrashlyticsAppDetailsFold({
   detail,
   fatalCount,
   customKeys,
+  togglingCollection = false,
+  onToggleCollection,
 }: {
   readonly appId: string;
   readonly detail: CrashlyticsInspectData;
   readonly fatalCount: number;
   readonly customKeys: ReadonlyArray<readonly [string, string | number | boolean]>;
+  readonly togglingCollection?: boolean;
+  readonly onToggleCollection?: () => void;
 }) {
   const reportSummaryParts = [`${detail.totalReportCount} / ${detail.reportsCap}`];
   if (fatalCount > 0) reportSummaryParts.push(`${fatalCount} fatal`);
@@ -225,7 +251,25 @@ export function CrashlyticsAppDetailsFold({
           </div>
           <div className="crashlytics__dl-row">
             <dt>Collection</dt>
-            <dd>{detail.collectionEnabled === false ? 'Disabled' : 'Enabled'}</dd>
+            <dd className="crashlytics__collection-value">
+              <span>{detail.collectionEnabled === false ? 'Disabled' : 'Enabled'}</span>
+              {onToggleCollection ? (
+                <button
+                  type="button"
+                  className="studio-button"
+                  data-crashlytics-control="toggle-collection"
+                  aria-pressed={detail.collectionEnabled !== false}
+                  disabled={togglingCollection}
+                  onClick={onToggleCollection}
+                >
+                  {togglingCollection
+                    ? 'Updating...'
+                    : detail.collectionEnabled === false
+                      ? 'Enable collection'
+                      : 'Disable collection'}
+                </button>
+              ) : null}
+            </dd>
           </div>
           {detail.didCrashOnPreviousExecution ? (
             <div className="crashlytics__dl-row">

@@ -310,6 +310,44 @@ test('Studio Crashlytics enforces content hierarchy, groups bursts, reveals filt
     await studio.getByRole('button', { name: 'Show all severities' }).click();
     await expect(studio.locator('[data-crashlytics-report]').filter({ hasText: 'AbortError' })).toBeVisible();
 
+    // Unsent controls: Send unsent promotes AbortError into Reports and hides the Unsent tab.
+    await expect(studio.locator('[data-pyric-ui="crashlytics-unsent-controls"]')).toBeVisible();
+    await studio.locator('[data-crashlytics-control="send-unsent"]').click();
+    await expect(
+      studio.locator('[data-pyric-toast]').filter({ hasText: 'Moved 1 unsent report into Reports.' }),
+    ).toBeVisible();
+    await expect(studio.locator('.crashlytics__tabs [data-pyric-segment]').filter({ hasText: 'Unsent' })).toHaveCount(0);
+    await expect(studio.locator('[data-crashlytics-report]').filter({ hasText: 'AbortError' })).toBeVisible();
+
+    // Collection toggle: disabling in App details shows notice and gates new reports into Unsent.
+    await studio.locator('[data-crashlytics-control="toggle-collection"]').click();
+    await expect(studio.locator('[data-crashlytics-notice="collection-disabled"]')).toBeVisible();
+    await seedOp(app, {
+      t: 'op',
+      id: 'cr-gated-1',
+      method: 'crashlytics.recordError',
+      appId,
+      name: 'GatedError',
+      message: 'Queued while collection disabled',
+      stack: null,
+      fatal: false,
+      timestampMs: baseTs + 9900,
+      sdkPlatform: 'web',
+    });
+    await expect(studio.locator('.crashlytics__tabs [data-pyric-segment]').filter({ hasText: 'Unsent' })).toBeVisible();
+    await studio.locator('.crashlytics__tabs [data-pyric-segment]').filter({ hasText: 'Unsent' }).click();
+    await expect(studio.locator('[data-crashlytics-report]').filter({ hasText: 'GatedError' })).toBeVisible();
+
+    // Delete unsent drops queued reports via ConfirmDialog and re-enabling collection clears the disabled notice.
+    await studio.locator('[data-crashlytics-control="delete-unsent"]').click();
+    await studio.locator('[data-pyric-confirm-confirm]').click();
+    await expect(
+      studio.locator('[data-pyric-toast]').filter({ hasText: 'Dropped 1 unsent report.' }),
+    ).toBeVisible();
+    await expect(studio.locator('.crashlytics__tabs [data-pyric-segment]').filter({ hasText: 'Unsent' })).toHaveCount(0);
+    await studio.locator('[data-crashlytics-control="enable-collection"]').click();
+    await expect(studio.locator('[data-crashlytics-notice="collection-disabled"]')).toHaveCount(0);
+
     // No horizontal overflow at tablet (768px) or mobile (390px).
     await studio.locator('.crashlytics__tabs [data-pyric-segment]').filter({ hasText: 'Reports' }).click();
     for (const width of [768, 390]) {
@@ -327,7 +365,9 @@ test('Studio Crashlytics enforces content hierarchy, groups bursts, reveals filt
     await expect(confirmBtn).toBeVisible();
     expect(await measureContrast(studio, '[data-pyric-confirm-confirm]')).toBeGreaterThanOrEqual(4.5);
     await confirmBtn.click();
-    await expect(studio.locator('[data-pyric-toast]')).toBeVisible();
+    await expect(
+      studio.locator('[data-pyric-toast]').filter({ hasText: 'Crashlytics state cleared' }),
+    ).toBeVisible();
     expect(await measureContrast(studio, '[data-pyric-toast-body]')).toBeGreaterThanOrEqual(4.5);
     await expect(studio.getByText('No reports recorded')).toBeVisible();
 

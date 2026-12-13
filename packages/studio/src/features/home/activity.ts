@@ -131,12 +131,19 @@ export function toActivityRow(event: SandboxEvent): ActivityRow | null {
     case 'service_mutation': {
       if (event.service === 'crashlytics') {
         const detail = event.detail ?? {};
+        const appSuffix = event.path ? ` (${event.path})` : '';
         const summary =
           event.op === 'error_recorded'
             ? `${detail.fatal === true ? 'fatal' : 'error'} ${typeof detail.name === 'string' ? detail.name : 'Error'}: ${typeof detail.message === 'string' ? detail.message : ''}`.trim()
             : event.op === 'log_recorded' && typeof detail.message === 'string'
               ? `crashlytics log: ${detail.message}`
-              : `crashlytics ${event.op}${event.path ? ` ${event.path}` : ''}`;
+              : event.op === 'collection_enabled_changed'
+                ? `crashlytics collection ${detail.enabled === false ? 'disabled' : 'enabled'}${appSuffix}`
+                : event.op === 'unsent_reports_sent'
+                  ? `crashlytics sent ${typeof detail.sentCount === 'number' ? detail.sentCount : 0} unsent report(s)${appSuffix}`
+                  : event.op === 'unsent_reports_deleted'
+                    ? `crashlytics deleted ${typeof detail.deletedCount === 'number' ? detail.deletedCount : 0} unsent report(s)${appSuffix}`
+                    : `crashlytics ${event.op}${event.path ? ` ${event.path}` : ''}`;
         return {
           ...base,
           denied: false,

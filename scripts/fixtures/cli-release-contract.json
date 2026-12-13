@@ -73,8 +73,11 @@
     "auth useAppSession",
     "auth whoami",
     "crashlytics clear",
+    "crashlytics deleteUnsentReports",
     "crashlytics inspect",
     "crashlytics list",
+    "crashlytics sendUnsentReports",
+    "crashlytics setCollectionEnabled",
     "database crawl",
     "database extractIndexes",
     "database get",
@@ -286,8 +289,11 @@
     ],
     "crashlytics": [
       "clear",
+      "deleteUnsentReports",
       "inspect",
-      "list"
+      "list",
+      "sendUnsentReports",
+      "setCollectionEnabled"
     ],
     "database": [
       "crawl",

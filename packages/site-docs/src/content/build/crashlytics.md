@@ -78,13 +78,21 @@ pyric crashlytics inspect --fatalOnly --limit 20
 pyric crashlytics clear --appId 1:100000000000:web:abcdef123456
 pyric crashlytics clear --appId 1:100000000000:web:abcdef123456 --scope logs
 pyric crashlytics clear --all
+
+# Toggle collection (false queues new Web and native errors in unsentReports)
+pyric crashlytics setCollectionEnabled --appId 1:100000000000:web:abcdef123456 --enabled false
+pyric crashlytics setCollectionEnabled --appId 1:100000000000:web:abcdef123456 --enabled true
+
+# Flush queued unsent reports into sent reports, or drop them without sending
+pyric crashlytics sendUnsentReports --appId 1:100000000000:web:abcdef123456
+pyric crashlytics deleteUnsentReports --appId 1:100000000000:web:abcdef123456
 ```
 
-When exactly one app has recorded state, `pyric crashlytics inspect` auto-selects it. When multiple apps exist, `inspect` asks for an explicit `--appId` so callers never read the wrong app silently. Clearing always requires either `--appId` or `--all` and preserves non-default `appVersion`, `region`, and `collectionEnabled` configuration.
+When exactly one app has recorded state, `pyric crashlytics inspect`, `setCollectionEnabled`, `sendUnsentReports`, and `deleteUnsentReports` auto-select it. When multiple apps exist, they ask for an explicit `--appId` so callers never inspect or mutate the wrong app silently. Clearing always requires either `--appId` or `--all` and preserves non-default `appVersion`, `region`, and `collectionEnabled` configuration.
 
-From MCP, use the `crashlytics` service tool (`list`, `inspect`, `clear`) or the `manage_crashlytics` intent tool.
+From MCP, use the `crashlytics` service tool (`list`, `inspect`, `clear`, `setCollectionEnabled`, `sendUnsentReports`, `deleteUnsentReports`) or the `manage_crashlytics` intent tool (`list`, `inspect`, `clear`, `set_collection_enabled`, `send_unsent_reports`, `delete_unsent_reports`).
 
-In Pyric Studio, open the **Crashlytics** tab (`/__pyric/ui/crashlytics`) to switch apps, filter to fatal crashes, inspect stack traces, attributes, and attached breadcrumb timelines, monitor 256-entry cap highlights, and clear per-app buffers inline. Mutating Crashlytics operations also stream into Studio's **Activity** feed and **Traffic** view as typed `service_mutation` events.
+In Pyric Studio, open the **Crashlytics** tab (`/__pyric/ui/crashlytics`) to switch apps, filter to fatal crashes, inspect stack traces, attributes, and attached breadcrumb timelines, monitor 256-entry cap highlights, toggle `collectionEnabled` from **App details** (or re-enable directly from the disabled notice), send or delete queued reports from the **Unsent** tab, and clear per-app buffers inline. Mutating Crashlytics operations also stream into Studio's **Activity** feed and **Traffic** view as typed `service_mutation` events.
 
 ## Live mode and zero egress
 
