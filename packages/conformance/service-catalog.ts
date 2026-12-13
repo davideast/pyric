@@ -270,7 +270,8 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     readSurfaces: {
       cliMcp: ['functions.listTriggers', 'functions.executions'],
       studioRoute: 'functions',
-      runtimeChip: false,
+      runtimeChip: true,
+      runtimeChipKeys: ['functions'],
       docsSlug: 'cloud-functions',
     },
     liveMode: 'pass-through-only',

@@ -146,6 +146,14 @@ function isAiRejectedEvent(event: SandboxEvent): boolean {
   return isServiceMutationKind && isAiService && isRejectedOp;
 }
 
+function isFunctionsFailedEvent(event: SandboxEvent): boolean {
+  if (event.kind !== 'service_mutation' || event.service !== 'functions' || event.op !== 'execution_finished') {
+    return false;
+  }
+  const status = (event.detail as Record<string, unknown> | undefined)?.status;
+  return status === 'rejected' || status === 'timeout';
+}
+
 /** Observation delivery failures do not change the reported outcome of the operation. */
 function observationGapError(event: SandboxEvent): PyricRuntimeError | null {
   const isObservationGap = event.kind === 'observation_gap';
@@ -198,6 +206,32 @@ function sandboxError(event: SandboxEvent): PyricRuntimeError | null {
       path: targetPath,
       code,
       message: `AI_ERROR: ${message}`,
+    };
+  }
+  if (isFunctionsFailedEvent(event)) {
+    const detail = 'detail' in event ? (event.detail as Record<string, unknown> | undefined) : undefined;
+    const status = detail?.status;
+    const trigger = typeof detail?.trigger === 'string' && detail.trigger.length > 0
+      ? detail.trigger
+      : typeof detail?.function === 'string' && detail.function.length > 0
+        ? detail.function
+        : 'execution_finished';
+    const targetPath = 'path' in event && typeof event.path === 'string' ? event.path : undefined;
+    const code = status === 'timeout' ? 'FUNCTIONS_TIMEOUT' : 'FUNCTIONS_ERROR';
+    const rawMessage = typeof detail?.error === 'string' && detail.error.length > 0
+      ? detail.error
+      : status === 'timeout'
+        ? `Cloud Function ${trigger} timed out`
+        : `Cloud Function ${trigger} failed`;
+    return {
+      id: event.id,
+      source: 'sandbox',
+      at: event.at,
+      service: 'functions',
+      method: trigger,
+      ...(targetPath ? { path: targetPath } : {}),
+      code,
+      message: rawMessage,
     };
   }
   if (isListenerErroredEvent(event)) {

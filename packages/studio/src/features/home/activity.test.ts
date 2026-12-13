@@ -87,6 +87,40 @@ describe('home activity projection', () => {
     expect(row?.target).toEqual({ tab: 'storage', rest: ['uploads', 'logo.png'] });
   });
 
+  it('projects Cloud Functions events to the Functions tab with trigger and status', () => {
+    const finished = toActivityRow({
+      kind: 'service_mutation',
+      id: 'f1',
+      at: 4000,
+      service: 'functions',
+      op: 'execution_finished',
+      path: '/orders/o1',
+      auth: null,
+      detail: { trigger: 'onOrderCreated', status: 'fulfilled' },
+    } as unknown as SandboxEvent);
+    expect(finished).toMatchObject({
+      denied: false,
+      summary: 'functions onOrderCreated (fulfilled) /orders/o1',
+      target: { tab: 'functions' },
+    });
+
+    const fired = toActivityRow({
+      kind: 'service_mutation',
+      id: 'f2',
+      at: 4001,
+      service: 'functions',
+      op: 'handler_fired',
+      path: '/orders/o1',
+      auth: null,
+      detail: { trigger: 'onOrderCreated' },
+    } as unknown as SandboxEvent);
+    expect(fired).toMatchObject({
+      denied: false,
+      summary: 'functions handler fired onOrderCreated /orders/o1',
+      target: { tab: 'functions' },
+    });
+  });
+
   it('caps at N newest, newest first', () => {
     const events = Array.from({ length: 30 }, (_, i) =>
       write({ id: `w${i}`, at: i }),

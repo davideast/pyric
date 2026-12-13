@@ -162,6 +162,27 @@ export function toActivityRow(event: SandboxEvent): ActivityRow | null {
           target: { tab: 'traffic' },
         };
       }
+      if (event.service === 'functions') {
+        const detail = event.detail ?? {};
+        const trigger =
+          typeof detail.trigger === 'string' && detail.trigger.length > 0
+            ? detail.trigger
+            : typeof detail.function === 'string' && detail.function.length > 0
+              ? detail.function
+              : undefined;
+        const suffix = event.path ? ` ${event.path}` : '';
+        const status = typeof detail.status === 'string' ? detail.status : 'finished';
+        const summary =
+          event.op === 'execution_finished'
+            ? `functions ${trigger ?? 'execution'} (${status})${suffix}`
+            : `functions ${event.op.replaceAll('_', ' ')}${trigger ? ` ${trigger}` : ''}${suffix}`;
+        return {
+          ...base,
+          denied: false,
+          summary,
+          target: { tab: 'functions' },
+        };
+      }
       const path = event.path ? ` ${event.path}` : '';
       const target: CommandTarget | null =
         event.service === 'auth' && event.path && event.path !== '*'

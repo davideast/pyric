@@ -1067,7 +1067,7 @@ export function mountPyricRuntimeChip(options: PyricRuntimeChipOptions): PyricRu
       if (request.source) identityFact += fact('Source', CALLER_SOURCE_LABELS[request.source], 's2');
       if (request.identity) identityFact += fact('Identity', request.identity, 's2');
       let evidenceDetails = '';
-      let reasonFact = request.indexFailure ? fact('Reason', 'The required index was missing.', '') : '';
+      let reasonFact = request.indexFailure ? fact('Reason', 'The required index was missing.', '') : request.service === 'functions' && request.verdict === 'error' && request.label ? fact('Reason', request.label, '') : '';
       if (request.production) {
         const production = productionReasonHtml(request, fact);
         reasonFact = production.reason;
@@ -1088,7 +1088,7 @@ export function mountPyricRuntimeChip(options: PyricRuntimeChipOptions): PyricRu
       return {
         body: `<div class="history-context"><nav class="data-breadcrumbs" aria-label="Breadcrumb"><button type="button" data-clear-traffic-source>Traffic</button>${iconHtml('chevron')}<button type="button" class="breadcrumb-target" data-request-back title="${escapeAttribute(target)}">${escapeAttribute(target)}</button>${iconHtml('chevron')}<span aria-current="page">${escapeAttribute(method)}</span></nav></div>`
           + `<div class="history-context"><section class="request-detail" data-traffic-detail data-request-row="${escapeAttribute(request.id)}"><div class="history-summary"><strong>${escapeAttribute(service)}</strong>${copy}</div><dl class="request-facts">${fact('Method', method, 'c1')}${request.aiRequest ? fact('Requested', target, 'c2') + fact('Routed to', aiRoute, 'c2') + fact('Reported by backend', request.aiRequest.detail.reportedModel ?? 'Not reported', 'c2') : fact('Path', target, 'c2')}${fact('Time', new Date(request.at).toISOString(), 's1')}${fact('Outcome', outcome, 'slot')}${tokenFacts}${identityFact}${reasonFact}</dl>${evidenceDetails}</section></div>`,
-        bar: barHtml([indexActionHtml(request.indexQuery, request.id, indexInspector, escapeAttribute), getStudioUrl() ? `<a class="btn" href="${escapeAttribute(studioSectionUrl(getStudioUrl()!, 'traffic', 'inspect=' + encodeURIComponent(request.id) + '&service=' + encodeURIComponent(request.service ?? '')))}" target="_blank" rel="noopener">Inspect in Studio</a>` : '']),
+        bar: barHtml([indexActionHtml(request.indexQuery, request.id, indexInspector, escapeAttribute), getStudioUrl() ? `<a class="btn" href="${escapeAttribute(request.service === 'functions' ? studioSectionUrl(getStudioUrl()!, 'functions') : studioSectionUrl(getStudioUrl()!, 'traffic', 'inspect=' + encodeURIComponent(request.id) + '&service=' + encodeURIComponent(request.service ?? '')))}" target="_blank" rel="noopener">Inspect in Studio</a>` : '']),
       };
     }
     const retained = trafficRows();
@@ -1145,7 +1145,7 @@ export function mountPyricRuntimeChip(options: PyricRuntimeChipOptions): PyricRu
     const hasScopeSelect = trafficFeed !== null && live !== null;
     const scopeSwitch = trafficFeed && !hasScopeSelect ? switchRowHtml('data-traffic-scope="all"', 'All traffic', trafficScope.kind === 'all') : '';
     const switches = `<div class="rows">${scopeSwitch}${switchRowHtml('data-traffic-denied', 'Denied or failed', trafficFilter === 'denied')}${switchRowHtml('data-request-pause', 'Auto-update', !updatesPaused)}</div>`;
-    const serviceSelect = `<select data-request-service aria-label="Request service">${['', 'ai', 'firestore', 'rtdb', 'storage', 'auth'].map(service => `<option value="${service}" ${service === requestService ? 'selected' : ''}>${service ? serviceLabel(service) : 'All services'}</option>`).join('')}</select>`;
+    const serviceSelect = `<select data-request-service aria-label="Request service">${['', 'ai', 'firestore', 'rtdb', 'storage', 'auth', 'functions'].map(service => `<option value="${service}" ${service === requestService ? 'selected' : ''}>${service ? serviceLabel(service) : 'All services'}</option>`).join('')}</select>`;
     const scopeSelect = hasScopeSelect ? scopeSelectHtml('data-traffic-from', trafficScope, liveScopeOptions(), trafficScopeChoice, escapeAttribute) : '';
     let unlockBanner = '';
     if (snapshot.unlockUrl) {
