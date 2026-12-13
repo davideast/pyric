@@ -487,24 +487,29 @@ function resolveIntraBatchPrior(
   proj: ReadonlyMap<string, Record<string, unknown> | null>,
   path: string,
   method: FirestoreMethod,
+  opMethod: RequestEvent['method'] | undefined,
   preBatchExisting: Record<string, unknown> | null,
 ): Record<string, unknown> | null {
-  if (proj.has(path)) {
-    return proj.get(path) ?? null;
-  }
-  if (method === 'create') {
-    return null;
-  }
+  if (proj.has(path)) return proj.get(path) ?? null;
+  if (opMethod === 'create' || (opMethod === undefined && method === 'create')) return null;
   return preBatchExisting;
 }
 
 function resolveEffectiveBatchMethod(
   method: FirestoreMethod,
+  opMethod: RequestEvent['method'] | undefined,
   intraPrior: Record<string, unknown> | null,
 ): FirestoreMethod {
-  if (method !== 'delete') return method;
-  if (intraPrior !== null) return 'update';
-  return 'create';
+  if (opMethod === 'create') return 'create';
+  if (opMethod === 'update') return 'update';
+  if (opMethod === 'set' || method === 'delete') return intraPrior !== null ? 'update' : 'create';
+  return method;
+}
+
+function collapsedOperationMethod(event: RequestEvent): RequestEvent['method'] | undefined {
+  const op = (event.detail as { operationMethod?: unknown } | undefined)?.operationMethod;
+  if (op === 'create' || op === 'update' || op === 'set' || op === 'delete') return op;
+  return undefined;
 }
 
 export function buildCommittedGroupFinalStates(
@@ -560,10 +565,10 @@ export function buildUncommittedGroupProjections(
         event.resourceBefore.unescapedPaths,
       ) as Record<string, unknown>;
     }
-    const intraPrior = resolveIntraBatchPrior(proj, event.path, method, preBatchExisting);
-
+    const opMethod = collapsedOperationMethod(event);
+    const intraPrior = resolveIntraBatchPrior(proj, event.path, method, opMethod, preBatchExisting);
     const sourceRawData = event.request?.resourceData;
-    if (event.method === 'delete' && sourceRawData === undefined) {
+    if (opMethod === 'delete' || (event.method === 'delete' && sourceRawData === undefined)) {
       proj.set(event.path, null);
       continue;
     }
@@ -578,18 +583,11 @@ export function buildUncommittedGroupProjections(
     }
 
     const reqObj = event.request as { updateMask?: unknown; merge?: unknown } | undefined;
-    const updateMask = reqObj?.updateMask;
     const reqMerge = reqObj?.merge;
-    const mergeFields = extractMergeFields(reqMerge);
-    const effectiveMethod = resolveEffectiveBatchMethod(method, intraPrior);
+    const effectiveMethod = resolveEffectiveBatchMethod(method, opMethod, intraPrior);
     const projected = projectDeniedWriteCandidate(
-      rawData,
-      intraPrior,
-      effectiveMethod,
-      event.method,
-      reqMerge,
-      mergeFields,
-      updateMask,
+      rawData, intraPrior, effectiveMethod, opMethod ?? event.method,
+      reqMerge, extractMergeFields(reqMerge), reqObj?.updateMask,
     );
     proj.set(event.path, projected);
   }

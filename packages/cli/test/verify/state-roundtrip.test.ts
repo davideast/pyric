@@ -409,10 +409,15 @@ describe('state-roundtrip standing coverage for replay and verifyFixture', () =>
       ),
     );
     const derived = deriveRulesTestCases(fixture);
-    const deleteSetDeleteCase = derived.testCases.find(
-      (tc) => tc.path === 'items/deleteSet' && tc.method === 'delete',
-    );
-    expect(deleteSetDeleteCase?.data).toEqual({ ownerId: 'u1', reborn: true });
+    const deleteSetCases = derived.testCases.filter((tc) => tc.path === 'items/deleteSet');
+    expect(deleteSetCases).toHaveLength(2);
+    for (const tc of deleteSetCases) {
+      // delete -> set on an existing doc collapses to a net update (no
+      // standalone delete case with leaked request.resource data).
+      expect(tc.method).toBe('update');
+      expect(tc.resource).toEqual({ ownerId: 'u1', legacy: 'old' });
+      expect(tc.data).toEqual({ ownerId: 'u1', reborn: true });
+    }
 
     const sameVerify = await verifyFixture(fixture, {
       rules: { firestore: MULTI_WRITE_RULES },

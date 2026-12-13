@@ -370,11 +370,16 @@ export class TransactionWriteExecutor {
         continue;
       }
       const allowed = previous.allowed && write.allowed;
+      const sameDebug =
+        previous.debugMessages.length === write.debugMessages.length
+        && previous.debugMessages.every((msg, idx) => msg === write.debugMessages[idx]);
       const summary: TransactionResult['writes'][number] = {
         path: write.path,
         method: write.method,
         allowed,
-        debugMessages: [...previous.debugMessages, ...write.debugMessages],
+        debugMessages: sameDebug
+          ? [...previous.debugMessages]
+          : [...previous.debugMessages, ...write.debugMessages],
       };
       const error = previous.error ?? write.error;
       const hasError = error !== undefined;

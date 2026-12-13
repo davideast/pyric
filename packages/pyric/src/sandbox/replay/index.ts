@@ -590,7 +590,7 @@ function preResolutionDataFor(
     const e = allEvents[i];
     if (!e) continue;
     if (e.kind === 'write') {
-      if (!wEv.groupId && !e.groupId && e.path === wEv.path) break;
+      if (e.groupId === wEv.groupId && e.path === wEv.path) break;
       continue;
     }
     if (e.kind !== 'request') continue;
@@ -599,7 +599,7 @@ function preResolutionDataFor(
     if (e.path !== wEv.path) continue;
     const sameGroup = wEv.groupId !== undefined ? e.groupId === wEv.groupId : e.groupId === undefined;
     if (!sameGroup) continue;
-    const methodMatches = e.method === wEv.method || e.method === 'set' || wEv.method === 'set';
+    const methodMatches = (wEv.groupId !== undefined && e.method !== 'get' && e.method !== 'list') || e.method === wEv.method || e.method === 'set' || wEv.method === 'set';
     if (!methodMatches) continue;
     consumedRequestIndices.add(i);
     return rehydrateReplayPayload(e.request);

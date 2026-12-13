@@ -1,9 +1,13 @@
 import type { BatchOperation, DocumentData } from './local-state.js';
 import { assertServerWriteLimits, resolveValueTree, type ResolveMethod } from './value-resolver.js';
 import { makeError, type FirestoreEvalRequest, type FirestoreSimError } from './errors.js';
-import { renderLegacyDebugMessages, Timestamp, projectEvaluatedRule } from '@pyric/rules/internal/firestore-runtime';
 import {
-
+  renderLegacyDebugMessages,
+  Timestamp,
+  projectEvaluatedRule,
+  type TestFirestoreRulesResult,
+} from '@pyric/rules/internal/firestore-runtime';
+import {
   SimulatorUnsupportedError,
   unsupportedMessage,
 } from './rules-evaluation.js';
@@ -19,8 +23,16 @@ import {
 import { publicWritePayload } from './update-fields.js';
 import { applyMerge } from './field-merge.js';
 import { WriteRuntime } from './write-runtime.js';
+import {
+  AtomicCollapseValidator,
+  collapseNote,
+  planCollapsedPaths,
+  resolvePerOpWriteMethods,
+  type AtomicRuleMethod,
+  type CollapsedPathPlan,
+} from './atomic-collapse.js';
 
-export type AtomicRuleMethod = 'create' | 'update' | 'delete';
+export type { AtomicRuleMethod } from './atomic-collapse.js';
 export type AtomicOrigin = 'batch' | 'transaction';
 
 export interface AtomicWriteInput {
@@ -60,6 +72,7 @@ export interface AtomicPreparationFailure {
 interface AtomicWriteOutcome {
   path: string;
   method: AtomicRuleMethod;
+  writeMethod: AtomicRuleMethod;
   allowed: boolean;
   debugMessages: string[];
   error?: FirestoreSimError;
@@ -70,6 +83,12 @@ export interface AtomicDecision extends AtomicPreparation {
   outcomes: AtomicWriteOutcome[];
   allowed: boolean;
   structuralError: FirestoreSimError | null;
+}
+
+interface PathEvaluation {
+  readonly evalAt: number;
+  readonly evalMs: number;
+  readonly simulation: TestFirestoreRulesResult;
 }
 
 /**
@@ -87,13 +106,11 @@ export class AtomicWritePipeline {
     const resolvedOps: BatchOperation[] = [];
     const projection = new Map<string, DocumentData | null>();
     const pendingServerTimestamps = new Map<string, readonly PendingServerTimestampEntry[]>();
+    const collapseValidator = new AtomicCollapseValidator();
     for (const [index, input] of inputs.entries()) {
       try {
         assertServerWriteLimits(input.path, input.method, input.data, { merge: input.merge });
-        const updatesDeletedDocument = input.method === 'update' && projection.get(input.path) === null;
-        if (updatesDeletedDocument) {
-          throw new Error(`Cannot delete then update document '${input.path}' in the same atomic write.`);
-        }
+        collapseValidator.record(input.path, input.method);
         const hasEarlierWrite = projection.has(input.path);
         const priorForStep = hasEarlierWrite
           ? (projection.get(input.path) ?? null)
@@ -111,8 +128,7 @@ export class AtomicWritePipeline {
           });
           resolvedForPending = data;
           if (hasMerge) {
-            const mergesAllFields = merge === true;
-            const mergeFields = mergesAllFields ? undefined : merge.mergeFields;
+            const mergeFields = merge === true ? undefined : merge.mergeFields;
             data = applyMerge(priorForStep ?? {}, data, mergeFields);
           }
         }
@@ -138,29 +154,17 @@ export class AtomicWritePipeline {
         const message = (error as Error).message;
         const wrapped = makeError('invalid-argument', message);
         const prior = context.snapshot[input.path] ?? null;
-        const request: EmitRequestInput = {
-          at: this.runtime.clock.now(),
-          evalMs: 0,
-          method: input.ruleMethod,
-          path: input.path,
-          auth: context.auth,
-          result: 'deny',
-          rulesDisposition: { kind: 'not-evaluated', reason: 'runtime-error' },
-          debugMessages: [`Write preparation error: ${message}`],
-          resourceBefore: { data: prior, exists: prior !== null },
-          origin: context.origin,
-          groupId: context.groupId,
-        };
-        const includesData = this.includesRequestData(context, input);
-        if (includesData) {
-          Object.assign(request, publicWritePayload(input, input.preData));
-          const reqMerge = this.requestMerge(input);
-          if (reqMerge !== undefined) request.merge = reqMerge;
-        }
-        const bypassesRules = context.bypassRules === true;
-        if (bypassesRules) request.detail = { admin: true };
-        const hasProvenance = context.provenance !== undefined;
-        if (hasProvenance) request.provenance = context.provenance;
+        const request = this.request(
+          context,
+          input,
+          prior,
+          this.runtime.clock.now(),
+          0,
+          'deny',
+          [`Write preparation error: ${message}`],
+          undefined,
+        );
+        request.rulesDisposition = { kind: 'not-evaluated', reason: 'runtime-error' };
         return { index, input, message, error: wrapped, request };
       }
     }
@@ -173,82 +177,65 @@ export class AtomicWritePipeline {
   ): AtomicDecision {
     const { context, resolvedOps, serverTime } = prepared;
     const projection = this.runtime.buildBatchProjection(resolvedOps, existingProjection);
-    const intraBatchExists = new Map<string, boolean>();
+    const plans = planCollapsedPaths(
+      prepared.inputs,
+      (path) => this.runtime.state.get(path) !== null,
+    );
+    const writeMethods = resolvePerOpWriteMethods(prepared.inputs, plans);
     const inputs = prepared.inputs.map((input) => {
-      const existedPreCommit = this.runtime.state.get(input.path) !== null;
-      const existsBeforeOp = intraBatchExists.get(input.path) ?? existedPreCommit;
-      const deletesDocument = projection.get(input.path) === null;
-
-      let ruleMethod = input.ruleMethod;
-      if (input.method === 'set') {
-        if (deletesDocument) {
-          ruleMethod = 'delete';
-        } else if (existedPreCommit) {
-          ruleMethod = 'update';
-        } else {
-          ruleMethod = 'create';
-        }
-        intraBatchExists.set(input.path, true);
-      } else if (input.method === 'create') {
-        if (deletesDocument) {
-          ruleMethod = 'delete';
-        } else if (!existsBeforeOp) {
-          intraBatchExists.set(input.path, true);
-        }
-      } else if (input.method === 'update') {
-        if (deletesDocument) {
-          ruleMethod = 'delete';
-        } else if (existsBeforeOp && !existedPreCommit) {
-          ruleMethod = 'create';
-        }
-      } else if (input.method === 'delete') {
-        intraBatchExists.set(input.path, false);
-      }
+      const ruleMethod = plans.get(input.path)!.ruleMethod;
       if (ruleMethod === input.ruleMethod) return input;
       return { ...input, ruleMethod };
     });
-    const testCases = resolvedOps.map((operation, index) => {
-      const testCase = this.runtime.buildTestCase({
-        method: inputs[index].ruleMethod,
-        path: operation.path,
-        auth: context.auth,
-        data: operation.data,
-      }, serverTime);
-      // Atomic request.resource and getAfter both describe the final document.
-      testCase.data = projection.get(operation.path) ?? undefined;
-      return testCase;
-    });
+
+    // Rules authorize once per touched path against the net collapsed write
+    // and shared final projection; results are projected back per op below so
+    // `BatchResult.results` and history stay aligned with caller operations.
+    const evalByPath = new Map<string, PathEvaluation>();
     const outcomes: AtomicWriteOutcome[] = [];
+    const emittedDenialPaths = new Set<string>();
     let allowed = true;
 
-    for (const [index] of resolvedOps.entries()) {
-      const input = inputs[index];
+    for (const [index, input] of inputs.entries()) {
+      const plan = plans.get(input.path)!;
+      const collapsed = plan.opCount > 1;
+      const writeMethod = writeMethods[index]!;
       const prior = context.snapshot[input.path] ?? null;
-      const evalAt = this.runtime.clock.now();
-      const evalStart = performance.now();
-      const simulation = this.runtime.runSimulate(
-        [testCases[index]],
-        context.bypassRules,
-        projection,
-      );
-      const evalMs = performance.now() - evalStart;
+      let pathEval = evalByPath.get(input.path);
+      if (pathEval === undefined) {
+        const testCase = this.runtime.buildTestCase({
+          method: plan.ruleMethod,
+          path: input.path,
+          auth: context.auth,
+        }, serverTime);
+        // Atomic request.resource and getAfter both describe the final document.
+        // Net deletes leave data undefined so request.resource stays absent.
+        testCase.data = projection.get(input.path) ?? undefined;
+        const evalAt = this.runtime.clock.now();
+        const evalStart = performance.now();
+        const simulation = this.runtime.runSimulate([testCase], context.bypassRules, projection);
+        pathEval = { evalAt, evalMs: performance.now() - evalStart, simulation };
+        evalByPath.set(input.path, pathEval);
+      }
+      const { evalAt, evalMs, simulation } = pathEval;
 
-      const simulationFailed = !simulation.success;
-      if (simulationFailed) {
+      if (!simulation.success) {
         const error = makeError('invalid-argument', simulation.error.message);
         const simFailedRequest = this.request(
-          prepared,
+          context,
           input,
           prior,
           evalAt,
           evalMs,
           'deny',
           [`Simulation error: ${simulation.error.message}`],
+          plan,
         );
         simFailedRequest.rulesDisposition = { kind: 'not-evaluated', reason: 'runtime-error' };
         outcomes.push({
           path: input.path,
           method: input.ruleMethod,
+          writeMethod,
           allowed: false,
           debugMessages: [simulation.error.message],
           error,
@@ -259,17 +246,20 @@ export class AtomicWritePipeline {
       }
 
       const evaluated = simulation.data.results[0];
-      const debugMessages = renderLegacyDebugMessages(evaluated);
-      const isUnsupported = evaluated.state === 'UNSUPPORTED';
-      if (isUnsupported) {
+      const baseDebugMessages = renderLegacyDebugMessages(evaluated);
+      const debugMessages = collapsed
+        ? [...baseDebugMessages, collapseNote(plan)]
+        : baseDebugMessages;
+      if (evaluated.state === 'UNSUPPORTED') {
         const unsupportedRequest = this.request(
-          prepared,
+          context,
           input,
           prior,
           evalAt,
           evalMs,
           'unsupported',
           debugMessages,
+          plan,
         );
         unsupportedRequest.rulesEvidence = this.runtime.captureEvidence(evaluated);
         this.runtime.emitRequest(unsupportedRequest);
@@ -282,30 +272,26 @@ export class AtomicWritePipeline {
       }
 
       const isAllowed = evaluated.state === 'PASSED';
-      let resultStr: 'allow' | 'deny' = 'deny';
-      if (isAllowed) {
-        resultStr = 'allow';
-      }
       const outcome: AtomicWriteOutcome = {
         path: input.path,
         method: input.ruleMethod,
+        writeMethod,
         allowed: isAllowed,
         debugMessages,
         request: this.request(
-          prepared,
+          context,
           input,
           prior,
           evalAt,
           evalMs,
-          resultStr,
+          isAllowed ? 'allow' : 'deny',
           debugMessages,
+          plan,
         ),
       };
       outcome.request.rulesEvidence = this.runtime.captureEvidence(evaluated);
-      const isDenied = !isAllowed;
-      if (isDenied) {
+      if (!isAllowed) {
         const evalRule = projectEvaluatedRule(evaluated);
-        const isPriorNotNull = prior !== null;
         const errExtras: {
           request: FirestoreEvalRequest;
           resource: { data: DocumentData | null; exists: boolean };
@@ -316,14 +302,17 @@ export class AtomicWritePipeline {
             path: input.path,
             auth: context.auth,
           },
-          resource: { data: prior, exists: isPriorNotNull },
+          resource: { data: prior, exists: prior !== null },
         };
-        const incData = this.includesRequestData(context, input);
-        if (incData) {
+        if (collapsed) {
+          const projected = projection.get(input.path) ?? null;
+          if (input.ruleMethod !== 'delete' && projected !== null) {
+            Object.assign(errExtras.request, publicWritePayload({ method: 'set' }, projected));
+          }
+        } else if (this.includesRequestData(context, input)) {
           Object.assign(errExtras.request, publicWritePayload(input, input.preData));
         }
-        const hasRule = evalRule !== undefined;
-        if (hasRule) {
+        if (evalRule !== undefined) {
           errExtras.rule = evalRule;
         }
         outcome.error = makeError(
@@ -331,7 +320,10 @@ export class AtomicWritePipeline {
           `${input.ruleMethod} ${input.path} denied by rules`,
           errExtras,
         );
-        this.runtime.emitDenial(outcome.error);
+        if (!emittedDenialPaths.has(input.path)) {
+          emittedDenialPaths.add(input.path);
+          this.runtime.emitDenial(outcome.error);
+        }
         allowed = false;
       }
       outcomes.push(outcome);
@@ -340,21 +332,17 @@ export class AtomicWritePipeline {
     let structuralError: FirestoreSimError | null = null;
     if (allowed) {
       const applied = this.runtime.state.applyBatch(resolvedOps);
-      const applicationFailed = !applied.success;
-      if (applicationFailed) {
+      if (!applied.success) {
         allowed = false;
         const first = applied.errors?.[0];
-        const hasFailure = first !== undefined;
-        if (hasFailure) {
+        if (first !== undefined) {
           const failed = resolvedOps[first.index];
-          const failedCreate = failed?.method === 'create';
           structuralError = makeError(
-            failedCreate ? 'already-exists' : 'not-found',
+            failed?.method === 'create' ? 'already-exists' : 'not-found',
             first.error,
           );
           const outcome = outcomes[first.index];
-          const hasOutcome = outcome !== undefined;
-          if (hasOutcome) {
+          if (outcome !== undefined) {
             outcome.allowed = false;
             outcome.error = structuralError;
           }
@@ -376,6 +364,10 @@ export class AtomicWritePipeline {
       }
       this.runtime.notify(context.origin, inputs.map((input) => input.path), context.auth, context.bypassRules);
     }
+    const opCounts = new Map<string, number>();
+    for (const input of inputs) {
+      opCounts.set(input.path, (opCounts.get(input.path) ?? 0) + 1);
+    }
     for (const [index, outcome] of outcomes.entries()) {
       const input = inputs[index];
       const committed = decision.allowed && outcome.allowed;
@@ -392,12 +384,11 @@ export class AtomicWritePipeline {
       this.runtime.emitRequest(outcome.request);
 
       if (committed) {
-        const hasPreData = input.preData !== undefined;
-        const payload = hasPreData ? publicWritePayload(input, input.preData!) : undefined;
+        const payload = input.preData !== undefined ? publicWritePayload(input, input.preData) : undefined;
         const sentinels = payload ? walkForSentinels(payload.resourceData) : undefined;
-        const isDelete = input.ruleMethod === 'delete';
+        const isDelete = input.method === 'delete';
         const write: Parameters<WriteRuntime['emitWrite']>[0] = {
-          method: input.ruleMethod,
+          method: outcome.writeMethod,
           path: input.path,
           auth: context.auth,
           priorState: prior,
@@ -407,32 +398,37 @@ export class AtomicWritePipeline {
           requestTime: serverTime,
           merge: input.merge,
         };
-        const includesData = !isDelete && payload !== undefined;
-        if (includesData) {
+        if (!isDelete && payload !== undefined) {
           write.data = payload.resourceData;
           if (payload.updateMask !== undefined) write.updateMask = payload.updateMask;
         }
-        const hasSentinels = sentinels !== undefined && sentinels.length > 0;
-        if (hasSentinels) write.sentinels = sentinels;
-        const bypassesRules = context.bypassRules === true;
-        if (bypassesRules) write.detail = { admin: true };
-        const hasProvenance = context.provenance !== undefined;
-        if (hasProvenance) write.provenance = context.provenance;
+        if (sentinels !== undefined && sentinels.length > 0) write.sentinels = sentinels;
+        const collapsed = (opCounts.get(input.path) ?? 0) > 1;
+        if (context.bypassRules === true || collapsed) {
+          const detail: { admin?: boolean } & Record<string, unknown> = {};
+          if (context.bypassRules === true) detail.admin = true;
+          if (collapsed) {
+            detail.operationMethod = input.method;
+            detail.collapsedRuleMethod = input.ruleMethod;
+          }
+          write.detail = detail;
+        }
+        if (context.provenance !== undefined) write.provenance = context.provenance;
         this.runtime.emitWrite(write);
       }
     }
   }
 
   private request(
-    prepared: AtomicPreparation,
+    context: AtomicWriteContext,
     input: AtomicWriteInput,
     prior: DocumentData | null,
     at: number,
     evalMs: number,
     result: EmitRequestInput['result'],
     debugMessages: string[],
+    plan: CollapsedPathPlan | undefined,
   ): EmitRequestInput {
-    const { context } = prepared;
     const request: EmitRequestInput = {
       at,
       evalMs,
@@ -445,16 +441,22 @@ export class AtomicWritePipeline {
       origin: context.origin,
       groupId: context.groupId,
     };
-    const includesData = this.includesRequestData(context, input);
-    if (includesData) {
+    if (this.includesRequestData(context, input)) {
       Object.assign(request, publicWritePayload(input, input.preData));
       const reqMerge = this.requestMerge(input);
       if (reqMerge !== undefined) request.merge = reqMerge;
     }
-    const bypassesRules = context.bypassRules === true;
-    if (bypassesRules) request.detail = { admin: true };
-    const hasProvenance = context.provenance !== undefined;
-    if (hasProvenance) request.provenance = context.provenance;
+    const collapsed = plan !== undefined && plan.opCount > 1;
+    if (context.bypassRules === true || collapsed) {
+      const detail: { admin?: boolean } & Record<string, unknown> = {};
+      if (context.bypassRules === true) detail.admin = true;
+      if (collapsed) {
+        detail.operationMethod = input.method;
+        detail.collapsedRuleMethod = plan.ruleMethod;
+      }
+      request.detail = detail;
+    }
+    if (context.provenance !== undefined) request.provenance = context.provenance;
     return request;
   }
 
@@ -472,7 +474,7 @@ export class AtomicWritePipeline {
     input: AtomicWriteInput,
   ): input is AtomicWriteInput & { preData: DocumentData } {
     return input.preData !== undefined && (
-      context.origin === 'batch' || input.ruleMethod !== 'delete'
+      context.origin === 'batch' || input.method !== 'delete'
     );
   }
 }
