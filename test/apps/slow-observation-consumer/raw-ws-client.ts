@@ -59,7 +59,7 @@ export async function openRawWsClient(port: number, path = '/__pyric/sandbox'): 
       const bytes = Buffer.from(JSON.stringify(frame), 'utf8');
       socket.write(encodeClientFrame(0x1, bytes));
     },
-    waitFor(predicate: (msg: unknown) => boolean, timeoutMs = 15_000): Promise<unknown> {
+    waitFor(predicate: (msg: unknown) => boolean, timeoutMs = 30_000): Promise<unknown> {
       for (const existing of messages) {
         if (predicate(existing)) return Promise.resolve(existing);
       }

@@ -43,6 +43,10 @@ const PYRIC_IGNORE_LINE = '.pyric/';
 /** A `.gitignore` line that already ignores `.pyric/`. */
 const IGNORES_PYRIC = /^\/?\.pyric\/?(?:\*\*?)?$/;
 
+/** Fast pre-check before JSON-parsing a large capture to detect a clearing flush. */
+const MAY_HAVE_EMPTY_EVENTS = /"events"\s*:\s*\[\s*\]/;
+const FAST_EMPTY_CHECK_MIN_CHARS = 65_536;
+
 /** The app's `.gitignore`, or an empty one when it has none. */
 function readGitignore(path: string): string {
   try {
@@ -165,7 +169,10 @@ export function createCaptureStore(projectDir: string): CaptureStore {
     path,
     previousPath,
     write(fixtureJson: string): void {
-      const incoming = summarizeCaptureJson(fixtureJson);
+      const mayBeEmpty =
+        fixtureJson.length < FAST_EMPTY_CHECK_MIN_CHARS ||
+        MAY_HAVE_EMPTY_EVENTS.test(fixtureJson);
+      const incoming = mayBeEmpty ? summarizeCaptureJson(fixtureJson) : null;
       if (incoming !== null && incoming.eventCount === 0) {
         const existing = readFileOrNull(path);
         if (existing !== null) {

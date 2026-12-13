@@ -88,6 +88,31 @@ describe('createCaptureStore', () => {
     }
   });
 
+  it('rotates on a large clearing flush and ignores nested empty events arrays', () => {
+    const dir = tmp();
+    try {
+      const store = createCaptureStore(dir);
+      const padding = 'x'.repeat(70_000);
+      const first = JSON.stringify({ events: [{ kind: 'write', path: 'items/a', data: { body: padding } }] });
+      store.write(first);
+      expect(store.readPrevious()).toBeNull();
+
+      // Nested `"events":[]` is not a clearing flush because top-level events is populated.
+      const second = JSON.stringify({
+        events: [{ kind: 'write', path: 'items/b', data: { body: padding, events: [] } }],
+      });
+      store.write(second);
+      expect(store.readPrevious()).toBeNull();
+
+      const cleared = JSON.stringify({ events: [], state: { 'items/seed': { body: padding } } });
+      store.write(cleared);
+      expect(store.read()).toBe(cleared);
+      expect(store.readPrevious()).toBe(second);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("a write adds .pyric/ to the app's .gitignore, creating it when absent", () => {
     const dir = tmp();
     try {

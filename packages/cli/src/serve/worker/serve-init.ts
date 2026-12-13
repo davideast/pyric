@@ -33,8 +33,7 @@ import type { InitPayload } from '../namespace.js';
 import { avatarMintForPayload } from '../assets/avatar-url.js';
 import { ensureAuth, type HostCtx } from './host.js';
 import { ensureConfiguredAiBroker } from './host-ai.js';
-import { defaultInstanceNameOf, rtdbInstance } from './host/rtdb-instances.js';
-import { liveCallValues } from './host/observe.js';
+import { rtdbInstance } from './host/rtdb-instances.js';
 import {
   databaseInstanceRulesHost,
   deployFirestoreRulesToHost,
@@ -44,7 +43,7 @@ import {
   setDatabaseTargetRules,
 } from './host/rules.js';
 import { connectDatabaseInstanceRules, createPendingDatabaseTargets } from '../database-instance-rules-host.js';
-import { buildLiveSessionCaptureFixture } from '../session-capture-fixture.js';
+import { attachServeCapture } from './serve-capture.js';
 import { STATE_FIXTURE_SCHEMA } from '../../verify/file-format.js';
 import { bindSandboxToCheckpointBackend } from './hosted-checkpoint-bind.js';
 
@@ -56,8 +55,6 @@ export {
   workerPersistenceKey,
   type WorkerBootEnv,
 } from './worker-boot.js';
-
-const CAPTURE_MAX_DELAY_MS = 2_000;
 
 /** Injected environment — `fetch` is the only ambient the worker init needs. */
 export interface ServeInitEnv {
@@ -470,88 +467,12 @@ export function applyServeInit(
   }
 
   if (payload.capture) {
-    const captureIntervalMs = env.captureDebounceMs ?? 400;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let inFlight: Promise<void> | null = null;
-    let dirty = false;
-    let dirtySince: number | undefined;
-    let disposed = false;
-
-    const postCapture = async (): Promise<void> => {
-      const auth = ensureAuth(ctx);
-      const defaultStorageBucket =
-        typeof ctx.appOptions?.storageBucket === 'string' ? ctx.appOptions.storageBucket : undefined;
-      const body = JSON.stringify(buildLiveSessionCaptureFixture({
-        sandbox: ctx.sandbox,
-        defaultDatabase: rtdbInstance(ctx).live,
-        defaultInstance: defaultInstanceNameOf(ctx),
-        ...(defaultStorageBucket !== undefined ? { defaultStorageBucket } : {}),
-        authState: {
-          users: authOps.exportUsers(auth),
-          currentUser: ctx.sandbox.currentUser,
-        },
-        capturedBy: ctx.instanceId,
-        observedCalls: Object.fromEntries(liveCallValues(ctx.sandbox)),
-      }));
-      const captureHeaders: Record<string, string> = {
-        'content-type': 'application/json',
-      };
-      if (payload.sessionToken) {
-        captureHeaders['x-pyric-session-token'] = payload.sessionToken;
-      }
-      const controller = new AbortController();
-      const deadline = setTimeout(() => controller.abort(), CAPTURE_MAX_DELAY_MS);
-      try {
-        await env.fetch('/__pyric/capture', {
-          method: 'POST',
-          headers: captureHeaders,
-          body,
-          signal: controller.signal,
-        }).catch(() => {});
-      } finally {
-        clearTimeout(deadline);
-      }
-    };
-
-    const schedule = (): void => {
-      if (disposed || timer !== null || inFlight !== null) return;
-      const startedAt = dirtySince ?? performance.now();
-      const remaining = startedAt + CAPTURE_MAX_DELAY_MS - performance.now();
-      const delay = Math.max(0, Math.min(captureIntervalMs, remaining));
-      timer = setTimeout(() => { timer = null; void flush().catch(() => {}); }, delay);
-    };
-
-    const flush = async (): Promise<void> => {
-      while (inFlight) await inFlight;
-      if (disposed) return;
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      dirty = false;
-      dirtySince = undefined;
-      inFlight = postCapture();
-      try { await inFlight; }
-      finally {
-        inFlight = null;
-        if (dirty) schedule();
-      }
-    };
-
-    const unsub = ctx.sandbox.onEvent(() => {
-      dirty = true;
-      dirtySince ??= performance.now();
-      schedule();
-    });
-
     result.captureEnabled = true;
-    ctx.captureFlush = flush;
-    result.dispose = (): void => {
-      disposed = true;
-      if (timer) clearTimeout(timer);
-      unsub();
-      ctx.captureFlush = undefined;
-    };
+    result.dispose = attachServeCapture(ctx, {
+      fetch: env.fetch,
+      captureDebounceMs: env.captureDebounceMs,
+      sessionToken: payload.sessionToken,
+    });
   }
 
   return result;
