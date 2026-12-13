@@ -15,6 +15,8 @@ describe('discriminator telemetry routes', () => {
       ['set_collection_enabled', 'set_crashlytics_collection_enabled'],
       ['send_unsent_reports', 'send_crashlytics_unsent_reports'],
       ['delete_unsent_reports', 'delete_crashlytics_unsent_reports'],
+      ['set_retention', 'set_crashlytics_retention'],
+      ['export', 'export_crashlytics_payload'],
     ]);
   });
 
@@ -45,10 +47,54 @@ describe('discriminator telemetry routes', () => {
     });
     const deleteRoute = CRASHLYTICS_ROUTES.find((r) => r.action === 'delete_unsent_reports')!;
     expect(deleteRoute.translate({ action: 'delete_unsent_reports' })).toEqual({});
+    const retentionRoute = CRASHLYTICS_ROUTES.find((r) => r.action === 'set_retention')!;
+    expect(
+      retentionRoute.translate({ action: 'set_retention', reportsCap: 512, logsCap: 1024 }),
+    ).toEqual({
+      reportsCap: 512,
+      logsCap: 1024,
+    });
+    const exportRoute = CRASHLYTICS_ROUTES.find((r) => r.action === 'export')!;
+    expect(
+      exportRoute.translate({
+        action: 'export',
+        appId: 'app-1',
+        fatalOnly: true,
+        includeLogs: false,
+      }),
+    ).toEqual({
+      appId: 'app-1',
+      fatalOnly: true,
+      includeLogs: false,
+    });
+    expect(
+      inspectRoute.translate({
+        action: 'inspect',
+        appId: 'app-1',
+        bucket: 'reports',
+        query: 'TypeError',
+        platform: 'ios',
+        cursor: 'before:crash-9',
+        limit: 50,
+      }),
+    ).toEqual({
+      appId: 'app-1',
+      bucket: 'reports',
+      query: 'TypeError',
+      platform: 'ios',
+      cursor: 'before:crash-9',
+      limit: 50,
+    });
     expect(manageCrashlyticsSchema.safeParse({ action: 'list' }).success).toBe(true);
     expect(
       manageCrashlyticsSchema.safeParse({ action: 'set_collection_enabled', enabled: false })
         .success,
+    ).toBe(true);
+    expect(
+      manageCrashlyticsSchema.safeParse({ action: 'set_retention', reportsCap: 512 }).success,
+    ).toBe(true);
+    expect(
+      manageCrashlyticsSchema.safeParse({ action: 'export', all: true }).success,
     ).toBe(true);
   });
 

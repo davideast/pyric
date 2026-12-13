@@ -9,16 +9,26 @@ import type {
   CrashlyticsAppSummary,
   CrashlyticsClearResult,
   CrashlyticsClearScope,
+  CrashlyticsExportPayload,
   CrashlyticsLogEntry,
+  CrashlyticsPageBucket,
+  CrashlyticsPageMeta,
   CrashlyticsReport,
+  CrashlyticsSdkPlatform,
+  CrashlyticsSetRetentionResult,
 } from 'pyric/crashlytics/internal';
 
 export type {
   CrashlyticsAppSummary,
   CrashlyticsClearResult,
   CrashlyticsClearScope,
+  CrashlyticsExportPayload,
   CrashlyticsLogEntry,
+  CrashlyticsPageBucket,
+  CrashlyticsPageMeta,
   CrashlyticsReport,
+  CrashlyticsSdkPlatform,
+  CrashlyticsSetRetentionResult,
 };
 
 export interface CrashlyticsInspectData {
@@ -35,8 +45,20 @@ export interface CrashlyticsInspectData {
   totalReportCount: number;
   totalUnsentCount: number;
   totalLogCount: number;
+  matchedReportCount?: number;
+  matchedUnsentCount?: number;
+  matchedLogCount?: number;
   reportsCap: number;
   logsCap: number;
+  maxRetentionCap?: number;
+  evictedReports?: number;
+  evictedUnsentReports?: number;
+  evictedLogs?: number;
+  page?: {
+    reports: CrashlyticsPageMeta;
+    unsent: CrashlyticsPageMeta;
+    logs: CrashlyticsPageMeta;
+  };
 }
 
 const CRASHLYTICS_RPC_TIMEOUT_MS = 10_000;
@@ -84,6 +106,11 @@ export async function inspectCrashlyticsApp(
     fatalOnly?: boolean;
     limit?: number;
     includeLogs?: boolean;
+    bucket?: CrashlyticsPageBucket;
+    query?: string;
+    platform?: CrashlyticsSdkPlatform;
+    offset?: number;
+    cursor?: string;
   } = {},
   timeoutMs = CRASHLYTICS_RPC_TIMEOUT_MS,
 ): Promise<CrashlyticsInspectData> {
@@ -92,6 +119,11 @@ export async function inspectCrashlyticsApp(
   if (args.fatalOnly !== undefined) payload.fatalOnly = args.fatalOnly;
   if (args.limit !== undefined) payload.limit = args.limit;
   if (args.includeLogs !== undefined) payload.includeLogs = args.includeLogs;
+  if (args.bucket !== undefined) payload.bucket = args.bucket;
+  if (args.query !== undefined) payload.query = args.query;
+  if (args.platform !== undefined) payload.platform = args.platform;
+  if (args.offset !== undefined) payload.offset = args.offset;
+  if (args.cursor !== undefined) payload.cursor = args.cursor;
   const res = await withTimeout(
     callTool(db, 'crashlytics.inspect', payload),
     timeoutMs,
@@ -202,4 +234,96 @@ export async function deleteCrashlyticsUnsentReports(
     throw new Error(res.summary || 'Failed to delete unsent Crashlytics reports.');
   }
   return res.data as CrashlyticsDeleteUnsentData;
+}
+
+export async function setCrashlyticsRetention(
+  db: ClientDb,
+  args: { reportsCap?: number; logsCap?: number },
+  timeoutMs = CRASHLYTICS_RPC_TIMEOUT_MS,
+): Promise<CrashlyticsSetRetentionResult> {
+  const payload: Record<string, unknown> = {};
+  if (args.reportsCap !== undefined) payload.reportsCap = args.reportsCap;
+  if (args.logsCap !== undefined) payload.logsCap = args.logsCap;
+  const res = await withTimeout(
+    callTool(db, 'crashlytics.setRetention', payload),
+    timeoutMs,
+    'crashlytics.setRetention',
+  );
+  if (!res.ok) {
+    throw new Error(res.summary || 'Failed to update Crashlytics retention cap.');
+  }
+  return res.data as CrashlyticsSetRetentionResult;
+}
+
+export async function exportCrashlyticsPayload(
+  db: ClientDb,
+  args: {
+    appId?: string;
+    all?: boolean;
+    reportId?: string;
+    fatalOnly?: boolean;
+    query?: string;
+    platform?: CrashlyticsSdkPlatform;
+    includeUnsent?: boolean;
+    includeLogs?: boolean;
+  } = {},
+  timeoutMs = CRASHLYTICS_RPC_TIMEOUT_MS,
+): Promise<CrashlyticsExportPayload> {
+  const payload: Record<string, unknown> = {};
+  if (args.appId !== undefined) payload.appId = args.appId;
+  if (args.all !== undefined) payload.all = args.all;
+  if (args.reportId !== undefined) payload.reportId = args.reportId;
+  if (args.fatalOnly !== undefined) payload.fatalOnly = args.fatalOnly;
+  if (args.query !== undefined) payload.query = args.query;
+  if (args.platform !== undefined) payload.platform = args.platform;
+  if (args.includeUnsent !== undefined) payload.includeUnsent = args.includeUnsent;
+  if (args.includeLogs !== undefined) payload.includeLogs = args.includeLogs;
+  const res = await withTimeout(
+    callTool(db, 'crashlytics.export', payload),
+    timeoutMs,
+    'crashlytics.export',
+  );
+  if (!res.ok) {
+    throw new Error(res.summary || 'Failed to export Crashlytics JSON payload.');
+  }
+  return res.data as CrashlyticsExportPayload;
+}
+
+/** Prepend older chronological reports ahead of `current`, deduplicating by `reportId`. */
+export function prependUniqueReports(
+  older: readonly CrashlyticsReport[],
+  current: readonly CrashlyticsReport[],
+): CrashlyticsReport[] {
+  const seen = new Set(current.map((item) => item.reportId));
+  const prefix = older.filter((item) => !seen.has(item.reportId));
+  return [...prefix, ...current];
+}
+
+/** Build a filesystem-safe download filename for exported Crashlytics JSON. */
+export function crashlyticsExportFilename(label: string): string {
+  const safe = label
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return `crashlytics-${safe || 'export'}.json`;
+}
+
+/** Trigger a client-side JSON file download with zero network egress. */
+export function downloadCrashlyticsJson(filename: string, payload: CrashlyticsExportPayload): void {
+  const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.rel = 'noopener';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  }
 }

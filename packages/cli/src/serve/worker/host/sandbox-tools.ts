@@ -18,10 +18,12 @@ import appCheckStatus from '../../../bridge/surface/methods/app_check/status.js'
 import appCheckTokens from '../../../bridge/surface/methods/app_check/tokens.js';
 import crashlyticsClear from '../../../bridge/surface/methods/crashlytics/clear.js';
 import crashlyticsDeleteUnsentReports from '../../../bridge/surface/methods/crashlytics/deleteUnsentReports.js';
+import crashlyticsExport from '../../../bridge/surface/methods/crashlytics/export.js';
 import crashlyticsInspect from '../../../bridge/surface/methods/crashlytics/inspect.js';
 import crashlyticsList from '../../../bridge/surface/methods/crashlytics/list.js';
 import crashlyticsSendUnsentReports from '../../../bridge/surface/methods/crashlytics/sendUnsentReports.js';
 import crashlyticsSetCollectionEnabled from '../../../bridge/surface/methods/crashlytics/setCollectionEnabled.js';
+import crashlyticsSetRetention from '../../../bridge/surface/methods/crashlytics/setRetention.js';
 import messagingDeliveries from '../../../bridge/surface/methods/messaging/deliveries.js';
 import messagingTokens from '../../../bridge/surface/methods/messaging/tokens.js';
 import type { HostCtx } from '../host-context.js';
@@ -35,7 +37,9 @@ const ENTRIES: ReadonlyArray<readonly [string, string, SandboxMethodRecord]> = [
   ['crashlytics', 'list', crashlyticsList],
   ['crashlytics', 'inspect', crashlyticsInspect],
   ['crashlytics', 'clear', crashlyticsClear],
+  ['crashlytics', 'export', crashlyticsExport],
   ['crashlytics', 'setCollectionEnabled', crashlyticsSetCollectionEnabled],
+  ['crashlytics', 'setRetention', crashlyticsSetRetention],
   ['crashlytics', 'sendUnsentReports', crashlyticsSendUnsentReports],
   ['crashlytics', 'deleteUnsentReports', crashlyticsDeleteUnsentReports],
   ['messaging', 'tokens', messagingTokens],

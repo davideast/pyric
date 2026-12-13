@@ -282,6 +282,17 @@ describe('crashlytics surface handlers', () => {
       const cleared = await callTool(clientDb, 'crashlytics.clear', { appId: 'studio-app' });
       expect(cleared.ok).toBe(true);
 
+      const ret = await callTool(clientDb, 'crashlytics.setRetention', {
+        reportsCap: 512,
+        logsCap: 512,
+      });
+      expect(ret.ok).toBe(true);
+      const exported = await callTool(clientDb, 'crashlytics.export', { all: true });
+      expect(exported.ok).toBe(true);
+      expect((exported.data as { kind: string; schemaVersion: number }).kind).toBe(
+        'pyric.crashlytics.export',
+      );
+
       const studioOps = sandbox
         .history()
         .filter((e) => e.kind === 'service_mutation' && e.service === 'crashlytics')
@@ -292,6 +303,7 @@ describe('crashlytics surface handlers', () => {
         'unsent_reports_sent',
         'unsent_reports_deleted',
         'app_cleared',
+        'retention_updated',
       ]);
 
       channel.port1.close();
@@ -299,5 +311,134 @@ describe('crashlytics surface handlers', () => {
     } finally {
       sandbox.dispose();
     }
+  });
+
+  it('pages list and inspect with cursors, filters by query/platform, configures retention, and exports payloads', async () => {
+    const broker = getCrashlyticsBroker(ctx.sandbox);
+
+    const missingRetention = await run('crashlytics.setRetention', {});
+    expect(missingRetention.ok).toBe(false);
+    expect((missingRetention.data as { code: string }).code).toBe('invalid_arguments');
+
+    const raised = await run('crashlytics.setRetention', { reportsCap: 512, logsCap: 300 });
+    expect(raised.ok).toBe(true);
+    expect((raised.data as { reportsCap: number; logsCap: number }).reportsCap).toBe(512);
+    expect((raised.data as { logsCap: number }).logsCap).toBe(300);
+
+    for (let i = 1; i <= 5; i += 1) {
+      broker.recordError({
+        appId: 'app-a',
+        name: i % 2 === 0 ? 'TypeError' : 'RangeError',
+        message: `err-${i}`,
+        fatal: i % 2 === 0,
+        sdkPlatform: i % 2 === 0 ? 'ios' : 'web',
+        timestampMs: 1000 + i,
+      });
+      broker.log({ appId: 'app-a', message: `log-${i}`, timestampMs: 2000 + i });
+    }
+    broker.recordError({ appId: 'app-b', message: 'beta-crash' });
+    broker.recordError({ appId: 'app-c', message: 'gamma-crash' });
+
+    const listPage1 = await run('crashlytics.list', { limit: 2 });
+    expect(listPage1.ok).toBe(true);
+    const listData1 = listPage1.data as {
+      apps: Array<{ appId: string }>;
+      hasMore: boolean;
+      nextCursor: string | null;
+      reportsCap: number;
+    };
+    expect(listData1.apps.map((a) => a.appId)).toEqual(['app-a', 'app-b']);
+    expect(listData1.hasMore).toBe(true);
+    expect(listData1.nextCursor).toBe('offset:2');
+    expect(listData1.reportsCap).toBe(512);
+
+    const listPage2 = await run('crashlytics.list', { limit: 2, cursor: listData1.nextCursor! });
+    expect((listPage2.data as { apps: Array<{ appId: string }> }).apps.map((a) => a.appId)).toEqual([
+      'app-c',
+    ]);
+
+    const filteredList = await run('crashlytics.list', { query: 'app-b' });
+    expect(
+      (filteredList.data as { apps: Array<{ appId: string }> }).apps.map((a) => a.appId),
+    ).toEqual(['app-b']);
+
+    // Cursor paging on inspect reports bucket remains stable when a new report arrives.
+    const inspectP1 = await run('crashlytics.inspect', {
+      appId: 'app-a',
+      bucket: 'reports',
+      limit: 2,
+    });
+    expect(inspectP1.ok).toBe(true);
+    const p1Data = inspectP1.data as {
+      reports: Array<{ reportId: string; message: string }>;
+      logs: unknown[];
+      page: { reports: { hasMore: boolean; nextCursor: string | null } };
+    };
+    expect(p1Data.reports.map((r) => r.message)).toEqual(['err-4', 'err-5']);
+    expect(p1Data.logs).toEqual([]);
+    expect(p1Data.page.reports.hasMore).toBe(true);
+    expect(p1Data.page.reports.nextCursor).toMatch(/^before:crash-/);
+
+    broker.recordError({ appId: 'app-a', message: 'err-6', timestampMs: 1099 });
+    const inspectP2 = await run('crashlytics.inspect', {
+      appId: 'app-a',
+      bucket: 'reports',
+      limit: 2,
+      cursor: p1Data.page.reports.nextCursor!,
+    });
+    expect(
+      (inspectP2.data as { reports: Array<{ message: string }> }).reports.map((r) => r.message),
+    ).toEqual(['err-2', 'err-3']);
+
+    // Platform + query filtering and cursor validation errors.
+    const iosOnly = await run('crashlytics.inspect', {
+      appId: 'app-a',
+      platform: 'ios',
+      query: 'err-4',
+    });
+    expect(
+      (iosOnly.data as { reports: Array<{ message: string }> }).reports.map((r) => r.message),
+    ).toEqual(['err-4']);
+
+    const badCursor = await run('crashlytics.inspect', {
+      appId: 'app-a',
+      cursor: 'bogus',
+    });
+    expect(badCursor.ok).toBe(false);
+    const logsBeforeCursor = await run('crashlytics.inspect', {
+      appId: 'app-a',
+      bucket: 'logs',
+      cursor: 'before:crash-1',
+    });
+    expect(logsBeforeCursor.ok).toBe(false);
+
+    // Export single app, single report, and all apps via crashlytics.export and manage_crashlytics.
+    const firstReportId = p1Data.reports[0]!.reportId;
+    const singleReport = await run('crashlytics.export', { reportId: firstReportId });
+    expect(singleReport.ok).toBe(true);
+    expect(
+      (singleReport.data as { scope: string; report: { reportId: string; bucket: string } }),
+    ).toMatchObject({
+      scope: 'report',
+      report: { reportId: firstReportId, bucket: 'reports' },
+    });
+
+    const missingReport = await run('crashlytics.export', { reportId: 'crash-99999' });
+    expect(missingReport.ok).toBe(false);
+    expect((missingReport.data as { code: string }).code).toBe('not_found');
+
+    const conflict = await run('crashlytics.export', { appId: 'app-a', all: true });
+    expect(conflict.ok).toBe(false);
+
+    const surface = renderSurface('discriminator');
+    const tool = surface.tools.find((candidate) => candidate.name === 'manage_crashlytics')!;
+    const retMcp = await tool.execute({ action: 'set_retention', reportsCap: 1024 }, ctx);
+    expect(retMcp.ok).toBe(true);
+    expect((retMcp.data as { reportsCap: number }).reportsCap).toBe(1024);
+
+    const exportMcp = await tool.execute({ action: 'export', all: true, fatalOnly: true }, ctx);
+    expect(exportMcp.ok).toBe(true);
+    expect((exportMcp.data as { scope: string; apps: unknown[] }).scope).toBe('all');
+    expect((exportMcp.data as { apps: unknown[] }).apps).toHaveLength(3);
   });
 });

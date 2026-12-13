@@ -19,6 +19,11 @@ import { discoverServe, selectProjectHost } from '../serve/discovery.js';
 import { argumentsFromFlags } from './surface-method-args.js';
 import { selectAllowProduction } from './mcp-proxy.js';
 import { callHostedMethod } from './hosted-method.js';
+import {
+  extractCrashlyticsExportOut,
+  writeCrashlyticsExportOutput,
+  type ExportOutTarget,
+} from './crashlytics-export-out.js';
 import type { ParsedArgs } from './parse-args.js';
 import { formatPyricCommand } from './command-hint.js';
 
@@ -61,15 +66,26 @@ function runningServeRefusal(url: string): string {
 function report(
   result: OperationResult,
   stdout: { write(text: string): void },
+  stderr: { write(text: string): void },
   json: boolean,
-): void {
+  exportTarget: ExportOutTarget | null,
+): boolean {
+  if (result.ok && exportTarget !== null) {
+    const writeErr = writeCrashlyticsExportOutput(result, exportTarget, json, stdout);
+    if (writeErr !== null) {
+      stderr.write(`pyric: ${writeErr}\n`);
+      return false;
+    }
+    return true;
+  }
   if (json) {
     stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    return;
+    return true;
   }
   stdout.write(`${result.summary}\n`);
   const hasData = result.data !== undefined;
   if (hasData) stdout.write(`${JSON.stringify(result.data, null, 2)}\n`);
+  return true;
 }
 
 /**
@@ -88,7 +104,13 @@ export async function runSurfaceMethod(
   const method = methodByKey(key);
   const allowProduction = selectAllowProduction(parsed, env);
 
-  const read = argumentsFromFlags(method, parsed, cwd);
+  const exportOut = extractCrashlyticsExportOut(key, parsed, cwd);
+  if ('error' in exportOut) {
+    stderr.write(`pyric: ${exportOut.error}\n`);
+    return USAGE_ERROR;
+  }
+
+  const read = argumentsFromFlags(method, exportOut.parsed, cwd);
   const hasArgumentError = 'error' in read;
   if (hasArgumentError) {
     stderr.write(`pyric: ${read.error}\n`);
@@ -108,9 +130,8 @@ export async function runSurfaceMethod(
         const attachedToHost = result !== null;
         if (attachedToHost) {
           stderr.write(`pyric: hosted sandbox, ${found.url}\n`);
-          report(result, stdout, printsJson);
-          const succeeded = result.ok;
-          return succeeded ? 0 : CALL_FAILED;
+          const reported = report(result, stdout, stderr, printsJson, exportOut.target);
+          return result.ok && reported ? 0 : CALL_FAILED;
         }
       } catch (error) {
         stderr.write(`pyric: ${thrownFailure(error).summary}\n`);
@@ -181,13 +202,16 @@ export async function runSurfaceMethod(
       try {
         await saveStorageSidecar(storage, cwd);
       } catch (error) {
-        report(result, stdout, printsJson);
+        report(result, stdout, stderr, printsJson, exportOut.target);
         const reason = error instanceof Error ? error.message : String(error);
         stderr.write(`pyric: Storage was not saved. ${reason}\n`);
         return CALL_FAILED;
       }
     }
-    report(result, stdout, printsJson);
+    const reported = report(result, stdout, stderr, printsJson, exportOut.target);
+    if (!reported) {
+      return CALL_FAILED;
+    }
     const failed = !result.ok;
     if (failed) {
       stderr.write(`pyric: state in ${IN_PROCESS_STATE_RELATIVE} is unchanged.\n`);

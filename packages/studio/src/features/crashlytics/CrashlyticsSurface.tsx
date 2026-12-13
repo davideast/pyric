@@ -36,6 +36,7 @@ import {
 } from './CrashlyticsChrome.js';
 import {
   CrashlyticsDeleteUnsentDialog,
+  CrashlyticsPaginationBar,
   CrashlyticsUnsentBar,
 } from './CrashlyticsControls.js';
 import { CrashlyticsReportRow } from './CrashlyticsReportRow.js';
@@ -170,6 +171,7 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
       open={state.expandedIds.has(item.key)}
       onOpenChange={(next) => state.setRowOpen(item.key, next)}
       currentAppCustomKeys={state.detail?.customKeys}
+      onExportReport={(reportId) => void state.handleExportReport(reportId)}
     />
   );
 
@@ -191,17 +193,28 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
             {state.refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
           {state.activeAppId && state.hasAnyTelemetry ? (
-            <button
-              type="button"
-              className="studio-button"
-              disabled={state.clearing}
-              onClick={() => {
-                state.setClearScope('all');
-                state.setClearOpen(true);
-              }}
-            >
-              Clear…
-            </button>
+            <>
+              <button
+                type="button"
+                className="studio-button"
+                data-crashlytics-control="export-json"
+                disabled={state.exporting}
+                onClick={() => void state.handleExportApp()}
+              >
+                {state.exporting ? 'Exporting...' : 'Export JSON'}
+              </button>
+              <button
+                type="button"
+                className="studio-button"
+                disabled={state.clearing}
+                onClick={() => {
+                  state.setClearScope('all');
+                  state.setClearOpen(true);
+                }}
+              >
+                Clear…
+              </button>
+            </>
           ) : null}
         </div>
       </header>
@@ -383,6 +396,30 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
                 {state.groupedActiveReports.map((item) => renderReportEntry(item))}
               </div>
             )}
+
+            {state.activePage.hasMore ? (
+              <CrashlyticsPaginationBar
+                loadedCount={state.activeLoadedRawCount}
+                totalCount={state.activePage.total}
+                nounSingular={
+                  state.subView === 'logs'
+                    ? 'log'
+                    : state.subView === 'unsent'
+                      ? 'unsent report'
+                      : 'report'
+                }
+                nounPlural={
+                  state.subView === 'logs'
+                    ? 'logs'
+                    : state.subView === 'unsent'
+                      ? 'unsent reports'
+                      : 'reports'
+                }
+                filtered={state.hasActiveFilters}
+                loading={state.loadingOlder}
+                onLoadOlder={() => void state.handleLoadOlder()}
+              />
+            ) : null}
           </div>
 
           {state.activeAppId ? (
@@ -394,6 +431,8 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
                 customKeys={state.customKeys}
                 togglingCollection={state.togglingCollection}
                 onToggleCollection={() => void state.handleToggleCollection()}
+                updatingRetention={state.updatingRetention}
+                onSetRetention={(cap) => void state.handleSetRetention(cap)}
               />
 
               <CrashlyticsClearDialog

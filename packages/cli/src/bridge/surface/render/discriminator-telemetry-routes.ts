@@ -17,12 +17,20 @@ export const manageCrashlyticsSchema = z.object({
       'set_collection_enabled',
       'send_unsent_reports',
       'delete_unsent_reports',
+      'set_retention',
+      'export',
     ])
-    .describe('Crashlytics inspection, collection toggle, unsent queue, or clearing operation.'),
+    .describe(
+      'Crashlytics inspection, paging, JSON export, retention cap, collection toggle, unsent queue, or clearing operation.',
+    ),
   appId: z
     .string()
     .optional()
     .describe('Target Firebase app identifier.'),
+  reportId: z
+    .string()
+    .optional()
+    .describe("Single report identifier to export (when action is 'export')."),
   enabled: z
     .boolean()
     .nullable()
@@ -31,22 +39,62 @@ export const manageCrashlyticsSchema = z.object({
   fatalOnly: z
     .boolean()
     .optional()
-    .describe("Return only fatal crash reports (when action is 'inspect')."),
+    .describe("Return only fatal crash reports (when action is 'inspect' or 'export')."),
   limit: z
     .number()
     .int()
     .min(1)
-    .max(256)
+    .max(2048)
     .optional()
-    .describe("Maximum number of newest reports/logs to return (when action is 'inspect')."),
+    .describe("Maximum number of entries to return per page (when action is 'list' or 'inspect')."),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe("Zero-based paging offset (when action is 'list' or 'inspect')."),
+  cursor: z
+    .string()
+    .optional()
+    .describe("Paging cursor ('before:<reportId>' or 'offset:<n>', for 'list' or 'inspect')."),
+  bucket: z
+    .enum(['all', 'reports', 'unsent', 'logs'])
+    .optional()
+    .describe("Bucket to page (when action is 'inspect', default 'all')."),
+  query: z
+    .string()
+    .optional()
+    .describe("Case-insensitive search filter (when action is 'list', 'inspect', or 'export')."),
+  platform: z
+    .enum(['web', 'android', 'ios', 'flutter'])
+    .optional()
+    .describe("SDK platform filter (when action is 'inspect' or 'export')."),
+  includeUnsent: z
+    .boolean()
+    .optional()
+    .describe("Include queued unsentReports (when action is 'export', default true)."),
   includeLogs: z
     .boolean()
     .optional()
-    .describe("Include per-app log entries (when action is 'inspect', default true)."),
+    .describe("Include per-app log entries (when action is 'inspect' or 'export', default true)."),
+  reportsCap: z
+    .number()
+    .int()
+    .min(1)
+    .max(2048)
+    .optional()
+    .describe("Bounded per-app reports/unsent ring-buffer cap (when action is 'set_retention')."),
+  logsCap: z
+    .number()
+    .int()
+    .min(1)
+    .max(2048)
+    .optional()
+    .describe("Bounded per-app logs ring-buffer cap (when action is 'set_retention')."),
   all: z
     .boolean()
     .optional()
-    .describe("Clear every app's Crashlytics state explicitly (when action is 'clear')."),
+    .describe("Target every app explicitly (when action is 'clear' or 'export')."),
   scope: z
     .enum(['reports', 'logs', 'all'])
     .optional()
@@ -59,7 +107,14 @@ export const CRASHLYTICS_ROUTES: DiscriminatorRoute[] = [
     action: 'list',
     selects: on('action', 'list'),
     operation: 'list_crashlytics_apps',
-    translate: () => ({}),
+    translate: (args) => {
+      const translated: Args = {};
+      assign(translated, 'query', text(args, 'query'));
+      assign(translated, 'limit', args.limit);
+      assign(translated, 'offset', args.offset);
+      assign(translated, 'cursor', text(args, 'cursor'));
+      return translated;
+    },
   },
   {
     tool: 'manage_crashlytics',
@@ -72,6 +127,11 @@ export const CRASHLYTICS_ROUTES: DiscriminatorRoute[] = [
       assign(translated, 'fatalOnly', args.fatalOnly);
       assign(translated, 'limit', args.limit);
       assign(translated, 'includeLogs', args.includeLogs);
+      assign(translated, 'bucket', args.bucket);
+      assign(translated, 'query', text(args, 'query'));
+      assign(translated, 'platform', args.platform);
+      assign(translated, 'offset', args.offset);
+      assign(translated, 'cursor', text(args, 'cursor'));
       return translated;
     },
   },
@@ -119,6 +179,36 @@ export const CRASHLYTICS_ROUTES: DiscriminatorRoute[] = [
     translate: (args) => {
       const translated: Args = {};
       assign(translated, 'appId', text(args, 'appId'));
+      return translated;
+    },
+  },
+  {
+    tool: 'manage_crashlytics',
+    action: 'set_retention',
+    selects: on('action', 'set_retention'),
+    operation: 'set_crashlytics_retention',
+    translate: (args) => {
+      const translated: Args = {};
+      assign(translated, 'reportsCap', args.reportsCap);
+      assign(translated, 'logsCap', args.logsCap);
+      return translated;
+    },
+  },
+  {
+    tool: 'manage_crashlytics',
+    action: 'export',
+    selects: on('action', 'export'),
+    operation: 'export_crashlytics_payload',
+    translate: (args) => {
+      const translated: Args = {};
+      assign(translated, 'appId', text(args, 'appId'));
+      assign(translated, 'all', args.all);
+      assign(translated, 'reportId', text(args, 'reportId'));
+      assign(translated, 'fatalOnly', args.fatalOnly);
+      assign(translated, 'query', text(args, 'query'));
+      assign(translated, 'platform', args.platform);
+      assign(translated, 'includeUnsent', args.includeUnsent);
+      assign(translated, 'includeLogs', args.includeLogs);
       return translated;
     },
   },

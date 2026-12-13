@@ -17,6 +17,7 @@ export const CRASHLYTICS_EVENT_RECORD = {
     'collection_enabled_changed',
     'unsent_reports_sent',
     'unsent_reports_deleted',
+    'retention_updated',
     'app_cleared',
   ],
   target: {

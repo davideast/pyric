@@ -4,5 +4,5 @@ import type { ToolRecord } from '../method-types.js';
 export default {
   order: 48,
   intro:
-    'Local Crashlytics telemetry (256-entry caps, zero egress): list, inspect, clear, toggle collection, and flush or drop unsent reports.',
+    'Local Crashlytics telemetry (bounded caps up to 2048, zero egress): list, page/search inspect, export JSON, tune retention, toggle collection, and manage unsent reports.',
 } satisfies ToolRecord;

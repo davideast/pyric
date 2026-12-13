@@ -143,14 +143,17 @@ export function toActivityRow(event: SandboxEvent): ActivityRow | null {
                   ? `crashlytics sent ${typeof detail.sentCount === 'number' ? detail.sentCount : 0} unsent report(s)${appSuffix}`
                   : event.op === 'unsent_reports_deleted'
                     ? `crashlytics deleted ${typeof detail.deletedCount === 'number' ? detail.deletedCount : 0} unsent report(s)${appSuffix}`
-                    : `crashlytics ${event.op}${event.path ? ` ${event.path}` : ''}`;
+                    : event.op === 'retention_updated'
+                      ? `crashlytics retention cap updated (${typeof detail.reportsCap === 'number' ? detail.reportsCap : 256} reports, ${typeof detail.logsCap === 'number' ? detail.logsCap : 256} logs)`
+                      : `crashlytics ${event.op}${event.path ? ` ${event.path}` : ''}`;
         return {
           ...base,
           denied: false,
           summary,
-          target: event.path
-            ? { tab: 'crashlytics', query: { app: event.path } }
-            : { tab: 'crashlytics' },
+          target:
+            event.path && event.path !== '*'
+              ? { tab: 'crashlytics', query: { app: event.path } }
+              : { tab: 'crashlytics' },
         };
       }
       if (event.service === 'app_check') {

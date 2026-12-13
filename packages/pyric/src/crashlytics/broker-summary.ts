@@ -1,12 +1,19 @@
 /**
- * Pure summary and scope-clearing helpers for {@link CrashlyticsBroker}.
+ * Pure state-cloning, ring-buffer, summary, and scope-clearing helpers for
+ * {@link CrashlyticsBroker}.
  */
+import { trimRingBuffer } from './broker-query.js';
 import type {
+  CrashlyticsAppState,
   CrashlyticsAppSummary,
+  CrashlyticsBreadcrumb,
   CrashlyticsClearResult,
   CrashlyticsClearScope,
   CrashlyticsLogEntry,
+  CrashlyticsRecordErrorInput,
   CrashlyticsReport,
+  CrashlyticsSdkPlatform,
+  PlainCrashlyticsValue,
 } from './types.js';
 
 export interface MutableAppCrashlyticsState {
@@ -19,6 +26,9 @@ export interface MutableAppCrashlyticsState {
   logs: CrashlyticsLogEntry[];
   reports: CrashlyticsReport[];
   unsentReports: CrashlyticsReport[];
+  evictedReports: number;
+  evictedUnsentReports: number;
+  evictedLogs: number;
 }
 
 export function createEmptyAppState(): MutableAppCrashlyticsState {
@@ -32,7 +42,114 @@ export function createEmptyAppState(): MutableAppCrashlyticsState {
     logs: [],
     reports: [],
     unsentReports: [],
+    evictedReports: 0,
+    evictedUnsentReports: 0,
+    evictedLogs: 0,
   };
+}
+
+export function sanitizePlainRecord(
+  input: Record<string, PlainCrashlyticsValue> | undefined,
+): Record<string, PlainCrashlyticsValue> {
+  const out: Record<string, PlainCrashlyticsValue> = {};
+  if (input === undefined) {
+    return out;
+  }
+  for (const [key, value] of Object.entries(input)) {
+    if (
+      value === null ||
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value))
+    ) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+export function cloneBreadcrumbs(
+  items: readonly CrashlyticsBreadcrumb[],
+): CrashlyticsBreadcrumb[] {
+  return items.map((entry) => {
+    const cloned: CrashlyticsBreadcrumb = {
+      message: entry.message,
+      timestampMs: entry.timestampMs,
+    };
+    if (entry.attributes !== undefined) {
+      cloned.attributes = sanitizePlainRecord(entry.attributes);
+    }
+    return cloned;
+  });
+}
+
+export function cloneLogEntries(items: readonly CrashlyticsLogEntry[]): CrashlyticsLogEntry[] {
+  return items.map((entry) => {
+    const cloned: CrashlyticsLogEntry = {
+      message: entry.message,
+      timestampMs: entry.timestampMs,
+    };
+    if (entry.attributes !== undefined) {
+      cloned.attributes = sanitizePlainRecord(entry.attributes);
+    }
+    return cloned;
+  });
+}
+
+export function cloneReport(report: CrashlyticsReport): CrashlyticsReport {
+  return {
+    reportId: report.reportId,
+    appId: report.appId,
+    name: report.name,
+    message: report.message,
+    stack: report.stack,
+    code: report.code,
+    cause: report.cause,
+    fatal: report.fatal,
+    attributes: { ...report.attributes },
+    customKeys: { ...report.customKeys },
+    userId: report.userId,
+    breadcrumbs: cloneBreadcrumbs(report.breadcrumbs),
+    timestampMs: report.timestampMs,
+    appVersion: report.appVersion,
+    region: report.region,
+    sdkPlatform: report.sdkPlatform,
+    flushed: report.flushed,
+  };
+}
+
+export function cloneAppState(state: MutableAppCrashlyticsState): CrashlyticsAppState {
+  const cloned: CrashlyticsAppState = {
+    collectionEnabled: state.collectionEnabled,
+    userId: state.userId,
+    customKeys: { ...state.customKeys },
+    appVersion: state.appVersion,
+    region: state.region,
+    didCrashOnPreviousExecution: state.didCrashOnPreviousExecution,
+    logs: cloneLogEntries(state.logs),
+    reports: state.reports.map(cloneReport),
+    unsentReports: state.unsentReports.map(cloneReport),
+  };
+  if (state.evictedReports > 0) {
+    cloned.evictedReports = state.evictedReports;
+  }
+  if (state.evictedUnsentReports > 0) {
+    cloned.evictedUnsentReports = state.evictedUnsentReports;
+  }
+  if (state.evictedLogs > 0) {
+    cloned.evictedLogs = state.evictedLogs;
+  }
+  return cloned;
+}
+
+export function pushRing<T>(buffer: T[], entry: T, cap: number): number {
+  buffer.push(entry);
+  let evicted = 0;
+  while (buffer.length > cap) {
+    buffer.shift();
+    evicted += 1;
+  }
+  return evicted;
 }
 
 export function summarizeCrashlyticsApp(
@@ -56,7 +173,7 @@ export function summarizeCrashlyticsApp(
       latestReportAtMs = report.timestampMs;
     }
   }
-  return {
+  const summary: CrashlyticsAppSummary = {
     appId,
     appVersion: state.appVersion,
     region: state.region,
@@ -71,6 +188,16 @@ export function summarizeCrashlyticsApp(
     reportsCap,
     logsCap,
   };
+  if (state.evictedReports > 0) {
+    summary.evictedReports = state.evictedReports;
+  }
+  if (state.evictedUnsentReports > 0) {
+    summary.evictedUnsentReports = state.evictedUnsentReports;
+  }
+  if (state.evictedLogs > 0) {
+    summary.evictedLogs = state.evictedLogs;
+  }
+  return summary;
 }
 
 export function clearMutableAppState(
@@ -91,11 +218,14 @@ export function clearMutableAppState(
     clearedUnsentReports = state.unsentReports.length;
     state.reports.length = 0;
     state.unsentReports.length = 0;
+    state.evictedReports = 0;
+    state.evictedUnsentReports = 0;
     state.didCrashOnPreviousExecution = false;
   }
   if (scope === 'logs' || scope === 'all') {
     clearedLogs = state.logs.length;
     state.logs.length = 0;
+    state.evictedLogs = 0;
   }
   const hasOnlyDefaultConfig =
     state.collectionEnabled === true &&
@@ -160,5 +290,99 @@ export function clearAllMutableApps(
   return {
     result: { appIds, clearedReports, clearedUnsentReports, clearedLogs },
     events,
+  };
+}
+
+export function buildCrashlyticsReport(
+  appId: string,
+  reportId: string,
+  state: MutableAppCrashlyticsState,
+  input: CrashlyticsRecordErrorInput,
+  nowMs: number,
+): { readonly report: CrashlyticsReport; readonly queueAsUnsent: boolean } {
+  const timestampMs =
+    typeof input.timestampMs === 'number' && Number.isFinite(input.timestampMs)
+      ? input.timestampMs
+      : nowMs;
+  const name = typeof input.name === 'string' && input.name.length > 0 ? input.name : 'Error';
+  const stack = typeof input.stack === 'string' ? input.stack : null;
+  const code = typeof input.code === 'string' ? input.code : null;
+  const cause = typeof input.cause === 'string' ? input.cause : null;
+  const sdkPlatform: CrashlyticsSdkPlatform =
+    input.sdkPlatform === 'web' ||
+    input.sdkPlatform === 'android' ||
+    input.sdkPlatform === 'ios' ||
+    input.sdkPlatform === 'flutter'
+      ? input.sdkPlatform
+      : 'web';
+  const breadcrumbs: CrashlyticsBreadcrumb[] =
+    input.breadcrumbs !== undefined
+      ? cloneBreadcrumbs(input.breadcrumbs)
+      : state.logs.map((logEntry) => {
+          const crumb: CrashlyticsBreadcrumb = {
+            message: logEntry.message,
+            timestampMs: logEntry.timestampMs,
+          };
+          if (logEntry.attributes !== undefined) {
+            crumb.attributes = sanitizePlainRecord(logEntry.attributes);
+          }
+          return crumb;
+        });
+  const appVersion = typeof input.appVersion === 'string' ? input.appVersion : state.appVersion;
+  const region = typeof input.region === 'string' ? input.region : state.region;
+  const fatal = input.fatal === true;
+  const queueAsUnsent = !state.collectionEnabled || input.deferred === true;
+  return {
+    queueAsUnsent,
+    report: {
+      reportId,
+      appId,
+      name,
+      message: input.message,
+      stack,
+      code,
+      cause,
+      fatal,
+      attributes: sanitizePlainRecord(input.attributes),
+      customKeys: { ...state.customKeys },
+      userId: state.userId,
+      breadcrumbs,
+      timestampMs,
+      appVersion,
+      region,
+      sdkPlatform,
+      flushed: false,
+    },
+  };
+}
+
+export function restoreMutableAppState(
+  saved: CrashlyticsAppState,
+  reportsCap: number,
+  logsCap: number,
+): MutableAppCrashlyticsState {
+  const customKeys: Record<string, string | number | boolean> =
+    saved.customKeys !== undefined && saved.customKeys !== null ? { ...saved.customKeys } : {};
+  const unsentReports = Array.isArray(saved.unsentReports)
+    ? saved.unsentReports.map(cloneReport)
+    : [];
+  const logs = Array.isArray(saved.logs) ? cloneLogEntries(saved.logs) : [];
+  const reports = Array.isArray(saved.reports) ? saved.reports.map(cloneReport) : [];
+  const droppedReports = trimRingBuffer(reports, reportsCap);
+  const droppedUnsent = trimRingBuffer(unsentReports, reportsCap);
+  const droppedLogs = trimRingBuffer(logs, logsCap);
+  return {
+    collectionEnabled: saved.collectionEnabled !== false,
+    userId: typeof saved.userId === 'string' ? saved.userId : null,
+    customKeys,
+    appVersion: typeof saved.appVersion === 'string' ? saved.appVersion : null,
+    region: typeof saved.region === 'string' ? saved.region : null,
+    didCrashOnPreviousExecution: saved.didCrashOnPreviousExecution === true,
+    logs,
+    reports,
+    unsentReports,
+    evictedReports: (saved.evictedReports ?? 0) + droppedReports,
+    evictedUnsentReports: (saved.evictedUnsentReports ?? 0) + droppedUnsent,
+    evictedLogs: (saved.evictedLogs ?? 0) + droppedLogs,
   };
 }

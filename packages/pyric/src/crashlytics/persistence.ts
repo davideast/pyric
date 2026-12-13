@@ -1,3 +1,9 @@
+import {
+  MAX_CRASHLYTICS_LOGS,
+  MAX_CRASHLYTICS_REPORTS,
+  MAX_CRASHLYTICS_RETENTION_CAP,
+  MIN_CRASHLYTICS_RETENTION_CAP,
+} from './broker-query.js';
 import type {
   CrashlyticsAppState,
   CrashlyticsBreadcrumb,
@@ -124,6 +130,21 @@ function isCrashlyticsReport(value: unknown): value is CrashlyticsReport {
   return hasNestedRecords;
 }
 
+function isOptionalNonNegativeInt(value: unknown): boolean {
+  if (value === undefined) return true;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isOptionalRetentionCap(value: unknown): boolean {
+  if (value === undefined) return true;
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_CRASHLYTICS_RETENTION_CAP &&
+    value <= MAX_CRASHLYTICS_RETENTION_CAP
+  );
+}
+
 function isCrashlyticsAppState(value: unknown): value is CrashlyticsAppState {
   if (!isRecord(value)) {
     return false;
@@ -134,7 +155,10 @@ function isCrashlyticsAppState(value: unknown): value is CrashlyticsAppState {
     isCustomKeysRecord(value.customKeys) &&
     isNullableString(value.appVersion) &&
     isNullableString(value.region) &&
-    typeof value.didCrashOnPreviousExecution === 'boolean';
+    typeof value.didCrashOnPreviousExecution === 'boolean' &&
+    isOptionalNonNegativeInt(value.evictedReports) &&
+    isOptionalNonNegativeInt(value.evictedUnsentReports) &&
+    isOptionalNonNegativeInt(value.evictedLogs);
   if (!hasScalars) {
     return false;
   }
@@ -171,8 +195,10 @@ export function isCrashlyticsSnapshot(raw: unknown): raw is CrashlyticsSnapshot 
     typeof raw.nextSequence === 'number' &&
     Number.isInteger(raw.nextSequence) &&
     raw.nextSequence >= 1;
+  const hasCaps =
+    isOptionalRetentionCap(raw.reportsCap) && isOptionalRetentionCap(raw.logsCap);
   const hasApps = Array.isArray(raw.apps) && raw.apps.every(isCrashlyticsAppEntry);
-  return hasVersion && hasSequence && hasApps;
+  return hasVersion && hasSequence && hasCaps && hasApps;
 }
 
 /** True when a per-app Crashlytics state carries non-default user or report data. */
@@ -190,7 +216,10 @@ export function hasCrashlyticsAppStateData(state: CrashlyticsAppState): boolean 
   );
 }
 
-/** True when a Crashlytics snapshot contains any non-default per-app state. */
+/** True when a Crashlytics snapshot contains any non-default per-app state or custom retention caps. */
 export function hasCrashlyticsSnapshotData(snapshot: CrashlyticsSnapshot): boolean {
-  return snapshot.apps.some(([, state]) => hasCrashlyticsAppStateData(state));
+  const hasCustomCaps =
+    (snapshot.reportsCap !== undefined && snapshot.reportsCap !== MAX_CRASHLYTICS_REPORTS) ||
+    (snapshot.logsCap !== undefined && snapshot.logsCap !== MAX_CRASHLYTICS_LOGS);
+  return hasCustomCaps || snapshot.apps.some(([, state]) => hasCrashlyticsAppStateData(state));
 }

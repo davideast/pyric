@@ -194,7 +194,11 @@ export function CrashlyticsExceptionNotice({
           ]
             .filter(Boolean)
             .join(', ')}
-          ). Oldest entries are evicted automatically as new telemetry arrives.
+          ). Oldest entries are evicted automatically as new telemetry arrives
+          {detail.maxRetentionCap && detail.reportsCap < detail.maxRetentionCap
+            ? ` (raise retention up to ${detail.maxRetentionCap} in App details)`
+            : ''}
+          .
         </p>
       ) : null}
     </div>
@@ -206,6 +210,8 @@ export function CrashlyticsExceptionNotice({
  * version, region, user, custom keys, buffer usage, and previous-run state do
  * not compete with the crash reports.
  */
+const RETENTION_PRESETS = [256, 512, 1024, 2048] as const;
+
 export function CrashlyticsAppDetailsFold({
   appId,
   detail,
@@ -213,6 +219,8 @@ export function CrashlyticsAppDetailsFold({
   customKeys,
   togglingCollection = false,
   onToggleCollection,
+  updatingRetention = false,
+  onSetRetention,
 }: {
   readonly appId: string;
   readonly detail: CrashlyticsInspectData;
@@ -220,10 +228,29 @@ export function CrashlyticsAppDetailsFold({
   readonly customKeys: ReadonlyArray<readonly [string, string | number | boolean]>;
   readonly togglingCollection?: boolean;
   readonly onToggleCollection?: () => void;
+  readonly updatingRetention?: boolean;
+  readonly onSetRetention?: (cap: number) => void;
 }) {
   const reportSummaryParts = [`${detail.totalReportCount} / ${detail.reportsCap}`];
   if (fatalCount > 0) reportSummaryParts.push(`${fatalCount} fatal`);
   if (detail.totalUnsentCount > 0) reportSummaryParts.push(`${detail.totalUnsentCount} unsent`);
+
+  const retentionOptions = RETENTION_PRESETS.includes(
+    detail.reportsCap as (typeof RETENTION_PRESETS)[number],
+  )
+    ? [...RETENTION_PRESETS]
+    : [...RETENTION_PRESETS, detail.reportsCap].sort((a, b) => a - b);
+
+  const evictedParts: string[] = [];
+  if ((detail.evictedReports ?? 0) > 0) {
+    evictedParts.push(pluralCount(detail.evictedReports ?? 0, 'report', 'reports'));
+  }
+  if ((detail.evictedUnsentReports ?? 0) > 0) {
+    evictedParts.push(pluralCount(detail.evictedUnsentReports ?? 0, 'unsent', 'unsent'));
+  }
+  if ((detail.evictedLogs ?? 0) > 0) {
+    evictedParts.push(pluralCount(detail.evictedLogs ?? 0, 'log', 'logs'));
+  }
 
   return (
     <div className="crashlytics__app-details" data-pyric-ui="crashlytics-app-details">
@@ -249,6 +276,41 @@ export function CrashlyticsAppDetailsFold({
               {detail.totalLogCount} / {detail.logsCap}
             </dd>
           </div>
+          {onSetRetention ? (
+            <div className="crashlytics__dl-row">
+              <dt>Retention cap</dt>
+              <dd className="crashlytics__collection-value">
+                <select
+                  className="crashlytics__select"
+                  data-crashlytics-control="retention-cap"
+                  aria-label="Per-app retention cap"
+                  disabled={updatingRetention}
+                  value={String(detail.reportsCap)}
+                  onChange={(e) => {
+                    const nextCap = Number(e.target.value);
+                    if (Number.isInteger(nextCap) && nextCap > 0) {
+                      onSetRetention(nextCap);
+                    }
+                  }}
+                >
+                  {retentionOptions.map((cap) => (
+                    <option key={cap} value={String(cap)}>
+                      {cap} per app{cap === 256 ? ' (default)' : ''}
+                    </option>
+                  ))}
+                </select>
+                {detail.logsCap !== detail.reportsCap ? (
+                  <span className="crashlytics__num">(logs cap: {detail.logsCap})</span>
+                ) : null}
+              </dd>
+            </div>
+          ) : null}
+          {evictedParts.length > 0 ? (
+            <div className="crashlytics__dl-row">
+              <dt>Evicted</dt>
+              <dd className="crashlytics__num">{evictedParts.join(', ')}</dd>
+            </div>
+          ) : null}
           <div className="crashlytics__dl-row">
             <dt>Collection</dt>
             <dd className="crashlytics__collection-value">

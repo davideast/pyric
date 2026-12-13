@@ -2,6 +2,11 @@ import { describe, expect, it } from 'bun:test';
 import type { SandboxEvent } from 'pyric/sandbox';
 import { toActivityRow } from '../home/activity.js';
 import { digestFromEvents, phraseDigest } from '../action-center/reducer.js';
+import {
+  crashlyticsExportFilename,
+  prependUniqueReports,
+  type CrashlyticsReport,
+} from './crashlytics-client.js';
 
 describe('Crashlytics Studio activity and digest formatting', () => {
   it('formats error_recorded (fatal and non-fatal) with app deep-link query', () => {
@@ -34,7 +39,7 @@ describe('Crashlytics Studio activity and digest formatting', () => {
     expect(toActivityRow(nonFatal)?.summary).toBe('error RangeError: bad index');
   });
 
-  it('formats collection toggle and unsent queue control events with app deep-links', () => {
+  it('formats collection toggle, unsent controls, and retention update events', () => {
     expect(
       toActivityRow({
         kind: 'service_mutation',
@@ -82,6 +87,52 @@ describe('Crashlytics Studio activity and digest formatting', () => {
       summary: 'crashlytics deleted 2 unsent report(s) (app-1)',
       target: { tab: 'crashlytics', query: { app: 'app-1' } },
     });
+
+    expect(
+      toActivityRow({
+        kind: 'service_mutation',
+        id: 'ev-retention',
+        at: 2300,
+        service: 'crashlytics',
+        op: 'retention_updated',
+        path: '*',
+        auth: null,
+        detail: { reportsCap: 512, logsCap: 512 },
+      }),
+    ).toMatchObject({
+      summary: 'crashlytics retention cap updated (512 reports, 512 logs)',
+      target: { tab: 'crashlytics' },
+    });
+  });
+
+  it('deduplicates prepended older report pages and sanitizes export filenames', () => {
+    const makeReport = (id: string): CrashlyticsReport => ({
+      reportId: id,
+      appId: 'app-1',
+      name: 'Error',
+      message: id,
+      stack: null,
+      code: null,
+      cause: null,
+      fatal: false,
+      attributes: {},
+      customKeys: {},
+      userId: null,
+      breadcrumbs: [],
+      timestampMs: 1000,
+      appVersion: null,
+      region: null,
+      sdkPlatform: 'web',
+      flushed: true,
+    });
+    const merged = prependUniqueReports(
+      [makeReport('crash-1'), makeReport('crash-2'), makeReport('crash-3')],
+      [makeReport('crash-3'), makeReport('crash-4')],
+    );
+    expect(merged.map((r) => r.reportId)).toEqual(['crash-1', 'crash-2', 'crash-3', 'crash-4']);
+    expect(crashlyticsExportFilename('1:100:web:abc/def')).toBe(
+      'crashlytics-1-100-web-abc-def.json',
+    );
   });
 
   it('folds crashlytics mutations into Action Center digest rows', () => {
