@@ -34,17 +34,17 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
 
     await handleMessage(ctx, tabA.port, {
       t: 'appConfig',
-      options: { apiKey: 'demo', projectId: 'spaces', storageBucket: 'spaces-next.appspot.com' },
+      options: { apiKey: 'demo', projectId: 'demo-chat', storageBucket: 'demo-chat-next.appspot.com' },
     });
     await handleMessage(ctx, tabB.port, {
       t: 'appConfig',
-      options: { apiKey: 'demo', projectId: 'spaces' },
+      options: { apiKey: 'demo', projectId: 'demo-chat' },
     });
     await handleMessage(ctx, tabB.port, {
       t: 'op',
       id: 'op-1',
       method: 'getDoc',
-      path: 'spaces/one',
+      path: 'rooms/one',
     });
 
     const reply = tabB.messages[0] as ResMessage;
@@ -61,30 +61,30 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
     const freshTab = makePort();
     const serviceWorker = makePort();
 
-    const oct15Config = {
+    const priorConfig = {
       apiKey: 'AIzaSyTest',
-      authDomain: 'digchatapp.firebaseapp.com',
-      databaseURL: 'https://digchatapp-default-rtdb.firebaseio.com',
-      projectId: 'digchatapp',
-      storageBucket: 'digchatapp.firebasestorage.app',
-      messagingSenderId: '647740033774',
-      appId: '1:647740033774:web:c5120f83178bc2644b41ff',
+      authDomain: 'demo-chatapp.firebaseapp.com',
+      databaseURL: 'https://demo-chatapp-default-rtdb.firebaseio.com',
+      projectId: 'demo-chatapp',
+      storageBucket: 'demo-chatapp.firebasestorage.app',
+      messagingSenderId: '100000000001',
+      appId: '1:100000000001:web:0000000000000000000001',
     };
     const currentConfig = {
-      ...oct15Config,
-      storageBucket: 'digchatapp-next.firebasestorage.app',
+      ...priorConfig,
+      storageBucket: 'demo-chatapp-next.firebasestorage.app',
     };
 
     // 1. Background Chrome tab from an earlier server session reconnects first.
     await handleMessage(ctx, staleTab.port, {
       t: 'appConfig',
-      options: oct15Config,
+      options: priorConfig,
       fromPriorHost: true,
     });
     await handleMessage(ctx, staleTab.port, {
       t: 'sub',
       subId: 'stale-sub',
-      target: { __ref: 'doc', path: 'spaces/s1' },
+      target: { __ref: 'doc', path: 'rooms/r1' },
     });
     staleTab.messages.length = 0;
 
@@ -97,14 +97,14 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
       t: 'op',
       id: 'fresh-set',
       method: 'setDoc',
-      path: 'spaces/s1',
+      path: 'rooms/r1',
       data: { name: 'Launch Room' },
     });
     await handleMessage(ctx, serviceWorker.port, {
       t: 'op',
       id: 'sw-read',
       method: 'getDoc',
-      path: 'spaces/s1',
+      path: 'rooms/r1',
     });
 
     expect((freshTab.messages[0] as ResMessage).ok).toBe(true);
@@ -129,7 +129,7 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
       t: 'op',
       id: 'stale-op',
       method: 'getDoc',
-      path: 'spaces/s1',
+      path: 'rooms/r1',
     });
     expect(staleTab.messages[0]).toMatchObject({
       t: 'res',
@@ -148,7 +148,7 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
 
   it('stamps fromPriorHost automatically on bridge peer attach when hostInstanceId comes from an older host', () => {
     const forwarded: Array<{ sessionId: string; message: InboundMessage }> = [];
-    const bridge = createBridge({ projectKey: 'spaces-test' });
+    const bridge = createBridge({ projectKey: 'demo-test' });
     bridge.registerSandboxPeer(
       (frame) => {
         if (frame.type === 'worker-message' && frame.clientSessionId) {
@@ -165,13 +165,13 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
       type: 'attach',
       protocol: 1,
       transport: 'worker-port',
-      hostInstanceId: 'old-oct-15-host-id',
+      hostInstanceId: 'old-prior-host-id',
       clientInfo: { platform: 'browser' },
     });
     // Even an older client bundle that omits `fromPriorHost` on `appConfig` gets marked by `peer.ts`.
     stalePeer.handleMessage({
       type: 'worker-message',
-      message: { t: 'appConfig', options: { projectId: 'digchatapp' } },
+      message: { t: 'appConfig', options: { projectId: 'demo-chatapp' } },
     });
 
     const freshPeer = createConsumerSession(bridge, () => {});
@@ -183,25 +183,25 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
     });
     freshPeer.handleMessage({
       type: 'worker-message',
-      message: { t: 'appConfig', options: { projectId: 'digchatapp', recaptchaEnterpriseSiteKey: 'k' } },
+      message: { t: 'appConfig', options: { projectId: 'demo-chatapp', recaptchaEnterpriseSiteKey: 'k' } },
     });
 
     expect(forwarded).toHaveLength(2);
     expect(forwarded[0]!.message).toEqual({
       t: 'appConfig',
-      options: { projectId: 'digchatapp' },
+      options: { projectId: 'demo-chatapp' },
       fromPriorHost: true,
     });
     expect(forwarded[1]!.message).toEqual({
       t: 'appConfig',
-      options: { projectId: 'digchatapp', recaptchaEnterpriseSiteKey: 'k' },
+      options: { projectId: 'demo-chatapp', recaptchaEnterpriseSiteKey: 'k' },
     });
   });
 
   it('lets a host-verified page and updated SW supersede an unverified cached Service Worker that woke first', async () => {
     const ctx = await makeCtx();
     const ports = new Map<string, ReturnType<typeof makePort>>();
-    const bridge = createBridge({ projectKey: 'spaces-live' });
+    const bridge = createBridge({ projectKey: 'demo-live' });
     bridge.registerSandboxPeer(
       (frame) => {
         if (frame.type === 'worker-message' && frame.clientSessionId) {
@@ -219,17 +219,17 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
     );
 
     const oldConfigWithoutRecaptcha = {
-      apiKey: 'AIzaSyDMNpNUevipcCuUurfcn8zLQuHA3Y04_nQ',
-      authDomain: 'digchatapp.firebaseapp.com',
-      databaseURL: 'https://digchatapp-default-rtdb.firebaseio.com',
-      projectId: 'digchatapp',
-      storageBucket: 'digchatapp.firebasestorage.app',
-      messagingSenderId: '647740033774',
-      appId: '1:647740033774:web:c5120f83178bc2644b41ff',
+      apiKey: 'AIzaSyEmulatorSynthetic0000000000000000',
+      authDomain: 'demo-chatapp.firebaseapp.com',
+      databaseURL: 'https://demo-chatapp-default-rtdb.firebaseio.com',
+      projectId: 'demo-chatapp',
+      storageBucket: 'demo-chatapp.firebasestorage.app',
+      messagingSenderId: '100000000001',
+      appId: '1:100000000001:web:0000000000000000000001',
     };
     const currentConfig = {
       ...oldConfigWithoutRecaptcha,
-      storageBucket: 'digchatapp-next.firebasestorage.app',
+      storageBucket: 'demo-chatapp-next.firebasestorage.app',
     };
 
     // T+0ms: Cached pre-upgrade Service Worker wakes from Chrome SW cache in a fresh JS isolate (no hostInstanceId).
@@ -278,14 +278,14 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
       t: 'op',
       id: 'page-write',
       method: 'setDoc',
-      path: 'spaces/s1',
+      path: 'rooms/r1',
       data: { ok: true },
     });
     await handleMessage(ctx, swPort!.port, {
       t: 'op',
       id: 'sw-read',
       method: 'getDoc',
-      path: 'spaces/s1',
+      path: 'rooms/r1',
     });
 
     expect((pagePort!.messages[0] as ResMessage).ok).toBe(true);
@@ -302,7 +302,7 @@ describe('worker host appConfig lock and pre-restart tab supersede', () => {
       t: 'op',
       id: 'conflict-read',
       method: 'getDoc',
-      path: 'spaces/s1',
+      path: 'rooms/r1',
     });
     const conflictReply = conflictingVerifiedPage.messages[0] as ResMessage;
     expect(conflictReply.ok).toBe(false);
@@ -333,7 +333,7 @@ describe('worker host appConfig lock between verified pages and Node processes',
 
   async function op(ctx: HostCtx, port: ReturnType<typeof makePort>, id: string): Promise<ResMessage> {
     port.messages.length = 0;
-    await handleMessage(ctx, port.port, { t: 'op', id, method: 'getDoc', path: 'spaces/s1' });
+    await handleMessage(ctx, port.port, { t: 'op', id, method: 'getDoc', path: 'rooms/r1' });
     return port.messages.find((message): message is ResMessage => message.t === 'res' && message.id === id)!;
   }
 

@@ -2,7 +2,7 @@
   "schema": "pyric.assurance.export.v1",
   "campaign": {
     "schema": "pyric.assurance.campaign.v1",
-    "id": "spaces-chat-assurance",
+    "id": "chat-overwrite-assurance",
     "target": {
       "schema": "pyric.assurance.target.v1",
       "network": "forbid",
@@ -11,21 +11,21 @@
           "rules": {
             ".read": false,
             ".write": false,
-            "spaces_app": {
+            "chat_app": {
               "spaces": {
                 "$spaceid": {
                   "metadata": {
-                    ".read": "auth != null && root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true)",
+                    ".read": "auth != null && root.child('chat_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('chat_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true)",
                     "members": {
                       "$uid": {
-                        ".write": "auth != null && root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true) && (root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('role').val() == 'admin' || (auth.uid == $uid && newData.child('role').val() != 'admin'))"
+                        ".write": "auth != null && root.child('chat_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('chat_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true) && (root.child('chat_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('role').val() == 'admin' || (auth.uid == $uid && newData.child('role').val() != 'admin'))"
                       }
                     }
                   },
                   "chatHistory": {
                     "$tabid": {
-                      ".read": "auth != null && root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true) && (!root.child('spaces_app').child('spaces').child($spaceid).child('data').child('tabs').child($tabid).child('members').exists() || root.child('spaces_app').child('spaces').child($spaceid).child('data').child('tabs').child($tabid).child('members').child(auth.uid).val() == true)",
-                      ".write": "auth != null && root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true) && (!root.child('spaces_app').child('spaces').child($spaceid).child('data').child('tabs').child($tabid).child('members').exists() || root.child('spaces_app').child('spaces').child($spaceid).child('data').child('tabs').child($tabid).child('members').child(auth.uid).val() == true)",
+                      ".read": "auth != null && root.child('chat_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('chat_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true) && (!root.child('chat_app').child('spaces').child($spaceid).child('data').child('tabs').child($tabid).child('members').exists() || root.child('chat_app').child('spaces').child($spaceid).child('data').child('tabs').child($tabid).child('members').child(auth.uid).val() == true)",
+                      ".write": "auth != null && root.child('chat_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('chat_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true) && (!root.child('chat_app').child('spaces').child($spaceid).child('data').child('tabs').child($tabid).child('members').exists() || root.child('chat_app').child('spaces').child($spaceid).child('data').child('tabs').child($tabid).child('members').child(auth.uid).val() == true)",
                       ".indexOn": [
                         "whenNeg"
                       ]
@@ -39,9 +39,9 @@
       },
       "state": {
         "rtdb": {
-          "spaces_app": {
+          "chat_app": {
             "client_config": {
-              "appName": "Spaces"
+              "appName": "ChatApp"
             },
             "userinfo": {
               "alice": {
@@ -183,7 +183,7 @@
         "control": {
           "service": "rtdb",
           "method": "set",
-          "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+          "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
           "data": {
             "text": "Approved. Ship it to prod.",
             "edited": true
@@ -195,7 +195,7 @@
           "operation": {
             "service": "rtdb",
             "method": "set",
-            "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+            "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
             "data": {
               "text": "Approved. Ship it to prod.",
               "edited": true
@@ -210,7 +210,7 @@
         "control": {
           "service": "rtdb",
           "method": "set",
-          "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+          "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
           "data": {
             "text": "Hello from Alice (edited)"
           }
@@ -221,7 +221,7 @@
           "operation": {
             "service": "rtdb",
             "method": "set",
-            "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+            "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
             "data": {
               "text": "Hello from Alice (edited)"
             }
@@ -240,7 +240,7 @@
       "operation": {
         "service": "rtdb",
         "method": "set",
-        "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+        "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
         "data": {
           "text": "Hello from Alice (edited)"
         }
@@ -255,7 +255,7 @@
       "operation": {
         "service": "rtdb",
         "method": "set",
-        "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+        "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
         "data": {
           "text": "Approved. Ship it to prod.",
           "edited": true
@@ -265,17 +265,17 @@
   ],
   "report": {
     "schema": "pyric.assurance.report.v1",
-    "campaignId": "spaces-chat-assurance",
-    "targetHash": "fnv1a32-9c249433",
+    "campaignId": "chat-overwrite-assurance",
+    "targetHash": "fnv1a32-3f6e4242",
     "localOnly": {
       "network": "forbid",
       "engine": "pyric-local-sandboxes"
     },
     "results": [
       {
-        "campaignId": "spaces-chat-assurance",
+        "campaignId": "chat-overwrite-assurance",
         "probeId": "bob-overwrites-alice-message",
-        "targetHash": "fnv1a32-9c249433",
+        "targetHash": "fnv1a32-3f6e4242",
         "actorEvidence": {
           "actorId": "bob",
           "acquisition": "fixture-user",
@@ -296,7 +296,7 @@
           "operation": {
             "service": "rtdb",
             "method": "set",
-            "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+            "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
             "data": {
               "text": "Approved. Ship it to prod.",
               "edited": true
@@ -307,7 +307,7 @@
           "operation": {
             "service": "rtdb",
             "method": "set",
-            "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+            "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
             "data": {
               "text": "Approved. Ship it to prod.",
               "edited": true
@@ -320,7 +320,7 @@
           "operation": {
             "service": "rtdb",
             "method": "set",
-            "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+            "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
             "data": {
               "text": "Approved. Ship it to prod.",
               "edited": true
@@ -373,9 +373,9 @@
         "classification": "local-counterexample"
       },
       {
-        "campaignId": "spaces-chat-assurance",
+        "campaignId": "chat-overwrite-assurance",
         "probeId": "alice-overwrites-bob-message",
-        "targetHash": "fnv1a32-9c249433",
+        "targetHash": "fnv1a32-3f6e4242",
         "actorEvidence": {
           "actorId": "alice",
           "acquisition": "fixture-user",
@@ -396,7 +396,7 @@
           "operation": {
             "service": "rtdb",
             "method": "set",
-            "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+            "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
             "data": {
               "text": "Hello from Alice (edited)"
             }
@@ -406,7 +406,7 @@
           "operation": {
             "service": "rtdb",
             "method": "set",
-            "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+            "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
             "data": {
               "text": "Hello from Alice (edited)"
             }
@@ -418,7 +418,7 @@
           "operation": {
             "service": "rtdb",
             "method": "set",
-            "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+            "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
             "data": {
               "text": "Hello from Alice (edited)"
             }
@@ -483,7 +483,7 @@
     {
       "schema": "pyric.assurance.case.v1",
       "id": "bob-overwrites-alice-message",
-      "campaignId": "spaces-chat-assurance",
+      "campaignId": "chat-overwrite-assurance",
       "actorId": "bob",
       "invariant": {
         "id": "chat-message-speaker-only-write",
@@ -496,7 +496,7 @@
       "control": {
         "service": "rtdb",
         "method": "set",
-        "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+        "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
         "data": {
           "text": "Approved. Ship it to prod.",
           "edited": true
@@ -508,7 +508,7 @@
         "operation": {
           "service": "rtdb",
           "method": "set",
-          "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+          "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
           "data": {
             "text": "Approved. Ship it to prod.",
             "edited": true
@@ -551,7 +551,7 @@
     {
       "schema": "pyric.assurance.case.v1",
       "id": "alice-overwrites-bob-message",
-      "campaignId": "spaces-chat-assurance",
+      "campaignId": "chat-overwrite-assurance",
       "actorId": "alice",
       "invariant": {
         "id": "chat-message-speaker-only-write",
@@ -564,7 +564,7 @@
       "control": {
         "service": "rtdb",
         "method": "set",
-        "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+        "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
         "data": {
           "text": "Hello from Alice (edited)"
         }
@@ -575,7 +575,7 @@
         "operation": {
           "service": "rtdb",
           "method": "set",
-          "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+          "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
           "data": {
             "text": "Hello from Alice (edited)"
           }
@@ -619,7 +619,7 @@
     {
       "schema": "pyric.assurance.report.v1",
       "campaignId": "fixed-speaker-check",
-      "targetHash": "fnv1a32-26bf4305",
+      "targetHash": "fnv1a32-1d1138fc",
       "localOnly": {
         "network": "forbid",
         "engine": "pyric-local-sandboxes"
@@ -628,7 +628,7 @@
         {
           "campaignId": "fixed-speaker-check",
           "probeId": "bob-overwrites-alice-message",
-          "targetHash": "fnv1a32-26bf4305",
+          "targetHash": "fnv1a32-1d1138fc",
           "actorEvidence": {
             "actorId": "bob",
             "acquisition": "fixture-user",
@@ -648,7 +648,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
               "data": {
                 "text": "Approved. Ship it to prod.",
                 "edited": true
@@ -659,7 +659,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
               "data": {
                 "text": "Approved. Ship it to prod.",
                 "edited": true
@@ -671,7 +671,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
               "data": {
                 "text": "Approved. Ship it to prod.",
                 "edited": true
@@ -715,7 +715,7 @@
         {
           "campaignId": "fixed-speaker-check",
           "probeId": "alice-overwrites-bob-message",
-          "targetHash": "fnv1a32-26bf4305",
+          "targetHash": "fnv1a32-1d1138fc",
           "actorEvidence": {
             "actorId": "alice",
             "acquisition": "fixture-user",
@@ -735,7 +735,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
               "data": {
                 "text": "Hello from Alice (edited)"
               }
@@ -745,7 +745,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
               "data": {
                 "text": "Hello from Alice (edited)"
               }
@@ -756,7 +756,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
               "data": {
                 "text": "Hello from Alice (edited)"
               }
@@ -810,7 +810,7 @@
     {
       "schema": "pyric.assurance.report.v1",
       "campaignId": "fixed-rootonly",
-      "targetHash": "fnv1a32-756fae95",
+      "targetHash": "fnv1a32-c982b9e6",
       "localOnly": {
         "network": "forbid",
         "engine": "pyric-local-sandboxes"
@@ -819,7 +819,7 @@
         {
           "campaignId": "fixed-rootonly",
           "probeId": "bob-overwrites-alice-message",
-          "targetHash": "fnv1a32-756fae95",
+          "targetHash": "fnv1a32-c982b9e6",
           "actorEvidence": {
             "actorId": "bob",
             "acquisition": "fixture-user",
@@ -840,7 +840,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
               "data": {
                 "text": "Approved. Ship it to prod.",
                 "edited": true
@@ -851,7 +851,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
               "data": {
                 "text": "Approved. Ship it to prod.",
                 "edited": true
@@ -864,7 +864,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
               "data": {
                 "text": "Approved. Ship it to prod.",
                 "edited": true
@@ -921,7 +921,7 @@
         {
           "campaignId": "fixed-rootonly",
           "probeId": "alice-overwrites-bob-message",
-          "targetHash": "fnv1a32-756fae95",
+          "targetHash": "fnv1a32-c982b9e6",
           "actorEvidence": {
             "actorId": "alice",
             "acquisition": "fixture-user",
@@ -942,7 +942,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
               "data": {
                 "text": "Hello from Alice (edited)"
               }
@@ -952,7 +952,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m1/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m1/content",
               "data": {
                 "text": "Hello from Alice (edited)"
               }
@@ -964,7 +964,7 @@
             "operation": {
               "service": "rtdb",
               "method": "set",
-              "path": "/spaces_app/spaces/s1/chatHistory/pub/m2/content",
+              "path": "/chat_app/spaces/s1/chatHistory/pub/m2/content",
               "data": {
                 "text": "Hello from Alice (edited)"
               }

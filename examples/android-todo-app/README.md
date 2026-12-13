@@ -13,8 +13,8 @@ The app follows standard Android Unidirectional Data Flow (UDF / MVVM):
 ## Prerequisites
 
 1. **Java & Android Toolchains**:
-   - Temurin OpenJDK 21 LTS (`/Users/deast/.jdk/jdk-21.0.12.1+1/Contents/Home`)
-   - Android SDK API 35 (`/Users/deast/Library/Android/sdk`)
+   - Temurin OpenJDK 21 LTS (e.g. `$HOME/.jdk/jdk-21.../Contents/Home` on macOS or `/usr/lib/jvm/java-21-openjdk-amd64` on Linux)
+   - Android SDK API 35 (e.g. `$HOME/Library/Android/sdk` on macOS or `$HOME/Android/Sdk` on Linux)
 2. **Pyric Local Sandbox**:
    Start the local sandbox server from the monorepo root:
    ```bash
@@ -43,16 +43,18 @@ Run Gradle tasks from the monorepo root or within this directory:
 
 ### Run Unit Tests
 ```bash
-export JAVA_HOME="/Users/deast/.jdk/jdk-21.0.12.1+1/Contents/Home"
-export ANDROID_HOME="/Users/deast/Library/Android/sdk"
+# Adjust to your local JDK 21 and Android SDK paths if not already exported.
+export JAVA_HOME="${JAVA_HOME:-$HOME/.jdk/jdk-21.0.12.1+1/Contents/Home}"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" # or "$HOME/Android/Sdk" on Linux
 
 ./gradlew test
 ```
 
 ### Assemble Debug APK
 ```bash
-export JAVA_HOME="/Users/deast/.jdk/jdk-21.0.12.1+1/Contents/Home"
-export ANDROID_HOME="/Users/deast/Library/Android/sdk"
+# Adjust to your local JDK 21 and Android SDK paths if not already exported.
+export JAVA_HOME="${JAVA_HOME:-$HOME/.jdk/jdk-21.0.12.1+1/Contents/Home}"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" # or "$HOME/Android/Sdk" on Linux
 
 ./gradlew assembleDebug
 ```

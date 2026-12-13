@@ -1,6 +1,6 @@
 /**
- * Regression tests for local rewriting reverse proxies (e.g. `cloudtop-serve`
- * or Go `httputil.ReverseProxy`) connecting from `127.0.0.1` with `Host`
+ * Regression tests for local rewriting reverse proxies (e.g. a remote-serve
+ * shim or Go `httputil.ReverseProxy`) connecting from `127.0.0.1` with `Host`
  * rewritten to `127.0.0.1:<port>`, external browser hostname in
  * `X-Forwarded-Host`, and no `x-pyric-remote-peer` header when
  * `remoteAccess.trustProxy` is `'loopback'`.

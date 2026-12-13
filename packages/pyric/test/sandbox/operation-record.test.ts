@@ -256,7 +256,7 @@ describe('canonical operation records', () => {
       at: 1,
       service: 'rtdb',
       phase: 'errored',
-      target: { kind: 'value', path: 'spaces_app/userinfo/provider-a9db/lastSeen' },
+      target: { kind: 'value', path: 'chat_app/userinfo/provider-a9db/lastSeen' },
       auth: { uid: 'provider-a9db' },
       result: 'deny',
       error: { code: 'PERMISSION_DENIED', message: 'PERMISSION_DENIED: Permission denied' },
