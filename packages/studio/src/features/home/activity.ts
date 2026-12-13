@@ -155,11 +155,19 @@ export function toActivityRow(event: SandboxEvent): ActivityRow | null {
           event.op === 'consumed_tokens_cleared' && typeof detail.clearedCount === 'number'
             ? `App Check cleared ${detail.clearedCount} consumed token(s)`
             : `App Check ${event.op.replaceAll('_', ' ')}${suffix}${reason}`;
+        const isAppScopedOp =
+          event.op === 'token_minted' ||
+          event.op === 'limited_use_token_minted' ||
+          event.op === 'token_verified' ||
+          event.op === 'token_rejected';
         return {
           ...base,
           denied,
           summary,
-          target: { tab: 'traffic' },
+          target:
+            isAppScopedOp && event.path
+              ? { tab: 'app-check', query: { app: event.path } }
+              : { tab: 'app-check' },
         };
       }
       const path = event.path ? ` ${event.path}` : '';

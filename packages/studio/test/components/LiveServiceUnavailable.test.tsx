@@ -43,4 +43,14 @@ describe('LiveServiceUnavailable', () => {
     expect(view.container.textContent).toContain('forwarded directly to Firebase');
     expect(view.container.textContent).toContain('spaces-prod');
   });
+
+  it('renders pass-through live-mode copy with projectId for App Check', () => {
+    const view = render(<LiveServiceUnavailable view="app-check" projectId="demo-project" />);
+    const root = view.container.querySelector('[data-pyric-ui="live-service-unavailable"]');
+    expect(root?.getAttribute('role')).toBe('status');
+    expect(root?.getAttribute('data-live-view')).toBe('app-check');
+    expect(view.container.textContent).toContain('Live mode · Pass-through');
+    expect(view.container.textContent).toContain('App Check uses the real Firebase SDK in Live mode');
+    expect(view.container.textContent).toContain('demo-project');
+  });
 });

@@ -294,8 +294,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     readSurfaces: {
       cliMcp: ['app_check.status', 'app_check.tokens', 'app_check.consumed'],
       clearMethod: 'app_check.clearConsumed',
-      studioExemption:
-        'Traffic-only event stream plus metadata-only CLI/MCP tools (raw JWTs are never exposed).',
+      studioRoute: 'app-check',
       runtimeChip: true,
       runtimeChipKeys: ['app_check', 'app-check'],
       docsSlug: 'app-check',

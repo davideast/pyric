@@ -12,6 +12,10 @@ import {
 } from '../../../bridge/surface/method-types.js';
 import { createSandboxSurfaceContext } from '../../../bridge/surface/sandbox-context.js';
 import type { OperationResult, SurfaceContext } from '../../../bridge/surface/types.js';
+import appCheckClearConsumed from '../../../bridge/surface/methods/app_check/clearConsumed.js';
+import appCheckConsumed from '../../../bridge/surface/methods/app_check/consumed.js';
+import appCheckStatus from '../../../bridge/surface/methods/app_check/status.js';
+import appCheckTokens from '../../../bridge/surface/methods/app_check/tokens.js';
 import crashlyticsClear from '../../../bridge/surface/methods/crashlytics/clear.js';
 import crashlyticsInspect from '../../../bridge/surface/methods/crashlytics/inspect.js';
 import crashlyticsList from '../../../bridge/surface/methods/crashlytics/list.js';
@@ -19,6 +23,10 @@ import type { HostCtx } from '../host-context.js';
 import { hostDatabaseInstances } from './rtdb-instance-catalog.js';
 
 const ENTRIES: ReadonlyArray<readonly [string, string, SandboxMethodRecord]> = [
+  ['app_check', 'status', appCheckStatus],
+  ['app_check', 'tokens', appCheckTokens],
+  ['app_check', 'consumed', appCheckConsumed],
+  ['app_check', 'clearConsumed', appCheckClearConsumed],
   ['crashlytics', 'list', crashlyticsList],
   ['crashlytics', 'inspect', crashlyticsInspect],
   ['crashlytics', 'clear', crashlyticsClear],

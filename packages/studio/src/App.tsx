@@ -23,6 +23,7 @@ import { HomeSurface } from './features/home/HomeSurface.js';
 import { RtdbSurface } from './features/rtdb/RtdbSurface.js';
 import { FunctionsSurface } from './features/functions/index.js';
 import { CrashlyticsSurface } from './features/crashlytics/index.js';
+import { AppCheckSurface } from './features/app-check/index.js';
 import { SettingsSurface } from './features/settings/SettingsSurface.js';
 import { AssuranceSurface } from './features/assurance/index.js';
 import { currentListenersDeepLink, type ListenersDeepLink } from './features/listeners/index.js';
@@ -132,6 +133,8 @@ function Surface({ id }: { id: string }) {
       return <FunctionsSurface />;
     case 'crashlytics':
       return <CrashlyticsSurface />;
+    case 'app-check':
+      return <AppCheckSurface />;
     case 'traffic':
       return <TrafficSurface />;
     case 'assurance':

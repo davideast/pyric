@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from 'react';
 
-export type LiveUnavailableServiceView = 'auth' | 'crashlytics';
+export type LiveUnavailableServiceView = 'auth' | 'crashlytics' | 'app-check';
 
 export interface LiveServiceUnavailableProps {
   view: LiveUnavailableServiceView;
@@ -51,6 +51,26 @@ function resolveCopy({
           no-op so development errors are never sent to Google unless you opt in via{' '}
           <code className="mono text-ink">passThrough</code>. Run in sandbox mode to capture and
           inspect reports here.
+        </>
+      ),
+    };
+  }
+  if (view === 'app-check') {
+    const target = projectId ? (
+      <>
+        {' '}
+        for <code className="mono text-ink">{projectId}</code>
+      </>
+    ) : null;
+    return {
+      badge: 'Live mode · Pass-through',
+      title: 'App Check uses the real Firebase SDK in Live mode',
+      copy: (
+        <>
+          Under Live mode{target}, <code className="mono text-ink">firebase/app-check</code> runs
+          against your installed Firebase SDK so real attestation tokens reach Firebase instead of
+          being minted by the local sandbox. Inspect observed App Check activity in Traffic, or
+          switch to sandbox mode to inspect local tokens and consumed limited-use IDs here.
         </>
       ),
     };

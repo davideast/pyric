@@ -37,6 +37,10 @@
         "destination": "/crashlytics/index.html"
       },
       {
+        "regex": "^/app-check(/[^.\\\\]*)?/?$",
+        "destination": "/app-check/index.html"
+      },
+      {
         "regex": "^/traffic(/[^.\\\\]*)?/?$",
         "destination": "/traffic/index.html"
       },
@@ -111,6 +115,15 @@
       },
       {
         "source": "/crashlytics/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/app-check/**",
         "headers": [
           {
             "key": "Cache-Control",

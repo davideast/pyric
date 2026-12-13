@@ -20,6 +20,7 @@ export type RouteId =
   | 'storage'
   | 'functions'
   | 'crashlytics'
+  | 'app-check'
   | 'traffic'
   | 'assurance'
   | 'settings';
@@ -69,6 +70,11 @@ const ROUTES_WITH_DEFERRED_SURFACES: readonly StudioRoute[] = [
     id: 'crashlytics',
     label: 'Crashlytics',
     description: 'Inspect recorded crash reports, breadcrumbs, logs, and clear per-app state.',
+  },
+  {
+    id: 'app-check',
+    label: 'App Check',
+    description: 'Inspect minted token metadata, consumed limited-use IDs, and local enforcement state.',
   },
   {
     id: 'traffic',
