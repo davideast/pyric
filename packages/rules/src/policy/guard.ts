@@ -2,6 +2,7 @@
 // Uses WinterCG Web APIs only (Request, Response, URL, TextEncoder, Uint8Array, crypto.subtle)
 // with zero Node-only imports, supporting Fetch / Next.js Route Handlers, Cloud Functions HTTP
 // handlers, and client-side optimistic checks.
+import { brandError, isBrandedError } from '../api/error-brand.js';
 import type { StandaloneModuleResult } from './bounded-module.js';
 import { ResourceLimitError } from '../simulator/eval-error.js';
 import { FirestoreSet } from '../simulator/firestore-set.js';
@@ -30,13 +31,15 @@ import type { StorageBindings } from './storage.js';
 
 export type DeniedVerdict = Extract<Verdict, { ok: false }>;
 
+const POLICY_DENIED_BRAND = Symbol.for('pyric.rules.PolicyDeniedError');
+const POLICY_TOO_LARGE_BRAND = Symbol.for('pyric.rules.PolicyPayloadTooLargeError');
+
 export class PolicyDeniedError extends Error {
   readonly verdict: DeniedVerdict;
   readonly requirement: string;
   readonly location: string;
   readonly fatal: boolean;
   readonly trace?: PolicyFailureTrace;
-
   constructor(verdict: DeniedVerdict) {
     super(`Policy denied at ${verdict.requirement} (${verdict.location}): ${verdict.reason}`);
     this.name = 'PolicyDeniedError';
@@ -45,7 +48,9 @@ export class PolicyDeniedError extends Error {
     this.location = verdict.location;
     this.fatal = Boolean(verdict.fatal);
     this.trace = verdict.trace;
+    brandError(this, POLICY_DENIED_BRAND);
   }
+  static [Symbol.hasInstance](v: unknown): boolean { return isBrandedError(this, PolicyDeniedError, POLICY_DENIED_BRAND, v); }
 }
 
 export class PolicyPayloadTooLargeError extends Error {
@@ -54,7 +59,9 @@ export class PolicyPayloadTooLargeError extends Error {
     super(`Request body exceeds ${maxBodyBytes} bytes`);
     this.name = 'PolicyPayloadTooLargeError';
     this.maxBodyBytes = maxBodyBytes;
+    brandError(this, POLICY_TOO_LARGE_BRAND);
   }
+  static [Symbol.hasInstance](v: unknown): boolean { return isBrandedError(this, PolicyPayloadTooLargeError, POLICY_TOO_LARGE_BRAND, v); }
 }
 
 export interface PolicyGuardOptions<TContext = unknown> {
