@@ -158,6 +158,10 @@ export default scenario(async (app) => {
       healthy.messages.length = 0;
     });
 
+    const totalWrites = 1_150;
+    let healthyWriteCount = 0;
+    let healthyGapCount = 0;
+
     await app.step('pause slow consumer TCP reads and flood > 28 MiB / > 1,100 writes', async () => {
       assert.ok(slow && healthy && writer);
       slow.socket.pause();
@@ -166,26 +170,45 @@ export default scenario(async (app) => {
       // observation frames (crossing the old 24 MiB 1013 close threshold AND
       // both 1,000-event / 16 MiB per-consumer observation bounds).
       const payloadText = 'x'.repeat(26 * 1024);
-      const totalWrites = 1_150;
+      const batchSize = 50;
+      const drainBatch = async (lastIndex: number): Promise<void> => {
+        const lastId = `flood-${lastIndex}`;
+        const reply = (await writer!.waitFor(msg => isOpReply(msg, lastId), 60_000)) as {
+          message: { ok: boolean };
+        };
+        assert.equal(reply.message.ok, true, `write ${lastId} failed`);
+        for (const raw of writer!.messages) {
+          const frame = raw as { type?: string; message?: { t?: string; id?: string; ok?: boolean } };
+          if (frame.type === 'worker-message-result' && frame.message?.t === 'res') {
+            assert.equal(frame.message.ok, true, `write ${frame.message.id} failed`);
+          }
+        }
+        writer!.messages.length = 0;
+        // Drain `healthy` per batch so CI event-loop jitter cannot make it look stalled;
+        // `slow.socket` stays paused across every batch.
+        await healthy!.waitFor(msg => hasWriteForPath(msg, `items/flood-${lastIndex}`), 60_000);
+        for (const ev of extractStreamEvents(healthy!.messages)) {
+          if (ev.kind === 'write') healthyWriteCount += 1;
+          else if (ev.kind === 'observation_gap') healthyGapCount += 1;
+        }
+        healthy!.messages.length = 0;
+      };
+
       for (let i = 0; i < totalWrites; i += 1) {
-        const id = `flood-${i}`;
         writer.sendJson({
           type: 'worker-message',
           message: {
             t: 'op',
-            id,
+            id: `flood-${i}`,
             method: 'admin.setDocument',
             path: `items/flood-${i}`,
             data: { index: i, body: payloadText },
           },
         });
-        if (i % 100 === 99) {
-          await writer.waitFor(msg => isOpReply(msg, id));
-          writer.messages.length = 0;
+        if (i % batchSize === batchSize - 1 || i === totalWrites - 1) {
+          await drainBatch(i);
         }
       }
-      await writer.waitFor(msg => isOpReply(msg, `flood-${totalWrites - 1}`));
-      await healthy.waitFor(msg => hasWriteForPath(msg, `items/flood-${totalWrites - 1}`), 30_000);
     });
 
     await app.step('issue an operation on the stalled consumer while backpressured, then resume and verify gap + op completion', async () => {
@@ -194,13 +217,13 @@ export default scenario(async (app) => {
       assert.equal(healthy.closeEvent, null, 'healthy consumer was closed');
 
       // Healthy consumer received every write event with zero gaps.
-      const healthyEvents = extractStreamEvents(healthy.messages);
-      const healthyGaps = healthyEvents.filter(ev => ev.kind === 'observation_gap');
-      assert.equal(healthyGaps.length, 0, 'healthy sibling consumer saw an unexpected observation_gap');
-      const healthyWrites = healthyEvents.filter(ev => ev.kind === 'write');
-      assert.equal(healthyWrites.length, 1_150);
+      assert.equal(healthyGapCount, 0, 'healthy sibling consumer saw an unexpected observation_gap');
+      assert.equal(healthyWriteCount, totalWrites);
 
-      // Send an operation from `slow` while its inbound socket is still paused.
+      // Send an operation from `slow` while its inbound socket is still paused,
+      // followed by a small write on the same `slow` session; once `healthy`
+      // observes that write, `op-while-stalled` has already been dispatched and
+      // replied to on the backpressured socket.
       slow.sendJson({
         type: 'worker-message',
         message: {
@@ -210,19 +233,35 @@ export default scenario(async (app) => {
           path: 'items/flood-1149',
         },
       });
-      await sleep(150);
+      slow.sendJson({
+        type: 'worker-message',
+        message: {
+          t: 'op',
+          id: 'write-while-stalled',
+          method: 'admin.setDocument',
+          path: 'items/while-stalled',
+          data: { stalled: true },
+        },
+      });
+      await healthy.waitFor(msg => hasWriteForPath(msg, 'items/while-stalled'), 60_000);
       assert.equal(slow.closeEvent, null, 'slow consumer closed during stalled operation');
 
       // Resume `slow` so its TCP buffer and host observation queue drain.
       slow.socket.resume();
 
-      const opReply = (await slow.waitFor(msg => isOpReply(msg, 'op-while-stalled'), 30_000)) as {
+      const opReply = (await slow.waitFor(msg => isOpReply(msg, 'op-while-stalled'), 60_000)) as {
         message: { ok: boolean; value?: { index?: number } };
       };
       assert.equal(opReply.message.ok, true);
       assert.equal(opReply.message.value?.index, 1_149);
 
-      await slow.waitFor(msg => hasWriteForPath(msg, 'items/flood-1149'), 30_000);
+      const writeReply = (await slow.waitFor(msg => isOpReply(msg, 'write-while-stalled'), 60_000)) as {
+        message: { ok: boolean };
+      };
+      assert.equal(writeReply.message.ok, true);
+
+      await slow.waitFor(msg => hasWriteForPath(msg, 'items/flood-1149'), 60_000);
+      await slow.waitFor(msg => hasWriteForPath(msg, 'items/while-stalled'), 60_000);
       assert.equal(slow.closeEvent, null, 'slow consumer closed while draining');
 
       const slowEvents = extractStreamEvents(slow.messages);
