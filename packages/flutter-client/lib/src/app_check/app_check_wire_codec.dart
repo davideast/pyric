@@ -6,8 +6,16 @@ import '../transport/exceptions.dart';
 /// Default standard App Check token lifetime (1 hour) when the wire payload omits `expireTimeMillis`.
 const int defaultAppCheckTtlMillis = 3600 * 1000;
 
+/// Default limited-use App Check token lifetime (5 minutes) when the wire payload omits `expireTimeMillis`.
+const int defaultLimitedUseAppCheckTtlMillis = 5 * 60 * 1000;
+
 /// Proactive refresh lead window (5 minutes) before a cached standard App Check token expires.
 const int appCheckRefreshBufferMillis = 5 * 60 * 1000;
+
+/// Maximum `DateTime.fromMillisecondsSinceEpoch` value Dart accepts.
+const int _maxAppCheckExpireTimeMillis = 8640000000000000;
+
+final RegExp _appCheckWhitespacePattern = RegExp(r'\s');
 
 /// Resolved configuration extracted from [FirebaseAppCheckPlatform.activate].
 class ResolvedAppCheckActivation {
@@ -46,40 +54,69 @@ class DecodedAppCheckToken {
   }
 }
 
-/// Normalizes bridge App Check error codes by stripping leading `appCheck/` or `app-check/` prefixes.
+bool _isAppCheckCodePrefix(String prefix) {
+  return prefix == 'appcheck' ||
+      prefix == 'app-check' ||
+      prefix == 'app_check' ||
+      prefix == 'firebase_app_check' ||
+      prefix == 'firebase-app-check';
+}
+
+/// Normalizes bridge App Check error codes by stripping leading `appCheck/`,
+/// `app-check/`, `app_check/`, and `firebase_app_check/` prefixes and mapping
+/// separators to lowercase kebab-case.
 String normalizeAppCheckErrorCode(String rawCode) {
   final trimmed = rawCode.trim();
   if (trimmed.isEmpty) {
     return 'unknown';
   }
+  var stripped = trimmed;
   final slashIndex = trimmed.indexOf('/');
-  if (slashIndex > 0 && slashIndex < trimmed.length - 1) {
-    final prefix = trimmed.substring(0, slashIndex).toLowerCase();
-    if (prefix == 'appcheck' || prefix == 'app-check' || prefix == 'app_check') {
-      return trimmed.substring(slashIndex + 1);
+  if (slashIndex > 0) {
+    final prefix = trimmed.substring(0, slashIndex).trim().toLowerCase();
+    if (_isAppCheckCodePrefix(prefix)) {
+      stripped = trimmed.substring(slashIndex + 1).trim();
     }
   }
-  return trimmed;
+  if (stripped.isEmpty) {
+    return 'unknown';
+  }
+  return stripped.toLowerCase().replaceAll('_', '-');
 }
 
 /// Wraps bridge or decoding failures into a standard `firebase_app_check` [FirebaseException].
-FirebaseException mapToAppCheckFirebaseException(Object error, [StackTrace? stackTrace]) {
+///
+/// Leaves [FirebaseException.stackTrace] unset so `FirebaseException.toString()`
+/// stays concise; callers rethrowing with context should use
+/// `Error.throwWithStackTrace`.
+FirebaseException mapToAppCheckFirebaseException(
+  Object error, [
+  StackTrace? stackTrace,
+]) {
   if (error is FirebaseException) {
-    return error;
+    final normalizedCode = normalizeAppCheckErrorCode(error.code);
+    if (error.plugin == 'firebase_app_check' &&
+        error.code == normalizedCode &&
+        error.stackTrace == null) {
+      return error;
+    }
+    return FirebaseException(
+      plugin: 'firebase_app_check',
+      code: normalizedCode,
+      message: error.message,
+    );
   }
   if (error is PyricBridgeException) {
     return FirebaseException(
       plugin: 'firebase_app_check',
       code: normalizeAppCheckErrorCode(error.code),
       message: error.message,
-      stackTrace: stackTrace,
     );
   }
   return FirebaseException(
     plugin: 'firebase_app_check',
     code: 'unknown',
     message: error.toString(),
-    stackTrace: stackTrace,
   );
 }
 
@@ -234,6 +271,7 @@ ResolvedAppCheckActivation resolveAppCheckActivation({
 DecodedAppCheckToken decodeWireAppCheckToken(
   Object? raw, {
   required int nowMillis,
+  int defaultTtlMillis = defaultAppCheckTtlMillis,
 }) {
   if (raw is! Map) {
     throw FirebaseException(
@@ -243,7 +281,9 @@ DecodedAppCheckToken decodeWireAppCheckToken(
     );
   }
   final tokenVal = raw['token'];
-  if (tokenVal is! String || tokenVal.isEmpty) {
+  if (tokenVal is! String ||
+      tokenVal.isEmpty ||
+      _appCheckWhitespacePattern.hasMatch(tokenVal)) {
     throw FirebaseException(
       plugin: 'firebase_app_check',
       code: 'invalid-response',
@@ -251,9 +291,25 @@ DecodedAppCheckToken decodeWireAppCheckToken(
     );
   }
   final expireRaw = raw['expireTimeMillis'];
-  final expireTimeMillis = expireRaw is num
-      ? expireRaw.toInt()
-      : nowMillis + defaultAppCheckTtlMillis;
+  final int expireTimeMillis;
+  if (expireRaw == null) {
+    expireTimeMillis = nowMillis + defaultTtlMillis;
+  } else if (expireRaw is num && expireRaw.isFinite) {
+    if (expireRaw < 1 || expireRaw > _maxAppCheckExpireTimeMillis) {
+      throw FirebaseException(
+        plugin: 'firebase_app_check',
+        code: 'invalid-response',
+        message: 'App Check response from Pyric bridge had an out-of-range expireTimeMillis.',
+      );
+    }
+    expireTimeMillis = expireRaw.toInt();
+  } else {
+    throw FirebaseException(
+      plugin: 'firebase_app_check',
+      code: 'invalid-response',
+      message: 'App Check response from Pyric bridge had a non-numeric expireTimeMillis.',
+    );
+  }
   return DecodedAppCheckToken(
     token: tokenVal,
     expireTimeMillis: expireTimeMillis,

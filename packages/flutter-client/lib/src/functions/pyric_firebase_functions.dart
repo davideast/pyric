@@ -402,29 +402,26 @@ class FirebaseFunctions {
     }
 
     if (platform is PyricFirebaseAppCheckPlatform) {
-      PyricFirebaseAppCheckPlatform target = platform;
-      final boundApp = app;
-      if (boundApp != null) {
-        String? currentAppName;
-        try {
-          currentAppName = platform.app.name;
-        } catch (_) {
-          currentAppName = null;
-        }
-        if (currentAppName != boundApp.name) {
-          final delegated = platform.delegateFor(app: boundApp);
-          if (delegated is PyricFirebaseAppCheckPlatform) {
-            target = delegated;
-          }
-        }
-      }
-      if (!target.isActivated) {
+      final isImplicitPlatform = _appCheckPlatform == null;
+      final target = platform.resolveActivatedForApp(
+        app,
+        preferRegisteredDelegate: isImplicitPlatform,
+        ignoreDisposed: isImplicitPlatform,
+      );
+      if (target == null) {
         return null;
       }
       if (limitedUse) {
         return target.getLimitedUseToken();
       }
       return target.getToken(false);
+    }
+
+    // Ignore FlutterFire's default unconfigured method-channel stub when
+    // falling back to the global singleton in pure-Dart Pyric sessions.
+    if (_appCheckPlatform == null &&
+        platform is MethodChannelFirebaseAppCheck) {
+      return null;
     }
 
     if (limitedUse) {

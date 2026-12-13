@@ -110,25 +110,7 @@ class CrashlyticsBridgeSession {
   static PyricFirebaseAppCheckPlatform? _resolveActivatedRegisteredAppCheck(
     FirebaseApp? app,
   ) {
-    try {
-      final root = FirebaseAppCheckPlatform.instance;
-      if (root is! PyricFirebaseAppCheckPlatform) {
-        return null;
-      }
-      if (app != null) {
-        final delegate = FirebaseAppCheckPlatform.instanceFor(app: app);
-        if (delegate is PyricFirebaseAppCheckPlatform && delegate.isActivated) {
-          return delegate;
-        }
-      }
-      if ((app == null || app.name == defaultFirebaseAppName) &&
-          root.isActivated) {
-        return root;
-      }
-    } catch (_) {
-      return null;
-    }
-    return null;
+    return PyricFirebaseAppCheckPlatform.resolveActivatedRegistered(app);
   }
 
   final FirebaseApp? _app;

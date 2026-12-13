@@ -108,7 +108,7 @@ class LiveFunctionsHarness {
     _previousHttpOverrides = HttpOverrides.current;
     HttpOverrides.global = null;
     await FirebaseFunctions.clearInstancesForTest();
-    PyricFirebaseAppCheckPlatform.clearInstancesForTest();
+    await PyricFirebaseAppCheckPlatform.clearInstancesForTest();
 
     bridgeUri = resolveLiveFunctionsBridgeUri();
     functionsGatewayUri = resolveLiveFunctionsGatewayUri();
@@ -156,7 +156,7 @@ class LiveFunctionsHarness {
 
   Future<void> tearDown() async {
     await FirebaseFunctions.clearInstancesForTest();
-    PyricFirebaseAppCheckPlatform.clearInstancesForTest();
+    await PyricFirebaseAppCheckPlatform.clearInstancesForTest();
     await liveClient?.disconnect();
     liveClient = null;
     liveAuth = null;

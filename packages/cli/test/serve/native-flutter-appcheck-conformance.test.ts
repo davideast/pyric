@@ -1,211 +1,48 @@
 import { describe, expect, test } from 'bun:test';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { WebSocket, WebSocketServer } from 'ws';
-import { createMemoryBackend, initializeSandbox } from 'pyric/sandbox';
+import { WebSocket } from 'ws';
+import { initializeSandbox } from 'pyric/sandbox';
 import { deleteApp, initializeApp } from 'pyric-admin/app';
 import { getAppCheck } from 'pyric-admin/app-check';
+import type { BridgeMessage, WorkerResFrame } from '../../src/bridge/protocol.js';
 import {
-  WORKER_PORT_CAPABILITY,
-  WORKER_RELAY_CAPABILITY,
-  type BridgeMessage,
-  type WorkerResFrame,
-} from '../../src/bridge/protocol.js';
-import { createBridge } from '../../src/bridge/server/bridge.js';
-import { attachPeer } from '../../src/bridge/server/peer.js';
-import { createHostedRuntime } from '../../src/serve/hosted/runtime.js';
-
-const REPO_ROOT = resolve(import.meta.dir, '../../../..');
-const FLUTTER_CLIENT_DIR = join(REPO_ROOT, 'packages/flutter-client');
-const PROJECT_ID = 'demo-flutter-appcheck-live';
-const FLUTTER_ANDROID_APP_ID = '1:424242424242:android:flutterappcheck';
-const FLUTTER_APPLE_APP_ID = '1:424242424242:ios:flutterappcheckios';
-
-function makeInMemoryHostedPersistence() {
-  const storageStub = {
-    scoped: () => storageStub,
-    reset: async () => {},
-    close: async () => {},
-    objectFile: async () => undefined,
-    uploadProgress: async () => undefined,
-    appendUpload: async () => ({ received: 0, size: 0 }),
-  };
-  return {
-    backend: createMemoryBackend(),
-    storage: storageStub,
-    checkpoints: {},
-    state: { seed: async () => false },
-    repairedObjects: [],
-    sweep: Promise.resolve({ removed: 0, bytesRemoved: 0 }),
-    close: () => {},
-    status: () => ({ state: 'healthy' as const }),
-    onFailure: () => () => {},
-    markUnhealthy: () => {},
-  };
-}
-
-interface ObservedFlutterAppCheckTraffic {
-  mintedStandardTokens: string[];
-  mintedLimitedUseTokens: string[];
-  attachedTokensByMethod: Map<string, string[]>;
-}
-
-async function startLiveFlutterAppCheckHost() {
-  const bridge = createBridge({ serverLabel: 'flutter-appcheck-live-host' });
-  const sockets = new Set<Socket>();
-  const wss = new WebSocketServer({ noServer: true });
-  let baseOrigin = 'http://127.0.0.1:0';
-
-  const traffic: ObservedFlutterAppCheckTraffic = {
-    mintedStandardTokens: [],
-    mintedLimitedUseTokens: [],
-    attachedTokensByMethod: new Map<string, string[]>(),
-  };
-  const pendingMintKindById = new Map<string, 'standard' | 'limited'>();
-
-  const hostedRuntime = await createHostedRuntime(
-    {
-      rules: null,
-      rulesHash: null,
-      databaseRules: null,
-      databaseRulesHash: null,
-      storageRules: null,
-      storageRulesHash: null,
-      bridgeUrl: null,
-      seed: null,
-      capture: false,
-      hosted: true,
-      projectKey: 'flutter-appcheck-live-host',
-      permissive: true,
-      appOptions: {
-        projectId: PROJECT_ID,
-        appId: FLUTTER_ANDROID_APP_ID,
-      },
-    },
-    () => baseOrigin,
-    (message) => {
-      if (message.type === 'worker-res' && message.ok) {
-        const mintKind = pendingMintKindById.get(message.id);
-        if (mintKind !== undefined) {
-          pendingMintKindById.delete(message.id);
-          const payload = message.value as { token?: unknown } | null;
-          if (payload !== null && typeof payload === 'object' && typeof payload.token === 'string') {
-            if (mintKind === 'standard') {
-              traffic.mintedStandardTokens.push(payload.token);
-            } else {
-              traffic.mintedLimitedUseTokens.push(payload.token);
-            }
-          }
-        }
-      }
-      bridge.handleSandboxMessage(message);
-    },
-    REPO_ROOT,
-    {
-      persistence: makeInMemoryHostedPersistence(),
-      record: false,
-    },
-  );
-
-  const unregisterPeer = bridge.registerSandboxPeer(
-    (inbound) => {
-      if (inbound.type === 'worker-op') {
-        const opRecord = inbound.op as Record<string, unknown>;
-        const method = opRecord.method;
-        if (method === 'appCheck.getToken') {
-          pendingMintKindById.set(inbound.id, 'standard');
-        } else if (method === 'appCheck.getLimitedUseToken') {
-          pendingMintKindById.set(inbound.id, 'limited');
-        }
-        const attached = opRecord.appCheckToken;
-        if (typeof method === 'string' && typeof attached === 'string') {
-          let existing = traffic.attachedTokensByMethod.get(method);
-          if (existing === undefined) {
-            existing = [];
-            traffic.attachedTokensByMethod.set(method, existing);
-          }
-          existing.push(attached);
-        }
-      }
-      hostedRuntime.receive(inbound);
-    },
-    [],
-    'flutter-appcheck-sandbox-peer',
-    [WORKER_RELAY_CAPABILITY, WORKER_PORT_CAPABILITY],
-    undefined,
-    hostedRuntime.instanceId,
-  );
-
-  const server = createServer((_req, res) => {
-    res.writeHead(404).end();
-  });
-  server.on('connection', (socket) => {
-    sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
-  });
-  server.on('upgrade', (req, socket, head) => {
-    if (req.url === '/__pyric/sandbox') {
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        attachPeer(bridge, ws, false);
-      });
-      return;
-    }
-    socket.destroy();
-  });
-
-  await new Promise<void>((resolveListen) => {
-    server.listen(0, '127.0.0.1', () => resolveListen());
-  });
-  const port = (server.address() as AddressInfo).port;
-  baseOrigin = `http://127.0.0.1:${port}`;
-  const bridgeUrl = `ws://127.0.0.1:${port}/__pyric/sandbox`;
-
-  return {
-    bridgeUrl,
-    traffic,
-    async close() {
-      for (const client of wss.clients) {
-        client.terminate();
-      }
-      for (const socket of sockets) {
-        socket.destroy();
-      }
-      await new Promise<void>((resolveWss) => wss.close(() => resolveWss()));
-      server.close();
-      unregisterPeer();
-      await hostedRuntime.close();
-    },
-  };
-}
-
-function detectFlutterBinary(): string | null {
-  const fromPath = Bun.which('flutter');
-  if (fromPath !== null) {
-    return fromPath;
-  }
-  const home = homedir();
-  const localBinCandidate = join(home, '.local/bin/flutter');
-  if (existsSync(localBinCandidate)) {
-    return localBinCandidate;
-  }
-  const localFlutterCandidate = join(home, '.local/flutter/bin/flutter');
-  if (existsSync(localFlutterCandidate)) {
-    return localFlutterCandidate;
-  }
-  return null;
-}
+  buildFlutterChildEnv,
+  detectFlutterBinary,
+  FLUTTER_ANDROID_APP_ID,
+  FLUTTER_APPLE_APP_ID,
+  PROJECT_ID,
+  runFlutterLiveTest,
+  startLiveFlutterAppCheckHost,
+  type ObservedOpRecord,
+} from './native-flutter-appcheck-live-host-fixture.js';
 
 const requireFlutterLive = process.env.PYRIC_REQUIRE_FLUTTER_LIVE === '1';
 const isGenericCiShard = process.env.CI === 'true' && !requireFlutterLive;
 const detectedFlutter = detectFlutterBinary();
-const shouldSkipFlutterSubprocess = !requireFlutterLive && (isGenericCiShard || detectedFlutter === null);
+const shouldSkipFlutterSubprocess =
+  !requireFlutterLive && (isGenericCiShard || detectedFlutter === null);
+
+function findByPrompt(records: ObservedOpRecord[], prompt: string): ObservedOpRecord {
+  const matches = records.filter((record) => record.promptHint === prompt);
+  expect(matches.length, `Expected exactly one frame for ${prompt}`).toBe(1);
+  const first = matches[0];
+  if (first === undefined) {
+    throw new Error(`Missing frame for ${prompt}`);
+  }
+  return first;
+}
+
+function ttlOf(verified: { token: { exp?: unknown; iat?: unknown } }): number {
+  const exp = verified.token.exp;
+  const iat = verified.token.iat;
+  if (typeof exp !== 'number' || typeof iat !== 'number') {
+    throw new Error('Expected numeric exp and iat on verified App Check token');
+  }
+  return exp - iat;
+}
 
 describe('native Flutter App Check live-host conformance', () => {
-  test('mints Flutter-scoped standard and limited-use RS256 App Check JWTs verifiable by pyric-admin', async () => {
+  test('mints Flutter-scoped standard and limited-use RS256 App Check JWTs and enforces attached tokens and inbound validation', async () => {
     const host = await startLiveFlutterAppCheckHost();
     const verifySandbox = initializeSandbox({ projectId: PROJECT_ID });
     const adminApp = initializeApp(
@@ -261,6 +98,7 @@ describe('native Flutter App Check live-host conformance', () => {
       const verifiedStandard = await adminAppCheck.verifyToken(standardVal.token);
       expect(verifiedStandard.appId).toBe(FLUTTER_ANDROID_APP_ID);
       expect(verifiedStandard.token.aud).toContain(`projects/${PROJECT_ID}`);
+      expect(ttlOf(verifiedStandard)).toBe(3600);
 
       const limitedRes = await sendOp({
         method: 'appCheck.getLimitedUseToken',
@@ -273,8 +111,61 @@ describe('native Flutter App Check live-host conformance', () => {
       const firstConsume = await adminAppCheck.verifyToken(limitedVal.token, { consume: true });
       expect(firstConsume.appId).toBe(FLUTTER_APPLE_APP_ID);
       expect(firstConsume.alreadyConsumed).toBe(false);
+      expect(ttlOf(firstConsume)).toBe(300);
       const replayConsume = await adminAppCheck.verifyToken(limitedVal.token, { consume: true });
       expect(replayConsume.alreadyConsumed).toBe(true);
+
+      // opWithAppCheck-style top-level appCheckToken is resolved by the AI gate when appCheck is absent.
+      const aiOk = await sendOp({
+        method: 'ai.generateContent',
+        model: 'gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'smoke-ok' }] }] },
+        appCheckToken: standardVal.token,
+      });
+      expect(aiOk.ok).toBe(true);
+
+      const aiForged = await sendOp({
+        method: 'ai.generateContent',
+        model: 'gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'smoke-forged' }] }] },
+        appCheckToken: 'forged.invalid.jwt',
+      });
+      expect(aiForged.ok).toBe(false);
+      expect(aiForged.error?.code).toBe('ai/UNAUTHENTICATED');
+
+      // Explicit null claim takes precedence over any fallback appCheckToken.
+      const aiNullPrecedence = await sendOp({
+        method: 'ai.generateContent',
+        model: 'gemini-2.5-flash',
+        request: { contents: [{ role: 'user', parts: [{ text: 'smoke-null' }] }] },
+        appCheck: { token: null },
+        appCheckToken: standardVal.token,
+      });
+      expect(aiNullPrecedence.ok).toBe(false);
+      expect(aiNullPrecedence.error?.code).toBe('ai/UNAUTHENTICATED');
+
+      const badInbound = await sendOp({
+        method: 'appCheck.getToken',
+        forceRefresh: 'not-a-bool',
+      });
+      expect(badInbound.ok).toBe(false);
+      expect(badInbound.error?.code).toBe('invalid-argument');
+      expect(badInbound.error?.message).toContain('forceRefresh');
+
+      const badAttached = await sendOp({
+        method: 'getVersion',
+        appCheckToken: 123,
+      });
+      expect(badAttached.ok).toBe(false);
+      expect(badAttached.error?.code).toBe('invalid-argument');
+      expect(badAttached.error?.message).toContain('appCheckToken');
+
+      const throttled = await sendOp({
+        method: 'appCheck.getToken',
+        projectId: 'demo-fault-appcheck-throttled',
+      });
+      expect(throttled.ok).toBe(false);
+      expect(throttled.error?.code).toBe('appCheck/throttled');
     } finally {
       socket.terminate();
       await deleteApp(adminApp);
@@ -297,65 +188,12 @@ describe('native Flutter App Check live-host conformance', () => {
       );
 
       try {
-        const childEnv: Record<string, string> = {};
-        for (const [key, val] of Object.entries(process.env)) {
-          if (val !== undefined) {
-            childEnv[key] = val;
-          }
-        }
-        const localBin = join(homedir(), '.local/bin');
-        let currentPath = '';
-        if (typeof childEnv.PATH === 'string') {
-          currentPath = childEnv.PATH;
-        }
-        if (currentPath.length > 0 && !currentPath.includes(localBin)) {
-          childEnv.PATH = `${localBin}:${currentPath}`;
-        } else if (currentPath.length === 0) {
-          childEnv.PATH = localBin;
-        }
-        childEnv.PYRIC_LIVE_BRIDGE_URL = host.bridgeUrl;
-        childEnv.PYRIC_LIVE_PROJECT_ID = PROJECT_ID;
-
-        const packageConfigPath = join(FLUTTER_CLIENT_DIR, '.dart_tool/package_config.json');
-        if (!existsSync(packageConfigPath)) {
-          const pubGet = Bun.spawn([detectedFlutter, 'pub', 'get'], {
-            cwd: FLUTTER_CLIENT_DIR,
-            env: childEnv,
-            stdout: 'pipe',
-            stderr: 'pipe',
-          });
-          const [pubOut, pubErr, pubExit] = await Promise.all([
-            new Response(pubGet.stdout).text(),
-            new Response(pubGet.stderr).text(),
-            pubGet.exited,
-          ]);
-          expect(pubExit, `${pubOut}\n${pubErr}`).toBe(0);
-        }
-
-        const proc = Bun.spawn(
-          [detectedFlutter, 'test', '--no-pub', 'test/live_host/app_check_live_host_test.dart'],
-          {
-            cwd: FLUTTER_CLIENT_DIR,
-            env: childEnv,
-            stdout: 'pipe',
-            stderr: 'pipe',
-          },
+        const result = await runFlutterLiveTest(
+          detectedFlutter,
+          buildFlutterChildEnv(host.bridgeUrl),
+          'test/live_host/app_check_live_host_test.dart',
         );
-        const killTimer = setTimeout(() => proc.kill(), 180_000);
-        let stdout = '';
-        let stderr = '';
-        let exitCode = -1;
-        try {
-          [stdout, stderr, exitCode] = await Promise.all([
-            new Response(proc.stdout).text(),
-            new Response(proc.stderr).text(),
-            proc.exited,
-          ]);
-        } finally {
-          clearTimeout(killTimer);
-          proc.kill();
-        }
-        expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
 
         const adminAppCheck = getAppCheck(adminApp);
         expect(host.traffic.mintedStandardTokens.length).toBeGreaterThanOrEqual(4);
@@ -384,6 +222,183 @@ describe('native Flutter App Check live-host conformance', () => {
         }
         const verifiedAttached = await adminAppCheck.verifyToken(attachedAiJwt);
         expect(verifiedAttached.appId).toBe(FLUTTER_ANDROID_APP_ID);
+      } finally {
+        await deleteApp(adminApp);
+        verifySandbox.dispose();
+        await host.close();
+      }
+    },
+    180_000,
+  );
+
+  test.skipIf(shouldSkipFlutterSubprocess)(
+    'runs Flutter App Check error-normalization and disposed-guard live-host suite against injected wire faults and HostedRuntime rejections',
+    async () => {
+      if (detectedFlutter === null) {
+        throw new Error('PYRIC_REQUIRE_FLUTTER_LIVE=1 is set, but `flutter` was not found.');
+      }
+      const host = await startLiveFlutterAppCheckHost();
+      try {
+        const result = await runFlutterLiveTest(
+          detectedFlutter,
+          buildFlutterChildEnv(host.bridgeUrl),
+          'test/live_host/app_check_errors_live_host_test.dart',
+        );
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+
+        expect(host.traffic.injectedFaults).toContain(
+          'appCheck.getToken:demo-fault-appcheck-throttled',
+        );
+        expect(host.traffic.injectedFaults).toContain(
+          'appCheck.getToken:demo-fault-app-check-fetch-status',
+        );
+        expect(host.traffic.injectedFaults).toContain(
+          'appCheck.getLimitedUseToken:demo-fault-app-check-underscore-denied',
+        );
+        expect(host.traffic.injectedFaults).toContain(
+          'appCheck.getToken:demo-fault-malformed-expire-overflow',
+        );
+        expect(host.traffic.injectedFaults).toContain(
+          'appCheck.getToken:demo-fault-fail-second-refresh',
+        );
+        expect(host.traffic.injectedFaults).toContain(
+          'appCheck.getToken:demo-fault-delayed-mint',
+        );
+        expect(host.traffic.injectedFaults).toContain(
+          'appCheck.getLimitedUseToken:demo-fault-delayed-mint',
+        );
+        // opWithAppCheck joins the in-flight delayed standard mint rather than issuing a second wire call.
+        const delayedStandard = host.traffic.injectedFaults.filter(
+          (fault) => fault === 'appCheck.getToken:demo-fault-delayed-mint',
+        );
+        expect(delayedStandard.length).toBe(1);
+
+        const getVersionOps = host.traffic.observedOps.filter(
+          (record) => record.method === 'getVersion',
+        );
+        expect(getVersionOps.length).toBe(1);
+        expect(getVersionOps[0]?.appCheckToken).toBeUndefined();
+
+        const aiOps = host.traffic.observedOps.filter((record) =>
+          record.method.startsWith('ai.'),
+        );
+        expect(aiOps).toEqual([]);
+        expect(host.traffic.mintedStandardTokens.length).toBeGreaterThanOrEqual(4);
+      } finally {
+        await host.close();
+      }
+    },
+    180_000,
+  );
+
+  test.skipIf(shouldSkipFlutterSubprocess)(
+    'runs Flutter App Check opWithAppCheck and cross-service AI/Functions propagation live-host suite',
+    async () => {
+      if (detectedFlutter === null) {
+        throw new Error('PYRIC_REQUIRE_FLUTTER_LIVE=1 is set, but `flutter` was not found.');
+      }
+      const host = await startLiveFlutterAppCheckHost();
+      const verifySandbox = initializeSandbox({ projectId: PROJECT_ID });
+      const adminApp = initializeApp(
+        { sandbox: verifySandbox, projectId: PROJECT_ID },
+        `flutter-appcheck-prop-${Date.now()}`,
+      );
+
+      try {
+        const result = await runFlutterLiveTest(
+          detectedFlutter,
+          buildFlutterChildEnv(host.bridgeUrl),
+          'test/live_host/app_check_propagation_live_host_test.dart',
+        );
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+
+        const adminAppCheck = getAppCheck(adminApp);
+        // Cached across all standard opWithAppCheck, AI unary/count/stream, and callable call/stream requests.
+        expect(host.traffic.mintedStandardTokens.length).toBe(1);
+        const standardJwt = host.traffic.mintedStandardTokens[0];
+        if (standardJwt === undefined) {
+          throw new Error('Expected one cached standard token during propagation suite');
+        }
+        const verifiedStd = await adminAppCheck.verifyToken(standardJwt);
+        expect(verifiedStd.appId).toBe(FLUTTER_ANDROID_APP_ID);
+        expect(ttlOf(verifiedStd)).toBe(3600);
+
+        // 2 limited-first AI + 1 preLimited + 2 opWithAppCheck limited + 1 limited callable.
+        expect(host.traffic.mintedLimitedUseTokens.length).toBe(6);
+        const limitedJtis = new Set<string>();
+        for (const jwt of host.traffic.mintedLimitedUseTokens) {
+          expect(jwt).not.toBe(standardJwt);
+          const consumed = await adminAppCheck.verifyToken(jwt, { consume: true });
+          expect(consumed.alreadyConsumed).toBe(false);
+          expect(consumed.appId).toBe(FLUTTER_ANDROID_APP_ID);
+          expect(ttlOf(consumed)).toBe(300);
+          if (typeof consumed.token.jti === 'string') {
+            limitedJtis.add(consumed.token.jti);
+          }
+          const replay = await adminAppCheck.verifyToken(jwt, { consume: true });
+          expect(replay.alreadyConsumed).toBe(true);
+        }
+        expect(limitedJtis.size).toBe(6);
+
+        const limitedSet = new Set(host.traffic.mintedLimitedUseTokens);
+        const ops = host.traffic.observedOps;
+        const subs = host.traffic.observedSubs;
+
+        const limUnary = findByPrompt(ops, 'PROMPT_LIMITED_FIRST_UNARY');
+        expect(typeof limUnary.appCheckToken).toBe('string');
+        expect(limitedSet.has(limUnary.appCheckToken ?? '')).toBe(true);
+        expect(limUnary.appCheckClaimToken).toBe(limUnary.appCheckToken);
+
+        const limStream = findByPrompt(subs, 'PROMPT_LIMITED_FIRST_STREAM');
+        expect(limStream.method).toBe('ai.streamGenerateContent');
+        expect(limitedSet.has(limStream.appCheckToken ?? '')).toBe(true);
+        expect(limStream.appCheckClaimToken).toBe(limStream.appCheckToken);
+        expect(limStream.appCheckToken).not.toBe(limUnary.appCheckToken);
+
+        const opStdOne = findByPrompt(ops, 'PROMPT_OP_STD_ONE');
+        expect(opStdOne.appCheckToken).toBe(standardJwt);
+        expect(opStdOne.actAsMode).toBe('anon');
+        for (const prompt of ['PROMPT_OP_STD_EMPTY', 'PROMPT_OP_STD_SPACE', 'PROMPT_OP_STD_NONSTR']) {
+          expect(findByPrompt(ops, prompt).appCheckToken).toBe(standardJwt);
+        }
+
+        const preserved = findByPrompt(ops, 'PROMPT_OP_PRESERVED');
+        expect(limitedSet.has(preserved.appCheckToken ?? '')).toBe(true);
+        expect(findByPrompt(ops, 'PROMPT_OP_FORGED').appCheckToken).toBe('forged.invalid.jwt');
+
+        const opLimOne = findByPrompt(ops, 'PROMPT_OP_LIM_ONE');
+        const opLimTwo = findByPrompt(ops, 'PROMPT_OP_LIM_TWO');
+        expect(limitedSet.has(opLimOne.appCheckToken ?? '')).toBe(true);
+        expect(limitedSet.has(opLimTwo.appCheckToken ?? '')).toBe(true);
+        expect(opLimOne.appCheckToken).not.toBe(opLimTwo.appCheckToken);
+
+        for (const prompt of ['PROMPT_STD_UNARY', 'PROMPT_STD_COUNT']) {
+          const rec = findByPrompt(ops, prompt);
+          expect(rec.appCheckToken).toBe(standardJwt);
+          expect(rec.appCheckClaimToken).toBe(standardJwt);
+        }
+        const stdStream = findByPrompt(subs, 'PROMPT_STD_STREAM');
+        expect(stdStream.appCheckToken).toBe(standardJwt);
+        expect(stdStream.appCheckClaimToken).toBe(standardJwt);
+
+        const noBleedUnary = findByPrompt(ops, 'PROMPT_SECONDARY_NO_BLEED_UNARY');
+        expect(noBleedUnary.appCheckToken).toBeUndefined();
+        expect(noBleedUnary.appCheckClaimToken).toBeUndefined();
+        const noBleedStream = findByPrompt(subs, 'PROMPT_SECONDARY_NO_BLEED_STREAM');
+        expect(noBleedStream.appCheckToken).toBeUndefined();
+        expect(noBleedStream.appCheckClaimToken).toBeUndefined();
+
+        expect(ops.some((record) => record.promptHint === 'PROMPT_FAULT_OP_MUST_NOT_SEND')).toBe(false);
+
+        const calls = host.traffic.callableRequests;
+        expect(calls.length).toBe(5);
+        expect(calls[0]?.appCheckToken).toBe(standardJwt);
+        expect(calls[0]?.acceptsEventStream).toBe(false);
+        expect(limitedSet.has(calls[1]?.appCheckToken ?? '')).toBe(true);
+        expect(calls[2]?.appCheckToken).toBe(standardJwt);
+        expect(calls[2]?.acceptsEventStream).toBe(true);
+        expect(calls[3]?.appCheckToken).toBeUndefined();
+        expect(calls[4]?.appCheckToken).toBeUndefined();
       } finally {
         await deleteApp(adminApp);
         verifySandbox.dispose();

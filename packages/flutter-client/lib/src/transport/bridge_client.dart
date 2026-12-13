@@ -212,7 +212,12 @@ class PyricBridgeClient {
   }) {
     _ensureUsable();
     final provider = appCheckTokenProvider;
-    if (provider == null) {
+    final existingAppCheck = params['appCheckToken'];
+    final hasExplicitAppCheck =
+        existingAppCheck is String && existingAppCheck.isNotEmpty;
+    if (provider == null ||
+        hasExplicitAppCheck ||
+        shouldSkipAppCheckForOpMethod(method)) {
       return _ops.enqueueOrDispatch(method, params, actAs: actAs, timeout: timeout);
     }
     return attachAppCheckTokenToOpParams(method, params, provider).then((resolved) {

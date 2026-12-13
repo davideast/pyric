@@ -13,6 +13,7 @@ class _ActiveSub {
   bool hasValue = false;
   dynamic lastValue;
   bool awaitsRestoredValue = false;
+  int sendEpoch = 0;
 
   _ActiveSub(this.controller, this.payload);
 
@@ -175,28 +176,33 @@ class BridgeSubscriptionRegistry {
   }
 
   void _sendSub(String subId, _ActiveSub sub) {
+    final epoch = ++sub.sendEpoch;
     final provider = appCheckTokenProvider?.call();
     final existing = sub.payload['appCheckToken'];
     final needsAppCheck = provider != null &&
         (existing is! String || existing.isEmpty) &&
-        !isInternalAppCheckSubscriptionTarget(sub.payload['target']);
+        !shouldSkipAppCheckForSubscriptionTarget(sub.payload['target']);
     if (!needsAppCheck) {
       _dispatchSubFrame(subId, sub.payload);
       return;
     }
-    unawaited(_sendSubWithAppCheck(subId, sub, provider));
+    unawaited(_sendSubWithAppCheck(subId, sub, provider, epoch));
   }
 
   Future<void> _sendSubWithAppCheck(
     String subId,
     _ActiveSub sub,
     BridgeAppCheckTokenProvider provider,
+    int epoch,
   ) async {
     final token = await resolveAppCheckTokenForSubscription(
       sub.payload['target'],
       provider,
     );
-    if (isDisposed() || !isConnected() || !identical(_activeSubs[subId], sub)) {
+    if (isDisposed() ||
+        !isConnected() ||
+        sub.sendEpoch != epoch ||
+        !identical(_activeSubs[subId], sub)) {
       return;
     }
     final payload = (token != null && token.isNotEmpty)
