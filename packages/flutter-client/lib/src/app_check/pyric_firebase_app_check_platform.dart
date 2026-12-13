@@ -2,48 +2,60 @@ import 'dart:async';
 
 import 'package:firebase_app_check_platform_interface/firebase_app_check_platform_interface.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform;
 
 import '../transport/bridge_client.dart';
+import 'app_check_bridge_binding.dart';
+import 'app_check_token_session.dart';
 import 'app_check_wire_codec.dart';
 
 /// Concrete [FirebaseAppCheckPlatform] minting RS256 App Check JWTs over the Pyric WebSocket bridge.
 class PyricFirebaseAppCheckPlatform extends FirebaseAppCheckPlatform {
-  static final Map<String, PyricFirebaseAppCheckPlatform> _delegatesByAppName =
+  static final Set<PyricFirebaseAppCheckPlatform> _activeOwners =
+      <PyricFirebaseAppCheckPlatform>{};
+  static final Set<Future<void>> _pendingDisposals = <Future<void>>{};
+  static PyricFirebaseAppCheckPlatform? _lastRegisteredRoot;
+
+  final Map<String, PyricFirebaseAppCheckPlatform> _delegatesByAppName =
       <String, PyricFirebaseAppCheckPlatform>{};
+  PyricFirebaseAppCheckPlatform? _ownerRoot;
 
   PyricBridgeClient _bridgeClient;
   bool _ownsBridgeClient;
   final int Function() _clockMillis;
+  final bool? _isWebOverride;
+  final TargetPlatform? _targetPlatformOverride;
+  late final AppCheckTokenSession _session;
 
   String _providerKind = 'debug';
   String? _debugToken;
   String? _siteKey;
   bool _isActivated = false;
-  bool _isTokenAutoRefreshEnabled;
   bool _isDisposed = false;
-
-  static const String _placeholderToken = 'eyJlcnJvciI6IlVOS05PV05fRVJST1IifQ==';
-  static const int _minAutoRefreshDelayMillis = 50;
-
-  DecodedAppCheckToken? _cachedToken;
-  String? _lastEmittedToken;
-  Future<DecodedAppCheckToken>? _inFlightStandardFetch;
-  int _mintGeneration = 0;
-  Timer? _autoRefreshTimer;
-  BridgeAppCheckTokenProvider? _registeredBridgeProvider;
-
-  final StreamController<String?> _onTokenChangeController =
-      StreamController<String?>.broadcast();
+  Future<void>? _disposeFuture;
 
   PyricFirebaseAppCheckPlatform({
     super.appInstance,
     PyricBridgeClient? bridgeClient,
     bool isTokenAutoRefreshEnabled = true,
     int Function()? clockMillis,
+    bool? isWeb,
+    TargetPlatform? targetPlatform,
   })  : _bridgeClient = bridgeClient ?? PyricBridgeClient(),
         _ownsBridgeClient = bridgeClient == null,
-        _isTokenAutoRefreshEnabled = isTokenAutoRefreshEnabled,
-        _clockMillis = clockMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
+        _clockMillis =
+            clockMillis ?? (() => DateTime.now().millisecondsSinceEpoch),
+        _isWebOverride = isWeb,
+        _targetPlatformOverride = targetPlatform {
+    _session = AppCheckTokenSession(
+      clockMillis: _clockMillis,
+      checkNotDisposed: _checkNotDisposed,
+      isDisposed: () => _isDisposed,
+      readBridgeClient: () => _bridgeClient,
+      buildBaseParams: _baseWireParams,
+      isTokenAutoRefreshEnabled: isTokenAutoRefreshEnabled,
+    );
+  }
 
   /// Access the underlying Pyric WebSocket bridge client.
   PyricBridgeClient get bridgeClient => _bridgeClient;
@@ -61,7 +73,7 @@ class PyricFirebaseAppCheckPlatform extends FirebaseAppCheckPlatform {
   bool get isActivated => _isActivated;
 
   /// Whether proactive background token refresh is enabled.
-  bool get isTokenAutoRefreshEnabled => _isTokenAutoRefreshEnabled;
+  bool get isTokenAutoRefreshEnabled => _session.isTokenAutoRefreshEnabled;
 
   /// Whether [dispose] has been called on this instance.
   bool get isDisposed => _isDisposed;
@@ -71,27 +83,21 @@ class PyricFirebaseAppCheckPlatform extends FirebaseAppCheckPlatform {
   static PyricFirebaseAppCheckPlatform? resolveActivatedRegistered(
     FirebaseApp? app,
   ) {
-    try {
-      final root = FirebaseAppCheckPlatform.instance;
-      if (root is! PyricFirebaseAppCheckPlatform || root._isDisposed) {
-        return null;
-      }
-      return root.resolveActivatedForApp(
-        app,
-        preferRegisteredDelegate: true,
-        ignoreDisposed: true,
-      );
-    } catch (_) {
-      return null;
-    }
+    final root = _currentRegisteredRoot();
+    if (root == null || root._isDisposed) return null;
+    return root.resolveActivatedForApp(
+      app,
+      preferRegisteredDelegate: true,
+      ignoreDisposed: true,
+    );
   }
 
-  static bool _isRegisteredRoot(PyricFirebaseAppCheckPlatform candidate) {
+  static PyricFirebaseAppCheckPlatform? _currentRegisteredRoot() {
     try {
-      return identical(FirebaseAppCheckPlatform.instance, candidate);
-    } catch (_) {
-      return false;
-    }
+      final current = FirebaseAppCheckPlatform.instance;
+      if (current is PyricFirebaseAppCheckPlatform) return current;
+    } catch (_) {}
+    return null;
   }
 
   /// Resolves the platform instance handling [app] without eagerly populating
@@ -108,137 +114,198 @@ class PyricFirebaseAppCheckPlatform extends FirebaseAppCheckPlatform {
       return true;
     }
 
-    final bound = appInstance;
-    if (bound != null) {
-      if (app == null || bound.name == app.name) {
-        return isUsable(this) ? this : null;
+    PyricFirebaseAppCheckPlatform? findDelegate(
+      PyricFirebaseAppCheckPlatform scope,
+      String targetName,
+      FirebaseApp? expectedApp,
+    ) {
+      final delegated = scope._delegatesByAppName[targetName];
+      if (delegated == null || !isUsable(delegated)) return null;
+      final delegatedApp = delegated.appInstance;
+      if (expectedApp != null &&
+          delegatedApp != null &&
+          delegatedApp != expectedApp) {
+        return null;
       }
-      final delegated = _delegatesByAppName[app.name];
-      if (delegated != null && isUsable(delegated)) {
-        return delegated;
-      }
-      return null;
-    }
-
-    final targetName = app?.name ?? defaultFirebaseAppName;
-    final isDefaultTarget = targetName == defaultFirebaseAppName;
-    if (!preferRegisteredDelegate && isDefaultTarget && isUsable(this)) {
-      return this;
-    }
-    final delegated = _delegatesByAppName[targetName];
-    final canConsultDelegates = delegated != null &&
-        (preferRegisteredDelegate ||
-            _isRegisteredRoot(this) ||
-            identical(delegated._bridgeClient, _bridgeClient));
-    if (canConsultDelegates && isUsable(delegated)) {
       return delegated;
     }
-    if (isDefaultTarget && isUsable(this)) {
-      return this;
+
+    PyricFirebaseAppCheckPlatform? findInRegistered(
+      String targetName,
+      FirebaseApp? expectedApp, {
+      PyricFirebaseAppCheckPlatform? skip,
+    }) {
+      if (!preferRegisteredDelegate) return null;
+      final registered = _currentRegisteredRoot();
+      if (registered == null ||
+          identical(registered, this) ||
+          identical(registered, skip)) {
+        return null;
+      }
+      if (ignoreDisposed && registered._isDisposed) return null;
+      return findDelegate(registered, targetName, expectedApp);
     }
+
+    final bound = appInstance;
+    if (bound != null) {
+      if (app == null || bound == app) {
+        return isUsable(this) ? this : null;
+      }
+      final owner = _ownerRoot;
+      if (owner != null) {
+        final sibling = findDelegate(owner, app.name, app);
+        if (sibling != null) return sibling;
+      }
+      final scoped = findDelegate(this, app.name, app);
+      if (scoped != null) return scoped;
+      return findInRegistered(app.name, app, skip: owner);
+    }
+
+    final expectedApp = app ?? _tryResolveApp();
+    final targetName = app?.name ?? defaultFirebaseAppName;
+    final isDefaultTarget = targetName == defaultFirebaseAppName;
+    bool defaultRootMatches() {
+      if (!isDefaultTarget || !isUsable(this)) return false;
+      if (app == null) return true;
+      final currentDefault = _tryResolveApp();
+      return currentDefault == null || currentDefault == app;
+    }
+
+    if (!preferRegisteredDelegate && defaultRootMatches()) return this;
+    final scoped = findDelegate(this, targetName, expectedApp);
+    if (scoped != null) return scoped;
+    final fromRegistered = findInRegistered(targetName, expectedApp);
+    if (fromRegistered != null) return fromRegistered;
+    if (defaultRootMatches()) return this;
     return null;
   }
 
   /// Registers [PyricFirebaseAppCheckPlatform] as [FirebaseAppCheckPlatform.instance].
+  ///
+  /// Any root previously installed through [registerWith] (and its cached
+  /// delegates) is torn down so leaked timers, bindings, and owned sockets do
+  /// not outlive re-registration.
   static PyricFirebaseAppCheckPlatform registerWith({
     PyricBridgeClient? bridgeClient,
     bool isTokenAutoRefreshEnabled = true,
     int Function()? clockMillis,
+    bool? isWeb,
+    TargetPlatform? targetPlatform,
   }) {
-    _delegatesByAppName.clear();
+    final previousRegistered = _lastRegisteredRoot;
+    final previousInstance = _currentRegisteredRoot();
     final root = PyricFirebaseAppCheckPlatform(
       bridgeClient: bridgeClient,
       isTokenAutoRefreshEnabled: isTokenAutoRefreshEnabled,
       clockMillis: clockMillis,
+      isWeb: isWeb,
+      targetPlatform: targetPlatform,
     );
+    _lastRegisteredRoot = root;
     FirebaseAppCheckPlatform.instance = root;
+
+    if (previousRegistered != null && !previousRegistered._isDisposed) {
+      _trackDisposal(previousRegistered.dispose());
+    }
+    if (previousInstance != null &&
+        !identical(previousInstance, previousRegistered) &&
+        !previousInstance._isDisposed) {
+      final stale =
+          previousInstance._delegatesByAppName.values.toList(growable: false);
+      previousInstance._delegatesByAppName.clear();
+      _activeOwners.remove(previousInstance);
+      for (final delegate in stale) {
+        _trackDisposal(delegate.dispose());
+      }
+    }
     return root;
   }
 
   /// Clears cached per-[FirebaseApp] delegates between test runs.
   static Future<void> clearInstancesForTest() async {
-    final delegates = _delegatesByAppName.values.toList();
-    _delegatesByAppName.clear();
+    final owners = _activeOwners.toList(growable: false);
+    _activeOwners.clear();
+    final delegates = <PyricFirebaseAppCheckPlatform>[];
+    for (final owner in owners) {
+      delegates.addAll(owner._delegatesByAppName.values);
+      owner._delegatesByAppName.clear();
+    }
     for (final delegate in delegates) {
       await delegate.dispose();
     }
+    while (_pendingDisposals.isNotEmpty) {
+      final snapshot = _pendingDisposals.toList(growable: false);
+      try {
+        await Future.wait(snapshot);
+      } catch (_) {}
+    }
+  }
+
+  static void _trackDisposal(Future<void> future) {
+    _pendingDisposals.add(future);
+    unawaited(
+      future.whenComplete(() {
+        _pendingDisposals.remove(future);
+      }).catchError((Object _) {}),
+    );
   }
 
   @override
   FirebaseAppCheckPlatform delegateFor({required FirebaseApp app}) {
     _checkNotDisposed();
+    final bound = appInstance;
+    if (bound != null && bound == app) return this;
+    final owner = _ownerRoot;
+    if (owner != null && !owner._isDisposed) {
+      return owner.delegateFor(app: app);
+    }
     final existing = _delegatesByAppName[app.name];
-    if (existing != null && !existing._isDisposed) {
-      return existing;
+    if (existing != null) {
+      if (!existing._isDisposed && existing.appInstance == app) {
+        return existing;
+      }
+      _delegatesByAppName.remove(app.name);
+      if (!existing._isDisposed) {
+        _trackDisposal(existing.dispose());
+      }
     }
     final created = PyricFirebaseAppCheckPlatform(
       appInstance: app,
       bridgeClient: _bridgeClient,
-      isTokenAutoRefreshEnabled: _isTokenAutoRefreshEnabled,
+      isTokenAutoRefreshEnabled: _session.isTokenAutoRefreshEnabled,
       clockMillis: _clockMillis,
-    );
+      isWeb: _isWebOverride,
+      targetPlatform: _targetPlatformOverride,
+    ).._ownerRoot = this;
     _delegatesByAppName[app.name] = created;
+    _activeOwners.add(this);
     return created;
   }
 
   @override
   FirebaseAppCheckPlatform setInitialValues() {
+    _checkNotDisposed();
     return this;
   }
 
   /// Connects this instance to a specific Pyric bridge host and port (`ws://<host>:<port>/__pyric/sandbox`).
   Future<void> useAppCheckEmulator(String host, int port) async {
     _checkNotDisposed();
-    final trimmedHost = host.trim();
-    final hasInvalidHostSyntax =
-        trimmedHost.isEmpty ||
-        trimmedHost.contains(RegExp(r'[\s/?#]')) ||
-        (trimmedHost.startsWith('[') && !trimmedHost.endsWith(']')) ||
-        (!trimmedHost.startsWith('[') && trimmedHost.endsWith(']'));
-    if (hasInvalidHostSyntax || port <= 0 || port > 65535) {
-      throw FirebaseException(
-        plugin: 'firebase_app_check',
-        code: 'invalid-argument',
-        message: 'Invalid App Check bridge endpoint: $host:$port',
-      );
-    }
-    var normalizedHost = trimmedHost;
-    if (trimmedHost.contains(':') && !trimmedHost.startsWith('[')) {
-      normalizedHost = '[$trimmedHost]';
-    }
-    final Uri endpoint;
-    try {
-      endpoint = Uri.parse('ws://$normalizedHost:$port/__pyric/sandbox');
-    } on FormatException {
-      throw FirebaseException(
-        plugin: 'firebase_app_check',
-        code: 'invalid-argument',
-        message: 'Invalid App Check bridge endpoint: $host:$port',
-      );
-    }
-    final nextClient = PyricBridgeClient(
-      uri: endpoint,
-      headers: <String, dynamic>{'Host': '$normalizedHost:$port'},
-    );
+    final nextClient = buildAppCheckEmulatorClient(host, port);
     final previousClient = _bridgeClient;
     final ownedPrevious = _ownsBridgeClient;
-    _unbindFromBridgeClient(previousClient);
-    _bridgeClient = nextClient;
-    _ownsBridgeClient = true;
-    _mintGeneration++;
-    _cachedToken = null;
-    _inFlightStandardFetch = null;
-    _cancelAutoRefreshTimer();
-    if (_isActivated) {
-      _bindToBridgeClient(nextClient);
-    }
+    _swapBridgeClient(previousClient, nextClient, ownsNext: true);
     if (ownedPrevious) {
       await previousClient.disconnect();
     }
     try {
       _checkNotDisposed();
+      if (!identical(_bridgeClient, nextClient)) {
+        await nextClient.disconnect();
+        return;
+      }
       await nextClient.connect();
-      if (_isDisposed) {
+      if (_isDisposed || !identical(_bridgeClient, nextClient)) {
         await nextClient.disconnect();
         _checkNotDisposed();
       }
@@ -248,6 +315,27 @@ class PyricFirebaseAppCheckPlatform extends FirebaseAppCheckPlatform {
         mapToAppCheckFirebaseException(error, stackTrace),
         stackTrace,
       );
+    }
+  }
+
+  void _swapBridgeClient(
+    PyricBridgeClient previousClient,
+    PyricBridgeClient nextClient, {
+    required bool ownsNext,
+  }) {
+    unbindAppCheckFromBridge(previousClient, owner: this);
+    _bridgeClient = nextClient;
+    _ownsBridgeClient = ownsNext;
+    _session.resetForBridgeOrDispose();
+    if (_isActivated && !_isDisposed) {
+      _bindToBridgeClient(nextClient);
+    }
+    for (final child in _delegatesByAppName.values) {
+      if (!child._isDisposed &&
+          !child._ownsBridgeClient &&
+          identical(child._bridgeClient, previousClient)) {
+        child._swapBridgeClient(previousClient, nextClient, ownsNext: false);
+      }
     }
   }
 
@@ -276,75 +364,46 @@ class PyricFirebaseAppCheckPlatform extends FirebaseAppCheckPlatform {
       providerAndroid: providerAndroid,
       providerApple: providerApple,
       providerWindows: providerWindows,
+      isWeb: _isWebOverride,
+      targetPlatform: _targetPlatformOverride,
     );
     final configChanged = _providerKind != resolved.provider ||
         _debugToken != resolved.debugToken ||
         _siteKey != resolved.siteKey;
-    if (_isActivated && configChanged) {
-      _mintGeneration++;
-      _cachedToken = null;
-      _inFlightStandardFetch = null;
-      _cancelAutoRefreshTimer();
+    if (configChanged) {
+      _session.invalidateForConfigChange();
     }
     _providerKind = resolved.provider;
     _debugToken = resolved.debugToken;
     _siteKey = resolved.siteKey;
     _isActivated = true;
     _bindToBridgeClient(_bridgeClient);
-    _scheduleAutoRefreshIfNeeded();
+    _session.scheduleAutoRefreshIfNeeded();
   }
 
   @override
   Future<String?> getToken(bool forceRefresh) async {
-    final result = await _resolveStandardToken(forceRefresh);
+    final result = await _session.resolveStandardToken(forceRefresh);
     return result.token;
   }
 
   @override
   Future<AppCheckTokenResult?> getTokenResult(bool forceRefresh) async {
-    final result = await _resolveStandardToken(forceRefresh);
+    final result = await _session.resolveStandardToken(forceRefresh);
     return result.toTokenResult();
   }
 
   @override
-  Future<String> getLimitedUseToken() async {
-    _checkNotDisposed();
-    try {
-      await _ensureBridgeConnected();
-      _checkNotDisposed();
-      final raw = await _bridgeClient.op(
-        'appCheck.getLimitedUseToken',
-        _baseWireParams(),
-      );
-      _checkNotDisposed();
-      final decoded = decodeWireAppCheckToken(
-        raw,
-        nowMillis: _clockMillis(),
-        defaultTtlMillis: defaultLimitedUseAppCheckTtlMillis,
-      );
-      return decoded.token;
-    } catch (error, stackTrace) {
-      _checkNotDisposed();
-      Error.throwWithStackTrace(
-        mapToAppCheckFirebaseException(error, stackTrace),
-        stackTrace,
-      );
-    }
-  }
+  Future<String> getLimitedUseToken() => _session.fetchLimitedUseToken();
 
   @override
   Future<void> setTokenAutoRefreshEnabled(bool isTokenAutoRefreshEnabled) async {
     _checkNotDisposed();
-    _isTokenAutoRefreshEnabled = isTokenAutoRefreshEnabled;
-    if (!_isTokenAutoRefreshEnabled) {
-      _cancelAutoRefreshTimer();
-    } else {
-      _scheduleAutoRefreshIfNeeded();
-    }
+    _session.setAutoRefreshEnabled(isTokenAutoRefreshEnabled);
   }
 
   @override
-  Stream<String?> get onTokenChange => _onTokenChangeController.stream;
+  Stream<String?> get onTokenChange => _session.onTokenChange;
 
   /// Dispatches a bridge operation with a fresh or cached `appCheckToken` attached unless already supplied.
   Future<dynamic> opWithAppCheck(
@@ -367,9 +426,12 @@ class PyricFirebaseAppCheckPlatform extends FirebaseAppCheckPlatform {
       }
     }
     try {
-      await _ensureBridgeConnected();
+      final client = _bridgeClient;
+      if (!client.isConnected) {
+        await client.connect();
+      }
       _checkNotDisposed();
-      final result = await _bridgeClient.op(
+      final result = await client.op(
         method,
         mergedParams,
         actAs: actAs,
@@ -384,182 +446,117 @@ class PyricFirebaseAppCheckPlatform extends FirebaseAppCheckPlatform {
   }
 
   @override
-  Future<void> dispose() async {
-    if (_isDisposed) {
-      return;
+  Future<void> dispose() {
+    final existing = _disposeFuture;
+    if (existing != null) return existing;
+    final targets = <PyricFirebaseAppCheckPlatform>[];
+    _collectDisposalTargets(targets);
+    final future = _completeDisposal(targets);
+    for (final target in targets) {
+      target._disposeFuture = future;
     }
+    return future;
+  }
+
+  void _collectDisposalTargets(List<PyricFirebaseAppCheckPlatform> out) {
+    if (_isDisposed) return;
     _isDisposed = true;
-    _mintGeneration++;
-    _cachedToken = null;
-    _lastEmittedToken = null;
-    _inFlightStandardFetch = null;
-    _unbindFromBridgeClient(_bridgeClient);
-    _cancelAutoRefreshTimer();
+    _session.resetForBridgeOrDispose();
+    unbindAppCheckFromBridge(_bridgeClient, owner: this);
+    final owner = _ownerRoot;
+    _ownerRoot = null;
     final boundApp = appInstance;
-    if (boundApp != null && identical(_delegatesByAppName[boundApp.name], this)) {
-      _delegatesByAppName.remove(boundApp.name);
+    if (owner != null &&
+        boundApp != null &&
+        identical(owner._delegatesByAppName[boundApp.name], this)) {
+      owner._delegatesByAppName.remove(boundApp.name);
+      if (owner._delegatesByAppName.isEmpty) {
+        _activeOwners.remove(owner);
+      }
     }
-    await _onTokenChangeController.close();
-    if (_ownsBridgeClient) {
-      await _bridgeClient.disconnect();
+    if (identical(_lastRegisteredRoot, this)) {
+      _lastRegisteredRoot = null;
     }
+    final children = _delegatesByAppName.values.toList(growable: false);
+    _delegatesByAppName.clear();
+    _activeOwners.remove(this);
+    for (final child in children) {
+      child._collectDisposalTargets(out);
+    }
+    out.add(this);
   }
 
-  Future<DecodedAppCheckToken> _resolveStandardToken(bool forceRefresh) async {
-    _checkNotDisposed();
-    final nowMillis = _clockMillis();
-    final existingCached = _cachedToken;
-    if (!forceRefresh && existingCached != null && existingCached.isFreshAt(nowMillis)) {
-      return existingCached;
-    }
-    if (!forceRefresh && _inFlightStandardFetch != null) {
+  static Future<void> _completeDisposal(
+    List<PyricFirebaseAppCheckPlatform> targets,
+  ) async {
+    Object? firstError;
+    StackTrace? firstStack;
+    for (final target in targets) {
       try {
-        final joined = await _inFlightStandardFetch!;
-        _checkNotDisposed();
-        return joined;
-      } catch (_) {
-        _checkNotDisposed();
-        rethrow;
+        await target._session.closeStream();
+      } catch (error, stackTrace) {
+        firstError ??= error;
+        firstStack ??= stackTrace;
       }
-    }
-
-    final fetchFuture = _fetchStandardTokenFromBridge(forceRefresh: forceRefresh);
-    if (!forceRefresh) {
-      _inFlightStandardFetch = fetchFuture;
-    }
-    try {
-      final fetched = await fetchFuture;
-      _checkNotDisposed();
-      return fetched;
-    } finally {
-      if (identical(_inFlightStandardFetch, fetchFuture)) {
-        _inFlightStandardFetch = null;
-      }
-    }
-  }
-
-  Future<DecodedAppCheckToken> _fetchStandardTokenFromBridge({
-    required bool forceRefresh,
-  }) async {
-    final capturedGeneration = ++_mintGeneration;
-    try {
-      await _ensureBridgeConnected();
-      _checkNotDisposed();
-      final params = _baseWireParams()..['forceRefresh'] = forceRefresh;
-      final raw = await _bridgeClient.op('appCheck.getToken', params);
-      _checkNotDisposed();
-      final decoded = decodeWireAppCheckToken(raw, nowMillis: _clockMillis());
-      if (capturedGeneration == _mintGeneration) {
-        _cachedToken = decoded;
-        if (decoded.token != _lastEmittedToken) {
-          _lastEmittedToken = decoded.token;
-          _onTokenChangeController.add(decoded.token);
+      if (target._ownsBridgeClient) {
+        try {
+          await target._bridgeClient.disconnect();
+        } catch (error, stackTrace) {
+          firstError ??= error;
+          firstStack ??= stackTrace;
         }
-        _scheduleAutoRefreshIfNeeded();
       }
-      return decoded;
-    } catch (error, stackTrace) {
-      _checkNotDisposed();
-      Error.throwWithStackTrace(
-        mapToAppCheckFirebaseException(error, stackTrace),
-        stackTrace,
-      );
+    }
+    if (firstError != null && firstStack != null) {
+      Error.throwWithStackTrace(firstError, firstStack);
     }
   }
 
   void _bindToBridgeClient(PyricBridgeClient client) {
-    final provider = _registeredBridgeProvider ??= () async {
-      if (_isDisposed || !_isActivated) return null;
-      try {
-        return await getToken(false);
-      } catch (_) {
-        if (_isDisposed || !_isActivated) return null;
-        return _placeholderToken;
-      }
-    };
-    client.appCheckTokenProvider = provider;
-  }
-
-  void _unbindFromBridgeClient(PyricBridgeClient client) {
-    final registered = _registeredBridgeProvider;
-    if (registered != null && identical(client.appCheckTokenProvider, registered)) {
-      client.appCheckTokenProvider = null;
+    final bound = appInstance;
+    final AppCheckBindingTier tier;
+    if (bound == null) {
+      tier = AppCheckBindingTier.unboundRoot;
+    } else if (bound.name == defaultFirebaseAppName) {
+      tier = AppCheckBindingTier.defaultApp;
+    } else {
+      tier = AppCheckBindingTier.secondaryApp;
     }
+    bindAppCheckToBridge(
+      client,
+      owner: this,
+      tier: tier,
+      resolve: () async {
+        if (_isDisposed || !_isActivated) return null;
+        try {
+          return await getToken(false);
+        } catch (_) {
+          if (_isDisposed || !_isActivated) return null;
+          return appCheckPlaceholderToken;
+        }
+      },
+    );
   }
 
   Map<String, dynamic> _baseWireParams() {
-    final params = <String, dynamic>{
-      'provider': _providerKind,
-    };
+    final params = <String, dynamic>{'provider': _providerKind};
     final targetApp = _tryResolveApp();
     if (targetApp != null) {
       final appId = targetApp.options.appId.trim();
-      if (appId.isNotEmpty) {
-        params['appId'] = appId;
-      }
+      if (appId.isNotEmpty) params['appId'] = appId;
       final projectId = targetApp.options.projectId.trim();
-      if (projectId.isNotEmpty) {
-        params['projectId'] = projectId;
-      }
+      if (projectId.isNotEmpty) params['projectId'] = projectId;
     }
     return params;
   }
 
   FirebaseApp? _tryResolveApp() {
-    if (appInstance != null) {
-      return appInstance;
-    }
+    if (appInstance != null) return appInstance;
     try {
       return Firebase.app();
     } catch (_) {
       return null;
     }
-  }
-
-  Future<void> _ensureBridgeConnected() async {
-    if (!_bridgeClient.isConnected) {
-      await _bridgeClient.connect();
-    }
-  }
-
-  void _scheduleAutoRefreshIfNeeded() {
-    _cancelAutoRefreshTimer();
-    if (_isDisposed || !_isTokenAutoRefreshEnabled) {
-      return;
-    }
-    final cached = _cachedToken;
-    if (cached == null) {
-      return;
-    }
-    final nowMillis = _clockMillis();
-    final remainingMillis = cached.expireTimeMillis - nowMillis;
-    if (remainingMillis <= 0) {
-      return;
-    }
-    final int delayMillis;
-    if (remainingMillis > appCheckRefreshBufferMillis) {
-      delayMillis = remainingMillis - appCheckRefreshBufferMillis;
-    } else {
-      final rawDelay = remainingMillis - (remainingMillis ~/ 2);
-      delayMillis = rawDelay > _minAutoRefreshDelayMillis
-          ? rawDelay
-          : _minAutoRefreshDelayMillis;
-    }
-    _autoRefreshTimer = Timer(Duration(milliseconds: delayMillis), () {
-      if (_isDisposed || !_isTokenAutoRefreshEnabled) {
-        return;
-      }
-      unawaited(
-        _fetchStandardTokenFromBridge(forceRefresh: true).catchError((Object _) {
-          return cached;
-        }),
-      );
-    });
-  }
-
-  void _cancelAutoRefreshTimer() {
-    _autoRefreshTimer?.cancel();
-    _autoRefreshTimer = null;
   }
 
   void _checkNotDisposed() {

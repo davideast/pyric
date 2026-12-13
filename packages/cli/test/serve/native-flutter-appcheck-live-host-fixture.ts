@@ -59,16 +59,27 @@ export interface ObservedCallableRecord {
   acceptsEventStream: boolean;
 }
 
+export interface ObservedMintRequest {
+  method: 'appCheck.getToken' | 'appCheck.getLimitedUseToken';
+  provider: string | undefined;
+  appId: string | undefined;
+  forceRefresh: boolean | undefined;
+  hasSecretField: boolean;
+}
+
 export interface ObservedFlutterAppCheckTraffic {
   mintedStandardTokens: string[];
   mintedLimitedUseTokens: string[];
   standardMintRequests: number;
   limitedMintRequests: number;
+  mintRequests: ObservedMintRequest[];
   attachedTokensByMethod: Map<string, string[]>;
   observedOps: ObservedOpRecord[];
   observedSubs: ObservedOpRecord[];
   callableRequests: ObservedCallableRecord[];
   injectedFaults: string[];
+  openedSockets: number;
+  closedSockets: number;
 }
 
 function readClaimToken(record: Record<string, unknown>): string | null | undefined {
@@ -252,11 +263,14 @@ export async function startLiveFlutterAppCheckHost() {
     mintedLimitedUseTokens: [],
     standardMintRequests: 0,
     limitedMintRequests: 0,
+    mintRequests: [],
     attachedTokensByMethod: new Map<string, string[]>(),
     observedOps: [],
     observedSubs: [],
     callableRequests: [],
     injectedFaults: [],
+    openedSockets: 0,
+    closedSockets: 0,
   };
   const pendingMintKindById = new Map<string, 'standard' | 'limited'>();
 
@@ -353,6 +367,13 @@ export async function startLiveFlutterAppCheckHost() {
 
         const isMint = method === 'appCheck.getToken' || method === 'appCheck.getLimitedUseToken';
         if (isMint) {
+          traffic.mintRequests.push({
+            method,
+            provider: typeof opRecord.provider === 'string' ? opRecord.provider : undefined,
+            appId: typeof opRecord.appId === 'string' ? opRecord.appId : undefined,
+            forceRefresh: typeof opRecord.forceRefresh === 'boolean' ? opRecord.forceRefresh : undefined,
+            hasSecretField: 'debugToken' in opRecord || 'siteKey' in opRecord,
+          });
           if (method === 'appCheck.getToken') {
             traffic.standardMintRequests += 1;
           } else {
@@ -438,6 +459,10 @@ export async function startLiveFlutterAppCheckHost() {
   server.on('upgrade', (req, socket, head) => {
     if (req.url === '/__pyric/sandbox') {
       wss.handleUpgrade(req, socket, head, (ws) => {
+        traffic.openedSockets += 1;
+        ws.on('close', () => {
+          traffic.closedSockets += 1;
+        });
         attachPeer(bridge, ws, false);
       });
       return;

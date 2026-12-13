@@ -25,6 +25,7 @@ const LIMITED_USE_TTL_SECONDS = 300;
 
 const DEFAULT_PROJECT_ID = 'pyric-sandbox';
 const DEFAULT_ANDROID_APP_ID = '1:000000000000:android:pyricsandbox';
+const MAX_PORT_CACHED_TOKENS = 64;
 
 type AppCheckOpMessage = Extract<
   OpMessage,
@@ -40,25 +41,62 @@ export function isAppCheckOp(method: OpMessage['method']): boolean {
 }
 
 function resolveProjectId(ctx: HostCtx, requested: string | undefined): string {
-  if (typeof requested === 'string' && requested.length > 0) {
-    return requested;
+  if (typeof requested === 'string') {
+    const trimmed = requested.trim();
+    if (trimmed.length > 0) {
+      return trimmed;
+    }
   }
   const fromHost = hostProjectId(ctx);
-  if (typeof fromHost === 'string' && fromHost.length > 0) {
-    return fromHost;
+  if (typeof fromHost === 'string') {
+    const trimmedHost = fromHost.trim();
+    if (trimmedHost.length > 0) {
+      return trimmedHost;
+    }
   }
   return DEFAULT_PROJECT_ID;
 }
 
 function resolveAppId(ctx: HostCtx, requested: string | undefined): string {
-  if (typeof requested === 'string' && requested.length > 0) {
-    return requested;
+  if (typeof requested === 'string') {
+    const trimmed = requested.trim();
+    if (trimmed.length > 0) {
+      return trimmed;
+    }
   }
   const fromAppOptions = ctx.appOptions?.appId;
-  if (typeof fromAppOptions === 'string' && fromAppOptions.length > 0) {
-    return fromAppOptions;
+  if (typeof fromAppOptions === 'string') {
+    const trimmedOption = fromAppOptions.trim();
+    if (trimmedOption.length > 0) {
+      return trimmedOption;
+    }
   }
   return DEFAULT_ANDROID_APP_ID;
+}
+
+function resolveProviderKey(requested: string | undefined): string {
+  if (typeof requested !== 'string') {
+    return '';
+  }
+  return requested.trim();
+}
+
+function setBoundedCachedToken(
+  cache: Map<string, MintedAppCheckToken>,
+  cacheKey: string,
+  minted: MintedAppCheckToken,
+): void {
+  if (cache.has(cacheKey)) {
+    cache.delete(cacheKey);
+  }
+  cache.set(cacheKey, minted);
+  while (cache.size > MAX_PORT_CACHED_TOKENS) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    cache.delete(oldestKey);
+  }
 }
 
 function portTokenCache(ctx: HostCtx, port: PortLike): Map<string, MintedAppCheckToken> {
@@ -126,7 +164,8 @@ export async function handleAppCheckOp(
     }
 
     const cache = portTokenCache(ctx, port);
-    const cacheKey = `${projectId}::${appId}`;
+    const providerKey = resolveProviderKey(appCheckMsg.provider);
+    const cacheKey = JSON.stringify([projectId, appId, providerKey]);
     const forceRefresh = appCheckMsg.forceRefresh === true;
     if (!forceRefresh) {
       const cached = cache.get(cacheKey);
@@ -161,7 +200,7 @@ export async function handleAppCheckOp(
       exp,
       issuedBy: 'worker',
     });
-    cache.set(cacheKey, minted);
+    setBoundedCachedToken(cache, cacheKey, minted);
     ok(port, appCheckMsg.id, {
       token: minted.token,
       expireTimeMillis: minted.expireTimeMillis,
