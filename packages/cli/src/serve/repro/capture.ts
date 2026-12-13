@@ -14,8 +14,18 @@ import { cliVersion } from '../../pkg-version.js';
 import type { HostCtx, PortLike } from '../worker/host-context.js';
 import { portSession } from '../worker/host-auth.js';
 import { rtdbInstances } from '../worker/host/rtdb-instances.js';
-import { REPRO_SCHEMA, cloneReproValue, type ReproBase, type ReproDatabaseRules, type ReproEntry, type ReproFile, type ReproPortSession } from './format.js';
+import {
+  REPRO_SCHEMA,
+  cloneReproValue,
+  type ReproBase,
+  type ReproDatabaseRules,
+  type ReproEntry,
+  type ReproFile,
+  type ReproMessagingVisibility,
+  type ReproPortSession,
+} from './format.js';
 import type { ReproLog } from './recorder.js';
+import { sanitizeAppOptions, sanitizeCheckpointForRepro } from './sanitize.js';
 import { stripStandardTokenClaims } from './token-claims.js';
 
 /** The ruleset an instance or service enforces: the active one, or the last good one when a deploy was refused. */
@@ -29,7 +39,9 @@ export async function captureReproBase(
   ctx: HostCtx,
   ports: Iterable<[string, PortLike]>,
 ): Promise<Omit<ReproBase, 'subscriptions'>> {
-  const checkpoint = await captureCheckpoint(ctx.sandbox, { storage: 'reference' });
+  const checkpoint = sanitizeCheckpointForRepro(
+    await captureCheckpoint(ctx.sandbox, { storage: 'reference' }),
+  );
   const registry = rtdbInstances(ctx);
   const defaultInstance = ctx.defaultRtdbInstance ?? UNNAMED_DEFAULT_DATABASE_INSTANCE;
   const databaseInstances: Record<string, unknown> = {};
@@ -44,6 +56,7 @@ export async function captureReproBase(
   // The default instance's tree and rules are the checkpoint's.
   database[defaultInstance] = checkpoint.state.rules.database;
   const sessions: Record<string, ReproPortSession> = {};
+  const messagingVisibility: Record<string, ReproMessagingVisibility> = {};
   for (const [id, port] of ports) {
     const session = portSession(ctx, port);
     if (session) {
@@ -58,6 +71,13 @@ export async function captureReproBase(
         ...(customClaims !== undefined ? { customClaims } : {}),
       };
     }
+    const visibility = ctx.messagingClientStates?.get(port);
+    if (visibility !== undefined) {
+      messagingVisibility[id] = {
+        state: visibility.state,
+        ...(visibility.recipientId !== undefined ? { recipientId: visibility.recipientId } : {}),
+      };
+    }
   }
   const firestore = enforced(ctx.activeRules?.firestore);
   return {
@@ -70,9 +90,13 @@ export async function captureReproBase(
       storage: checkpoint.state.rules.storage,
     },
     defaultInstance,
+    ...(typeof ctx.rtdbProjectId === 'string' && ctx.rtdbProjectId.length > 0
+      ? { projectId: ctx.rtdbProjectId }
+      : {}),
     permissive: ctx.rtdbDefaultPolicy === 'allow',
-    appOptions: ctx.appOptions ? structuredClone(ctx.appOptions) as Record<string, unknown> : null,
+    appOptions: sanitizeAppOptions(ctx.appOptions),
     messaging: ctx.messagingEnabled === true,
+    ...(Object.keys(messagingVisibility).length > 0 ? { messagingVisibility } : {}),
     sessions,
   };
 }
@@ -109,7 +133,12 @@ export async function buildReproFile(
   objectFile: ObjectFileLookup,
   uploadSlice?: UploadSliceLookup,
 ): Promise<ReproFile> {
-  const base = await inlineStorage(log.base, objectFile);
+  const inlined = await inlineStorage(log.base, objectFile);
+  const base: ReproBase = {
+    ...inlined,
+    checkpoint: sanitizeCheckpointForRepro(inlined.checkpoint),
+    appOptions: sanitizeAppOptions(inlined.appOptions),
+  };
   const entries: ReproEntry[] = [];
   for (const entry of log.entries) {
     if (entry.kind === 'upload-slice') {

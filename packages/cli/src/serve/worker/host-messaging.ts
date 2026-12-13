@@ -79,19 +79,30 @@ function broker(ctx: HostCtx): MessagingBroker {
   return getMessagingBroker(ctx.sandbox);
 }
 
-// Module-level mint so client ids never collide across delete/re-add on one
-// broker (a ctx-map-size mint would reuse ids after removal).
-let clientSeq = 0;
-
-/** The port's broker client id, minted on first visibility report. */
+/** The port's broker client id, minted monotonically per host so ids never collide after removal. */
 function clientIdFor(ctx: HostCtx, port: PortLike): string {
   const clients = (ctx.messagingClients ??= new Map());
   let id = clients.get(port);
   if (id === undefined) {
-    id = `port-client-${++clientSeq}`;
+    const nextSeq = (ctx.messagingClientSequence ?? 0) + 1;
+    ctx.messagingClientSequence = nextSeq;
+    id = `port-client-${nextSeq}`;
     clients.set(port, id);
   }
   return id;
+}
+
+function recordClientVisibility(
+  ctx: HostCtx,
+  port: PortLike,
+  state: 'visible' | 'hidden',
+  recipientId: string | undefined,
+): void {
+  const states = (ctx.messagingClientStates ??= new Map());
+  states.set(port, {
+    state,
+    ...(recipientId !== undefined ? { recipientId } : {}),
+  });
 }
 
 /**
@@ -208,6 +219,7 @@ export async function handleMessagingOp(
         const { visibilityState, ...payload } = msg.spec;
         if (visibilityState !== undefined) {
           broker(ctx).setClientVisibility(clientIdFor(ctx, port), visibilityState, msg.recipientId);
+          recordClientVisibility(ctx, port, visibilityState, msg.recipientId);
         }
         ok(port, msg.id, broker(ctx).deliver(payload, msg.recipientId));
       } catch (e) { failMessaging(port, msg.id, e); }
@@ -228,6 +240,7 @@ export async function handleMessagingOp(
       // captured rule routes on.
       try {
         broker(ctx).setClientVisibility(clientIdFor(ctx, port), msg.state, msg.recipientId);
+        recordClientVisibility(ctx, port, msg.state, msg.recipientId);
         ok(port, msg.id, null);
       } catch (e) { failMessaging(port, msg.id, e); }
       break;
@@ -313,6 +326,7 @@ export function handleMessagingSub(ctx: HostCtx, port: PortLike, msg: MessagingS
  * live in `ctx.subs`, which `cleanupPort` already tears down.
  */
 export function cleanupPortMessaging(ctx: HostCtx, port: PortLike): void {
+  ctx.messagingClientStates?.delete(port);
   const id = ctx.messagingClients?.get(port);
   if (id === undefined) return;
   ctx.messagingClients!.delete(port);

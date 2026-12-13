@@ -425,6 +425,7 @@ export {
   encodeJson,
   JWS_SHAPE,
   latin1FromBase64url,
+  SANDBOX_JWT_KID,
   sandboxSignature,
   sandboxSignatureSync,
   signSandboxJwt,

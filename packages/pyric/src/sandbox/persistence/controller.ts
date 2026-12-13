@@ -26,6 +26,20 @@ import type { PersistenceBackend, SandboxPersistenceOptions } from './types.js';
 const DEFAULT_FLUSH_INTERVAL_MS = 250;
 const CLEAR_FLUSH_DRAIN_MS = 2_000;
 
+/**
+ * Unregistered services restored from persistence for each live sandbox,
+ * exposed read-only so pure full-state captures (`captureFullState`,
+ * `captureCheckpoint`, `captureReproBase`) include persisted sibling services
+ * even before the first operation lazily registers them.
+ */
+const persistedPendingServices = new WeakMap<Sandbox, ReadonlyMap<string, unknown>>();
+
+export function getPersistedPendingServices(
+  sandbox: Sandbox,
+): ReadonlyMap<string, unknown> | undefined {
+  return persistedPendingServices.get(sandbox);
+}
+
 /** Detect a storage-quota-exceeded error across environments (the DOMException
  *  name in browsers, a message fallback elsewhere). */
 function isQuotaExceeded(e: unknown): boolean {
@@ -119,6 +133,7 @@ export async function attachPersistence(
   );
   let preserveIncompatible = restored.preserveIncompatible;
   const pendingServices = new Map(Object.entries(restored.services ?? {}));
+  persistedPendingServices.set(sandbox, pendingServices);
   const serviceSnapshots = new Map<string, unknown>();
 
   let pendingFlush: ReturnType<typeof setTimeout> | null = null;
@@ -502,6 +517,7 @@ export async function attachPersistence(
     dispose() {
       if (disposed) return;
       disposed = true;
+      persistedPendingServices.delete(sandbox);
       if (pendingFlush) {
         clearTimeout(pendingFlush);
         pendingFlush = null;

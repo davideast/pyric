@@ -154,6 +154,7 @@ export async function handleConnectionOp(
           await ctx.captureFlush?.();
         }
         const imported = await importStateBundle(ctx.sandbox, msg.bundle);
+        delete ctx.aiBroker;
         if (imported.kind === 'checkpoint') {
           syncHostRulesAfterCheckpointRestore(ctx, imported.rules, imported.firestoreDatabaseRules);
         } else {
@@ -217,6 +218,7 @@ export async function handleConnectionOp(
         break;
       }
       const namedFirestoreRules = applyNamedFirestoreCheckpoint(ctx.sandbox, restored);
+      delete ctx.aiBroker;
       syncHostRulesAfterCheckpointRestore(ctx, restored.state.rules, namedFirestoreRules);
       await ctx.captureFlush?.();
       restoreFirestoreSubscriptions(ctx);
