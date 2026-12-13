@@ -22,6 +22,7 @@ export type RouteId =
   | 'crashlytics'
   | 'app-check'
   | 'messaging'
+  | 'ai'
   | 'traffic'
   | 'assurance'
   | 'settings';
@@ -81,6 +82,11 @@ const ROUTES_WITH_DEFERRED_SURFACES: readonly StudioRoute[] = [
     id: 'messaging',
     label: 'Messaging',
     description: 'Inspect registered FCM tokens, topic subscriptions, and local message deliveries.',
+  },
+  {
+    id: 'ai',
+    label: 'AI Logic',
+    description: 'Inspect AI Logic engine status, scripted responses, and recorded model requests.',
   },
   {
     id: 'traffic',

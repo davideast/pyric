@@ -63,4 +63,16 @@ describe('LiveServiceUnavailable', () => {
     expect(view.container.textContent).toContain('Cloud Messaging uses the real Firebase SDK in Live mode');
     expect(view.container.textContent).toContain('demo-project');
   });
+
+  it('renders read-only live-mode copy with projectId for AI Logic', () => {
+    const view = render(<LiveServiceUnavailable view="ai" projectId="demo-project" />);
+    const root = view.container.querySelector('[data-pyric-ui="live-service-unavailable"]');
+    expect(root?.getAttribute('role')).toBe('status');
+    expect(root?.getAttribute('data-live-view')).toBe('ai');
+    expect(view.container.textContent).toContain('Live mode · Read-only');
+    expect(view.container.textContent).toContain(
+      'AI Logic local engine controls are unavailable in Live mode',
+    );
+    expect(view.container.textContent).toContain('demo-project');
+  });
 });

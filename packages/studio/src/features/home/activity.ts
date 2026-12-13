@@ -198,6 +198,21 @@ export function toActivityRow(event: SandboxEvent): ActivityRow | null {
           target: { tab: 'functions' },
         };
       }
+      if (event.service === 'ai') {
+        const detail = event.detail ?? {};
+        const denied = event.op === 'request_rejected';
+        const suffix = event.path ? ` ${event.path}` : '';
+        const status =
+          denied && typeof detail.status === 'string'
+            ? ` (${typeof detail.code === 'number' ? `${detail.code} ` : ''}${detail.status})`
+            : '';
+        return {
+          ...base,
+          denied,
+          summary: `AI Logic ${event.op.replaceAll('_', ' ')}${suffix}${status}`,
+          target: { tab: 'ai' },
+        };
+      }
       const path = event.path ? ` ${event.path}` : '';
       const target: CommandTarget | null =
         event.service === 'auth' && event.path && event.path !== '*'

@@ -1,0 +1,360 @@
+/**
+ * Pyric Studio AI Logic surface chrome, underline tabs, pill filters,
+ * conditional notices, state cards, and collapsed Engine/backend status fold.
+ * Row and detail styles live in `ai-logic-detail.css`.
+ *
+ * Strictly token-based (zero raw color literals).
+ */
+
+.ai-logic-surface {
+  --ai-secondary: color-mix(in srgb, var(--ink) 36%, var(--muted));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.ai-logic-surface .studio-surface__copy {
+  color: var(--ai-secondary);
+}
+
+.ai-logic__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.ai-logic__intro {
+  margin-bottom: 0;
+}
+
+.ai-logic__header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* Focus rings */
+.ai-logic-surface button:focus-visible,
+.ai-logic-surface summary:focus-visible,
+.ai-logic-surface input:focus-visible,
+.ai-logic__confirm-body button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Traffic-style underline tabs */
+.ai-logic__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ai-logic__tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ai-logic__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ai-logic__tabs [data-pyric-segment] {
+  appearance: none;
+  position: relative;
+  border: none;
+  background: none;
+  padding: 4px 6px;
+  color: var(--ai-secondary);
+  font: inherit;
+  font-size: var(--fs-label);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.ai-logic__tabs [data-pyric-segment]:first-child {
+  padding-left: 2px;
+}
+
+.ai-logic__tabs [data-pyric-segment]:hover {
+  color: var(--ink);
+}
+
+.ai-logic-surface .ai-logic__tabs [data-pyric-segment]:focus-visible {
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.ai-logic__tabs [data-pyric-segment][data-pyric-active] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ai-logic__tabs [data-pyric-segment][data-pyric-active]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 2px;
+  background: var(--accent);
+}
+
+/* Conditional exception notices */
+.ai-logic__notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ai-logic__notice {
+  margin: 0;
+  color: var(--ai-secondary);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+
+.ai-logic__notice--warn {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--update-modified-ink) 40%, var(--line));
+  border-radius: 7px;
+  background: var(--update-modified-bg);
+  color: var(--update-modified-ink);
+}
+
+/* Filter row (shown only when list exceeds threshold) */
+.ai-logic__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ai-logic__pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ai-logic__pills [data-pyric-segment] {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--ai-secondary);
+  font: inherit;
+  font-size: var(--fs-caption);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ai-logic__pills [data-pyric-segment]:hover {
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
+.ai-logic__pills [data-pyric-segment][data-pyric-active] {
+  border-color: var(--line-2);
+  background: var(--elevated);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ai-logic__search {
+  min-width: 220px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-label);
+}
+
+.ai-logic__search::placeholder {
+  color: var(--ai-secondary);
+}
+
+/* Primary stream container */
+.ai-logic__stream {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* State cards and load-error alert */
+.ai-logic__state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-5);
+  border: 1px dashed var(--line-2);
+  border-radius: 8px;
+  background: var(--panel);
+  text-align: center;
+}
+
+.ai-logic__state-card--error {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--diff-remove) 50%, var(--line));
+  background: var(--diff-remove-bg);
+}
+
+.ai-logic__empty-inline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.ai-logic__empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ai-logic__empty-state [data-pyric-empty-title] {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.ai-logic__empty-state [data-pyric-empty-body] {
+  margin: 0;
+  max-width: 540px;
+  color: var(--ai-secondary);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+}
+
+.ai-logic__empty-state code {
+  color: var(--ink);
+  font-size: var(--fs-caption);
+  padding: 1px var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.ai-logic__alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--diff-remove) 50%, var(--line));
+  border-radius: 8px;
+  background: var(--diff-remove-bg);
+}
+
+.ai-logic__alert-copy {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ai-logic__alert-title {
+  margin: 0;
+  color: var(--diff-remove);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+
+.ai-logic__alert-msg {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+}
+
+/* Collapsed Engine and backend status fold beneath stream */
+.ai-logic__engine-details {
+  padding-top: var(--space-1);
+}
+
+.ai-logic__details-fold {
+  display: block;
+}
+
+.ai-logic__details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  color: var(--ai-secondary);
+  font-size: var(--fs-label);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.ai-logic__details-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.ai-logic__details-toggle:hover {
+  color: var(--ink);
+}
+
+.ai-logic__details-fold [data-pyric-fold-chevron] {
+  order: 2;
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.ai-logic__details-fold[open] > .ai-logic__details-toggle {
+  color: var(--ink);
+}
+
+.ai-logic__details-fold[open] > .ai-logic__details-toggle [data-pyric-fold-chevron] {
+  transform: rotate(45deg);
+}
+
+.ai-logic__details-body {
+  margin-top: var(--space-2);
+}
+
+.ai-logic__num {
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 720px) {
+  .ai-logic__filters,
+  .ai-logic__search {
+    width: 100%;
+  }
+}

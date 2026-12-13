@@ -45,6 +45,10 @@
         "destination": "/messaging/index.html"
       },
       {
+        "regex": "^/ai(/[^.\\\\]*)?/?$",
+        "destination": "/ai/index.html"
+      },
+      {
         "regex": "^/traffic(/[^.\\\\]*)?/?$",
         "destination": "/traffic/index.html"
       },
@@ -137,6 +141,15 @@
       },
       {
         "source": "/messaging/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/ai/**",
         "headers": [
           {
             "key": "Cache-Control",

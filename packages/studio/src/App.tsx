@@ -25,6 +25,7 @@ import { FunctionsSurface } from './features/functions/index.js';
 import { CrashlyticsSurface } from './features/crashlytics/index.js';
 import { AppCheckSurface } from './features/app-check/index.js';
 import { MessagingSurface } from './features/messaging/index.js';
+import { AiLogicSurface } from './features/ai-logic/index.js';
 import { SettingsSurface } from './features/settings/SettingsSurface.js';
 import { AssuranceSurface } from './features/assurance/index.js';
 import { currentListenersDeepLink, type ListenersDeepLink } from './features/listeners/index.js';
@@ -138,6 +139,8 @@ function Surface({ id }: { id: string }) {
       return <AppCheckSurface />;
     case 'messaging':
       return <MessagingSurface />;
+    case 'ai':
+      return <AiLogicSurface />;
     case 'traffic':
       return <TrafficSurface />;
     case 'assurance':

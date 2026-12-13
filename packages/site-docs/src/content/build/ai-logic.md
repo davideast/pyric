@@ -222,6 +222,10 @@ To use production pass-through successfully, your Firebase project configuration
 2. **Enabled Cloud APIs**: The Vertex AI API or Google AI Studio API must be enabled in the Google Cloud / Firebase Console for your project.
 3. **No Conflicting Proxy Options**: When `mode` is set to `production`, configuring `ai.model` or `ai.engine` is invalid and will throw an error on startup. Because model selection and routing are handled directly by the production Firebase SDK, remove local proxy model overrides when passing through to production.
 
+## Inspect in Studio
+
+Open the **AI Logic** tab in Pyric Studio (`/__pyric/ui/ai`) while running `pyric dev` or `pyric sandbox` to inspect recorded model requests, expand response output, error hints, and token usage, review queued and consumed scripted responses, clear the scripted queue, and check the resolved engine, model, upstream, and API key status (the key value itself is never exposed).
+
 ## Check the supported boundary
 
 Per-feature support is tracked on the [AI Logic conformance page](ai-compat.md).

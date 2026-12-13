@@ -5,7 +5,12 @@
  */
 import type { ReactNode } from 'react';
 
-export type LiveUnavailableServiceView = 'auth' | 'crashlytics' | 'app-check' | 'messaging';
+export type LiveUnavailableServiceView =
+  | 'auth'
+  | 'crashlytics'
+  | 'app-check'
+  | 'messaging'
+  | 'ai';
 
 export interface LiveServiceUnavailableProps {
   view: LiveUnavailableServiceView;
@@ -91,6 +96,27 @@ function resolveCopy({
           against your installed Firebase SDK so registrations and pushes go through Firebase Cloud
           Messaging instead of the local sandbox broker. Inspect observed Messaging calls in
           Traffic, or switch to sandbox mode to browse local tokens and deliveries here.
+        </>
+      ),
+    };
+  }
+  if (view === 'ai') {
+    const target = projectId ? (
+      <>
+        {' '}
+        for <code className="mono text-ink">{projectId}</code>
+      </>
+    ) : null;
+    return {
+      badge: 'Live mode · Read-only',
+      title: 'AI Logic local engine controls are unavailable in Live mode',
+      copy: (
+        <>
+          While observing live traffic{target},{' '}
+          <code className="mono text-ink">firebase/ai</code> calls Firebase AI Logic directly using
+          the Firebase SDK, so no local sandbox broker or scripted queue is active. Inspect observed
+          AI requests in Traffic or switch to sandbox mode to view engine status and scripted
+          responses here.
         </>
       ),
     };
