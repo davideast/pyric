@@ -32,7 +32,7 @@ import {
 } from './package-version.ts';
 
 export interface PendingRecaptureTransition {
-  readonly from: string;
+  readonly from: string | readonly string[];
   readonly to: string;
 }
 
@@ -45,9 +45,16 @@ export interface PendingRecaptureTransition {
 export const PENDING_RECAPTURE_TRANSITIONS: Readonly<
   Partial<Record<string, PendingRecaptureTransition>>
 > = {
-  fbSdkVersion: { from: '12.19.0', to: '13.4.0' },
-  adminSdkVersion: { from: '13.10.0', to: '14.5.1' },
+  fbSdkVersion: { from: ['12.19.0', '13.4.0'], to: '13.5.0' },
+  adminSdkVersion: { from: ['13.10.0', '14.5.1'], to: '14.6.0' },
 };
+
+function matchesTransitionFrom(transition: PendingRecaptureTransition, got: string): boolean {
+  if (Array.isArray(transition.from)) {
+    return transition.from.includes(got);
+  }
+  return transition.from === got;
+}
 
 export type ResolvedObservationVersions = Partial<
   Record<
@@ -147,7 +154,7 @@ export function checkObservationVersionProblems(
       const matchesPending =
         allowPending &&
         transition !== undefined &&
-        got === transition.from &&
+        matchesTransitionFrom(transition, got) &&
         want === transition.to;
       if (matchesPending) {
         pendingRecapture.push({ file, field, got, want });

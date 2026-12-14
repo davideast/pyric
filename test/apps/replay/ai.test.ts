@@ -63,8 +63,8 @@ describe('AI Logic answered from the committed observations', () => {
     expect(chunks.join('')).toBe('1 2 3 4 5 6 7 8 9 10');
     expect(totals).toEqual([17, 35, 35]);
     expect(response.candidates?.[0]?.finishReason).toBe('STOP');
-    // The SDK's aggregated response keeps no usageMetadata: only the chunks carry it.
-    expect(response.usageMetadata).toBeUndefined();
+    // @firebase/ai@3.2.0 (firebase@13.5.0) merges usageMetadata across streamed chunks onto the aggregated response.
+    expect(response.usageMetadata).toMatchObject({ promptTokenCount: 15, candidatesTokenCount: 20, totalTokenCount: 35 });
     expect(lastReceived().message).toMatchObject({ task: 'streamGenerateContent', appCheck: true });
     expect(server.unmatched).toEqual([]);
   });

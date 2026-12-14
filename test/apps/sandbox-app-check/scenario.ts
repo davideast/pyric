@@ -8,9 +8,10 @@
 // Firebase AI Logic refuses requests without an App Check token once a project
 // enforces it, and the sandbox always does (#1291), on every plane: the Node host,
 // the SharedWorker, the in-page sandbox and a registered Node process. An app
-// that never initialized App Check, or initialized it after getAI, gets
-// an enforced project's 401; one that initialized it first answers, with or without
-// the debug provider, and with limited-use tokens. Pyric's guidance prints in
+// that never initialized App Check gets an enforced project's 401; one that
+// initialized it before or after getAI answers (matching @firebase/ai@3.2.0 /
+// firebase@13.5.0 lazy lookup), with or without the debug provider, and with
+// limited-use tokens. Pyric's guidance prints in
 // the dev server terminal and the browser console beside the error, on every
 // plane, including a page whose only Firebase services are App Check and AI
 // Logic on the in-page sandbox (#1638). A registered Node process gets
@@ -40,11 +41,11 @@ declare function runAiChecks(tag: string, tokenUrl: string): Promise<Record<stri
 const NO_DOCUMENT = { name: 'ReferenceError', message: 'document is not defined' };
 
 /**
- * What the real SDK does in plain Node (firebase 12.13.0): the first
- * initializeAppCheck throws after App Check is set up for the app, so the same
- * options return the handle and another site key is a second initialization.
+ * What the real SDK does in plain Node (firebase@13.5.0 / @firebase/app-check@0.14.0):
+ * a failed initializeAppCheck does not leave a registered instance behind, so retries
+ * with the same or different site key re-throw ReferenceError: document is not defined.
  */
-const RECAPTCHA_WITHOUT_DOCUMENT = { first: NO_DOCUMENT, sameOptions: 'returned', otherSiteKey: 'appCheck/already-initialized' };
+const RECAPTCHA_WITHOUT_DOCUMENT = { first: NO_DOCUMENT, sameOptions: NO_DOCUMENT, otherSiteKey: NO_DOCUMENT };
 const RECAPTCHA_CHECKS = {
   ReCaptchaV3Provider: { noDebug: RECAPTCHA_WITHOUT_DOCUMENT, debug: RECAPTCHA_WITHOUT_DOCUMENT },
   ReCaptchaEnterpriseProvider: { noDebug: RECAPTCHA_WITHOUT_DOCUMENT, debug: RECAPTCHA_WITHOUT_DOCUMENT },
@@ -61,10 +62,10 @@ function loggedJson(output: string, label: string): unknown {
 const GATE_MESSAGE = 'Firebase App Check token is invalid.';
 /**
  * Apps `runAiChecks` leaves refused: one with no App Check on each backend,
- * one that called getAI before initializeAppCheck, and the two whose
- * CustomProvider returns an invalid token or rejects.
+ * and the two whose CustomProvider returns an invalid token or rejects.
+ * (`getAiFirst` succeeds under firebase@13.5.0 lazy App Check resolution.)
  */
-const REFUSED_APPS_PER_RUN = 5;
+const REFUSED_APPS_PER_RUN = 4;
 
 /**
  * The refusal sentence both hints open with: enforcement is set per project in
@@ -116,7 +117,7 @@ function expected(targetKind: string) {
       generateContentStream: refusal('streamGenerateContent', 'europe-west4'),
     },
     appCheckFirst: { generateContent: 'answered', generateContentStream: 'answered', countTokens: 'answered' },
-    getAiFirst: refusal('generateContent'),
+    getAiFirst: 'answered',
     debugProvider: 'answered',
     limitedUse: 'answered',
     customProvider: {

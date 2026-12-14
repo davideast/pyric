@@ -2,7 +2,8 @@
  * The reCAPTCHA providers where there is no `document`, as in a Node process,
  * a server-rendered module, or this test runner (#1643). Upstream
  * `initializeAppCheck` throws `ReferenceError: document is not defined` from
- * the provider's `initialize`, debug token or not, after the app is set up.
+ * the provider's `initialize`, debug token or not, without leaving a registered
+ * instance behind (`@firebase/app-check@0.14.0` / `firebase@13.5.0`).
  * Row `app-check#recaptcha-providers-without-document` holds the same claim
  * for the climb lane; this file guards it in the default run.
  */
@@ -24,11 +25,15 @@ const PROVIDERS = [
 let appSeq = 0;
 const freshApp = () => initializeApp(OPTIONS, `recaptcha-without-document-${++appSeq}`);
 
-/** Initializes App Check with a reCAPTCHA provider, catching the throw as a shared firebase.ts might, and returns the handle. */
-function caughtThenInitialized(provider: (siteKey: string) => ReCaptchaV3Provider | ReCaptchaEnterpriseProvider) {
+/** Initializes App Check with a reCAPTCHA provider while a stand-in `document` exists, then drops `document` before token minting. */
+function initializedThenWithoutDocument(provider: (siteKey: string) => ReCaptchaV3Provider | ReCaptchaEnterpriseProvider) {
   const app = freshApp();
-  expect(() => initializeAppCheck(app, { provider: provider('site-key') })).toThrow();
-  return initializeAppCheck(app, { provider: provider('site-key') });
+  testGlobal.document = {};
+  try {
+    return initializeAppCheck(app, { provider: provider('site-key') });
+  } finally {
+    delete testGlobal.document;
+  }
 }
 
 let warn: ReturnType<typeof spyOn>;
@@ -58,13 +63,13 @@ describe('initializeAppCheck with a reCAPTCHA provider and no document', () => {
       expect(() => initializeAppCheck(freshApp(), { provider: make('site-key') })).toThrow(new ReferenceError('document is not defined'));
     });
 
-    it(`${name} leaves the app initialized: same options return the handle, others are refused`, () => {
+    it(`${name} rolls back failed init: retries re-throw and a subsequent CustomProvider succeeds`, () => {
       const app = freshApp();
-      expect(() => initializeAppCheck(app, { provider: make('site-key') })).toThrow(ReferenceError);
-      expect(initializeAppCheck(app, { provider: make('site-key') }).app).toBe(app);
-      expect(() => initializeAppCheck(app, { provider: make('another-site-key') })).toThrow(
-        expect.objectContaining({ code: 'appCheck/already-initialized' }),
-      );
+      expect(() => initializeAppCheck(app, { provider: make('site-key') })).toThrow(new ReferenceError('document is not defined'));
+      expect(() => initializeAppCheck(app, { provider: make('site-key') })).toThrow(new ReferenceError('document is not defined'));
+      expect(() => initializeAppCheck(app, { provider: make('another-site-key') })).toThrow(new ReferenceError('document is not defined'));
+      const fallback = new CustomProvider({ getToken: async () => ({ token: 't', expireTimeMillis: Date.now() + 60_000 }) });
+      expect(initializeAppCheck(app, { provider: fallback }).app).toBe(app);
     });
   }
 
@@ -81,16 +86,16 @@ describe('initializeAppCheck with a reCAPTCHA provider and no document', () => {
 
 describe('a token for a reCAPTCHA provider with no document, which production never settles', () => {
   it('mints a token and warns once per process', async () => {
-    const first = caughtThenInitialized(PROVIDERS[0]!.make);
+    const first = initializedThenWithoutDocument(PROVIDERS[0]!.make);
     expect((await getToken(first, true)).token.split('.')).toHaveLength(3);
     await getToken(first, true);
-    await getToken(caughtThenInitialized(PROVIDERS[1]!.make), true);
+    await getToken(initializedThenWithoutDocument(PROVIDERS[1]!.make), true);
     expect(warn.mock.calls).toEqual([[NEVER_SETTLES_WARNING]]);
   });
 
   it('does not warn under the debug token, where production exchanges it', async () => {
     testGlobal.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
-    await getToken(caughtThenInitialized(PROVIDERS[0]!.make));
+    await getToken(initializedThenWithoutDocument(PROVIDERS[0]!.make));
     expect(warn).not.toHaveBeenCalled();
   });
 

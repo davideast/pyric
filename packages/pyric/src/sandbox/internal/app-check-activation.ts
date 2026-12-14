@@ -2,11 +2,11 @@
  * Per-app App Check activation, shared by the service mirrors that read it.
  *
  * `pyric/app-check` records an activation when `initializeAppCheck` runs, and
- * `pyric/ai` reads it when `getAI(app)` builds a handle, as the Firebase SDK's
- * AI service reads the App Check provider it was constructed with. Keeping the
- * one lookup here means the served `firebase/app-check` and `firebase/ai`
- * bundles share it through the bundler's shared chunk, and a Node process
- * shares it through the one installed module.
+ * `pyric/ai` reads it lazily at request time, matching `@firebase/ai@3.2.0`
+ * (`firebase@13.5.0`). Keeping the one lookup here means the served
+ * `firebase/app-check` and `firebase/ai` bundles share it through the
+ * bundler's shared chunk, and a Node process shares it through the one
+ * installed module.
  *
  * Keyed by the app object, as upstream keys App Check.
  */
@@ -30,11 +30,6 @@ export function recordAppCheckActivation<State>(app: object, activation: AppChec
 /** Record the static `FirebaseServerAppSettings.appCheckToken` carried by an `initializeServerApp` handle. */
 export function recordServerAppCheckToken(app: object, token: string): void {
   serverAppTokens.set(app, token);
-}
-
-/** Whether `app` carries either a server-app `appCheckToken` or an `initializeAppCheck` activation. */
-export function hasAppCheckTokenSource(app: object): boolean {
-  return serverAppTokens.has(app) || activations.has(app);
 }
 
 /** The app's activation, or `undefined` when it never called `initializeAppCheck`. */

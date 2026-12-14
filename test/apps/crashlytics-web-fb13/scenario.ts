@@ -1,8 +1,8 @@
-// End-to-end browser scenario proving real firebase@13.4.0
-// (@firebase/crashlytics@0.2.0) runs against packed Pyric tarballs in Chromium:
+// End-to-end browser scenario proving real firebase@13.5.0
+// (@firebase/crashlytics@0.2.1) runs against packed Pyric tarballs in Chromium:
 //
-// - Verifies the installed app resolved real firebase@13.4.0 and
-//   @firebase/crashlytics@0.2.0 from npm alongside packed Pyric tarballs.
+// - Verifies the installed app resolved real firebase@13.5.0 and
+//   @firebase/crashlytics@0.2.1 from npm alongside packed Pyric tarballs.
 // - Exercises firebase/crashlytics plus all four framework subpath mirrors
 //   (/react, /next-navigation, /react-router, /angular) in a real browser page.
 // - Verifies structured logs, route and custom breadcrumbs, handled errors,
@@ -293,7 +293,7 @@ async function openReadyPage(app: App, page: Page, url: string): Promise<void> {
 }
 
 export default scenario(async (app) => {
-  await app.step('verify firebase@13.4.0 and @firebase/crashlytics@0.2.0 are installed', () => {
+  await app.step('verify firebase@13.5.0 and @firebase/crashlytics@0.2.1 are installed', () => {
     const firebaseManifest = JSON.parse(
       readFileSync(join(app.dir, 'node_modules/firebase/package.json'), 'utf8'),
     ) as { version?: string };
@@ -303,8 +303,8 @@ export default scenario(async (app) => {
         'utf8',
       ),
     ) as { version?: string };
-    assert.equal(firebaseManifest.version, '13.4.0');
-    assert.equal(crashlyticsManifest.version, '0.2.0');
+    assert.equal(firebaseManifest.version, '13.5.0');
+    assert.equal(crashlyticsManifest.version, '0.2.1');
   });
 
   const host = await app.step('start the Vite dev server with HostedRuntime', () =>
@@ -367,7 +367,7 @@ export default scenario(async (app) => {
       const inspected = await runCrashlyticsCli<BrokerState>(app, ['inspect', '--appId', APP_ID]);
       const state = inspected.data;
       assert.equal(state.appId, APP_ID);
-      assert.equal(state.appVersion, '13.4.0-web-e2e');
+      assert.equal(state.appVersion, '13.5.0-web-e2e');
       assert.equal(state.region, 'europe-west1');
 
       assert.deepEqual(
@@ -459,7 +459,7 @@ export default scenario(async (app) => {
       assert.equal(afterClear.data.reports.length, 0);
       assert.equal(afterClear.data.unsentReports.length, 0);
       assert.equal(afterClear.data.logs.length, 0);
-      assert.equal(afterClear.data.appVersion, '13.4.0-web-e2e');
+      assert.equal(afterClear.data.appVersion, '13.5.0-web-e2e');
       assert.equal(afterClear.data.region, 'europe-west1');
     });
 

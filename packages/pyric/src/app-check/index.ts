@@ -10,7 +10,7 @@
  * conformance rows are in packages/conformance/registry/app-check.ts and the
  * suite in packages/pyric/test/app-check/oracle-conformance.test.ts.
  *
- * The value surface is exactly `firebase/app-check` 13.4.0's.
+ * The value surface is exactly `firebase/app-check` 13.5.0's.
  */
 import { getApp } from '../app/registry.js';
 import type { FirebaseApp } from '../app/types.js';
@@ -80,13 +80,12 @@ export function initializeAppCheck(app: FirebaseApp | undefined, options: AppChe
     handles.set(target, restored);
     return restored;
   }
+  // activate() runs provider.initialize() before recording the activation so a
+  // throwing provider (e.g. reCAPTCHA with no document) leaves no registered
+  // handle behind, matching @firebase/app-check@0.14.0 (firebase@13.5.0).
   const state = activate(target, options.provider, options.isTokenAutoRefreshEnabled);
   const handle = new AppCheckHandle(target);
   handles.set(target, handle);
-  // Call provider.initialize before starting auto-refresh, as upstream does:
-  // a provider that throws here leaves the app initialized without starting
-  // the token refresher (see providers.ts).
-  options.provider.initialize();
   startInitialAutoRefresh(target, state);
   return handle;
 }

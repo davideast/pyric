@@ -39,7 +39,7 @@ export {
 };
 
 /** The firebase-admin version whose behavior pyric-admin currently mirrors. */
-export const SDK_VERSION = '14.5.1';
+export const SDK_VERSION = '14.6.0';
 
 /** Brand carried by every sandbox admin app. */
 export const ADMIN_APP_TARGET = Symbol.for('pyric.admin.app.target');

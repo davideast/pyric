@@ -232,7 +232,7 @@ function sandboxHandle(sandbox: Sandbox, broker: AiBroker, options?: AIOptions, 
   }
   if (app !== undefined) {
     target.app = app;
-    // Read App Check activation now, as the SDK's AI service does when it is built.
+    // Resolve App Check lazily at request time, matching @firebase/ai@3.2.0 (firebase@13.5.0).
     target.appCheck = appCheckAttachmentFor(app, resolvedOptions.useLimitedUseAppCheckTokens === true);
   }
   Object.defineProperty(handle, TARGET_SYMBOL, { value: target, enumerable: false });

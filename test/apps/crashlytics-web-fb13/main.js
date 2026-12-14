@@ -23,7 +23,7 @@ const APP_ID = '1:1340:web:fb13browser';
 const REACT_ELEMENT_SYMBOL = Symbol.for('react.transitional.element');
 
 const crashlyticsOptions = {
-  appVersion: '13.4.0-web-e2e',
+  appVersion: '13.5.0-web-e2e',
   region: 'europe-west1',
   customAttributes: { surface: 'storefront-web' },
   features: [breadcrumbs()],

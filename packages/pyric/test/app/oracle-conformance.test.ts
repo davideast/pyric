@@ -372,7 +372,7 @@ describe('oracle conformance (client app registry)', () => {
     const obs = load('app-registry-sdk-version');
     const capturedValue = obs.value as string;
     let expectedVersion = capturedValue;
-    if (capturedValue === '12.19.0' && UPSTREAM_SDK_VERSION === '13.4.0') {
+    if ((capturedValue === '12.19.0' || capturedValue === '13.4.0') && UPSTREAM_SDK_VERSION === '13.5.0') {
       expectedVersion = UPSTREAM_SDK_VERSION;
     }
     expect(typeof SDK_VERSION).toBe(obs.type as string); // 'string'
