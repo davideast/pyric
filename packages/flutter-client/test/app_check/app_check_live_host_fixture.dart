@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -185,6 +186,14 @@ class AppCheckLifecycleHostControl {
     });
   }
 
+  Future<void> replayLast(String appId, {int? expireTimeMillis}) async {
+    final body = <String, Object?>{'appId': appId};
+    if (expireTimeMillis != null) {
+      body['expireTimeMillis'] = expireTimeMillis;
+    }
+    await _post('/__test/replay-last', body);
+  }
+
   Future<void> setClockMillis(int epochMs) async {
     final iso = DateTime.fromMillisecondsSinceEpoch(epochMs, isUtc: true).toIso8601String();
     await _post('/__test/clock/set', <String, Object?>{'isoTime': iso});
@@ -200,5 +209,111 @@ class AppCheckLifecycleHostControl {
 
   void close() {
     _http.close(force: true);
+  }
+}
+
+/// Validates a standard 1-hour RS256 App Check JWT and returns `exp * 1000`.
+int expectLiveStandardAppCheckJwt(String jwt, String appId, String projectId) {
+  final header = decodeLiveJwtHeader(jwt);
+  expect(header['alg'], equals('RS256'));
+  expect(header['typ'], equals('JWT'));
+  final claims = decodeLiveJwtPayload(jwt);
+  expect(claims['sub'], equals(appId));
+  expect(claims['aud'], contains('projects/$projectId'));
+  final iat = (claims['iat'] as num).toInt();
+  final exp = (claims['exp'] as num).toInt();
+  expect(exp - iat, equals(3600));
+  return exp * 1000;
+}
+
+/// Polls [condition] until true or fails after [timeout].
+Future<void> waitUntilAppCheck(
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 5),
+  String reason = 'condition',
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Timed out waiting for $reason');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
+/// A `Timer` captured via [AppCheckTimerRecorder] so tests can inspect exact
+/// durations (such as 55-minute refresh, 30s-16m backoff, or 32-bit clamps)
+/// and trigger them without sleeping for wall-clock minutes.
+class CapturedAppCheckTimer implements Timer {
+  final Duration duration;
+  final Zone _zone;
+  final void Function() _callback;
+  bool _active = true;
+  bool _cancelled = false;
+  int _tick = 0;
+
+  CapturedAppCheckTimer(this.duration, this._zone, this._callback);
+
+  bool get isCancelled => _cancelled;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => _tick;
+
+  @override
+  void cancel() {
+    if (_active) {
+      _active = false;
+      _cancelled = true;
+    }
+  }
+
+  void fire() {
+    if (!_active) {
+      throw StateError('Cannot fire inactive timer ($duration).');
+    }
+    _active = false;
+    _tick += 1;
+    _zone.run(_callback);
+  }
+}
+
+/// Zone-based recorder capturing timers matching [shouldCapture] while
+/// delegating all other timers (such as socket/op timeouts) to the parent zone.
+class AppCheckTimerRecorder {
+  final bool Function(Duration duration) shouldCapture;
+  final List<CapturedAppCheckTimer> all = <CapturedAppCheckTimer>[];
+
+  AppCheckTimerRecorder({required this.shouldCapture});
+
+  List<CapturedAppCheckTimer> get active =>
+      all.where((timer) => timer.isActive).toList(growable: false);
+
+  CapturedAppCheckTimer get singleActive {
+    final live = active;
+    expect(
+      live.length,
+      equals(1),
+      reason: 'Expected 1 active timer, found ${live.map((t) => t.duration).toList()}',
+    );
+    return live.single;
+  }
+
+  Future<T> run<T>(Future<T> Function() body) {
+    return runZoned(
+      body,
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          if (!shouldCapture(duration)) {
+            return parent.createTimer(zone, duration, callback);
+          }
+          final recorded = CapturedAppCheckTimer(duration, zone, callback);
+          all.add(recorded);
+          return recorded;
+        },
+      ),
+    );
   }
 }

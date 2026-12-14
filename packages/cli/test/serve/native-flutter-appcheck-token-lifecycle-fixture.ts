@@ -26,6 +26,7 @@ export interface LifecycleMintRequest {
   forceRefresh: boolean | undefined;
   hasForceRefreshKey: boolean;
   hasSecretField: boolean;
+  receivedAtMs: number;
 }
 
 interface LifecycleMintedReply {
@@ -41,6 +42,8 @@ interface LifecycleTraffic {
   standardReplies: LifecycleMintedReply[];
   limitedReplies: LifecycleMintedReply[];
   injectedFailures: Array<{ method: AppCheckMintMethod; appId: string; code: string }>;
+  replayedReplies: Array<{ appId: string; token: string; expireTimeMillis: number }>;
+  attachedTokens: Array<{ method: string; appCheckToken: string }>;
   openedSockets: number;
   closedSockets: number;
 }
@@ -144,6 +147,8 @@ export async function startTokenLifecycleLiveHost() {
     standardReplies: [],
     limitedReplies: [],
     injectedFailures: [],
+    replayedReplies: [],
+    attachedTokens: [],
     openedSockets: 0,
     closedSockets: 0,
   };
@@ -155,6 +160,8 @@ export async function startTokenLifecycleLiveHost() {
   const heldReplies = new Map<string, HeldReply>();
   const heldWaiters = new Set<HeldWaiter>();
   const armedFailures = new Map<string, ArmedFailure[]>();
+  const lastStandardReplyByAppId = new Map<string, LifecycleMintedReply>();
+  const armedReplays = new Map<string, Array<{ expireTimeMillis: number | undefined }>>();
 
   function heldKey(appId: string, seq: number): string {
     return `${appId}\0${seq}`;
@@ -222,6 +229,35 @@ export async function startTokenLifecycleLiveHost() {
     return next;
   }
 
+  function popArmedReplay(appId: string): { expireTimeMillis: number | undefined } | undefined {
+    const queue = armedReplays.get(appId);
+    if (queue === undefined || queue.length === 0) {
+      return undefined;
+    }
+    const next = queue.shift();
+    if (queue.length === 0) {
+      armedReplays.delete(appId);
+    }
+    return next;
+  }
+
+  function sendReplayFrame(
+    id: string,
+    clientSessionId: string | undefined,
+    token: string,
+    expireTimeMillis: number,
+  ): void {
+    if (closed) return;
+    const frame: WorkerResFrame = {
+      type: 'worker-res',
+      id,
+      clientSessionId,
+      ok: true,
+      value: { token, expireTimeMillis },
+    };
+    bridge.handleSandboxMessage(frame);
+  }
+
   function sendErrorFrame(
     id: string,
     clientSessionId: string | undefined,
@@ -277,6 +313,9 @@ export async function startTokenLifecycleLiveHost() {
               };
               if (pending.method === 'appCheck.getToken') {
                 traffic.standardReplies.push(reply);
+                if (pending.appId !== undefined) {
+                  lastStandardReplyByAppId.set(pending.appId, reply);
+                }
               } else {
                 traffic.limitedReplies.push(reply);
               }
@@ -306,6 +345,12 @@ export async function startTokenLifecycleLiveHost() {
       if (inbound.type === 'worker-op') {
         const opRecord = inbound.op as Record<string, unknown>;
         const method = opRecord.method;
+        if (typeof method === 'string' && !isMintMethod(method)) {
+          const attached = opRecord.appCheckToken;
+          if (typeof attached === 'string') {
+            traffic.attachedTokens.push({ method, appCheckToken: attached });
+          }
+        }
         if (isMintMethod(method)) {
           const appId = readOptionalString(opRecord.appId);
           const projectId = readOptionalString(opRecord.projectId);
@@ -322,6 +367,7 @@ export async function startTokenLifecycleLiveHost() {
             forceRefresh,
             hasForceRefreshKey: 'forceRefresh' in opRecord,
             hasSecretField: 'debugToken' in opRecord || 'siteKey' in opRecord,
+            receivedAtMs: Date.now(),
           });
 
           const appKey = appId ?? '';
@@ -340,6 +386,26 @@ export async function startTokenLifecycleLiveHost() {
               });
             }
             return;
+          }
+
+          if (method === 'appCheck.getToken') {
+            const replay = popArmedReplay(appKey);
+            const previous = lastStandardReplyByAppId.get(appKey);
+            if (replay !== undefined && previous !== undefined) {
+              const expireTimeMillis = replay.expireTimeMillis ?? previous.expireTimeMillis;
+              traffic.replayedReplies.push({ appId: appKey, token: previous.token, expireTimeMillis });
+              if (shouldHold) {
+                const seq = nextHeldSeq(appKey);
+                recordHeldReply(appKey, seq, () => {
+                  sendReplayFrame(inbound.id, inbound.clientSessionId, previous.token, expireTimeMillis);
+                });
+              } else {
+                queueMicrotask(() => {
+                  sendReplayFrame(inbound.id, inbound.clientSessionId, previous.token, expireTimeMillis);
+                });
+              }
+              return;
+            }
           }
 
           const seq = shouldHold ? nextHeldSeq(appKey) : -1;
@@ -423,6 +489,22 @@ export async function startTokenLifecycleLiveHost() {
       const queue = armedFailures.get(key) ?? [];
       queue.push({ code, message });
       armedFailures.set(key, queue);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+    if (pathname === '/__test/replay-last') {
+      const appId = String(body.appId ?? '');
+      if (!lastStandardReplyByAppId.has(appId)) {
+        sendJson(res, 404, { ok: false, error: `No prior standard reply for ${appId}` });
+        return;
+      }
+      let expireTimeMillis: number | undefined;
+      if (typeof body.expireTimeMillis === 'number' && Number.isFinite(body.expireTimeMillis)) {
+        expireTimeMillis = body.expireTimeMillis;
+      }
+      const queue = armedReplays.get(appId) ?? [];
+      queue.push({ expireTimeMillis });
+      armedReplays.set(appId, queue);
       sendJson(res, 200, { ok: true });
       return;
     }

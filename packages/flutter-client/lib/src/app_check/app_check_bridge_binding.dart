@@ -14,6 +14,17 @@ const String appCheckPlaceholderToken =
 /// short-lived cached tokens.
 const int minAppCheckAutoRefreshDelayMillis = 50;
 
+/// Initial retry delay after a failed proactive token refresh (30 seconds),
+/// matching `pyric/app-check` and upstream Firebase App Check refreshers.
+const int minAppCheckAutoRefreshRetryMillis = 30 * 1000;
+
+/// Maximum retry delay after repeated proactive refresh failures (16 minutes).
+const int maxAppCheckAutoRefreshRetryMillis = 16 * 60 * 1000;
+
+/// Largest single `Timer` delay (signed 32-bit max ms) safe for browser
+/// `setTimeout` when compiled for Flutter Web.
+const int maxAppCheckAutoRefreshTimerDelayMillis = 2147483647;
+
 /// Precedence bucket for deciding which activated delegate owns implicit
 /// generic-op attachment on a shared [PyricBridgeClient].
 enum AppCheckBindingTier {
@@ -117,23 +128,43 @@ void unbindAppCheckFromBridge(
 }
 
 /// Computes the proactive refresh delay for [cached] at [nowMillis], or `null`
-/// when the token is already expired and no timer should be scheduled.
+/// when the token was already expired at receipt and no timer should be armed.
+///
+/// Tokens whose lifetime at receipt exceeded [appCheckRefreshBufferMillis]
+/// target `expireTimeMillis - 5 minutes`, returning `0` once [nowMillis] has
+/// reached or passed that deadline (including after expiry while auto-refresh
+/// was disabled). Tokens already within the 5-minute buffer at receipt target
+/// half of their remaining lifetime (floored at
+/// [minAppCheckAutoRefreshDelayMillis]) to avoid tight refresh storms.
 int? computeAppCheckAutoRefreshDelayMillis(
   DecodedAppCheckToken cached,
-  int nowMillis,
-) {
-  final remainingMillis = cached.expireTimeMillis - nowMillis;
-  if (remainingMillis <= 0) {
+  int nowMillis, {
+  int? receivedAtMillis,
+}) {
+  var anchorMillis = nowMillis;
+  if (receivedAtMillis != null && receivedAtMillis < nowMillis) {
+    anchorMillis = receivedAtMillis;
+  }
+  final ttlAtReceipt = cached.expireTimeMillis - anchorMillis;
+  if (ttlAtReceipt <= 0) {
     return null;
   }
-  if (remainingMillis > appCheckRefreshBufferMillis) {
-    return remainingMillis - appCheckRefreshBufferMillis;
+  final int targetRefreshMillis;
+  if (ttlAtReceipt > appCheckRefreshBufferMillis) {
+    targetRefreshMillis = cached.expireTimeMillis - appCheckRefreshBufferMillis;
+  } else {
+    final halfLifeMillis = ttlAtReceipt - (ttlAtReceipt ~/ 2);
+    var leadFromReceipt = halfLifeMillis;
+    if (leadFromReceipt < minAppCheckAutoRefreshDelayMillis) {
+      leadFromReceipt = minAppCheckAutoRefreshDelayMillis;
+    }
+    targetRefreshMillis = anchorMillis + leadFromReceipt;
   }
-  final rawDelay = remainingMillis - (remainingMillis ~/ 2);
-  if (rawDelay > minAppCheckAutoRefreshDelayMillis) {
-    return rawDelay;
+  final delayMillis = targetRefreshMillis - nowMillis;
+  if (delayMillis <= 0) {
+    return 0;
   }
-  return minAppCheckAutoRefreshDelayMillis;
+  return delayMillis;
 }
 
 final RegExp _invalidHostChars = RegExp(r'[\s/?#@]');
