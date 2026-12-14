@@ -24,10 +24,12 @@
  * rowIds come from the registry rows that cite each capture, so a re-capture
  * keeps the links those rows hold.
  *
- * App Check: AI Logic on the oracle project answers 403 to any request without
- * a valid App Check token (#1199), so every request carries one minted with
- * firebase-admin createToken. Error-envelope probes send it too, so they reach
- * the error they pin. The token is never printed or written.
+ * App Check: when enforced, AI Logic on the oracle project answers 401
+ * UNAUTHENTICATED ("Firebase App Check token is invalid.", captured 2026-11-03
+ * in app-check-ai-gate-wire; earlier unenforced captures answered 403, #1199)
+ * to any request without a valid App Check token, so every request carries one
+ * minted with firebase-admin createToken. Error-envelope probes send it too,
+ * so they reach the error they pin. The token is never printed or written.
  *
  * Function responses ride under role `user`: production refuses the role
  * `function` that @firebase/ai 2.12.0's ChatSession sends (#1410), and

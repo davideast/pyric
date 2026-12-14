@@ -3,16 +3,17 @@
 This repo carries two MCP tool contracts, both sourced from
 `packages/cli/src/bridge/server/mcp-contract.ts`.
 
-1. **`pyric mcp`**: the **product surface**, ten service tools, one per
+1. **`pyric mcp`**: the **product surface**, twelve service tools, one per
    Firebase capability, rendered from the method records under
    `packages/cli/src/bridge/surface/methods/`. Every call is
    `{ method, args }`, where `method` is the SDK's own method name where the
    SDK has one, and pyric's own name where it does not. `DEFAULT_MCP_TOOL_NAMES`
-   is the exact list, and it is the ten tools this section documents. Ten is
-   the ceiling `0014-service-tools-with-sdk-methods.md` sets. Whether started
+   is the exact list, and it is the twelve tools this section documents
+   (starting from the ten-tool ceiling in `0014-service-tools-with-sdk-methods.md`,
+   later extended with `crashlytics` and `app_check`). Whether started
    before or after a Node host (`pyric sandbox --hosted`, Vite
    `pyric({ hosted: true })`, or `pyricLive()`), and regardless of `--project-dir`,
-   `pyric mcp` always serves this identical ten-tool product surface and routes
+   `pyric mcp` always serves this identical twelve-tool product surface and routes
    each call through `TargetRouter` to the live Node host (when the project's
    `.pyric/serve.json` names one) or to a local in-process sandbox persisted to
    `.pyric/state/in-process.json`. A sandbox server found only by the port scan
@@ -45,8 +46,8 @@ the same underlying tool-family factories the transport surface composes.
 
 ## The product surface: `pyric mcp`
 
-Ten tools: `firestore`, `database`, `storage`, `auth`, `messaging`, `functions`,
-`rules`, `sandbox`, `assurance`, `ai_logic`. Every one of them answers `describe` with `args: { method }`,
+Twelve tools: `firestore`, `database`, `storage`, `auth`, `messaging`, `functions`,
+`crashlytics`, `app_check`, `rules`, `sandbox`, `assurance`, `ai_logic`. Every one of them answers `describe` with `args: { method }`,
 which returns that method's full argument schema, an example call, its
 effect class (`read`, `write`, `destructive`, or `production`), and its
 `status` on this server. A `destructive` call is refused unless
@@ -62,10 +63,12 @@ A `production` method reaches Google infrastructure with real credentials. It is
 | `auth` | `getUser`, `getUserByEmail`, `listUsers`, `createUser`, `updateUser`, `deleteUser`, `setCustomUserClaims`, `importUsers`, `createCustomToken`, `signInWithEmailAndPassword`, `signInAnonymously`, `signInWithCustomToken`, `signInWithCredential`, `signOut`, `takeAuthMail`, `impersonate`, `actAsAdmin`, `actAsAnonymous`, `useAppSession`, `whoami`, `sessions` |
 | `messaging` | `send`, `subscribeToTopic`, `unsubscribeFromTopic`, `tokens`, `deliveries` |
 | `functions` | `listTriggers`, `fire`, `executions` |
-| `ai_logic` | `script`, `clearScripts`, `scripts`, `status` |
+| `crashlytics` | `list`, `inspect`, `export`, `clear`, `setRetention`, `setCollectionEnabled`, `sendUnsentReports`, `deleteUnsentReports` |
+| `app_check` | `status`, `tokens`, `consumed`, `clearConsumed` |
 | `rules` | `lint`, `simulate`, `explainDenial`, `set`, `listStdlib`, `getStdlib` |
 | `sandbox` | `inspect`, `events`, `listeners`, `activity`, `seed`, `seedFromFixture`, `exportFixture`, `reset` (destructive; requires `confirm: true`; `scope` narrows it to one service), `checkpoint` (overwriting an existing checkpoint requires `confirm: true`), `restore` (destructive; requires `confirm: true`), `listCheckpoints`, `deleteCheckpoint` (destructive; requires `confirm: true`), `fork`, `apply`, `diff`, `promote` (destructive; requires `confirm: true`), `discard`, `listBranches`, `listCaptures`, `openCapture`, `saveCapture`, `renameCapture`, `deleteCapture` (destructive; requires `confirm: true`), `setClock`, `advanceClock`, `resetClock` |
 | `assurance` | `replaySession`, `verifyCases`, `canIUse`, `attach`, `start`, `map`, `define`, `propose`, `run`, `inspect`, `minimize`, `verify`, `export`, `derive`, `testRulesHosted` (production; disabled unless the server was started with `--allow-production`, and then requires `confirm: true`) |
+| `ai_logic` | `script`, `clearScripts`, `scripts`, `status` |
 
 `checkpoint` writes the whole live sandbox under a name into
 `.pyric/state/checkpoints/`: Firestore documents, the Realtime Database tree,
@@ -237,6 +240,24 @@ reference pattern to capture its wildcard params; it never writes `value` at
 pointing at `listTriggers`. `functions.executions` lists the runs `fire`
 caused, with cause, duration, and result or error, optionally since a clock
 timestamp cursor.
+
+`crashlytics` inspects and manages the local Crashlytics telemetry broker
+(zero egress, bounded per-app ring-buffer caps of 1 to 2048 entries, default
+256). `list` reports apps with recorded telemetry, counts, and retention caps;
+`inspect` pages and searches reports, the unsent queue, custom keys, and logs;
+`export` returns a versioned JSON payload for a report, an app, or all apps;
+`clear` clears reports and/or logs for one app or all apps (`all: true`);
+`setRetention` adjusts `reportsCap` and `logsCap`; `setCollectionEnabled`
+toggles collection for an app (when disabled, new reports queue as unsent);
+`sendUnsentReports` flushes queued unsent reports and `deleteUnsentReports`
+drops them.
+
+`app_check` provides metadata-only inspection of local App Check tokens
+(256-entry ring cap, never returns raw JWTs). `status` reports minted, expired,
+and consumed counts alongside app IDs and the ring cap; `tokens` lists minted
+token metadata with optional `appId`, `includeExpired`, and `limit` filters;
+`consumed` lists consumed limited-use token IDs (redacting any raw JWT); and
+`clearConsumed` clears one consumed `tokenId` or all (`all: true`).
 
 `ai_logic` is a local mirror control, not a way to send a prompt: no method
 here ever calls an upstream model. `ai_logic.script` registers one
@@ -471,6 +492,6 @@ land in `createAssuranceTools` and is picked up by both.
 
 **Transport surface: 47 unique tool names** (see `BRIDGE_TOOL_NAMES` in
 `mcp-contract.ts`). The product surface `pyric mcp` serves by default is the
-ten service tools documented above (`DEFAULT_MCP_TOOL_NAMES` in the same
+twelve service tools documented above (`DEFAULT_MCP_TOOL_NAMES` in the same
 file). Production shipping (rules, indexes, hosting, functions) is owned by
 `firebase-tools` or the Firebase Console.

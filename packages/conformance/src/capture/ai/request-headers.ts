@@ -1,8 +1,9 @@
 /**
  * Request headers for the ai-logic rig. Header names match what @firebase/ai
  * 2.12.0 sends (requests/request.ts): the API key as `x-goog-api-key` and the
- * App Check token as `X-Firebase-AppCheck`. AI Logic on the oracle project
- * answers 403 to any request without a valid App Check token, so every probe,
+ * App Check token as `X-Firebase-AppCheck`. When enforced, AI Logic on the
+ * oracle project answers 401 UNAUTHENTICATED ("Firebase App Check token is
+ * invalid.") to any request without a valid App Check token, so every probe,
  * error-envelope probes included, carries one.
  */
 

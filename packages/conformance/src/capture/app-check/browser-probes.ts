@@ -311,7 +311,7 @@ export async function runBrowserProbes(input: BrowserProbeInput, failures: strin
         }, 'client');
 
       writeObservation(context, 'app-check-client-ai-header',
-        'The X-Firebase-AppCheck header the real firebase/ai SDK attaches to generateContent (GoogleAI backend, observed with a Playwright route and continued unchanged, enforcement off): with App Check initialized, on a second app whose getAI options set useLimitedUseAppCheckTokens (compared with that app\'s cached getToken token), and on an app that never initialized App Check. Each request records the production response status and, when not 200, the error body.',
+        'The X-Firebase-AppCheck header the real firebase/ai SDK attaches to generateContent (GoogleAI backend, observed with a Playwright route and continued unchanged; enforcement mode recorded in appCheckEnforcementModeAtCapture): with App Check initialized, on a second app whose getAI options set useLimitedUseAppCheckTokens (compared with that app\'s cached getToken token), and on an app that never initialized App Check. Each request records the production response status and, when not 200, the error body.',
         {
           appCheckInitialized: { ...headerFacts(generationRequest, { cachedGetToken: forcedAfterUnsubscribe.token }), generation: main.generation },
           limitedUseModel: {

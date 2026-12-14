@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { functionsHttpRows } from '@pyric/conformance/functions-http-fixture';
 import { createPrivateInvokerWarnings } from '../src/functions/http/report.js';
+import { DEFAULT_MCP_TOOL_NAMES } from '../src/bridge/server/mcp-contract.js';
 
 /**
  * Docs claims about production behavior, held against production captures.
@@ -94,6 +95,25 @@ describe('docs claims pinned against production captures', () => {
     expect(tutorialPage).toContain('2026-11-03');
     expect(tutorialPage).toContain('app-check-ai-gate-wire');
     expect(tutorialPage).not.toContain('without an App Check token with a 403');
+
+    const aiChatReadme = readFileSync(join(repoRoot, 'examples/ai-chat/README.md'), 'utf8');
+    expect(aiChatReadme).toContain('without an App Check token with a 401');
+    expect(aiChatReadme).toContain('UNAUTHENTICATED');
+    expect(aiChatReadme).toContain('Firebase App Check token is invalid.');
+    expect(aiChatReadme).toContain('app-check-ai-gate-wire');
+    expect(aiChatReadme).not.toContain('with a 403');
+  });
+
+  test('#1923: docs/agent-tools.md matches DEFAULT_MCP_TOOL_NAMES count and tool table', () => {
+    const page = readFileSync(join(repoRoot, 'docs/agent-tools.md'), 'utf8');
+    expect(DEFAULT_MCP_TOOL_NAMES).toHaveLength(12);
+    expect(page).toContain('twelve service tools');
+    expect(page).toContain('Twelve tools:');
+    expect(page).not.toContain('ten service tools');
+    expect(page).not.toContain('seven service tools');
+    for (const tool of DEFAULT_MCP_TOOL_NAMES) {
+      expect(page).toContain(`| \`${tool}\` |`);
+    }
   });
 
   test('#1991: realtime-database.md and functions-http#15 match the private-invoker startup warning', () => {

@@ -54,7 +54,9 @@ const app = initializeApp({
   projectId: 'demo-project',
   appId: '1:100000000000:web:demoproject',
 });
-// Pyric refuses AI Logic requests without an App Check token with a 403.
+// Pyric refuses AI Logic requests without an App Check token with a 401
+// (UNAUTHENTICATED, "Firebase App Check token is invalid."), matching an
+// enforced Firebase project (app-check-ai-gate-wire, captured 2026-11-03).
 // Firebase enforces App Check for AI Logic from November 2, 2026, and a project
 // can delay enforcement up to January 21, 2027. getAI reads App Check when it
 // starts, so initializeAppCheck runs first. On localhost the debug provider
