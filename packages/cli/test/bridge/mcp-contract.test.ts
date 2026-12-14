@@ -114,7 +114,14 @@ const SERVICE_METHODS: Readonly<Record<string, string[]>> = {
   ],
   messaging: ['deliveries', 'send', 'subscribeToTopic', 'tokens', 'unsubscribeFromTopic'],
   functions: ['executions', 'fire', 'listTriggers'],
-  crashlytics: ['clear', 'inspect', 'list'],
+  crashlytics: [
+    'clear',
+    'deleteUnsentReports',
+    'inspect',
+    'list',
+    'sendUnsentReports',
+    'setCollectionEnabled',
+  ],
   app_check: ['clearConsumed', 'consumed', 'status', 'tokens'],
   ai_logic: ['clearScripts', 'script', 'scripts', 'status'],
 };

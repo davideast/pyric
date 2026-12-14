@@ -34,6 +34,56 @@ describe('Crashlytics Studio activity and digest formatting', () => {
     expect(toActivityRow(nonFatal)?.summary).toBe('error RangeError: bad index');
   });
 
+  it('formats collection toggle and unsent queue control events with app deep-links', () => {
+    expect(
+      toActivityRow({
+        kind: 'service_mutation',
+        id: 'ev-toggle',
+        at: 2000,
+        service: 'crashlytics',
+        op: 'collection_enabled_changed',
+        path: 'app-1',
+        auth: null,
+        detail: { enabled: false },
+      }),
+    ).toMatchObject({
+      summary: 'crashlytics collection disabled (app-1)',
+      target: { tab: 'crashlytics', query: { app: 'app-1' } },
+    });
+
+    expect(
+      toActivityRow({
+        kind: 'service_mutation',
+        id: 'ev-send',
+        at: 2100,
+        service: 'crashlytics',
+        op: 'unsent_reports_sent',
+        path: 'app-1',
+        auth: null,
+        detail: { sentCount: 3 },
+      }),
+    ).toMatchObject({
+      summary: 'crashlytics sent 3 unsent report(s) (app-1)',
+      target: { tab: 'crashlytics', query: { app: 'app-1' } },
+    });
+
+    expect(
+      toActivityRow({
+        kind: 'service_mutation',
+        id: 'ev-drop',
+        at: 2200,
+        service: 'crashlytics',
+        op: 'unsent_reports_deleted',
+        path: 'app-1',
+        auth: null,
+        detail: { deletedCount: 2 },
+      }),
+    ).toMatchObject({
+      summary: 'crashlytics deleted 2 unsent report(s) (app-1)',
+      target: { tab: 'crashlytics', query: { app: 'app-1' } },
+    });
+  });
+
   it('folds crashlytics mutations into Action Center digest rows', () => {
     const events: SandboxEvent[] = [
       {

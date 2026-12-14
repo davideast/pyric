@@ -103,6 +103,25 @@ export async function inspectCrashlyticsApp(
   return res.data as CrashlyticsInspectData;
 }
 
+export interface CrashlyticsSetCollectionData {
+  appId: string;
+  enabled: boolean;
+  collectionEnabled: boolean;
+}
+
+export interface CrashlyticsSendUnsentData {
+  appId: string | null;
+  sentCount: number;
+  remainingUnsentCount: number;
+  reportCount: number;
+}
+
+export interface CrashlyticsDeleteUnsentData {
+  appId: string | null;
+  deletedCount: number;
+  remainingUnsentCount: number;
+}
+
 export async function clearCrashlyticsApp(
   db: ClientDb,
   args: { appId?: string; all?: boolean; scope?: CrashlyticsClearScope },
@@ -129,4 +148,58 @@ export async function clearCrashlyticsApp(
       clearedLogs: 0,
     }
   );
+}
+
+export async function setCrashlyticsCollectionEnabled(
+  db: ClientDb,
+  args: { appId?: string; enabled: boolean | null },
+  timeoutMs = CRASHLYTICS_RPC_TIMEOUT_MS,
+): Promise<CrashlyticsSetCollectionData> {
+  const payload: Record<string, unknown> = { enabled: args.enabled };
+  if (args.appId !== undefined) payload.appId = args.appId;
+  const res = await withTimeout(
+    callTool(db, 'crashlytics.setCollectionEnabled', payload),
+    timeoutMs,
+    'crashlytics.setCollectionEnabled',
+  );
+  if (!res.ok) {
+    throw new Error(res.summary || 'Failed to update Crashlytics collection setting.');
+  }
+  return res.data as CrashlyticsSetCollectionData;
+}
+
+export async function sendCrashlyticsUnsentReports(
+  db: ClientDb,
+  args: { appId?: string } = {},
+  timeoutMs = CRASHLYTICS_RPC_TIMEOUT_MS,
+): Promise<CrashlyticsSendUnsentData> {
+  const payload: Record<string, unknown> = {};
+  if (args.appId !== undefined) payload.appId = args.appId;
+  const res = await withTimeout(
+    callTool(db, 'crashlytics.sendUnsentReports', payload),
+    timeoutMs,
+    'crashlytics.sendUnsentReports',
+  );
+  if (!res.ok) {
+    throw new Error(res.summary || 'Failed to send unsent Crashlytics reports.');
+  }
+  return res.data as CrashlyticsSendUnsentData;
+}
+
+export async function deleteCrashlyticsUnsentReports(
+  db: ClientDb,
+  args: { appId?: string } = {},
+  timeoutMs = CRASHLYTICS_RPC_TIMEOUT_MS,
+): Promise<CrashlyticsDeleteUnsentData> {
+  const payload: Record<string, unknown> = {};
+  if (args.appId !== undefined) payload.appId = args.appId;
+  const res = await withTimeout(
+    callTool(db, 'crashlytics.deleteUnsentReports', payload),
+    timeoutMs,
+    'crashlytics.deleteUnsentReports',
+  );
+  if (!res.ok) {
+    throw new Error(res.summary || 'Failed to delete unsent Crashlytics reports.');
+  }
+  return res.data as CrashlyticsDeleteUnsentData;
 }

@@ -9,8 +9,11 @@ import type { StudioWorkerRuntimeSnapshot } from '../../clients/worker-runtime.j
 import { currentPath, pushPath, subscribeToLocation } from '../../shell/router.js';
 import {
   clearCrashlyticsApp,
+  deleteCrashlyticsUnsentReports,
   inspectCrashlyticsApp,
   listCrashlyticsApps,
+  sendCrashlyticsUnsentReports,
+  setCrashlyticsCollectionEnabled,
   type CrashlyticsAppSummary,
   type CrashlyticsClearScope,
   type CrashlyticsInspectData,
@@ -23,6 +26,7 @@ import {
   keyLogEntries,
   matchesLogQuery,
   matchesReportQuery,
+  pluralCount,
   type GroupedCrashlyticsReport,
 } from './crashlytics-model.js';
 import type {
@@ -90,6 +94,10 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
   const [clearOpen, setClearOpen] = useState(false);
   const [clearScope, setClearScope] = useState<CrashlyticsClearScope>('all');
   const [clearing, setClearing] = useState(false);
+  const [togglingCollection, setTogglingCollection] = useState(false);
+  const [sendingUnsent, setSendingUnsent] = useState(false);
+  const [deleteUnsentOpen, setDeleteUnsentOpen] = useState(false);
+  const [deletingUnsent, setDeletingUnsent] = useState(false);
 
   const inFlightRef = useRef(false);
   const queuedRef = useRef(false);
@@ -151,6 +159,7 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
 
   useEffect(() => {
     setClearOpen(false);
+    setDeleteUnsentOpen(false);
     setSubView('reports');
     setSeverity('all');
     setSearchQuery('');
@@ -280,6 +289,77 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     }
   }, [activeAppId, clearScope, clearing, live.db, refresh, toast]);
 
+  const handleToggleCollection = useCallback(async () => {
+    if (!activeAppId || !detail || togglingCollection) return;
+    const nextEnabled = detail.collectionEnabled === false;
+    setTogglingCollection(true);
+    try {
+      const result = await setCrashlyticsCollectionEnabled(live.db, {
+        appId: activeAppId,
+        enabled: nextEnabled,
+      });
+      toast({
+        title: result.enabled ? 'Collection enabled' : 'Collection disabled',
+        body: result.enabled
+          ? `New errors for ${activeAppId} will record directly into Reports.`
+          : `New errors for ${activeAppId} will queue in Unsent until sent or deleted.`,
+        kind: 'success',
+      });
+      await refresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: 'Could not update collection setting', body: msg, kind: 'error' });
+    } finally {
+      setTogglingCollection(false);
+    }
+  }, [activeAppId, detail, live.db, refresh, toast, togglingCollection]);
+
+  const handleSendUnsent = useCallback(async () => {
+    if (!activeAppId || sendingUnsent || deletingUnsent) return;
+    setSendingUnsent(true);
+    try {
+      const result = await sendCrashlyticsUnsentReports(live.db, { appId: activeAppId });
+      setSubView('reports');
+      toast({
+        title: 'Unsent reports sent',
+        body:
+          result.sentCount === 0
+            ? 'No unsent reports were queued.'
+            : `Moved ${pluralCount(result.sentCount, 'unsent report', 'unsent reports')} into Reports.`,
+        kind: 'success',
+      });
+      await refresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: 'Could not send unsent reports', body: msg, kind: 'error' });
+    } finally {
+      setSendingUnsent(false);
+    }
+  }, [activeAppId, deletingUnsent, live.db, refresh, sendingUnsent, toast]);
+
+  const handleConfirmDeleteUnsent = useCallback(async () => {
+    if (!activeAppId || deletingUnsent || sendingUnsent) return;
+    setDeletingUnsent(true);
+    try {
+      const result = await deleteCrashlyticsUnsentReports(live.db, { appId: activeAppId });
+      setDeleteUnsentOpen(false);
+      toast({
+        title: 'Unsent reports deleted',
+        body:
+          result.deletedCount === 0
+            ? 'No unsent reports were queued.'
+            : `Dropped ${pluralCount(result.deletedCount, 'unsent report', 'unsent reports')}.`,
+        kind: 'success',
+      });
+      await refresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: 'Could not delete unsent reports', body: msg, kind: 'error' });
+    } finally {
+      setDeletingUnsent(false);
+    }
+  }, [activeAppId, deletingUnsent, live.db, refresh, sendingUnsent, toast]);
+
   const resetFilters = useCallback(() => {
     setSeverity('all');
     setSearchQuery('');
@@ -310,6 +390,14 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     setClearScope,
     clearing,
     handleConfirmClear,
+    togglingCollection,
+    handleToggleCollection,
+    sendingUnsent,
+    handleSendUnsent,
+    deleteUnsentOpen,
+    setDeleteUnsentOpen,
+    deletingUnsent,
+    handleConfirmDeleteUnsent,
     unknownRoutedApp,
     activeAppId,
     customKeys,

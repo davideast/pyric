@@ -4,6 +4,7 @@
  */
 import 'fake-indexeddb/auto';
 import { afterAll, afterEach, describe, expect, it } from 'bun:test';
+import { flush, getCrashlytics, recordError } from 'pyric/crashlytics';
 import { getCrashlyticsBroker } from 'pyric/crashlytics/internal';
 import { getFirestore } from 'pyric/firestore';
 import { createMemoryBackend, initializeSandbox } from 'pyric/sandbox';
@@ -100,6 +101,134 @@ describe('crashlytics surface handlers', () => {
     expect(tool).toBeDefined();
   });
 
+  it('toggles collectionEnabled and gates subsequent Web recordError calls into unsentReports until sent or deleted', async () => {
+    const disabled = await run('crashlytics.setCollectionEnabled', { enabled: false });
+    expect(disabled.ok).toBe(true);
+    expect(disabled.data).toEqual({
+      appId: 'default',
+      enabled: false,
+      collectionEnabled: false,
+    });
+
+    const webCrashlytics = getCrashlytics(ctx.sandbox);
+    recordError(webCrashlytics, new Error('queued-while-disabled'));
+    await flush(webCrashlytics);
+
+    const broker = getCrashlyticsBroker(ctx.sandbox);
+    expect(broker.getState('default').reports).toHaveLength(0);
+    expect(broker.getState('default').unsentReports.map((r) => r.message)).toEqual([
+      'queued-while-disabled',
+    ]);
+
+    const sent = await run('crashlytics.sendUnsentReports', {});
+    expect(sent.ok).toBe(true);
+    expect(sent.data).toEqual({
+      appId: 'default',
+      sentCount: 1,
+      remainingUnsentCount: 0,
+      reportCount: 1,
+    });
+    expect(broker.getState('default').reports[0]?.flushed).toBe(true);
+    expect(broker.getState('default').unsentReports).toHaveLength(0);
+
+    recordError(webCrashlytics, new Error('drop-while-disabled'));
+    await flush(webCrashlytics);
+    expect(broker.getState('default').unsentReports).toHaveLength(1);
+
+    const dropped = await run('crashlytics.deleteUnsentReports', {});
+    expect(dropped.ok).toBe(true);
+    expect(dropped.data).toEqual({
+      appId: 'default',
+      deletedCount: 1,
+      remainingUnsentCount: 0,
+    });
+    expect(broker.getState('default').unsentReports).toHaveLength(0);
+
+    const reset = await run('crashlytics.setCollectionEnabled', { enabled: null });
+    expect(reset.ok).toBe(true);
+    expect(reset.data).toEqual({
+      appId: 'default',
+      enabled: true,
+      collectionEnabled: true,
+    });
+
+    recordError(webCrashlytics, new Error('sent-after-reenable'));
+    await flush(webCrashlytics);
+    expect(broker.getState('default').reports.map((r) => r.message)).toEqual([
+      'queued-while-disabled',
+      'sent-after-reenable',
+    ]);
+    expect(broker.getState('default').unsentReports).toHaveLength(0);
+  });
+
+  it('refuses ambiguous multi-app calls on setCollectionEnabled, sendUnsentReports, and deleteUnsentReports', async () => {
+    const broker = getCrashlyticsBroker(ctx.sandbox);
+    broker.recordError({ appId: 'app-a', message: 'a' });
+    broker.recordError({ appId: 'app-b', message: 'b' });
+
+    for (const [method, args] of [
+      ['crashlytics.setCollectionEnabled', { enabled: false }],
+      ['crashlytics.sendUnsentReports', {}],
+      ['crashlytics.deleteUnsentReports', {}],
+    ] as const) {
+      const res = await run(method, args);
+      expect(res.ok).toBe(false);
+      expect((res.data as { code: string }).code).toBe('invalid_arguments');
+      expect(res.summary).toContain('app-a');
+      expect(res.summary).toContain('app-b');
+    }
+
+    const emptySend = await (async () => {
+      broker.reset();
+      return run('crashlytics.sendUnsentReports', {});
+    })();
+    expect(emptySend.ok).toBe(true);
+    expect(emptySend.data).toEqual({
+      appId: null,
+      sentCount: 0,
+      remainingUnsentCount: 0,
+      reportCount: 0,
+    });
+
+    const emptyDelete = await run('crashlytics.deleteUnsentReports', {});
+    expect(emptyDelete.ok).toBe(true);
+    expect(emptyDelete.data).toEqual({
+      appId: null,
+      deletedCount: 0,
+      remainingUnsentCount: 0,
+    });
+  });
+
+  it('executes set_collection_enabled, send_unsent_reports, and delete_unsent_reports via manage_crashlytics', async () => {
+    const surface = renderSurface('discriminator');
+    const tool = surface.tools.find((candidate) => candidate.name === 'manage_crashlytics')!;
+    const broker = getCrashlyticsBroker(ctx.sandbox);
+
+    const disableRes = await tool.execute(
+      { action: 'set_collection_enabled', appId: 'app-mcp', enabled: false },
+      ctx,
+    );
+    expect(disableRes.ok).toBe(true);
+    expect(broker.getState('app-mcp').collectionEnabled).toBe(false);
+
+    broker.recordError({ appId: 'app-mcp', message: 'unsent-1' });
+    const sendRes = await tool.execute(
+      { action: 'send_unsent_reports', appId: 'app-mcp' },
+      ctx,
+    );
+    expect(sendRes.ok).toBe(true);
+    expect((sendRes.data as { sentCount: number }).sentCount).toBe(1);
+
+    broker.recordError({ appId: 'app-mcp', message: 'unsent-2' });
+    const deleteRes = await tool.execute(
+      { action: 'delete_unsent_reports', appId: 'app-mcp' },
+      ctx,
+    );
+    expect(deleteRes.ok).toBe(true);
+    expect((deleteRes.data as { deletedCount: number }).deletedCount).toBe(1);
+    expect(broker.getState('app-mcp').unsentReports).toHaveLength(0);
+  });
+
   it('routes crashlytics.* over worker callTool and stamps studio issuer', async () => {
     const sandbox = initializeSandbox();
     try {
@@ -134,16 +263,36 @@ describe('crashlytics surface handlers', () => {
         'studio-app',
       ]);
 
+      const toggled = await callTool(clientDb, 'crashlytics.setCollectionEnabled', {
+        appId: 'studio-app',
+        enabled: false,
+      });
+      expect(toggled.ok).toBe(true);
+      broker.recordError({ appId: 'studio-app', message: 'queued-studio' });
+      const sent = await callTool(clientDb, 'crashlytics.sendUnsentReports', {
+        appId: 'studio-app',
+      });
+      expect(sent.ok).toBe(true);
+      broker.recordError({ appId: 'studio-app', message: 'drop-studio' });
+      const deleted = await callTool(clientDb, 'crashlytics.deleteUnsentReports', {
+        appId: 'studio-app',
+      });
+      expect(deleted.ok).toBe(true);
+
       const cleared = await callTool(clientDb, 'crashlytics.clear', { appId: 'studio-app' });
       expect(cleared.ok).toBe(true);
 
-      const clearEvent = sandbox
+      const studioOps = sandbox
         .history()
-        .find(
-          (e) =>
-            e.kind === 'service_mutation' && e.service === 'crashlytics' && e.op === 'app_cleared',
-        );
-      expect(clearEvent?.caller).toEqual({ kind: 'studio' });
+        .filter((e) => e.kind === 'service_mutation' && e.service === 'crashlytics')
+        .filter((e) => e.caller?.kind === 'studio')
+        .map((e) => e.op);
+      expect(studioOps).toEqual([
+        'collection_enabled_changed',
+        'unsent_reports_sent',
+        'unsent_reports_deleted',
+        'app_cleared',
+      ]);
 
       channel.port1.close();
       channel.port2.close();

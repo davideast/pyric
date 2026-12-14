@@ -34,6 +34,10 @@ import {
   type CrashlyticsSeverityFilter,
   type CrashlyticsSubView,
 } from './CrashlyticsChrome.js';
+import {
+  CrashlyticsDeleteUnsentDialog,
+  CrashlyticsUnsentBar,
+} from './CrashlyticsControls.js';
 import { CrashlyticsReportRow } from './CrashlyticsReportRow.js';
 import {
   useCrashlyticsData,
@@ -288,7 +292,21 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
             />
           </div>
 
-          <CrashlyticsExceptionNotice detail={state.detail} />
+          <CrashlyticsExceptionNotice
+            detail={state.detail}
+            togglingCollection={state.togglingCollection}
+            onToggleCollection={() => void state.handleToggleCollection()}
+          />
+
+          {state.subView === 'unsent' && state.detail.totalUnsentCount > 0 ? (
+            <CrashlyticsUnsentBar
+              unsentCount={state.detail.totalUnsentCount}
+              sending={state.sendingUnsent}
+              deleting={state.deletingUnsent}
+              onSend={() => void state.handleSendUnsent()}
+              onRequestDelete={() => state.setDeleteUnsentOpen(true)}
+            />
+          ) : null}
 
           {state.showFilters ? (
             <div className="crashlytics__filters" data-pyric-ui="crashlytics-filters">
@@ -374,6 +392,8 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
                 detail={state.detail}
                 fatalCount={state.fatalCount}
                 customKeys={state.customKeys}
+                togglingCollection={state.togglingCollection}
+                onToggleCollection={() => void state.handleToggleCollection()}
               />
 
               <CrashlyticsClearDialog
@@ -385,6 +405,15 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
                 onScopeChange={state.setClearScope}
                 onOpenChange={state.setClearOpen}
                 onConfirm={() => void state.handleConfirmClear()}
+              />
+
+              <CrashlyticsDeleteUnsentDialog
+                open={state.deleteUnsentOpen}
+                deleting={state.deletingUnsent}
+                appId={state.activeAppId}
+                unsentCount={state.detail.totalUnsentCount}
+                onOpenChange={state.setDeleteUnsentOpen}
+                onConfirm={() => void state.handleConfirmDeleteUnsent()}
               />
             </>
           ) : null}

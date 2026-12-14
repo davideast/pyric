@@ -10,12 +10,24 @@ import { assign, on, text } from './discriminator-route-shapes.js';
 
 export const manageCrashlyticsSchema = z.object({
   action: z
-    .enum(['list', 'inspect', 'clear'])
-    .describe('Crashlytics inspection or clearing operation.'),
+    .enum([
+      'list',
+      'inspect',
+      'clear',
+      'set_collection_enabled',
+      'send_unsent_reports',
+      'delete_unsent_reports',
+    ])
+    .describe('Crashlytics inspection, collection toggle, unsent queue, or clearing operation.'),
   appId: z
     .string()
     .optional()
-    .describe("Target Firebase app identifier (for 'inspect' or 'clear')."),
+    .describe('Target Firebase app identifier.'),
+  enabled: z
+    .boolean()
+    .nullable()
+    .optional()
+    .describe("Collection state (when action is 'set_collection_enabled'; null resets to enabled)."),
   fatalOnly: z
     .boolean()
     .optional()
@@ -73,6 +85,40 @@ export const CRASHLYTICS_ROUTES: DiscriminatorRoute[] = [
       assign(translated, 'appId', text(args, 'appId'));
       assign(translated, 'all', args.all);
       assign(translated, 'scope', args.scope);
+      return translated;
+    },
+  },
+  {
+    tool: 'manage_crashlytics',
+    action: 'set_collection_enabled',
+    selects: on('action', 'set_collection_enabled'),
+    operation: 'set_crashlytics_collection_enabled',
+    translate: (args) => {
+      const translated: Args = {};
+      assign(translated, 'appId', text(args, 'appId'));
+      assign(translated, 'enabled', args.enabled);
+      return translated;
+    },
+  },
+  {
+    tool: 'manage_crashlytics',
+    action: 'send_unsent_reports',
+    selects: on('action', 'send_unsent_reports'),
+    operation: 'send_crashlytics_unsent_reports',
+    translate: (args) => {
+      const translated: Args = {};
+      assign(translated, 'appId', text(args, 'appId'));
+      return translated;
+    },
+  },
+  {
+    tool: 'manage_crashlytics',
+    action: 'delete_unsent_reports',
+    selects: on('action', 'delete_unsent_reports'),
+    operation: 'delete_crashlytics_unsent_reports',
+    translate: (args) => {
+      const translated: Args = {};
+      assign(translated, 'appId', text(args, 'appId'));
       return translated;
     },
   },
