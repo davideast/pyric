@@ -224,7 +224,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     },
     liveMode: 'observed-row',
     branchDiff: true,
-    reproCapture: false,
+    reproCapture: true,
   },
   {
     id: 'ai',
@@ -250,7 +250,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     },
     liveMode: 'observed-row',
     branchDiff: true,
-    reproCapture: false,
+    reproCapture: true,
   },
   {
     id: 'functions',
@@ -276,7 +276,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     },
     liveMode: 'pass-through-only',
     branchDiff: true,
-    reproCapture: false,
+    reproCapture: true,
   },
   {
     id: 'app-check',
@@ -302,7 +302,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     },
     liveMode: 'observed-row',
     branchDiff: true,
-    reproCapture: false,
+    reproCapture: true,
   },
   {
     id: 'crashlytics',
@@ -335,7 +335,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     },
     liveMode: 'noop-local',
     branchDiff: true,
-    reproCapture: false,
+    reproCapture: true,
   },
   {
     id: 'analytics',

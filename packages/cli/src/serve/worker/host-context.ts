@@ -1,5 +1,5 @@
 import type { PersistedOperationMethod } from './operation-persistence.js';
-import type { DeliveryStage } from 'pyric/messaging/internal';
+import type { ClientVisibilityState, DeliveryStage } from 'pyric/messaging/internal';
 /**
  * SharedWorker host — shared foundation (context + reply helpers).
  *
@@ -340,6 +340,10 @@ export interface HostCtx {
    * stops counting as visible. Lazily populated by host-messaging.ts.
    */
   messagingClients?: Map<PortLike, string>;
+  /** Monotonic per-host sequence for {@link messagingClients} so fresh hosts mint deterministic ids. */
+  messagingClientSequence?: number;
+  /** Latest reported Messaging visibility state per port, captured across repro window rollovers. */
+  messagingClientStates?: Map<PortLike, { state: ClientVisibilityState; recipientId?: string }>;
   messagingAcknowledgments?: Map<PortLike, Map<string, (messageId: string, stage: DeliveryStage) => boolean>>;
   /** Per-port App Check token cache keyed by `<projectId>::<appId>`. */
   appCheckTokens?: WeakMap<PortLike, Map<string, { token: string; expireTimeMillis: number }>>;

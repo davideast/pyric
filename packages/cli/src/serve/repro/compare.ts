@@ -28,6 +28,10 @@ const HTTP_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} G
 const TIME_CLAIMS = new Set(['iat', 'exp', 'auth_time']);
 /** An ID token in the shape before JWTs: `sandbox-id-token-<uid>-<serial>:` and its claims as JSON. */
 const SANDBOX_ID_TOKEN = /^(sandbox-id-token-[^:]*):(\{.*\})$/s;
+/** Synthetic per-engine AI response ids (`sbx-1`, `sbx-2`, ...) that restart after a window rollover. */
+const SYNTH_AI_RESPONSE_ID = /^sbx-\d+$/;
+/** Per-host Messaging client ids (`port-client-1`, ...) that restart after a window rollover. */
+const MESSAGING_PORT_CLIENT_ID = /^port-client-\d+$/;
 export const TIME = '<time>';
 
 /** Expand JWT strings into their header and claims so id binding and normalization inspect their contents. */
@@ -167,6 +171,16 @@ function rewrite(value: unknown, map: Map<string, string>): unknown {
   return copy;
 }
 
+function isBindableGeneratedToken(left: string, right: string): boolean {
+  if (isGeneratedId(left) && isGeneratedId(right) && left.length === right.length) {
+    return true;
+  }
+  if (SYNTH_AI_RESPONSE_ID.test(left) && SYNTH_AI_RESPONSE_ID.test(right)) {
+    return true;
+  }
+  return MESSAGING_PORT_CLIENT_ID.test(left) && MESSAGING_PORT_CLIENT_ID.test(right);
+}
+
 /**
  * Learn bindings from a recorded and a replayed value with the same shape:
  * strings at the same place, string tokens at the same place, and object keys
@@ -180,7 +194,7 @@ export function learnBindings(recorded: unknown, replayed: unknown, bindings: Id
     if (left.length !== right.length) return;
     for (let index = 0; index < left.length; index++) {
       const differs = left[index] !== right[index];
-      const bothIds = differs && isGeneratedId(left[index]) && isGeneratedId(right[index]) && left[index].length === right[index].length;
+      const bothIds = differs && isBindableGeneratedToken(left[index], right[index]);
       if (bothIds) bindings.bind(left[index], right[index]);
     }
     return;

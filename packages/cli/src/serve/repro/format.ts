@@ -29,11 +29,17 @@ export interface ReproPortSession {
   customClaims?: Record<string, unknown>;
 }
 
+/** Latest Messaging visibility reported by a port when the log starts. */
+export interface ReproMessagingVisibility {
+  state: 'visible' | 'hidden';
+  recipientId?: string;
+}
+
 /** Everything the host held when the recorded log starts. */
 export interface ReproBase {
   /** When the starting state was read, in milliseconds since the epoch. */
   at: number;
-  /** Firestore, the default RTDB instance, Storage, Auth, rules and clock. */
+  /** Firestore, the default RTDB instance, Storage, Auth, rules, sibling services, and clock. */
   checkpoint: Checkpoint;
   /** Each named RTDB instance's tree; the default instance is in the checkpoint. */
   databaseInstances: Record<string, unknown>;
@@ -45,15 +51,19 @@ export interface ReproBase {
   };
   /** The instance `getDatabase(app)` selects. */
   defaultInstance: string;
+  /** Server-resolved Firebase project id when distinct from `appOptions.projectId`. */
+  projectId?: string;
   /** Whether instances without rules allow every request (`--permissive`). */
   permissive: boolean;
-  /** The Firebase options the first app port sent, when one had. */
+  /** The Firebase options the first app port sent, when one had (with `apiKey` omitted). */
   appOptions: Record<string, unknown> | null;
   /**
    * Whether the host served Messaging operations. Files written before this
    * was recorded leave it out, and replay keeps Messaging off for them.
    */
   messaging?: boolean;
+  /** Per-session Messaging client visibility open when the log starts. */
+  messagingVisibility?: Record<string, ReproMessagingVisibility>;
   /** Ports signed in when the log starts, keyed by client session id. */
   sessions: Record<string, ReproPortSession>;
   /** Listener registrations still open when the log starts, by client session id. */
@@ -116,9 +126,14 @@ const reproSchema = z.object({
       storage: z.string().nullable(),
     }),
     defaultInstance: z.string(),
+    projectId: z.string().optional(),
     permissive: z.boolean(),
     appOptions: z.record(z.string(), z.unknown()).nullable(),
     messaging: z.boolean().optional(),
+    messagingVisibility: z.record(z.string(), z.object({
+      state: z.enum(['visible', 'hidden']),
+      recipientId: z.string().optional(),
+    })).optional(),
     sessions: z.record(z.string(), z.object({
       uid: z.string(),
       tenantId: z.string().nullable(),

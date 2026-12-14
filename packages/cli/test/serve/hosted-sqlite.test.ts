@@ -297,6 +297,10 @@ test('a repro replays with Messaging on when the captured session had it, and of
   expect(await runNodeFixture('repro-messaging', 60_000)).toBe('Repro messaging passed');
 }, 90_000);
 
+test('a repro captures and deterministically replays crashlytics, app-check, messaging, ai, and functions across both planes and hosted bridge', async () => {
+  expect(await runNodeFixture('repro-sibling-services', 60_000)).toEndWith('Repro sibling services passed');
+}, 90_000);
+
 test('the denials a multi-instance host recorded list by instance, with their counts and page loads', async () => {
   expect(await runNodeFixture('denials')).toBe('Denials passed');
 });

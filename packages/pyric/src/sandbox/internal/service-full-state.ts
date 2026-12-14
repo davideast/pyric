@@ -43,7 +43,21 @@ import {
   restoreAppCheckSnapshot,
   type AppCheckSnapshot,
 } from './app-check-token.js';
-import { isSandboxImpl } from './sandbox-impl.js';
+import { getPersistedPendingServices } from '../persistence/controller.js';
+import { isSandboxImpl, type SandboxImpl } from './sandbox-impl.js';
+
+function pendingServiceSnapshot(sandbox: SandboxImpl, name: string): unknown {
+  const fromSnapshot = sandbox.getPendingSnapshotServices().get(name);
+  if (fromSnapshot !== undefined) return fromSnapshot;
+  return getPersistedPendingServices(sandbox)?.get(name);
+}
+
+function hasPendingService(sandbox: SandboxImpl, name: string): boolean {
+  return (
+    sandbox.getPendingSnapshotServices().has(name) ||
+    getPersistedPendingServices(sandbox)?.has(name) === true
+  );
+}
 
 export type {
   AiSnapshot,
@@ -81,7 +95,7 @@ export function captureMessaging(sandbox: LocalSandbox): MessagingSnapshot | und
   if (!isSandboxImpl(sandbox)) return undefined;
   const registered = sandbox.getServiceRegistry().get('messaging');
   if (registered !== undefined) return normalizeMessagingSnapshot(registered.snapshot());
-  const pending = sandbox.getPendingSnapshotServices().get('messaging');
+  const pending = pendingServiceSnapshot(sandbox, 'messaging');
   if (pending !== undefined) return normalizeMessagingSnapshot(pending);
   return undefined;
 }
@@ -96,7 +110,7 @@ export function applyMessaging(sandbox: LocalSandbox, captured: MessagingSnapsho
       registered.reset?.();
       return;
     }
-    if (sandbox.getPendingSnapshotServices().has('messaging')) {
+    if (hasPendingService(sandbox, 'messaging')) {
       getMessagingBroker(sandbox).reset();
     }
     return;
@@ -124,7 +138,7 @@ export function captureCrashlytics(sandbox: LocalSandbox): CrashlyticsSnapshot |
   if (!isSandboxImpl(sandbox)) return undefined;
   const registered = sandbox.getServiceRegistry().get('crashlytics');
   if (registered !== undefined) return normalizeCrashlyticsSnapshot(registered.snapshot());
-  const pending = sandbox.getPendingSnapshotServices().get('crashlytics');
+  const pending = pendingServiceSnapshot(sandbox, 'crashlytics');
   if (pending !== undefined) return normalizeCrashlyticsSnapshot(pending);
   return undefined;
 }
@@ -142,7 +156,7 @@ export function applyCrashlytics(
       registered.reset?.();
       return;
     }
-    if (sandbox.getPendingSnapshotServices().has('crashlytics')) {
+    if (hasPendingService(sandbox, 'crashlytics')) {
       getCrashlyticsBroker(sandbox).reset();
     }
     return;
@@ -183,7 +197,7 @@ export function captureAppCheck(sandbox: LocalSandbox): AppCheckSnapshot | undef
   if (registered !== undefined) {
     return normalizeAppCheckSnapshot(registered.snapshot());
   }
-  const pending = sandbox.getPendingSnapshotServices().get('app-check');
+  const pending = pendingServiceSnapshot(sandbox, 'app-check');
   const liveRecords = snapshotAppCheckTokenRecords(sandbox);
   if (pending !== undefined && isAppCheckSnapshot(pending)) {
     const merged: AppCheckSnapshot = {
@@ -212,7 +226,7 @@ export function applyAppCheck(sandbox: LocalSandbox, captured: AppCheckSnapshot 
       registered.reset?.();
       return;
     }
-    if (sandbox.getPendingSnapshotServices().has('app-check')) {
+    if (hasPendingService(sandbox, 'app-check')) {
       restoreAppCheckSnapshot(sandbox, { consumedTokens: [] });
       return;
     }
@@ -239,7 +253,7 @@ export function captureAi(sandbox: LocalSandbox): AiSnapshot | undefined {
   if (!isSandboxImpl(sandbox)) return undefined;
   const registered = sandbox.getServiceRegistry().get('ai');
   if (registered !== undefined) return normalizeAiSnapshot(registered.snapshot());
-  const pending = sandbox.getPendingSnapshotServices().get('ai');
+  const pending = pendingServiceSnapshot(sandbox, 'ai');
   if (pending !== undefined) return normalizeAiSnapshot(pending);
   return undefined;
 }
@@ -254,7 +268,7 @@ export function applyAi(sandbox: LocalSandbox, captured: AiSnapshot | undefined)
       registered.reset?.();
       return;
     }
-    if (sandbox.getPendingSnapshotServices().has('ai')) {
+    if (hasPendingService(sandbox, 'ai')) {
       getOrCreateScriptedAiEngine(sandbox).reset();
     }
     return;
@@ -313,7 +327,7 @@ export function captureFunctions(sandbox: LocalSandbox): FunctionsSnapshot | und
   if (!isSandboxImpl(sandbox)) return undefined;
   const registered = sandbox.getServiceRegistry().get('functions');
   if (registered !== undefined) return normalizeFunctionsSnapshot(registered.snapshot());
-  const pending = sandbox.getPendingSnapshotServices().get('functions');
+  const pending = pendingServiceSnapshot(sandbox, 'functions');
   const historyOnly = readFunctionsSnapshot(sandbox);
   if (pending !== undefined && isFunctionsSnapshot(pending)) {
     const mergedExecutions = [
@@ -343,7 +357,7 @@ export function applyFunctions(
       return;
     }
     if (
-      sandbox.getPendingSnapshotServices().has('functions') ||
+      hasPendingService(sandbox, 'functions') ||
       readFunctionsSnapshot(sandbox) !== undefined
     ) {
       getFunctionsStore(sandbox).reset();

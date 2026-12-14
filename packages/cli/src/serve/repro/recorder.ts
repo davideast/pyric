@@ -22,9 +22,9 @@
  * returned document: the host holds those in memory for its local rules, and
  * a repro file is made to share.
  */
-import type { ObservedCall } from 'pyric/sandbox';
 import type { InboundMessage, OutboundMessage, SerializedError } from '../worker/protocol.js';
 import { isPlainObject, type ReproBase, type ReproEntry } from './format.js';
+import { sanitizeInboundFrame, sanitizeOutboundFrame } from './sanitize.js';
 
 /** Entries one window holds before the recorder reads a new starting state. */
 export const DEFAULT_REPRO_WINDOW = 1000;
@@ -93,26 +93,13 @@ function isRecordedInbound(frame: InboundMessage): boolean {
   return !isEventStream;
 }
 
-/**
- * An observe frame's outcome without production's message, which only the
- * host's terminal prints: a message can quote document data, such as the
- * value Firestore's invalid-data error names.
- */
-function recordedOutcome(outcome: ObservedCall['outcome']): ObservedCall['outcome'] {
-  if (outcome.status !== 'error') return outcome;
-  const { message: _message, ...answer } = outcome;
-  return answer;
+function isFiniteAiSub(frame: InboundMessage | undefined): boolean {
+  return frame !== undefined && frame.t === 'sub' && isPlainObject(frame.target) && frame.target.service === 'ai';
 }
 
-/** An observe frame without the values the host keeps in memory only, or the terminal prints only; any other frame as it came. */
-function recordedFrame(frame: InboundMessage): InboundMessage {
-  if (frame.t !== 'observe') return frame;
-  const { sessionData: _sessionData, ...restFrame } = frame;
-  const { writeData: _writeData, document: _document, account, outcome, ...rest } = restFrame.call;
-  const call = { ...rest, outcome: recordedOutcome(outcome) };
-  if (account === undefined) return { ...restFrame, call };
-  const { claims: _claims, ...named } = account;
-  return { ...restFrame, call: { ...call, account: named } };
+function isTerminalAiSnap(frame: OutboundMessage): frame is Extract<OutboundMessage, { t: 'snap' }> {
+  if (frame.t !== 'snap' || !isPlainObject(frame.value)) return false;
+  return frame.value.done === true || '__error' in frame.value;
 }
 
 function isSerializedDenialError(value: unknown): value is SerializedError {
@@ -338,13 +325,13 @@ export function createReproRecorder(options: {
   return {
     async inbound(session, frame) {
       if (!isRecordedInbound(frame)) return;
-      const cleanFrame = recordedFrame(frame);
+      const cleanFrame = sanitizeInboundFrame(frame);
       const frameBytes = encodedValueBytes(cleanFrame);
       const sessionBytes = encodedValueBytes(session);
       const estimatedBytes = frameBytes + sessionBytes + 52;
       if (!Number.isFinite(estimatedBytes) || estimatedBytes > maxRetainedBytes) {
         evictAllWindows(false);
-        track(session, frame);
+        track(session, cleanFrame);
         return;
       }
       if (current !== undefined) {
@@ -353,7 +340,7 @@ export function createReproRecorder(options: {
       } else if (skipOpenInboundsRemaining > 0) {
         skipOpenInboundsRemaining -= 1;
         truncated = true;
-        track(session, frame);
+        track(session, cleanFrame);
         return;
       }
       const needsWindow =
@@ -372,12 +359,19 @@ export function createReproRecorder(options: {
       const entry: RecordedEntry = { kind: 'in', at, session, frame: cleanFrame };
       const exactBytes = frameBytes + sessionBytes + String(at).length + 39;
       append(entry, exactBytes);
-      track(session, frame);
+      track(session, cleanFrame);
     },
     outbound(session, frame) {
       const isRecorded = frame.t === 'res' || frame.t === 'snap';
       if (!isRecorded) return;
-      const entry: RecordedEntry = { kind: 'out', at: now(), session, frame };
+      if (isTerminalAiSnap(frame)) {
+        const subs = open.get(session);
+        if (subs !== undefined && isFiniteAiSub(subs.get(frame.subId))) {
+          subs.delete(frame.subId);
+          if (subs.size === 0) open.delete(session);
+        }
+      }
+      const entry: RecordedEntry = { kind: 'out', at: now(), session, frame: sanitizeOutboundFrame(frame) };
       append(entry, encodedEntryBytes(entry));
     },
     note(entry) {
