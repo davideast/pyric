@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.4
+
+### Fixed
+
+- Matched production exact int/float equality (`==`/`!=`) and list membership (`in`, `hasAny`, `hasAll`, `hasOnly`, `removeAll`) across the Firestore/Storage simulator and compiled policy runtime, so ints and floats match only when the float represents the exact integer (including past `2^53`) while nested Lists and Maps keep identical-type equality (#3616).
+- Validated Realtime Database written data directly inside `@pyric/rules` (invalid keys, `undefined`, functions, `NaN`/`±Infinity`, `.value` beside child keys, 768-byte path limit, 32-segment depth limit, and 10 MiB UTF-8 string leaf limit) before rule evaluation, returning `UNSUPPORTED` with the client SDK error message (#1262, #3619).
+- Added cross-copy `Symbol.for` and `Symbol.hasInstance` branding to public error classes (`RulesCompileError`, `RulesAssertionError`, `RulesUnsupportedError`, `RtdbExpressionSyntaxError`, `PolicyDeniedError`, and `PolicyPayloadTooLargeError`) so `instanceof` remains reliable across duplicate package copies while preserving subclass checks (#3532, #3621).
+
 ## 0.1.3
 
 ### Changed
