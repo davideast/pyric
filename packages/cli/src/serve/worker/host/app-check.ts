@@ -22,6 +22,8 @@ import { randomUuid } from './connection.js';
 const APP_CHECK_TTL_SECONDS = 3600;
 /** Limited-use App Check token lifetime (5 minutes), matching `pyric/app-check`. */
 const LIMITED_USE_TTL_SECONDS = 300;
+/** Expiry buffer (5 minutes) inside which cached standard tokens are re-minted. */
+const APP_CHECK_REFRESH_BUFFER_MILLIS = 5 * 60 * 1000;
 
 const DEFAULT_PROJECT_ID = 'pyric-sandbox';
 const DEFAULT_ANDROID_APP_ID = '1:000000000000:android:pyricsandbox';
@@ -79,6 +81,10 @@ function resolveProviderKey(requested: string | undefined): string {
     return '';
   }
   return requested.trim();
+}
+
+function isCachedTokenFresh(cached: MintedAppCheckToken, nowMillis: number): boolean {
+  return cached.expireTimeMillis - APP_CHECK_REFRESH_BUFFER_MILLIS > nowMillis;
 }
 
 function setBoundedCachedToken(
@@ -169,7 +175,7 @@ export async function handleAppCheckOp(
     const forceRefresh = appCheckMsg.forceRefresh === true;
     if (!forceRefresh) {
       const cached = cache.get(cacheKey);
-      if (cached !== undefined && cached.expireTimeMillis > nowMillis) {
+      if (cached !== undefined && isCachedTokenFresh(cached, nowMillis)) {
         ok(port, appCheckMsg.id, {
           token: cached.token,
           expireTimeMillis: cached.expireTimeMillis,

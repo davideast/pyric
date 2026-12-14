@@ -8,6 +8,9 @@ export const CONFORMANCE_SUITE =
 export const LIVE_HOST_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-flutter-appcheck-conformance.test.ts';
 
+export const LIVE_HOST_TOKEN_LIFECYCLE_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-flutter-appcheck-token-lifecycle-conformance.test.ts';
+
 export interface FlutterAppCheckRowSeed {
   order?: number;
   api: string;

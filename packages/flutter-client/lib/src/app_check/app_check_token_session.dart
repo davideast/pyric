@@ -16,11 +16,14 @@ class AppCheckTokenSession {
 
   bool _isTokenAutoRefreshEnabled;
   bool _hasRequestedMintOnCurrentBridge = false;
-  int _forceMintThroughGeneration = 0;
+  int _forceMintThroughEpoch = 0;
   DecodedAppCheckToken? _cachedToken;
   String? _lastEmittedToken;
   Future<DecodedAppCheckToken>? _inFlightStandardFetch;
-  int _mintGeneration = 0;
+  int _inFlightSequence = 0;
+  int _invalidationEpoch = 0;
+  int _mintSequence = 0;
+  int _committedSequence = 0;
   Timer? _autoRefreshTimer;
 
   final StreamController<String?> _onTokenChangeController =
@@ -53,12 +56,13 @@ class AppCheckTokenSession {
   void invalidateForConfigChange() {
     final hadPriorTraffic =
         hasTokenOrInFlight || _hasRequestedMintOnCurrentBridge;
-    _mintGeneration++;
+    _invalidationEpoch++;
     _cachedToken = null;
     _lastEmittedToken = null;
     _inFlightStandardFetch = null;
+    _inFlightSequence = 0;
     if (hadPriorTraffic) {
-      _forceMintThroughGeneration = _mintGeneration;
+      _forceMintThroughEpoch = _invalidationEpoch;
     }
     _cancelAutoRefreshTimer();
   }
@@ -66,12 +70,13 @@ class AppCheckTokenSession {
   /// Clears all token and mint-tracking state after swapping bridge clients or
   /// entering disposal.
   void resetForBridgeOrDispose() {
-    _mintGeneration++;
+    _invalidationEpoch++;
     _cachedToken = null;
     _lastEmittedToken = null;
     _inFlightStandardFetch = null;
+    _inFlightSequence = 0;
     _hasRequestedMintOnCurrentBridge = false;
-    _forceMintThroughGeneration = 0;
+    _forceMintThroughEpoch = 0;
     _cancelAutoRefreshTimer();
   }
 
@@ -93,9 +98,10 @@ class AppCheckTokenSession {
         existingCached.isFreshAt(nowMillis)) {
       return existingCached;
     }
-    if (!forceRefresh && _inFlightStandardFetch != null) {
+    final activeFetch = _inFlightStandardFetch;
+    if (!forceRefresh && activeFetch != null) {
       try {
-        final joined = await _inFlightStandardFetch!;
+        final joined = await activeFetch;
         _checkNotDisposed();
         return joined;
       } catch (_) {
@@ -104,11 +110,14 @@ class AppCheckTokenSession {
       }
     }
 
+    final capturedSeq = ++_mintSequence;
+    _inFlightSequence = capturedSeq;
     final fetchFuture = _fetchStandardTokenFromBridge(
+      capturedSeq: capturedSeq,
       forceRefresh: forceRefresh,
       forceWireRefresh: existingCached != null,
     );
-    if (!forceRefresh) {
+    if (_inFlightSequence == capturedSeq) {
       _inFlightStandardFetch = fetchFuture;
     }
     try {
@@ -116,9 +125,7 @@ class AppCheckTokenSession {
       _checkNotDisposed();
       return fetched;
     } finally {
-      if (identical(_inFlightStandardFetch, fetchFuture)) {
-        _inFlightStandardFetch = null;
-      }
+      _clearInFlight(capturedSeq);
     }
   }
 
@@ -152,34 +159,38 @@ class AppCheckTokenSession {
   }
 
   Future<DecodedAppCheckToken> _fetchStandardTokenFromBridge({
+    required int capturedSeq,
     required bool forceRefresh,
     bool forceWireRefresh = false,
   }) async {
-    final capturedGeneration = ++_mintGeneration;
-    final client = _readBridgeClient();
-    _hasRequestedMintOnCurrentBridge = true;
-    final requiredAfter = _forceMintThroughGeneration;
+    final capturedEpoch = _invalidationEpoch;
+    final requiredEpoch = _forceMintThroughEpoch;
     final wireForceRefresh =
-        forceRefresh || forceWireRefresh || requiredAfter > 0;
-    final params = _buildBaseParams()..['forceRefresh'] = wireForceRefresh;
+        forceRefresh || forceWireRefresh || requiredEpoch > 0;
     try {
+      final client = _readBridgeClient();
+      _hasRequestedMintOnCurrentBridge = true;
+      final params = _buildBaseParams()..['forceRefresh'] = wireForceRefresh;
       if (!client.isConnected) {
         await client.connect();
       }
       _checkNotDisposed();
       if (!identical(client, _readBridgeClient()) &&
-          capturedGeneration != _mintGeneration) {
+          capturedEpoch != _invalidationEpoch) {
         return await resolveStandardToken(forceRefresh);
       }
       final raw = await client.op('appCheck.getToken', params);
       _checkNotDisposed();
       final decoded = decodeWireAppCheckToken(raw, nowMillis: _clockMillis());
       if (wireForceRefresh &&
+          capturedEpoch == _invalidationEpoch &&
           identical(client, _readBridgeClient()) &&
-          _forceMintThroughGeneration <= requiredAfter) {
-        _forceMintThroughGeneration = 0;
+          _forceMintThroughEpoch <= requiredEpoch) {
+        _forceMintThroughEpoch = 0;
       }
-      if (capturedGeneration == _mintGeneration) {
+      if (capturedEpoch == _invalidationEpoch &&
+          capturedSeq > _committedSequence) {
+        _committedSequence = capturedSeq;
         _cachedToken = decoded;
         if (decoded.token != _lastEmittedToken) {
           _lastEmittedToken = decoded.token;
@@ -194,6 +205,15 @@ class AppCheckTokenSession {
         mapToAppCheckFirebaseException(error, stackTrace),
         stackTrace,
       );
+    } finally {
+      _clearInFlight(capturedSeq);
+    }
+  }
+
+  void _clearInFlight(int capturedSeq) {
+    if (_inFlightSequence == capturedSeq) {
+      _inFlightSequence = 0;
+      _inFlightStandardFetch = null;
     }
   }
 
@@ -207,8 +227,9 @@ class AppCheckTokenSession {
     if (delayMillis == null) return;
     _autoRefreshTimer = Timer(Duration(milliseconds: delayMillis), () {
       if (_isDisposed() || !_isTokenAutoRefreshEnabled) return;
+      if (_inFlightStandardFetch != null) return;
       unawaited(
-        _fetchStandardTokenFromBridge(forceRefresh: true).catchError((Object _) {
+        resolveStandardToken(true).catchError((Object _) {
           return cached;
         }),
       );

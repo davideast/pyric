@@ -107,6 +107,14 @@ Matcher isAppCheckFirebaseError(String code, {Matcher? message}) {
   return matcher;
 }
 
+Map<String, dynamic> decodeLiveJwtHeader(String jwt) {
+  final parts = jwt.split('.');
+  expect(parts.length, equals(3), reason: 'Expected 3-segment JWT: $jwt');
+  final normalized = base64Url.normalize(parts[0]);
+  final decoded = utf8.decode(base64Url.decode(normalized));
+  return Map<String, dynamic>.from(jsonDecode(decoded) as Map);
+}
+
 Map<String, dynamic> decodeLiveJwtPayload(String jwt) {
   final parts = jwt.split('.');
   expect(parts.length, equals(3), reason: 'Expected 3-segment JWT: $jwt');
@@ -135,4 +143,62 @@ Map<String, dynamic> makeLiveAiParams(String prompt, {Object? appCheckToken}) {
     },
     if (appCheckToken != null) 'appCheckToken': appCheckToken,
   };
+}
+
+/// Loopback HTTP control client for the token-lifecycle live-host fixture.
+class AppCheckLifecycleHostControl {
+  final Uri _origin;
+  final HttpClient _http = HttpClient();
+
+  AppCheckLifecycleHostControl(Uri bridgeUri)
+      : _origin = Uri(scheme: 'http', host: bridgeUri.host, port: bridgeUri.port);
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, Object?> body) async {
+    final req = await _http.postUrl(_origin.replace(path: path));
+    final encoded = utf8.encode(jsonEncode(body));
+    req.headers.contentType = ContentType.json;
+    req.contentLength = encoded.length;
+    req.add(encoded);
+    final res = await req.close();
+    final text = await utf8.decoder.bind(res).join();
+    expect(res.statusCode, equals(200), reason: 'POST $path failed: $text');
+    return Map<String, dynamic>.from(jsonDecode(text) as Map);
+  }
+
+  Future<void> setHold(String appId, bool enabled) async {
+    await _post('/__test/hold', <String, Object?>{'appId': appId, 'enabled': enabled});
+  }
+
+  Future<void> waitHeld(String appId, int count) async {
+    await _post('/__test/wait-held', <String, Object?>{'appId': appId, 'count': count});
+  }
+
+  Future<void> release(String appId, int seq) async {
+    await _post('/__test/release', <String, Object?>{'appId': appId, 'seq': seq});
+  }
+
+  Future<void> failNext(String method, String appId, String code) async {
+    await _post('/__test/fail-next', <String, Object?>{
+      'method': method,
+      'appId': appId,
+      'code': code,
+    });
+  }
+
+  Future<void> setClockMillis(int epochMs) async {
+    final iso = DateTime.fromMillisecondsSinceEpoch(epochMs, isUtc: true).toIso8601String();
+    await _post('/__test/clock/set', <String, Object?>{'isoTime': iso});
+  }
+
+  Future<void> advanceClockMillis(int ms) async {
+    await _post('/__test/clock/advance', <String, Object?>{'ms': ms});
+  }
+
+  Future<void> resetClock() async {
+    await _post('/__test/clock/reset', <String, Object?>{});
+  }
+
+  void close() {
+    _http.close(force: true);
+  }
 }
