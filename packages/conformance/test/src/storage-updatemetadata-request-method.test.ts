@@ -17,6 +17,7 @@ import {
   captureUpdateMetadataAttempt,
   observeStorageUpdateMetadataRequestMethod,
   probe as updateMetadataMethodProbe,
+  runUpdateMetadataMethodLiveBody,
   runWithMethodProbeTeardown,
   summarizeStoredMetadata,
   updateMetadataMethodOracleTarget,
@@ -415,5 +416,115 @@ describe('storage-updatemetadata-request-method staged live-bucket probe (#1884)
         wifTier: 'capture-write',
       },
     ]);
+  });
+
+  it('settles rules across all three client roles and retries transient storage/unauthorized on seed uploads and metadata reads without retrying verdicts', async () => {
+    const unauthorized = (detail: string) =>
+      Object.assign(new Error(detail), {
+        name: 'FirebaseError',
+        code: 'storage/unauthorized',
+      });
+    let nowMs = 0;
+    const sleep = async (ms: number) => {
+      nowMs += ms;
+    };
+
+    const canaryRolesSeen: string[] = [];
+    let canaryRound = 0;
+    let deniedControlUploads = 0;
+    let targetUploads = 0;
+    let granularUploads = 0;
+    let targetReads = 0;
+    let granularReads = 0;
+    let verdictCreateCalls = 0;
+
+    const allow = { verdict: 'ALLOW' as const, threw: false, code: null };
+    const deny = { verdict: 'DENY' as const, threw: true, code: 'storage/unauthorized' };
+
+    const result = await runUpdateMetadataMethodLiveBody(
+      {
+        async uploadCanary(role) {
+          canaryRolesSeen.push(role);
+          if (role === 'seed') canaryRound += 1;
+          // Stale backend rejects create role on round 2, forcing consecutive streak reset.
+          if (canaryRound === 2 && role === 'create') {
+            throw unauthorized('stale canary server for create client');
+          }
+        },
+        async uploadDeniedControl() {
+          deniedControlUploads += 1;
+          if (deniedControlUploads === 1) throw unauthorized('transient deniedControl upload 403');
+        },
+        async uploadTarget() {
+          targetUploads += 1;
+          if (targetUploads <= 2) throw unauthorized('transient target upload 403');
+          return { size: 5, metageneration: '1', customMetadata: { stage: 'seed' } };
+        },
+        async uploadGranular() {
+          granularUploads += 1;
+          if (granularUploads === 1) throw unauthorized('transient granular upload 403');
+          return { size: 5, metageneration: '1', customMetadata: { stage: 'seed' } };
+        },
+        async readTargetMetadata() {
+          targetReads += 1;
+          if (targetReads === 1) throw unauthorized('transient target getMetadata 403');
+          if (targetReads === 2) {
+            return { size: 5, metageneration: '1', customMetadata: { stage: 'seed' } };
+          }
+          return { size: 5, metageneration: '2', customMetadata: { stage: 'update-arm' } };
+        },
+        async readGranularMetadata() {
+          granularReads += 1;
+          if (granularReads === 1) throw unauthorized('transient granular getMetadata 403');
+          if (granularReads === 2) {
+            return { size: 5, metageneration: '1', customMetadata: { stage: 'seed' } };
+          }
+          return { size: 5, metageneration: '2', customMetadata: { stage: 'update-verb' } };
+        },
+        async attemptDeniedControlCreateClient() {
+          return deny;
+        },
+        async attemptDeniedControlUpdateClient() {
+          return deny;
+        },
+        async attemptTargetWhenMethodEqualsCreate() {
+          verdictCreateCalls += 1;
+          return deny;
+        },
+        async attemptTargetWhenMethodEqualsUpdate() {
+          return allow;
+        },
+        async attemptGranularAllowCreateVerb() {
+          return deny;
+        },
+        async attemptGranularAllowUpdateVerb() {
+          return allow;
+        },
+      },
+      { now: () => nowMs, sleep },
+      { sleep },
+    );
+
+    expect(nowMs).toBeGreaterThanOrEqual(60_000);
+    expect(canaryRound).toBeGreaterThanOrEqual(7);
+    expect(canaryRolesSeen.slice(0, 6)).toEqual([
+      'seed',
+      'update',
+      'create',
+      'seed',
+      'update',
+      'create',
+    ]);
+    expect(deniedControlUploads).toBe(2);
+    expect(targetUploads).toBe(3);
+    expect(granularUploads).toBe(2);
+    expect(targetReads).toBe(3);
+    expect(granularReads).toBe(3);
+    expect(verdictCreateCalls).toBe(1);
+    expect(result.sameObjectRequestMethod).toMatchObject({
+      whenMethodEqualsCreate: deny,
+      whenMethodEqualsUpdate: allow,
+      afterUpdateArmMetagenerationChanged: true,
+    });
   });
 });

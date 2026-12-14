@@ -9,6 +9,12 @@ import {
 import { installOracleSignalRestoreGuard } from '../../src/oracle-signal-restore.ts';
 import { resolveProbeWebConfig } from '../../src/sdk-probe-runtime.ts';
 import { extractObservedErrorDetails, resolveProbeStorageBucket } from '../../src/storage-probe-session.ts';
+import {
+  retryOnStorageUnauthorized,
+  waitForStorageRulesPropagation,
+  type RetryStorageUnauthorizedOptions,
+  type StorageRulesPropagationOptions,
+} from '../../src/storage-rules-propagation.ts';
 
 const FIREBASE_MANAGEMENT_SCOPE = 'https://www.googleapis.com/auth/firebase';
 const SAFE_UID_PATTERN = /^[A-Za-z0-9_-]+$/;
@@ -274,6 +280,70 @@ export async function observeStorageUpdateMetadataRequestMethod(
   };
 }
 
+export interface UpdateMetadataMethodLiveOps {
+  uploadCanary(role: 'seed' | 'update' | 'create'): Promise<void>;
+  uploadDeniedControl(): Promise<void>;
+  uploadTarget(): Promise<StoredMetadataSummary>;
+  uploadGranular(): Promise<StoredMetadataSummary>;
+  readTargetMetadata(): Promise<StoredMetadataSummary>;
+  readGranularMetadata(): Promise<StoredMetadataSummary>;
+  attemptDeniedControlCreateClient(): Promise<StorageRuleVerdictOutcome>;
+  attemptDeniedControlUpdateClient(): Promise<StorageRuleVerdictOutcome>;
+  attemptTargetWhenMethodEqualsCreate(): Promise<StorageRuleVerdictOutcome>;
+  attemptTargetWhenMethodEqualsUpdate(): Promise<StorageRuleVerdictOutcome>;
+  attemptGranularAllowCreateVerb(): Promise<StorageRuleVerdictOutcome>;
+  attemptGranularAllowUpdateVerb(): Promise<StorageRuleVerdictOutcome>;
+}
+
+/**
+ * Waits for the freshly deployed Storage ruleset to converge across all three
+ * client identities across the settle window, then runs the observation body
+ * with bounded `storage/unauthorized` retries on seed uploads and metadata
+ * reads (leaving the rules-verdict `updateMetadata` calls unretried).
+ */
+export async function runUpdateMetadataMethodLiveBody(
+  ops: UpdateMetadataMethodLiveOps,
+  propagationOptions: Omit<StorageRulesPropagationOptions, 'label'> = {},
+  retryOptions: RetryStorageUnauthorizedOptions = {},
+): Promise<Record<string, unknown>> {
+  await waitForStorageRulesPropagation(
+    async () => {
+      await ops.uploadCanary('seed');
+      await ops.uploadCanary('update');
+      await ops.uploadCanary('create');
+    },
+    {
+      ...propagationOptions,
+      label: 'storage-updatemetadata-request-method',
+    },
+  );
+
+  return await observeStorageUpdateMetadataRequestMethod({
+    async seedObjects() {
+      await retryOnStorageUnauthorized(() => ops.uploadDeniedControl(), retryOptions);
+      const targetInitial = await retryOnStorageUnauthorized(
+        () => ops.uploadTarget(),
+        retryOptions,
+      );
+      const granularInitial = await retryOnStorageUnauthorized(
+        () => ops.uploadGranular(),
+        retryOptions,
+      );
+      return { targetInitial, granularInitial };
+    },
+    attemptDeniedControlCreateClient: () => ops.attemptDeniedControlCreateClient(),
+    attemptDeniedControlUpdateClient: () => ops.attemptDeniedControlUpdateClient(),
+    attemptTargetWhenMethodEqualsCreate: () => ops.attemptTargetWhenMethodEqualsCreate(),
+    readTargetMetadata: () =>
+      retryOnStorageUnauthorized(() => ops.readTargetMetadata(), retryOptions),
+    attemptTargetWhenMethodEqualsUpdate: () => ops.attemptTargetWhenMethodEqualsUpdate(),
+    attemptGranularAllowCreateVerb: () => ops.attemptGranularAllowCreateVerb(),
+    readGranularMetadata: () =>
+      retryOnStorageUnauthorized(() => ops.readGranularMetadata(), retryOptions),
+    attemptGranularAllowUpdateVerb: () => ops.attemptGranularAllowUpdateVerb(),
+  });
+}
+
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: ['web-config'],
@@ -351,62 +421,58 @@ export const probe: Probe = {
             await session.deploy(updateMetadataMethodOracleTarget(storageBucket, runId, uids));
           },
           async runBody() {
-            await new Promise((resolve) => setTimeout(resolve, 10_000));
-
-            const uploadCanaryWithRetry = async (
-              targetStorage: ReturnType<typeof storageSdk.getStorage>,
-              role: 'seed' | 'update' | 'create',
-            ): Promise<void> => {
-              const canaryRef = storageSdk.ref(targetStorage, paths.canaryPath(role));
-              let lastErr: unknown = null;
-              for (let attempt = 0; attempt < 8; attempt += 1) {
-                try {
-                  await storageSdk.uploadBytes(canaryRef, new Uint8Array([0x01]), {
-                    contentType: 'application/octet-stream',
-                  });
-                  return;
-                } catch (err) {
-                  lastErr = err;
-                  const details = extractObservedErrorDetails(err);
-                  if (details.code === 'storage/unauthorized' && attempt < 7) {
-                    await new Promise((resolve) => setTimeout(resolve, 3_000));
-                    continue;
-                  }
-                  throw err;
-                }
-              }
-              throw lastErr;
+            const seedMeta = {
+              contentType: 'text/plain',
+              customMetadata: { stage: 'seed' },
             };
+            const storageForRole = {
+              seed: seedStorage,
+              update: updateMethodStorage,
+              create: createMethodStorage,
+            } as const;
 
-            await uploadCanaryWithRetry(seedStorage, 'seed');
-            await uploadCanaryWithRetry(updateMethodStorage, 'update');
-            await uploadCanaryWithRetry(createMethodStorage, 'create');
-
-            return await observeStorageUpdateMetadataRequestMethod({
-              async seedObjects() {
-                const seedMeta = {
-                  contentType: 'text/plain',
-                  customMetadata: { stage: 'seed' },
-                };
+            return await runUpdateMetadataMethodLiveBody({
+              async uploadCanary(role) {
+                await storageSdk.uploadBytes(
+                  storageSdk.ref(storageForRole[role], paths.canaryPath(role)),
+                  new Uint8Array([0x01]),
+                  { contentType: 'application/octet-stream' },
+                );
+              },
+              async uploadDeniedControl() {
                 await storageSdk.uploadBytes(
                   storageSdk.ref(seedStorage, paths.deniedControlPath),
                   SEED_BYTES,
                   seedMeta,
                 );
-                const targetUpload = await storageSdk.uploadBytes(
+              },
+              async uploadTarget() {
+                const upload = await storageSdk.uploadBytes(
                   storageSdk.ref(seedStorage, paths.targetPath),
                   SEED_BYTES,
                   seedMeta,
                 );
-                const granularUpload = await storageSdk.uploadBytes(
+                return summarizeStoredMetadata(upload.metadata);
+              },
+              async uploadGranular() {
+                const upload = await storageSdk.uploadBytes(
                   storageSdk.ref(seedStorage, paths.granularPath),
                   SEED_BYTES,
                   seedMeta,
                 );
-                return {
-                  targetInitial: summarizeStoredMetadata(targetUpload.metadata),
-                  granularInitial: summarizeStoredMetadata(granularUpload.metadata),
-                };
+                return summarizeStoredMetadata(upload.metadata);
+              },
+              async readTargetMetadata() {
+                const meta = await storageSdk.getMetadata(
+                  storageSdk.ref(seedStorage, paths.targetPath),
+                );
+                return summarizeStoredMetadata(meta);
+              },
+              async readGranularMetadata() {
+                const meta = await storageSdk.getMetadata(
+                  storageSdk.ref(seedStorage, paths.granularPath),
+                );
+                return summarizeStoredMetadata(meta);
               },
               attemptDeniedControlCreateClient() {
                 return captureUpdateMetadataAttempt(() =>
@@ -432,12 +498,6 @@ export const probe: Probe = {
                   ),
                 );
               },
-              async readTargetMetadata() {
-                const meta = await storageSdk.getMetadata(
-                  storageSdk.ref(seedStorage, paths.targetPath),
-                );
-                return summarizeStoredMetadata(meta);
-              },
               attemptTargetWhenMethodEqualsUpdate() {
                 return captureUpdateMetadataAttempt(() =>
                   storageSdk.updateMetadata(
@@ -453,12 +513,6 @@ export const probe: Probe = {
                     { customMetadata: { stage: 'create-verb' } },
                   ),
                 );
-              },
-              async readGranularMetadata() {
-                const meta = await storageSdk.getMetadata(
-                  storageSdk.ref(seedStorage, paths.granularPath),
-                );
-                return summarizeStoredMetadata(meta);
               },
               attemptGranularAllowUpdateVerb() {
                 return captureUpdateMetadataAttempt(() =>
