@@ -1,5 +1,7 @@
 import 'package:firebase_app_check_platform_interface/firebase_app_check_platform_interface.dart';
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 
 import '../transport/exceptions.dart';
 
@@ -28,6 +30,30 @@ class ResolvedAppCheckActivation {
     this.debugToken,
     this.siteKey,
   });
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is ResolvedAppCheckActivation &&
+        other.provider == provider &&
+        other.debugToken == debugToken &&
+        other.siteKey == siteKey;
+  }
+
+  @override
+  int get hashCode => Object.hash(provider, debugToken, siteKey);
+
+  @override
+  String toString() {
+    final hasDebugToken = debugToken != null;
+    final hasSiteKey = siteKey != null;
+    return 'ResolvedAppCheckActivation('
+        'provider: $provider, '
+        'hasDebugToken: $hasDebugToken, '
+        'hasSiteKey: $hasSiteKey)';
+  }
 }
 
 /// Decoded wire payload returned by `appCheck.getToken` or `appCheck.getLimitedUseToken`.
@@ -120,31 +146,287 @@ FirebaseException mapToAppCheckFirebaseException(
   );
 }
 
-/// Converts camelCase provider identifiers (`playIntegrity`, `appAttest`) to kebab-case wire names.
+const Map<String, String> _collapsedCanonicalProviderSlugs = <String, String>{
+  'debug': 'debug',
+  'playintegrity': 'play-integrity',
+  'appattest': 'app-attest',
+  'devicecheck': 'device-check',
+  'appattestwithdevicecheckfallback': 'app-attest-with-device-check-fallback',
+  'recaptcha': 'recaptcha',
+  'recaptchav3': 'recaptcha-v3',
+  'recaptchaenterprise': 'recaptcha-enterprise',
+  'enterprise': 'recaptcha-enterprise',
+  'safetynet': 'safety-net',
+};
+
+bool _isAsciiUpper(int codeUnit) => codeUnit >= 65 && codeUnit <= 90;
+
+bool _isAsciiLower(int codeUnit) => codeUnit >= 97 && codeUnit <= 122;
+
+bool _isAsciiDigit(int codeUnit) => codeUnit >= 48 && codeUnit <= 57;
+
+String? _normalizeOptionalMetadata(String? raw) {
+  if (raw == null) {
+    return null;
+  }
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return null;
+  }
+  return trimmed;
+}
+
+/// Converts camelCase, snake_case, kebab-case, and acronym-bearing provider
+/// identifiers (for example `playIntegrity`, `PLAY_INTEGRITY`, `reCaptchaV3`)
+/// to canonical lowercase kebab-case wire slugs, falling back to `debug` when
+/// no ASCII alphanumeric content remains.
 String normalizeProviderTypeSlug(String rawType) {
   final trimmed = rawType.trim();
   if (trimmed.isEmpty) {
     return 'debug';
   }
-  final buffer = StringBuffer();
-  for (var i = 0; i < trimmed.length; i += 1) {
-    final codeUnit = trimmed.codeUnitAt(i);
-    final isUpperAscii = codeUnit >= 65 && codeUnit <= 90;
-    if (isUpperAscii) {
-      if (i > 0 && trimmed.codeUnitAt(i - 1) != 45) {
-        buffer.write('-');
-      }
-      buffer.writeCharCode(codeUnit + 32);
-    } else if (codeUnit == 95) {
-      buffer.write('-');
-    } else {
-      buffer.writeCharCode(codeUnit);
+  final segments = <String>[];
+  var current = StringBuffer();
+  void flushCurrent() {
+    if (current.isNotEmpty) {
+      segments.add(current.toString());
+      current = StringBuffer();
     }
   }
-  return buffer.toString();
+
+  for (var i = 0; i < trimmed.length; i += 1) {
+    final codeUnit = trimmed.codeUnitAt(i);
+    if (_isAsciiUpper(codeUnit)) {
+      if (current.isNotEmpty) {
+        final prev = trimmed.codeUnitAt(i - 1);
+        final nextIsLower =
+            i + 1 < trimmed.length && _isAsciiLower(trimmed.codeUnitAt(i + 1));
+        final startsAfterLowerOrDigit =
+            _isAsciiLower(prev) || _isAsciiDigit(prev);
+        final startsAfterAcronym = _isAsciiUpper(prev) && nextIsLower;
+        if (startsAfterLowerOrDigit || startsAfterAcronym) {
+          flushCurrent();
+        }
+      }
+      current.writeCharCode(codeUnit + 32);
+    } else if (_isAsciiLower(codeUnit) || _isAsciiDigit(codeUnit)) {
+      current.writeCharCode(codeUnit);
+    } else {
+      flushCurrent();
+    }
+  }
+  flushCurrent();
+
+  if (segments.isEmpty) {
+    return 'debug';
+  }
+  final canonical = _collapsedCanonicalProviderSlugs[segments.join()];
+  if (canonical != null) {
+    return canonical;
+  }
+  return segments.join('-');
+}
+
+String _legacyAndroidProviderSlug(AndroidProvider provider) {
+  switch (provider) {
+    case AndroidProvider.debug:
+      return 'debug';
+    case AndroidProvider.playIntegrity:
+      return 'play-integrity';
+  }
+}
+
+String _legacyAppleProviderSlug(AppleProvider provider) {
+  switch (provider) {
+    case AppleProvider.debug:
+      return 'debug';
+    case AppleProvider.appAttest:
+      return 'app-attest';
+    case AppleProvider.deviceCheck:
+      return 'device-check';
+    case AppleProvider.appAttestWithDeviceCheckFallback:
+      return 'app-attest-with-device-check-fallback';
+  }
+}
+
+ResolvedAppCheckActivation? _resolveAndroidActivation(
+  AndroidAppCheckProvider? providerAndroid,
+  AndroidProvider? androidProvider,
+) {
+  if (providerAndroid != null &&
+      androidProvider != null &&
+      androidProvider != AndroidProvider.playIntegrity) {
+    // Mirrors FlutterFire getAndroidProviderString: a non-default legacy
+    // provider wins when FirebaseAppCheck.activate forwards defaults for both.
+    String? debugToken;
+    if (androidProvider == AndroidProvider.debug &&
+        providerAndroid is AndroidDebugProvider) {
+      debugToken = _normalizeOptionalMetadata(providerAndroid.debugToken);
+    }
+    return ResolvedAppCheckActivation(
+      provider: _legacyAndroidProviderSlug(androidProvider),
+      debugToken: debugToken,
+    );
+  }
+  if (providerAndroid is AndroidDebugProvider) {
+    return ResolvedAppCheckActivation(
+      provider: 'debug',
+      debugToken: _normalizeOptionalMetadata(providerAndroid.debugToken),
+    );
+  }
+  if (providerAndroid is AndroidPlayIntegrityProvider) {
+    return const ResolvedAppCheckActivation(provider: 'play-integrity');
+  }
+  if (providerAndroid is AndroidReCaptchaProvider) {
+    return ResolvedAppCheckActivation(
+      provider: 'recaptcha',
+      siteKey: _normalizeOptionalMetadata(providerAndroid.siteKey),
+    );
+  }
+  if (providerAndroid != null) {
+    return ResolvedAppCheckActivation(
+      provider: normalizeProviderTypeSlug(providerAndroid.type),
+    );
+  }
+  if (androidProvider != null) {
+    return ResolvedAppCheckActivation(
+      provider: _legacyAndroidProviderSlug(androidProvider),
+    );
+  }
+  return null;
+}
+
+ResolvedAppCheckActivation? _resolveAppleActivation(
+  AppleAppCheckProvider? providerApple,
+  AppleProvider? appleProvider,
+) {
+  if (providerApple != null &&
+      appleProvider != null &&
+      appleProvider != AppleProvider.deviceCheck) {
+    // Mirrors FlutterFire getAppleProviderString: a non-default legacy
+    // provider wins when FirebaseAppCheck.activate forwards defaults for both.
+    String? debugToken;
+    if (appleProvider == AppleProvider.debug &&
+        providerApple is AppleDebugProvider) {
+      debugToken = _normalizeOptionalMetadata(providerApple.debugToken);
+    }
+    return ResolvedAppCheckActivation(
+      provider: _legacyAppleProviderSlug(appleProvider),
+      debugToken: debugToken,
+    );
+  }
+  if (providerApple is AppleDebugProvider) {
+    return ResolvedAppCheckActivation(
+      provider: 'debug',
+      debugToken: _normalizeOptionalMetadata(providerApple.debugToken),
+    );
+  }
+  if (providerApple is AppleAppAttestProvider) {
+    return const ResolvedAppCheckActivation(provider: 'app-attest');
+  }
+  if (providerApple is AppleDeviceCheckProvider) {
+    return const ResolvedAppCheckActivation(provider: 'device-check');
+  }
+  if (providerApple is AppleAppAttestWithDeviceCheckFallbackProvider) {
+    return const ResolvedAppCheckActivation(
+      provider: 'app-attest-with-device-check-fallback',
+    );
+  }
+  if (providerApple is AppleReCaptchaProvider) {
+    return ResolvedAppCheckActivation(
+      provider: 'recaptcha',
+      siteKey: _normalizeOptionalMetadata(providerApple.siteKey),
+    );
+  }
+  if (providerApple != null) {
+    return ResolvedAppCheckActivation(
+      provider: normalizeProviderTypeSlug(providerApple.type),
+    );
+  }
+  if (appleProvider != null) {
+    return ResolvedAppCheckActivation(
+      provider: _legacyAppleProviderSlug(appleProvider),
+    );
+  }
+  return null;
+}
+
+ResolvedAppCheckActivation? _resolveWebActivation(WebProvider? webProvider) {
+  if (webProvider == null) {
+    return null;
+  }
+  if (webProvider is WebDebugProvider) {
+    return ResolvedAppCheckActivation(
+      provider: 'debug',
+      debugToken: _normalizeOptionalMetadata(webProvider.debugToken),
+    );
+  }
+  if (webProvider is ReCaptchaEnterpriseProvider) {
+    return ResolvedAppCheckActivation(
+      provider: 'recaptcha-enterprise',
+      siteKey: _normalizeOptionalMetadata(webProvider.siteKey),
+    );
+  }
+  if (webProvider is ReCaptchaV3Provider) {
+    return ResolvedAppCheckActivation(
+      provider: 'recaptcha-v3',
+      siteKey: _normalizeOptionalMetadata(webProvider.siteKey),
+    );
+  }
+  return ResolvedAppCheckActivation(
+    provider: 'recaptcha-v3',
+    siteKey: _normalizeOptionalMetadata(webProvider.siteKey),
+  );
+}
+
+ResolvedAppCheckActivation? _resolveWindowsActivation(
+  WindowsAppCheckProvider? providerWindows,
+) {
+  if (providerWindows == null) {
+    return null;
+  }
+  if (providerWindows is WindowsDebugProvider) {
+    return ResolvedAppCheckActivation(
+      provider: 'debug',
+      debugToken: _normalizeOptionalMetadata(providerWindows.debugToken),
+    );
+  }
+  return ResolvedAppCheckActivation(
+    provider: normalizeProviderTypeSlug(providerWindows.type),
+  );
+}
+
+ResolvedAppCheckActivation? _selectPreferredActivation({
+  required bool isWeb,
+  required TargetPlatform targetPlatform,
+  required ResolvedAppCheckActivation? android,
+  required ResolvedAppCheckActivation? apple,
+  required ResolvedAppCheckActivation? web,
+  required ResolvedAppCheckActivation? windows,
+}) {
+  if (isWeb) {
+    return web;
+  }
+  switch (targetPlatform) {
+    case TargetPlatform.android:
+      return android;
+    case TargetPlatform.iOS:
+    case TargetPlatform.macOS:
+      return apple;
+    case TargetPlatform.windows:
+      return windows;
+    case TargetPlatform.fuchsia:
+    case TargetPlatform.linux:
+      return null;
+  }
 }
 
 /// Resolves the canonical Pyric wire provider descriptor from [FirebaseAppCheckPlatform.activate] arguments.
+///
+/// When multiple platform families are supplied (including FlutterFire wrapper
+/// defaults), the provider matching [isWeb] / [targetPlatform] is selected
+/// first; otherwise resolution falls back deterministically to whichever
+/// provider was supplied, and finally to `debug`.
 ResolvedAppCheckActivation resolveAppCheckActivation({
   WebProvider? webProvider,
   AndroidProvider? androidProvider,
@@ -152,118 +434,44 @@ ResolvedAppCheckActivation resolveAppCheckActivation({
   AndroidAppCheckProvider? providerAndroid,
   AppleAppCheckProvider? providerApple,
   WindowsAppCheckProvider? providerWindows,
+  bool? isWeb,
+  TargetPlatform? targetPlatform,
 }) {
-  if (providerAndroid != null) {
-    if (providerAndroid is AndroidDebugProvider) {
-      return ResolvedAppCheckActivation(
-        provider: 'debug',
-        debugToken: providerAndroid.debugToken,
-      );
-    }
-    if (providerAndroid is AndroidPlayIntegrityProvider) {
-      return const ResolvedAppCheckActivation(provider: 'play-integrity');
-    }
-    if (providerAndroid is AndroidReCaptchaProvider) {
-      return ResolvedAppCheckActivation(
-        provider: 'recaptcha',
-        siteKey: providerAndroid.siteKey,
-      );
-    }
-    return ResolvedAppCheckActivation(
-      provider: normalizeProviderTypeSlug(providerAndroid.type),
-    );
+  final android = _resolveAndroidActivation(providerAndroid, androidProvider);
+  final apple = _resolveAppleActivation(providerApple, appleProvider);
+  final web = _resolveWebActivation(webProvider);
+  final windows = _resolveWindowsActivation(providerWindows);
+
+  final preferred = _selectPreferredActivation(
+    isWeb: isWeb ?? kIsWeb,
+    targetPlatform: targetPlatform ?? defaultTargetPlatform,
+    android: android,
+    apple: apple,
+    web: web,
+    windows: windows,
+  );
+  if (preferred != null) {
+    return preferred;
   }
 
-  if (providerApple != null) {
-    if (providerApple is AppleDebugProvider) {
-      return ResolvedAppCheckActivation(
-        provider: 'debug',
-        debugToken: providerApple.debugToken,
-      );
-    }
-    if (providerApple is AppleAppAttestProvider) {
-      return const ResolvedAppCheckActivation(provider: 'app-attest');
-    }
-    if (providerApple is AppleDeviceCheckProvider) {
-      return const ResolvedAppCheckActivation(provider: 'device-check');
-    }
-    if (providerApple is AppleAppAttestWithDeviceCheckFallbackProvider) {
-      return const ResolvedAppCheckActivation(
-        provider: 'app-attest-with-device-check-fallback',
-      );
-    }
-    if (providerApple is AppleReCaptchaProvider) {
-      return ResolvedAppCheckActivation(
-        provider: 'recaptcha',
-        siteKey: providerApple.siteKey,
-      );
-    }
-    return ResolvedAppCheckActivation(
-      provider: normalizeProviderTypeSlug(providerApple.type),
-    );
+  if (providerAndroid != null && android != null) {
+    return android;
   }
-
-  if (webProvider != null) {
-    if (webProvider is WebDebugProvider) {
-      return ResolvedAppCheckActivation(
-        provider: 'debug',
-        debugToken: webProvider.debugToken,
-      );
-    }
-    if (webProvider is ReCaptchaEnterpriseProvider) {
-      return ResolvedAppCheckActivation(
-        provider: 'recaptcha-enterprise',
-        siteKey: webProvider.siteKey,
-      );
-    }
-    if (webProvider is ReCaptchaV3Provider) {
-      return ResolvedAppCheckActivation(
-        provider: 'recaptcha-v3',
-        siteKey: webProvider.siteKey,
-      );
-    }
-    return ResolvedAppCheckActivation(
-      provider: 'recaptcha-v3',
-      siteKey: webProvider.siteKey,
-    );
+  if (providerApple != null && apple != null) {
+    return apple;
   }
-
-  if (providerWindows != null) {
-    if (providerWindows is WindowsDebugProvider) {
-      return ResolvedAppCheckActivation(
-        provider: 'debug',
-        debugToken: providerWindows.debugToken,
-      );
-    }
-    return ResolvedAppCheckActivation(
-      provider: normalizeProviderTypeSlug(providerWindows.type),
-    );
+  if (web != null) {
+    return web;
   }
-
-  if (androidProvider != null) {
-    switch (androidProvider) {
-      case AndroidProvider.debug:
-        return const ResolvedAppCheckActivation(provider: 'debug');
-      case AndroidProvider.playIntegrity:
-        return const ResolvedAppCheckActivation(provider: 'play-integrity');
-    }
+  if (windows != null) {
+    return windows;
   }
-
-  if (appleProvider != null) {
-    switch (appleProvider) {
-      case AppleProvider.debug:
-        return const ResolvedAppCheckActivation(provider: 'debug');
-      case AppleProvider.appAttest:
-        return const ResolvedAppCheckActivation(provider: 'app-attest');
-      case AppleProvider.deviceCheck:
-        return const ResolvedAppCheckActivation(provider: 'device-check');
-      case AppleProvider.appAttestWithDeviceCheckFallback:
-        return const ResolvedAppCheckActivation(
-          provider: 'app-attest-with-device-check-fallback',
-        );
-    }
+  if (android != null) {
+    return android;
   }
-
+  if (apple != null) {
+    return apple;
+  }
   return const ResolvedAppCheckActivation(provider: 'debug');
 }
 

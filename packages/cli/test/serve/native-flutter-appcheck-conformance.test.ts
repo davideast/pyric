@@ -160,6 +160,49 @@ describe('native Flutter App Check live-host conformance', () => {
       expect(badAttached.error?.code).toBe('invalid-argument');
       expect(badAttached.error?.message).toContain('appCheckToken');
 
+      // Port-level cache is keyed by provider, and oversized or non-string providers reject.
+      const debugRes = await sendOp({
+        method: 'appCheck.getToken',
+        appId: FLUTTER_ANDROID_APP_ID,
+        projectId: PROJECT_ID,
+        provider: 'debug',
+        forceRefresh: false,
+      });
+      expect(debugRes.ok).toBe(true);
+      const debugVal = debugRes.value as { token: string };
+      expect(debugVal.token).not.toBe(standardVal.token);
+      const cachedPlayIntegrity = await sendOp({
+        method: 'appCheck.getToken',
+        appId: FLUTTER_ANDROID_APP_ID,
+        projectId: PROJECT_ID,
+        provider: ' play-integrity ',
+        forceRefresh: false,
+      });
+      expect((cachedPlayIntegrity.value as { token: string }).token).toBe(standardVal.token);
+
+      const blankIds = await sendOp({
+        method: 'appCheck.getToken',
+        appId: '   ',
+        projectId: '   ',
+        provider: 'recaptcha-v3',
+        forceRefresh: true,
+      });
+      expect(blankIds.ok).toBe(true);
+      const fallbackToken = (blankIds.value as { token: string }).token;
+      const fallbackPayload = JSON.parse(
+        Buffer.from(fallbackToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+      ) as { sub?: unknown; aud?: unknown };
+      expect(fallbackPayload.sub).toBe('1:000000000000:android:pyricsandbox');
+      expect(fallbackPayload.aud).toContain('projects/pyric-sandbox');
+
+      const oversizedProvider = await sendOp({
+        method: 'appCheck.getToken',
+        provider: 'p'.repeat(129),
+      });
+      expect(oversizedProvider.ok).toBe(false);
+      expect(oversizedProvider.error?.code).toBe('invalid-argument');
+      expect(oversizedProvider.error?.message).toContain('provider');
+
       const throttled = await sendOp({
         method: 'appCheck.getToken',
         projectId: 'demo-fault-appcheck-throttled',
@@ -399,6 +442,106 @@ describe('native Flutter App Check live-host conformance', () => {
         expect(calls[2]?.acceptsEventStream).toBe(true);
         expect(calls[3]?.appCheckToken).toBeUndefined();
         expect(calls[4]?.appCheckToken).toBeUndefined();
+      } finally {
+        await deleteApp(adminApp);
+        verifySandbox.dispose();
+        await host.close();
+      }
+    },
+    180_000,
+  );
+
+  test.skipIf(shouldSkipFlutterSubprocess)(
+    'runs Flutter App Check provider-slug routing and delegate-scoping dispose lifecycle live-host suite',
+    async () => {
+      if (detectedFlutter === null) {
+        throw new Error('PYRIC_REQUIRE_FLUTTER_LIVE=1 is set, but `flutter` was not found.');
+      }
+      const host = await startLiveFlutterAppCheckHost();
+      const verifySandbox = initializeSandbox({ projectId: PROJECT_ID });
+      const adminApp = initializeApp(
+        { sandbox: verifySandbox, projectId: PROJECT_ID },
+        `flutter-appcheck-scope-${Date.now()}`,
+      );
+
+      try {
+        const result = await runFlutterLiveTest(
+          detectedFlutter,
+          buildFlutterChildEnv(host.bridgeUrl),
+          'test/live_host/app_check_providers_and_delegates_live_host_test.dart',
+        );
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+
+        const expectedCaseProviders = [
+          'debug',
+          'play-integrity',
+          'recaptcha',
+          'debug',
+          'app-attest',
+          'device-check',
+          'app-attest-with-device-check-fallback',
+          'recaptcha',
+          'debug',
+          'recaptcha-v3',
+          'recaptcha-v3',
+          'recaptcha-enterprise',
+          'debug',
+          'http-provider',
+          'debug',
+          'play-integrity',
+          'debug',
+          'app-attest',
+          'device-check',
+          'app-attest-with-device-check-fallback',
+          'debug',
+          'app-attest',
+        ];
+        const standardReqs = host.traffic.mintRequests.filter(
+          (req) => req.method === 'appCheck.getToken',
+        );
+        // 22 slug cases + 1 webScoped + 2 phase-1 delegates + 2 phase-2 delegates; no leaked post-dispose refresh.
+        expect(standardReqs.length).toBe(27);
+        expect(standardReqs.slice(0, 22).map((req) => req.provider)).toEqual(expectedCaseProviders);
+        expect(standardReqs[0]?.forceRefresh).toBe(false);
+        for (let i = 1; i < 22; i += 1) {
+          expect(standardReqs[i]?.forceRefresh, `case ${i} should force after switch`).toBe(true);
+        }
+        expect(standardReqs[22]?.provider).toBe('recaptcha-enterprise');
+        expect(standardReqs.slice(23).map((req) => req.appId)).toEqual([
+          FLUTTER_ANDROID_APP_ID,
+          FLUTTER_APPLE_APP_ID,
+          FLUTTER_ANDROID_APP_ID,
+          '1:424242424242:android:rotatedscope',
+        ]);
+
+        const limitedReqs = host.traffic.mintRequests.filter(
+          (req) => req.method === 'appCheck.getLimitedUseToken',
+        );
+        expect(limitedReqs.map((req) => req.provider)).toEqual([
+          'recaptcha-enterprise',
+          'app-attest-with-device-check-fallback',
+        ]);
+        expect(host.traffic.mintRequests.every((req) => !req.hasSecretField)).toBe(true);
+
+        const adminAppCheck = getAppCheck(adminApp);
+        expect(host.traffic.mintedStandardTokens.length).toBe(27);
+        for (const jwt of host.traffic.mintedStandardTokens) {
+          const verified = await adminAppCheck.verifyToken(jwt);
+          expect(verified.token.aud).toContain(`projects/${PROJECT_ID}`);
+          expect(ttlOf(verified)).toBe(3600);
+        }
+        for (const jwt of host.traffic.mintedLimitedUseTokens) {
+          const consumed = await adminAppCheck.verifyToken(jwt, { consume: true });
+          expect(consumed.alreadyConsumed).toBe(false);
+          expect(ttlOf(consumed)).toBe(300);
+        }
+
+        const getVersionOps = host.traffic.observedOps.filter((op) => op.method === 'getVersion');
+        expect(getVersionOps.length).toBe(1);
+        expect(getVersionOps[0]?.appCheckToken).toBeUndefined();
+
+        expect(host.traffic.openedSockets).toBe(3);
+        expect(host.traffic.closedSockets).toBe(3);
       } finally {
         await deleteApp(adminApp);
         verifySandbox.dispose();

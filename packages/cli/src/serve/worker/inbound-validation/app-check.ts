@@ -11,6 +11,16 @@ export type AppCheckMethod =
   | 'appCheck.getLimitedUseToken'
   | 'appCheck.consumeToken';
 
+const MAX_PROVIDER_SLUG_LENGTH = 128;
+
+function requireOptionalProvider(value: unknown): void {
+  requireOptionalString(value, 'provider');
+  if (typeof value === 'string') {
+    const hasBoundedLength = value.length <= MAX_PROVIDER_SLUG_LENGTH;
+    requireShape(hasBoundedLength, 'provider');
+  }
+}
+
 /** Validates inbound `appCheck.*` worker operation arguments. */
 export function assertAppCheckArguments(
   method: AppCheckMethod,
@@ -20,13 +30,13 @@ export function assertAppCheckArguments(
     case 'appCheck.getToken':
       requireOptionalString(message.appId, 'appId');
       requireOptionalString(message.projectId, 'projectId');
-      requireOptionalString(message.provider, 'provider');
+      requireOptionalProvider(message.provider);
       requireOptionalBoolean(message.forceRefresh, 'forceRefresh');
       return;
     case 'appCheck.getLimitedUseToken':
       requireOptionalString(message.appId, 'appId');
       requireOptionalString(message.projectId, 'projectId');
-      requireOptionalString(message.provider, 'provider');
+      requireOptionalProvider(message.provider);
       return;
     case 'appCheck.consumeToken': {
       requireString(message.tokenId, 'tokenId');
