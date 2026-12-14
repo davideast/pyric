@@ -26,6 +26,7 @@ import {
   hydrateLoadedBranchNamedFirestore,
   writeBranchNamedFirestore,
 } from '../../branch-firestore-databases.js';
+import { syncHostedBranchObjects } from '../../branch-storage-refs.js';
 import { operationFailure } from '../../context.js';
 import { failFor } from '../../method-validation.js';
 import type { MethodRecord } from '../../method-types.js';
@@ -91,6 +92,7 @@ export default {
       created: loaded.manifest.created,
     });
     writeBranchNamedFirestore(ctx.projectDir, name, baseNamed, afterNamed);
+    syncHostedBranchObjects(ctx, name);
     loaded.branch.sandbox.dispose();
     return {
       ok: true,

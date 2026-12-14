@@ -28,6 +28,7 @@ import {
 } from 'pyric/firestore/internal';
 import { claimProjectState } from '../project-ownership.js';
 import { createBlobStore, hashFile } from './blob-store.js';
+import { salvageBranchObjects } from './branch-objects.js';
 import { writeCheckpointRow } from './checkpoints.js';
 import { openHostedDatabase, READABLE_HOSTED_SCHEMA_VERSIONS } from './database.js';
 import { openNodeSqlite, sqlText, type SqlConnection } from './sqlite.js';
@@ -414,11 +415,13 @@ export async function salvageHostedState(sourceInput: string, outputInput: strin
             report.recoveredCheckpoints++;
           }
         }
+        const recoveredBranchObjects = salvageBranchObjects(input, sourceObjects, recovered, output, report);
         const emptyRecovery =
           report.recoveredDocuments +
             report.recoveredServices +
             report.recoveredObjects +
             report.recoveredCheckpoints +
+            recoveredBranchObjects +
             recoveredDeclared.length ===
           0;
         if (emptyRecovery) throw new Error('No recoverable state was found; no empty replacement was produced.');

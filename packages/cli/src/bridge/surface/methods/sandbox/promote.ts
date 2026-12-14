@@ -74,6 +74,7 @@ export default {
       );
     }
     removeBranch(ctx.projectDir, name);
+    ctx.branchObjects?.remove(name);
     return {
       ok: true,
       summary: `Promoted branch '${name}' onto the live sandbox and removed it.`,

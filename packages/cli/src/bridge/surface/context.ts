@@ -17,7 +17,7 @@ import type { SandboxDispatch } from '../client/dispatch.js';
 import { getInProcessToolHandlers } from '../server/tool-metadata.js';
 import { projectDatabaseInstances } from './database-instance-project.js';
 import { createSandboxSurfaceContext } from './sandbox-context.js';
-import type { SurfaceContext, SurfaceTargetRouter } from './types.js';
+import type { BranchObjectsStore, SurfaceContext, SurfaceTargetRouter } from './types.js';
 
 export { callSandboxTool, operationFailure } from './sandbox-context.js';
 
@@ -52,6 +52,7 @@ export function createSurfaceContext(
   projectDir: string = process.cwd(),
   targetRouter?: SurfaceTargetRouter,
   checkpoints?: CheckpointBackend,
+  branchObjects?: BranchObjectsStore,
 ): SurfaceContext {
   const base = createSandboxSurfaceContext(sandbox, () =>
     projectDatabaseInstances(context.sandbox, context.projectDir),
@@ -62,6 +63,7 @@ export function createSurfaceContext(
     projectDir,
     targetRouter,
     checkpoints,
+    branchObjects,
   };
   return context;
 }

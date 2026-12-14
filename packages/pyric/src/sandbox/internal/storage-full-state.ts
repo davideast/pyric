@@ -126,7 +126,7 @@ function inheritedReferenceKey(bucket: string, fullPath: string): string {
   return `${bucket}/${fullPath}`;
 }
 
-async function rootBackendSupportsReferences(sandbox: LocalSandbox): Promise<boolean> {
+export async function rootBackendSupportsReferences(sandbox: LocalSandbox): Promise<boolean> {
   getAdminStorageSandbox(sandbox);
   const rootEntry = readRuntimeStorageCaches()?.openServices.get(sandbox);
   if (rootEntry === undefined) return false;

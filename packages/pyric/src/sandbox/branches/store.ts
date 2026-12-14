@@ -69,9 +69,9 @@ const STATE_DIRECTORY = 'state';
 /** A branch's Storage file, and what to use past the inline limit. */
 const BRANCH_STORAGE_FILE: InlineStorageDocument = {
   document: "A branch's `storage.json`",
-  instead: 'Branches carry their Storage bytes inline in every sandbox, so delete or shrink objects until the total ' +
-    'fits before saving the branch. On the Node host (`pyric sandbox --hosted`), `pyric snapshot` saves the ' +
-    'project state with object bytes by reference.',
+  instead: 'In-process branches and new uploads on a branch carry their Storage bytes inline, so delete or shrink ' +
+    'inline objects until the total fits before saving the branch. On the Node host (`pyric sandbox --hosted`), ' +
+    'forked branches and `pyric snapshot` refer to existing Storage object bytes by SHA-256 hash.',
 };
 
 /** The names a branch may take: one path segment, so a name can never escape the store. */

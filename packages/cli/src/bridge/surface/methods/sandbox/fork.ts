@@ -16,11 +16,12 @@
 import { captureNamedFirestoreState } from 'pyric/firestore/internal';
 import { toStrictRulesJson } from 'pyric/rules/internal/rtdb';
 import { captureFullState, fork, type BranchCandidateRules } from 'pyric/sandbox';
-import { saveBranch } from 'pyric/sandbox/branches/store';
+import { removeBranch, saveBranch } from 'pyric/sandbox/branches/store';
 import { z } from 'zod';
 
 import { branchExists, branchName, candidateRules } from '../../arguments/sandbox.js';
 import { writeBranchNamedFirestore } from '../../branch-firestore-databases.js';
+import { syncHostedBranchObjects, usesReferenceBranchStorage } from '../../branch-storage-refs.js';
 import { operationFailure } from '../../context.js';
 import type { MethodRecord } from '../../method-types.js';
 import { rulesEngineFor } from '../../rules-engines/registry.js';
@@ -111,10 +112,21 @@ export default {
       return operationFailure(refusal);
     }
     const baseNamed = captureNamedFirestoreState(ctx.sandbox);
-    const branch = await fork(await captureFullState(ctx.sandbox), candidate);
-    const manifest = await saveBranch(ctx.projectDir, name, branch, { base: 'live' });
-    writeBranchNamedFirestore(ctx.projectDir, name, baseNamed, baseNamed);
-    branch.sandbox.dispose();
+    const storageMode = usesReferenceBranchStorage(ctx) ? 'reference' : 'inline';
+    const branch = await fork(await captureFullState(ctx.sandbox, { storage: storageMode }), candidate);
+    let manifest;
+    try {
+      manifest = await saveBranch(ctx.projectDir, name, branch, { base: 'live' });
+      try {
+        writeBranchNamedFirestore(ctx.projectDir, name, baseNamed, baseNamed);
+        syncHostedBranchObjects(ctx, name);
+      } catch (error) {
+        removeBranch(ctx.projectDir, name);
+        throw error;
+      }
+    } finally {
+      branch.sandbox.dispose();
+    }
     return {
       ok: true,
       summary: `Forked branch '${name}' from the live sandbox.`,

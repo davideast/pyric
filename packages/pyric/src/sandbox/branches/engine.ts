@@ -53,6 +53,7 @@ import {
   type FullSandboxState,
 } from '../full-state.js';
 import { databaseInstanceNamed } from '../internal/instances.js';
+import { rootBackendSupportsReferences } from '../internal/storage-full-state.js';
 import { initializeSandbox } from '../index.js';
 import { getInternalEnv } from '../internal/sandbox-impl.js';
 import type { SandboxCommitEvent, SandboxEvent, WriteSandboxEvent } from '../types/events.js';
@@ -480,7 +481,8 @@ export async function diff(branch: Branch, target: DiffTarget): Promise<BranchDi
  */
 export async function promote(branch: Branch, target: LocalSandbox): Promise<void> {
   assertLive(branch);
-  const rollback = await captureFullState(target);
+  const rollbackStorage = (await rootBackendSupportsReferences(target)) ? 'reference' : 'inline';
+  const rollback = await captureFullState(target, { storage: rollbackStorage });
   const current = await captureFullState(branch.sandbox);
   try {
     await promoteFullState(target, branch.base, current);
@@ -540,7 +542,10 @@ function assertLive(branch: Branch): void {
 
 /** The full state behind a diff target, captured when the target is a sandbox. */
 async function fullStateOf(target: DiffTarget): Promise<FullSandboxState> {
-  if (isSandbox(target)) return captureFullState(target);
+  if (isSandbox(target)) {
+    const storage = (await rootBackendSupportsReferences(target)) ? 'reference' : 'inline';
+    return captureFullState(target, { storage });
+  }
   return target;
 }
 

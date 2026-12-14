@@ -68,10 +68,18 @@ const FILE_OBJECTS_TABLE = `CREATE TABLE storage_objects (
   PRIMARY KEY (bucket, path)
 ) STRICT`;
 
-type EarlierSchema = 'version-1' | 'version-1-nine-column-staging' | 'version-2' | 'version-3' | 'version-4' | 'version-5';
-const EARLIER_SCHEMAS: readonly EarlierSchema[] = ['version-1', 'version-1-nine-column-staging', 'version-2', 'version-3', 'version-4', 'version-5'];
-const holdsInlineBytes = (schema: EarlierSchema): boolean => schema !== 'version-3' && schema !== 'version-4' && schema !== 'version-5';
-const versionOf = (schema: EarlierSchema): number => ({ 'version-1': 1, 'version-1-nine-column-staging': 1, 'version-2': 2, 'version-3': 3, 'version-4': 4, 'version-5': 5 })[schema];
+const STORAGE_GENERATIONS_TABLE = `CREATE TABLE storage_generations (
+  bucket TEXT NOT NULL, path TEXT NOT NULL, generation TEXT NOT NULL,
+  PRIMARY KEY (bucket, path)
+) STRICT`;
+
+type EarlierSchema = 'version-1' | 'version-1-nine-column-staging' | 'version-2' | 'version-3' | 'version-4' | 'version-5' | 'version-6' | 'version-7';
+const EARLIER_SCHEMAS: readonly EarlierSchema[] = ['version-1', 'version-1-nine-column-staging', 'version-2', 'version-3', 'version-4', 'version-5', 'version-6', 'version-7'];
+const holdsInlineBytes = (schema: EarlierSchema): boolean => schema === 'version-1' || schema === 'version-1-nine-column-staging' || schema === 'version-2';
+const versionOf = (schema: EarlierSchema): number => ({
+  'version-1': 1, 'version-1-nine-column-staging': 1, 'version-2': 2, 'version-3': 3,
+  'version-4': 4, 'version-5': 5, 'version-6': 6, 'version-7': 7,
+})[schema];
 
 /** A project whose hosted state an earlier release wrote. */
 function earlierRelease(name: string, schema: EarlierSchema): string {
@@ -84,8 +92,9 @@ function earlierRelease(name: string, schema: EarlierSchema): string {
   database.exec(holdsInlineBytes(schema) ? INLINE_OBJECTS_TABLE : FILE_OBJECTS_TABLE);
   if (schema === 'version-1-nine-column-staging') database.exec(NINE_COLUMN_STAGING);
   if (schema === 'version-2' || schema === 'version-3') database.exec(VERSION_2_STAGING);
-  // Version 5 added the checkpoint tables.
-  if (schema === 'version-5') database.exec(CHECKPOINT_TABLES);
+  // Version 5 added the checkpoint tables; version 6 added generation high-water marks.
+  if (schema === 'version-5' || schema === 'version-6' || schema === 'version-7') database.exec(CHECKPOINT_TABLES);
+  if (schema === 'version-6' || schema === 'version-7') database.exec(STORAGE_GENERATIONS_TABLE);
   const insertRecord = database.prepare('INSERT INTO records VALUES (?, ?, ?)');
   for (const [id, payload] of records) insertRecord.run('hosted', id, JSON.stringify(payload));
   for (const object of objects) {
@@ -167,7 +176,7 @@ for (const schema of EARLIER_SCHEMAS) {
   const after = inspect(project);
   assert.equal(after.version, HOSTED_SCHEMA_VERSION, `${schema}: version after upgrade`);
   assert.deepEqual(after.staging, [], `${schema}: no staging table after upgrade`);
-  assert.deepEqual(after.tables, ['checkpoint_objects', 'checkpoints', 'records', 'storage_generations', 'storage_objects'], `${schema}: tables after upgrade`);
+  assert.deepEqual(after.tables, ['branch_objects', 'checkpoint_objects', 'checkpoints', 'records', 'storage_generations', 'storage_objects'], `${schema}: tables after upgrade`);
   assert.deepEqual(after.columns, ['bucket', 'path', 'metadata', 'mime', 'sha256', 'size'], `${schema}: object columns after upgrade`);
   assert.equal(after.records, before.records);
   // A write after the upgrade issues above the generation the earlier release stored.

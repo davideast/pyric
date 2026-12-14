@@ -1,4 +1,10 @@
 import { createBlobStore, type BlobStore, type StoredBytes } from './blob-store.js';
+import {
+  addBranchObjectsTable,
+  BRANCH_OBJECTS_TABLE,
+  createHostedBranchObjects,
+  syncBranchObjectsFromDirectory,
+} from './branch-objects.js';
 import { addCheckpointTables, CHECKPOINT_TABLES, createHostedCheckpointBackend } from './checkpoints.js';
 import { createCommitController } from './commits.js';
 import { mkdirSync } from 'node:fs';
@@ -30,7 +36,10 @@ const CHECKPOINTS_SCHEMA_VERSION = 5;
 const GENERATIONS_SCHEMA_VERSION = 6;
 
 /** Version 7 keys named Firestore databases under `<base>/firestore/<id>` namespaces. */
-export const HOSTED_SCHEMA_VERSION = 7;
+const NAMED_FIRESTORE_SCHEMA_VERSION = 7;
+
+/** Version 8 tracks SHA-256 Storage object references held by branches in `branch_objects`. */
+export const HOSTED_SCHEMA_VERSION = 8;
 
 /**
  * Every schema version this build can read. A writable open upgrades an older
@@ -43,6 +52,7 @@ export const READABLE_HOSTED_SCHEMA_VERSIONS: ReadonlySet<number> = new Set([
   FILE_STAGING_SCHEMA_VERSION,
   CHECKPOINTS_SCHEMA_VERSION,
   GENERATIONS_SCHEMA_VERSION,
+  NAMED_FIRESTORE_SCHEMA_VERSION,
   HOSTED_SCHEMA_VERSION,
 ]);
 
@@ -69,7 +79,7 @@ function addGenerationsTable(connection: SqlConnection): void {
 /** Version 6 to 7: named Firestore namespaces (`<base>/firestore/<id>`); existing rows stay `(default)`. */
 function upgradeToNamedFirestoreSchema(connection: SqlConnection): void {
   inTransaction(connection, () => {
-    connection.exec(`PRAGMA user_version=${HOSTED_SCHEMA_VERSION};`);
+    connection.exec(`PRAGMA user_version=${NAMED_FIRESTORE_SCHEMA_VERSION};`);
   });
 }
 
@@ -158,6 +168,7 @@ export async function openHostedDatabase(directory: string, options: { readOnly?
           ${storageObjectsTable('storage_objects')}
           ${STORAGE_GENERATIONS_TABLE}
           ${CHECKPOINT_TABLES}
+          ${BRANCH_OBJECTS_TABLE}
           PRAGMA user_version=${HOSTED_SCHEMA_VERSION};
         `);
       });
@@ -168,7 +179,7 @@ export async function openHostedDatabase(directory: string, options: { readOnly?
     // that is refused is left exactly as it was found.
     const upgradePending = schemaVersion < HOSTED_SCHEMA_VERSION;
     let activated = false;
-    const activate = (options: { checkpointFiles?: string } = {}): void => {
+    const activate = (options: { checkpointFiles?: string; branchDirectory?: string } = {}): void => {
       const skip = readOnly || activated;
       if (skip) return;
       activated = true;
@@ -182,14 +193,19 @@ export async function openHostedDatabase(directory: string, options: { readOnly?
         if (lacksCheckpoints) addCheckpointTables(connection, objects, options.checkpointFiles, CHECKPOINTS_SCHEMA_VERSION);
         const lacksGenerations = schemaVersion < GENERATIONS_SCHEMA_VERSION;
         if (lacksGenerations) addGenerationsTable(connection);
-        const lacksNamedFirestore = schemaVersion < HOSTED_SCHEMA_VERSION;
+        const lacksNamedFirestore = schemaVersion < NAMED_FIRESTORE_SCHEMA_VERSION;
         if (lacksNamedFirestore) upgradeToNamedFirestoreSchema(connection);
+        const lacksBranchObjects = schemaVersion < HOSTED_SCHEMA_VERSION;
+        if (lacksBranchObjects) addBranchObjectsTable(connection, HOSTED_SCHEMA_VERSION);
         schemaVersion = HOSTED_SCHEMA_VERSION;
         // Reclaim dropped inline-byte / staging pages when upgrading from < 6.
         if (initialVersion < GENERATIONS_SCHEMA_VERSION) {
           connection.exec('VACUUM');
         }
         connection.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      }
+      if (options.branchDirectory !== undefined) {
+        syncBranchObjectsFromDirectory(connection, objects, options.branchDirectory);
       }
       // No upload survives the host that began it.
       objects.clearStaging();
@@ -348,6 +364,7 @@ export async function openHostedDatabase(directory: string, options: { readOnly?
 
     let closed = false;
     const checkpoints = createHostedCheckpointBackend(connection, commits.commit, objects);
+    const branchObjects = createHostedBranchObjects(connection, commits.commit, objects);
     const databaseHandle = {
       storage: createSqliteStorage(connection, commits.commit, objects),
       objects,
@@ -355,9 +372,17 @@ export async function openHostedDatabase(directory: string, options: { readOnly?
       schemaVersion: (): number => schemaVersion,
       /** Checkpoints of the hosted sandbox, kept in this store. */
       checkpoints,
-      /** Every object file hash a row or a checkpoint names: the files a sweep keeps. */
+      /** GC roots for Storage object files referenced by persisted branches. */
+      branchObjects,
+      /** Every object file hash a row, checkpoint, or branch names: the files a sweep keeps. */
       referencedObjects(): Set<string> {
-        const rows = connection.prepare('SELECT sha256 FROM storage_objects UNION SELECT sha256 FROM checkpoint_objects').all();
+        const hasBranchObjects =
+          schemaVersion >= HOSTED_SCHEMA_VERSION
+          || connection.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='branch_objects'").get() !== undefined;
+        const sql = hasBranchObjects
+          ? 'SELECT sha256 FROM storage_objects UNION SELECT sha256 FROM checkpoint_objects UNION SELECT sha256 FROM branch_objects'
+          : 'SELECT sha256 FROM storage_objects UNION SELECT sha256 FROM checkpoint_objects';
+        const rows = connection.prepare(sql).all();
         return new Set(rows.map(row => sqlText(row, 'sha256')));
       },
       /**
