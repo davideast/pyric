@@ -39,8 +39,22 @@ import {
 } from './worker-bundle-cache.js';
 
 import { bridgeImportEntryKey, REAL_SDK_ENTRIES } from './firebase-module-swap.js';
+import {
+  planProjectFirebase,
+  resolveProjectFirebase,
+  type ProjectFirebase,
+  type ProjectFirebasePlan,
+} from './project-firebase-plan.js';
+import { resolveSiteUiDir } from './site-ui-resolve.js';
 
 export { SDK_MODULES } from './firebase-module-swap.js';
+export {
+  planProjectFirebase,
+  resolveProjectFirebase,
+  resolveSiteUiDir,
+  type ProjectFirebase,
+  type ProjectFirebasePlan,
+};
 
 /**
  * The wrapper entries shipped with @pyric/cli, located relative to this
@@ -87,18 +101,7 @@ export function defaultSdkEntries(): Record<string, string> {
   };
 }
 
-/** Resolve the unified Astro documentation + Studio tree embedded by the build. */
-export function resolveSiteUiDir(
-  candidates: readonly string[] = [
-    fileURLToPath(new URL('./site-ui/', import.meta.url)),
-    fileURLToPath(new URL('../../../site-docs/dist/', import.meta.url)),
-  ],
-): string | null {
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
+// Site UI resolution lives in `./site-ui-resolve.ts` (re-exported above).
 
 // ─── pyric dist discovery ─────────────────────────────────────────────
 
@@ -202,73 +205,7 @@ function bridgeImportPlugin(): esbuild.Plugin {
 
 // ─── the project's Firebase SDK (production AI mode) ─────────────────
 
-/** The project's resolved `firebase` package. */
-export interface ProjectFirebase {
-  /** The package directory, as resolved from the project. */
-  root: string;
-  version: string;
-}
-
-/**
- * Find the `firebase` package the project's own code resolves, walking up
- * `node_modules` directories from `projectDir` as Node does. Throws a message
- * that tells the user to install it when there is none.
- */
-export function resolveProjectFirebase(projectDir: string): ProjectFirebase {
-  let dir = projectDir;
-  while (true) {
-    const manifest = join(dir, 'node_modules', 'firebase', 'package.json');
-    if (existsSync(manifest)) {
-      const pkg = JSON.parse(readFileSync(manifest, 'utf8')) as { version?: string };
-      return { root: dirname(manifest), version: pkg.version ?? '0.0.0' };
-    }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  throw new Error(
-    `pyric sandbox: production AI mode (${productionModeSetting(process.env)}) serves the Firebase SDK from this project, ` +
-      `but no firebase package resolves from ${projectDir}. Install it with \`npm install firebase\`, ` +
-      `or unset ${productionModeSetting(process.env).split('=')[0]} to answer firebase/ai from the Pyric sandbox.`,
-  );
-}
-
-/**
- * The environment setting that turned production AI mode on, for messages.
- * `PYRIC_AI_MODE=production` wins; otherwise the passthrough switch did it.
- */
-function productionModeSetting(env: NodeJS.ProcessEnv): string {
-  const isModeSet = env.PYRIC_AI_MODE === 'production';
-  return isModeSet ? 'PYRIC_AI_MODE=production' : 'PYRIC_AI_PASSTHROUGH=1';
-}
-
-export interface ProjectFirebasePlan {
-  /** Pass to `bundleSdk`; absent when the real-SDK build is skipped. */
-  projectFirebase?: { projectDir: string };
-  /** One line to log when the build is skipped. */
-  warning?: string;
-}
-
-/**
- * Decide whether production AI mode builds the Firebase SDK. Plain
- * `pyric sandbox` serves the page itself, so a missing `firebase` throws.
- * With a child command the child resolves `firebase` on its own, so a
- * missing one only skips the build and warns.
- */
-export function planProjectFirebase(projectDir: string, hasChildCommand: boolean, env: NodeJS.ProcessEnv = process.env): ProjectFirebasePlan {
-  try {
-    resolveProjectFirebase(projectDir);
-  } catch (error) {
-    if (!hasChildCommand) throw error;
-    return {
-      warning:
-        `  ⚠ production AI mode (${productionModeSetting(env)}): no firebase package resolves from ${projectDir}, ` +
-        `so the Firebase SDK is not built. Pages the sandbox serves itself (import map) need firebase installed where pyric starts; ` +
-        `your command resolves firebase on its own.`,
-    };
-  }
-  return { projectFirebase: { projectDir } };
-}
+// Project firebase resolution and planning live in `./project-firebase-plan.ts`.
 
 
 const REAL_SDK_NAMESPACE = 'pyric-firebase-sdk';

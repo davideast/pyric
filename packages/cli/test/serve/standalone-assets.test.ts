@@ -317,6 +317,15 @@ describe('assertStandaloneSupportsAiMode (#1531)', () => {
       assertStandaloneSupportsAiMode('production', { PYRIC_AI_PASSTHROUGH: '1' }),
     ).toThrow(/PYRIC_AI_PASSTHROUGH=1.*unset PYRIC_AI_PASSTHROUGH/);
 
+    expect(() =>
+      assertStandaloneSupportsAiMode('production', {
+        PYRIC_AI_MODE: 'production',
+        PYRIC_AI_PASSTHROUGH: '1',
+      }),
+    ).toThrow(
+      /PYRIC_AI_MODE=production and PYRIC_AI_PASSTHROUGH=1.*unset PYRIC_AI_MODE and PYRIC_AI_PASSTHROUGH/,
+    );
+
     const beforeCalls = sdkCalls;
     await expect(
       materializeServeAssets({

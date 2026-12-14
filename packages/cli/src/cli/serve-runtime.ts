@@ -132,6 +132,7 @@ export interface StartServeOptions {
   logger?: Parameters<typeof startStaticServer>[0]['logger'];
   functionsHandler?: FunctionsHttpGateway['handle'];
   hasChildCommand?: boolean;
+  firebaseResolveStopDir?: string;
   sessionToken?: boolean;
   liveHost?: LiveServeStart;
 }
@@ -295,7 +296,9 @@ async function startServeRuntime(
   }
   let projectFirebase: { projectDir: string } | undefined;
   if (aiMode === 'production') {
-    const firebasePlan = planProjectFirebase(opts.cwd, Boolean(opts.hasChildCommand));
+    const firebasePlan = planProjectFirebase(opts.cwd, Boolean(opts.hasChildCommand), loadedAiEnv, {
+      stopDir: opts.firebaseResolveStopDir,
+    });
     projectFirebase = firebasePlan.projectFirebase;
     if (firebasePlan.warning) logger.note(firebasePlan.warning);
   }
