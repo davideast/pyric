@@ -18,6 +18,7 @@ const SHELL_ROUTES: readonly RouteId[] = [
   'functions',
   'crashlytics',
   'app-check',
+  'messaging',
   'traffic',
   'settings',
 ];
@@ -34,6 +35,7 @@ describe('Studio route registry', () => {
       'Functions',
       'Crashlytics',
       'App Check',
+      'Messaging',
       'Traffic',
       'Settings',
     ]);
@@ -50,6 +52,7 @@ describe('Studio route registry', () => {
       'functions',
       'crashlytics',
       'app-check',
+      'messaging',
       'traffic',
       'assurance',
       'settings',

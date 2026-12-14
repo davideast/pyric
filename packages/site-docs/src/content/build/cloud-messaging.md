@@ -95,6 +95,14 @@ notification to display unless the application deliberately creates one.
 Pyric's local broker can deliver to this real worker while a page keeps the
 sandbox alive. Delivery after every page closes is not currently modeled.
 
+## Inspect tokens and deliveries in Studio
+
+In Pyric Studio, open the **Messaging** tab (`/__pyric/ui/messaging`) to inspect
+registered device tokens and topic subscriptions, review foreground and
+background message deliveries with payload details and browser acknowledgment
+stages, and clear the delivery view cursor while continuing to watch new pushes
+live.
+
 ## Check the supported boundary
 
 Per-feature support is tracked on the [Cloud Messaging conformance page](messaging-compat.md).

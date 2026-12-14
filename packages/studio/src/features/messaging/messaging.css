@@ -1,0 +1,383 @@
+/**
+ * Pyric Studio Cloud Messaging surface chrome, Traffic-aligned underline tabs,
+ * pill filters, conditional notices, and collapsed Broker & topic summary fold.
+ * Row and detail styles live in `messaging-detail.css`.
+ * Strictly token-based (zero raw color literals).
+ */
+
+.messaging-surface {
+  --messaging-secondary: color-mix(in srgb, var(--ink) 36%, var(--muted));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.messaging-surface .studio-surface__copy,
+.messaging-surface .studio-chip:not(.studio-chip--warn) {
+  color: var(--messaging-secondary);
+}
+
+.messaging__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.messaging__intro {
+  margin-bottom: 0;
+}
+
+.messaging__header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.messaging-surface button:focus-visible,
+.messaging-surface summary:focus-visible,
+.messaging-surface input:focus-visible,
+.messaging__confirm-body button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Secondary nav */
+.messaging__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.messaging__tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.messaging__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.messaging__tabs [data-pyric-segment] {
+  appearance: none;
+  position: relative;
+  border: none;
+  background: none;
+  padding: 4px 6px;
+  color: var(--messaging-secondary);
+  font: inherit;
+  font-size: var(--fs-label);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.messaging__tabs [data-pyric-segment]:first-child {
+  padding-left: 2px;
+}
+
+.messaging__tabs [data-pyric-segment]:hover {
+  color: var(--ink);
+}
+
+.messaging-surface .messaging__tabs [data-pyric-segment]:focus-visible {
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.messaging__tabs [data-pyric-segment][data-pyric-active] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.messaging__tabs [data-pyric-segment][data-pyric-active]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 2px;
+  background: var(--accent);
+}
+
+/* Conditional notices */
+.messaging__notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.messaging__notice {
+  margin: 0;
+  color: var(--messaging-secondary);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+
+.messaging__notice--warn {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--update-modified-ink) 40%, var(--line));
+  border-radius: 7px;
+  background: var(--update-modified-bg);
+  color: var(--update-modified-ink);
+}
+
+.messaging__notice--cursor {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+/* Filter row */
+.messaging__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.messaging__pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.messaging__pills [data-pyric-segment] {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--messaging-secondary);
+  font: inherit;
+  font-size: var(--fs-caption);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.messaging__pills [data-pyric-segment]:hover {
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
+.messaging__pills [data-pyric-segment][data-pyric-active] {
+  border-color: var(--line-2);
+  background: var(--elevated);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.messaging__search {
+  min-width: 220px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-label);
+}
+
+.messaging__search::placeholder {
+  color: var(--messaging-secondary);
+}
+
+/* Stream container */
+.messaging__stream {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* State cards & alerts */
+.messaging__state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-5);
+  border: 1px dashed var(--line-2);
+  border-radius: 8px;
+  background: var(--panel);
+  text-align: center;
+}
+
+.messaging__state-card--error {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--diff-remove) 50%, var(--line));
+  background: var(--diff-remove-bg);
+}
+
+.messaging__empty-inline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.messaging__empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.messaging__empty-state [data-pyric-empty-title] {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.messaging__empty-state [data-pyric-empty-body] {
+  margin: 0;
+  max-width: 540px;
+  color: var(--messaging-secondary);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+}
+
+.messaging__empty-state code {
+  color: var(--ink);
+  font-size: var(--fs-caption);
+  padding: 1px var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.messaging__alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--diff-remove) 50%, var(--line));
+  border-radius: 8px;
+  background: var(--diff-remove-bg);
+}
+
+.messaging__alert-copy {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.messaging__alert-title {
+  margin: 0;
+  color: var(--diff-remove);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+
+.messaging__alert-msg {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+}
+
+/* Tertiary broker details fold */
+.messaging__details {
+  padding-top: var(--space-1);
+}
+
+.messaging__details-fold {
+  display: block;
+}
+
+.messaging__details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  color: var(--messaging-secondary);
+  font-size: var(--fs-label);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.messaging__details-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.messaging__details-toggle:hover {
+  color: var(--ink);
+}
+
+.messaging__details-fold [data-pyric-fold-chevron] {
+  order: 2;
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.messaging__details-fold[open] > .messaging__details-toggle {
+  color: var(--ink);
+}
+
+.messaging__details-fold[open] > .messaging__details-toggle [data-pyric-fold-chevron] {
+  transform: rotate(45deg);
+}
+
+.messaging__details-body {
+  margin-top: var(--space-2);
+}
+
+.messaging__num {
+  font-variant-numeric: tabular-nums;
+}
+
+.messaging__attr-token {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 720px) {
+  .messaging__filters,
+  .messaging__search {
+    width: 100%;
+  }
+}

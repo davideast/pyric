@@ -1,0 +1,484 @@
+/**
+ * Pyric Studio Cloud Messaging delivery rows, payload JsonView, acknowledgment
+ * timeline, registered token rows, badges, and clear-dialog body.
+ * Strictly token-based (zero raw color literals).
+ */
+
+/* Expandable delivery rows */
+.messaging__row {
+  border-bottom: 1px solid var(--line);
+}
+
+.messaging__list > .messaging__row:last-child {
+  border-bottom: none;
+}
+
+.messaging__fold {
+  display: block;
+}
+
+.messaging__row-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 10px 14px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.messaging__row-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.messaging__row-toggle:hover {
+  background: var(--panel);
+}
+
+.messaging-surface .messaging__row-toggle:focus-visible {
+  outline-offset: -2px;
+}
+
+.messaging__list > .messaging__row:first-child .messaging__row-toggle:focus-visible {
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+}
+
+.messaging__list > .messaging__row:last-child .messaging__fold:not([open]) > .messaging__row-toggle:focus-visible {
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
+.messaging__fold[open] > .messaging__row-toggle {
+  align-items: flex-start;
+  background: var(--panel);
+}
+
+.messaging__fold [data-pyric-fold-chevron] {
+  order: 2;
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--messaging-secondary);
+  border-bottom: 1.5px solid var(--messaging-secondary);
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.messaging__fold[open] > .messaging__row-toggle [data-pyric-fold-chevron] {
+  margin-top: 6px;
+  transform: rotate(45deg);
+  border-color: var(--ink);
+}
+
+.messaging__fold [data-pyric-fold-header] {
+  flex: 1;
+  min-width: 0;
+}
+
+.messaging__row-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.messaging__row-time {
+  flex-shrink: 0;
+  min-width: 64px;
+}
+
+.messaging__row-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+  font-size: var(--fs-body);
+}
+
+.messaging__headline {
+  font-weight: 600;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.messaging__subline {
+  color: var(--messaging-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.messaging__fold[open] .messaging__row-main {
+  flex-wrap: wrap;
+}
+
+.messaging__fold[open] .messaging__subline {
+  color: var(--ink);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.messaging__row-signals {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.messaging__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.messaging__badge[data-pyric-badge-kind='unhandled'],
+.messaging__badge[data-pyric-badge-kind='unregistered'] {
+  background: var(--diff-remove-bg);
+  border: 1px solid color-mix(in srgb, var(--diff-remove) 45%, var(--line));
+  color: var(--diff-remove);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.messaging__badge[data-pyric-badge-kind='received'] {
+  background: var(--diff-add-bg);
+  border: 1px solid color-mix(in srgb, var(--diff-add) 45%, var(--line));
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.messaging__badge[data-pyric-badge-kind='route'] {
+  background: var(--elevated);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.messaging__time {
+  color: var(--messaging-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Opened delivery detail */
+.messaging__detail {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-4) calc(14px + 64px + var(--space-3));
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.messaging__section {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.messaging__section h3 {
+  margin: 0;
+  color: var(--messaging-secondary);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+.messaging__empty-note {
+  margin: 0;
+  color: var(--messaging-secondary);
+  font-size: var(--fs-label);
+}
+
+.messaging__dl {
+  margin: 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.messaging__dl-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 24%) 1fr;
+  gap: var(--space-3);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+}
+
+.messaging__dl-row dt {
+  color: var(--messaging-secondary);
+  overflow-wrap: anywhere;
+}
+
+.messaging__dl-row dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.messaging__json-wrap {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.messaging__json-wrap [data-pyric-json-children] {
+  margin-left: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--line);
+}
+
+.messaging__json-wrap [data-pyric-json-toggle] {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5ch;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--elevated);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.messaging__json-wrap [data-pyric-json-key] {
+  color: var(--messaging-secondary);
+}
+
+.messaging__json-wrap [data-pyric-json-key]::after {
+  content: ':';
+}
+
+.messaging__json-wrap [data-pyric-json-node] > [data-pyric-json-key] {
+  margin-right: 0.5ch;
+}
+
+.messaging__json-wrap [data-pyric-json-summary],
+.messaging__json-wrap [data-pyric-json-bracket] {
+  color: var(--messaging-secondary);
+}
+
+.messaging__acks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+
+.messaging__ack-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-label);
+}
+
+.messaging__ack-observer {
+  color: var(--messaging-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}
+
+.messaging__copy-btn {
+  min-height: 26px;
+  padding: 2px var(--space-2);
+  font-size: var(--fs-caption);
+}
+
+.messaging__copy-btn[data-copied] {
+  border-color: var(--diff-add);
+  background: var(--diff-add-bg);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.messaging__reveal-action {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.messaging__meta-footer:hover .messaging__reveal-action,
+.messaging__meta-footer:focus-within .messaging__reveal-action,
+.messaging__reveal-action[data-copied],
+.messaging__reveal-action:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .messaging__reveal-action {
+    opacity: 1;
+  }
+}
+
+.messaging__meta-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.messaging__footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.messaging__meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 0;
+  color: var(--messaging-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  min-width: 0;
+}
+
+.messaging__meta-token {
+  overflow-wrap: anywhere;
+}
+
+.messaging__meta-token + .messaging__meta-token::before {
+  content: ' - ';
+  white-space: pre;
+  color: var(--line-2);
+}
+
+/* Registered token rows */
+.messaging__token-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.messaging__token-list > :last-child .messaging__token-row {
+  border-bottom: none;
+}
+
+.messaging__token-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+}
+
+.messaging__token-value {
+  color: var(--ink);
+  font-size: var(--fs-data);
+  overflow-wrap: anywhere;
+}
+
+.messaging__token-none {
+  color: var(--messaging-secondary);
+  font-size: var(--fs-caption);
+}
+
+.messaging__token-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.messaging__inline-attrs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* ConfirmDialog body */
+.messaging__confirm-body {
+  --messaging-secondary: color-mix(in srgb, var(--ink) 36%, var(--muted));
+  display: grid;
+  gap: var(--space-2);
+  color: var(--messaging-secondary);
+}
+
+.messaging__confirm-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.messaging__confirm-body code,
+.messaging__confirm-body strong {
+  color: var(--ink);
+}
+
+@container (max-width: 720px) {
+  .messaging__row-toggle {
+    align-items: flex-start;
+    padding: 10px 12px;
+  }
+
+  .messaging__fold [data-pyric-fold-chevron] {
+    margin-top: 6px;
+  }
+
+  .messaging__row-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .messaging__row-main {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .messaging__detail {
+    padding: var(--space-3);
+  }
+
+  .messaging__dl-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .messaging__token-row {
+    padding: 8px 12px;
+  }
+}

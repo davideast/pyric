@@ -22,6 +22,8 @@ import crashlyticsInspect from '../../../bridge/surface/methods/crashlytics/insp
 import crashlyticsList from '../../../bridge/surface/methods/crashlytics/list.js';
 import crashlyticsSendUnsentReports from '../../../bridge/surface/methods/crashlytics/sendUnsentReports.js';
 import crashlyticsSetCollectionEnabled from '../../../bridge/surface/methods/crashlytics/setCollectionEnabled.js';
+import messagingDeliveries from '../../../bridge/surface/methods/messaging/deliveries.js';
+import messagingTokens from '../../../bridge/surface/methods/messaging/tokens.js';
 import type { HostCtx } from '../host-context.js';
 import { hostDatabaseInstances } from './rtdb-instance-catalog.js';
 
@@ -36,6 +38,8 @@ const ENTRIES: ReadonlyArray<readonly [string, string, SandboxMethodRecord]> = [
   ['crashlytics', 'setCollectionEnabled', crashlyticsSetCollectionEnabled],
   ['crashlytics', 'sendUnsentReports', crashlyticsSendUnsentReports],
   ['crashlytics', 'deleteUnsentReports', crashlyticsDeleteUnsentReports],
+  ['messaging', 'tokens', messagingTokens],
+  ['messaging', 'deliveries', messagingDeliveries],
 ];
 
 const WORKER_SURFACE_METHODS: ReadonlyMap<string, SandboxMethod> = new Map(

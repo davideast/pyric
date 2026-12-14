@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from 'react';
 
-export type LiveUnavailableServiceView = 'auth' | 'crashlytics' | 'app-check';
+export type LiveUnavailableServiceView = 'auth' | 'crashlytics' | 'app-check' | 'messaging';
 
 export interface LiveServiceUnavailableProps {
   view: LiveUnavailableServiceView;
@@ -71,6 +71,26 @@ function resolveCopy({
           against your installed Firebase SDK so real attestation tokens reach Firebase instead of
           being minted by the local sandbox. Inspect observed App Check activity in Traffic, or
           switch to sandbox mode to inspect local tokens and consumed limited-use IDs here.
+        </>
+      ),
+    };
+  }
+  if (view === 'messaging') {
+    const target = projectId ? (
+      <>
+        {' '}
+        for <code className="mono text-ink">{projectId}</code>
+      </>
+    ) : null;
+    return {
+      badge: 'Live mode · Pass-through',
+      title: 'Cloud Messaging uses the real Firebase SDK in Live mode',
+      copy: (
+        <>
+          Under Live mode{target}, <code className="mono text-ink">firebase/messaging</code> runs
+          against your installed Firebase SDK so registrations and pushes go through Firebase Cloud
+          Messaging instead of the local sandbox broker. Inspect observed Messaging calls in
+          Traffic, or switch to sandbox mode to browse local tokens and deliveries here.
         </>
       ),
     };

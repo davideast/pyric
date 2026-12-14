@@ -41,6 +41,10 @@
         "destination": "/app-check/index.html"
       },
       {
+        "regex": "^/messaging(/[^.\\\\]*)?/?$",
+        "destination": "/messaging/index.html"
+      },
+      {
         "regex": "^/traffic(/[^.\\\\]*)?/?$",
         "destination": "/traffic/index.html"
       },
@@ -124,6 +128,15 @@
       },
       {
         "source": "/app-check/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/messaging/**",
         "headers": [
           {
             "key": "Cache-Control",
