@@ -92,7 +92,7 @@ describe('firebase.json hosting rewrites', () => {
         : `^/${params.studio}(/[^.\\\\]*)?/?$`
     ).sort());
     for (const rewrite of firebaseJson.hosting.rewrites) {
-      const match = rewrite.regex.match(/^\^\/([a-z]+)/);
+      const match = rewrite.regex.match(/^\^\/([a-z0-9-]+)/);
       expect(match).not.toBeNull();
       expect(rewrite.destination).toBe(`/${match[1]}/index.html`);
       const route = new RegExp(rewrite.regex);

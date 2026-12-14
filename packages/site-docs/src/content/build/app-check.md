@@ -68,6 +68,8 @@ pyric app-check clearConsumed --all
 
 In MCP clients, use the `app_check` service tool (`status`, `tokens`, `consumed`, `clearConsumed`) or the `manage_app_check` discriminator tool. `clearConsumed` is classified as `effect: 'write'` and requires either `tokenId` or explicit `all: true`.
 
+In Pyric Studio, open the **App Check** tab (`/__pyric/ui/app-check`) to inspect minted token metadata across apps, review consumed limited-use token identifiers and clear single or all entries inline, watch live verification and rejection activity, and check local enforcement and debug-mode posture without exposing raw JWT strings.
+
 ## Live Mode
 
 Under `@pyric/live`, `firebase/app-check` is served directly from your installed Firebase SDK so real attestation tokens reach your project; `firebase-admin/app-check` calls are checked against the host project gate and never leak cross-project requests.
