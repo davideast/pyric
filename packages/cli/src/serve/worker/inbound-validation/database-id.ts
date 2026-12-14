@@ -52,7 +52,7 @@ export function assertFirestoreOpDatabaseId(message: Record<string, unknown>): v
   }
   if (
     (method === 'getActiveRules' || method === 'getRulesStatus') &&
-    message.service === 'database'
+    (message.service === 'database' || message.service === 'storage')
   ) {
     requireShape(message.databaseId === undefined, 'databaseId');
     return;

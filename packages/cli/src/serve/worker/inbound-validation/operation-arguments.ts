@@ -151,8 +151,10 @@ export function assertOperationArguments(message: Record<string, unknown>): void
       return;
     case 'getActiveRules':
     case 'getRulesStatus': {
-      const hasSupportedService = message.service === undefined || message.service === 'firestore' || message.service === 'database';
+      const hasSupportedService = message.service === undefined || message.service === 'firestore' || message.service === 'database' || message.service === 'storage';
       requireShape(hasSupportedService, 'service');
+      requireOptionalString(message.bucket, 'bucket');
+      if (message.service === 'firestore' || message.service === 'database') requireShape(message.bucket === undefined, 'bucket');
       return;
     }
     case 'checkpoint':

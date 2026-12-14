@@ -16,6 +16,7 @@ import { RULES_SERVICES, rulesEngineFor } from '../rules-engines/registry.js';
 import type { Args, Fail, InvalidArguments } from '../method-types.js';
 import { quoted } from '../closest-name.js';
 import { checkInstance, INSTANCE_RENAMES, instanceArgument } from './database.js';
+import { BUCKET_RENAMES, checkBucket } from './storage.js';
 import { checkInstant } from './instants.js';
 
 /** Reject a `requestTime` that does not parse as a date. */
@@ -33,6 +34,7 @@ export const RENAMES: Readonly<Record<string, string>> = {
   method: 'operation',
   op: 'operation',
   ...INSTANCE_RENAMES,
+  ...BUCKET_RENAMES,
 };
 
 /** Optional Realtime Database instance selector on `rules` calls (`service: 'database'`). */
@@ -60,16 +62,18 @@ export const bucket = z
   .optional()
   .describe('Cloud Storage bucket, by name or gs:// URL. Applies to service storage only; omitted, the default bucket.');
 
-/** Reject `bucket` on services that have no Cloud Storage buckets. */
-export function checkStorageBucket(args: Args, fail: Fail): InvalidArguments | null {
+/** Reject `bucket` on services that have no Cloud Storage buckets, or an unparseable bucket selector. */
+export function checkStorageBucket(args: Args, fail: Fail, effectiveService?: string): InvalidArguments | null {
   if (args.bucket === undefined) return null;
-  const target = String(args.service);
-  if (target === 'storage') return null;
-  return fail(
-    `bucket applies to Cloud Storage rules, and this call targets ${target}.`,
-    `Drop 'bucket', or pass service 'storage'.`,
-    'bucket',
-  );
+  const target = effectiveService ?? String(args.service);
+  if (target !== 'storage') {
+    return fail(
+      `bucket applies to Cloud Storage rules, and this call targets ${target}.`,
+      `Drop 'bucket', or pass service 'storage'.`,
+      'bucket',
+    );
+  }
+  return checkBucket(args, fail);
 }
 
 /**

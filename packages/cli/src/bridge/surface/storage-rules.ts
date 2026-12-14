@@ -17,6 +17,7 @@ import {
   rulesBucketName,
 } from 'pyric/storage/internal';
 import { storageFor } from './service-handles.js';
+import { parseStorageBucket } from './storage-bucket.js';
 import type { SandboxSurfaceContext } from './types.js';
 
 /**
@@ -25,7 +26,9 @@ import type { SandboxSurfaceContext } from './types.js';
  */
 function namedOtherBucket(ctx: SandboxSurfaceContext, bucket: string | undefined): string | null {
   if (bucket === undefined || bucket === '') return null;
-  const name = rulesBucketName('', bucket);
+  const parsed = parseStorageBucket(bucket);
+  if (parsed === undefined) return null;
+  const name = rulesBucketName('', parsed);
   const defaultName = ctx.storageBucketName?.();
   const namesDefault = defaultName !== undefined && rulesBucketName('', defaultName) === name;
   return namesDefault ? null : name;

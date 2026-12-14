@@ -117,8 +117,8 @@ export type OpMessage = (
   // RTDB subscriptions and the database rules ops. Absent is the default
   // instance.
   | { t: 'op'; id: string; method: 'setDatabaseRules'; source: unknown; instance?: string }
-  | { t: 'op'; id: string; method: 'getActiveRules'; service?: 'firestore' | 'database'; instance?: string; databaseId?: string }
-  | { t: 'op'; id: string; method: 'getRulesStatus'; service?: 'firestore' | 'database'; instance?: string; databaseId?: string }
+  | { t: 'op'; id: string; method: 'getActiveRules'; service?: 'firestore' | 'database' | 'storage'; instance?: string; databaseId?: string; bucket?: string }
+  | { t: 'op'; id: string; method: 'getRulesStatus'; service?: 'firestore' | 'database' | 'storage'; instance?: string; databaseId?: string; bucket?: string }
   | { t: 'op'; id: string; method: 'admin.getDocument'; path: string; databaseId?: string }
   | { t: 'op'; id: string; method: 'admin.listDocuments'; path: string; databaseId?: string }
   | { t: 'op'; id: string; method: 'admin.setDocument'; path: string; data: unknown; databaseId?: string }

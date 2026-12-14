@@ -14,7 +14,11 @@ import {
   resetAppRegistryForTests,
 } from '../../src/app/internal.js';
 import { getBytes, getMetadata, getStorage, ref, uploadBytes } from '../../src/storage/index.js';
-import { pruneStorageBucketRules } from '../../src/storage/internal.js';
+import {
+  deployStorageBucketRules,
+  getBucketStorageRulesResolution,
+  pruneStorageBucketRules,
+} from '../../src/storage/internal.js';
 import {
   getStorageSandbox,
   lockUndeployedStorageBuckets,
@@ -289,6 +293,37 @@ describe('per-bucket Storage rules', () => {
       const sandbox = freshSandbox();
       lockUndeployedStorageBuckets(sandbox, 'deny');
       expect(await uploadOutcome(appStorage(sandbox, 'gs://other-bucket'), 'a.txt')).toBe('storage/unauthorized');
+    });
+  });
+
+  describe('getBucketStorageRulesResolution', () => {
+    it('reads per-bucket, default, and undeployed Storage rules side-effect-free', () => {
+      const sandbox = freshSandbox();
+      expect(getBucketStorageRulesResolution(sandbox)).toBeNull();
+      expect(getBucketStorageRulesResolution(sandbox, MEDIA_BUCKET)).toBeNull();
+
+      lockUndeployedStorageBuckets(sandbox, 'deny');
+      deployStorageBucketRules(sandbox, MEDIA_BUCKET, OPEN);
+      deployStorageBucketRules(sandbox, DEFAULT_BUCKET, SIGNED_IN);
+
+      expect(getBucketStorageRulesResolution(sandbox, MEDIA_BUCKET)?.source).toBe(OPEN);
+      expect(getBucketStorageRulesResolution(sandbox, `gs://${MEDIA_BUCKET}`)?.source).toBe(OPEN);
+      expect(getBucketStorageRulesResolution(sandbox, DEFAULT_BUCKET)?.source).toBe(SIGNED_IN);
+      expect(getBucketStorageRulesResolution(sandbox, undefined, [DEFAULT_BUCKET])?.source).toBe(SIGNED_IN);
+      expect(getBucketStorageRulesResolution(sandbox)).toBeNull();
+      expect(getBucketStorageRulesResolution(sandbox, 'undeployed-bucket')).toBeNull();
+    });
+
+    it('falls back to unnamed default rules for default bucket aliases and unlocked sandboxes', () => {
+      const sandbox = initializeSandbox();
+      getStorageSandbox(sandbox, { rules: OPEN });
+      expect(getBucketStorageRulesResolution(sandbox)?.source).toBe(OPEN);
+      expect(getBucketStorageRulesResolution(sandbox, 'any-bucket')?.source).toBe(OPEN);
+
+      lockUndeployedStorageBuckets(sandbox, 'deny');
+      expect(getBucketStorageRulesResolution(sandbox)?.source).toBe(OPEN);
+      expect(getBucketStorageRulesResolution(sandbox, DEFAULT_BUCKET, [DEFAULT_BUCKET])?.source).toBe(OPEN);
+      expect(getBucketStorageRulesResolution(sandbox, 'other-bucket', [DEFAULT_BUCKET])).toBeNull();
     });
   });
 });

@@ -23,11 +23,11 @@ import {
   type FirestoreRulesUpdate,
 } from '../firestore-rules-install.js';
 import {
-  applyStorageRulesUpdate,
   installServedStorageRules,
   storageRulesUpdateNotice,
   type StorageRulesUpdate,
 } from '../storage-rules-install.js';
+import { applyHostStorageRulesUpdate } from './host/storage-rules-status.js';
 import { decodeSnapshotMap } from 'pyric/sandbox/internal';
 import type { InitPayload } from '../namespace.js';
 import { avatarMintForPayload } from '../assets/avatar-url.js';
@@ -160,7 +160,7 @@ export function setupWorkerHotReload(
   events.addEventListener('storage-rules-update', (ev) => {
     void (async () => {
       const update = JSON.parse(ev.data) as StorageRulesUpdate;
-      await applyStorageRulesUpdate(ctx.sandbox, update);
+      await applyHostStorageRulesUpdate(ctx, update);
       // eslint-disable-next-line no-console
       console.info(`[pyric worker] ${storageRulesUpdateNotice(update)}`);
     })().catch((err: unknown) => {
