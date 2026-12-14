@@ -22,7 +22,7 @@ export const PROJECT_ID = 'demo-flutter-appcheck-live';
 export const FLUTTER_ANDROID_APP_ID = '1:424242424242:android:flutterappcheck';
 export const FLUTTER_APPLE_APP_ID = '1:424242424242:ios:flutterappcheckios';
 
-function makeInMemoryHostedPersistence(): HostedPersistence {
+export function makeInMemoryHostedPersistence(): HostedPersistence {
   const storageStub = {
     scoped: () => storageStub,
     reset: async () => {},
