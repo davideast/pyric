@@ -21,7 +21,7 @@ afterEach(async () => {
 
 describe('pyric-admin root facade', () => {
   it('exposes the 11 firebase-admin/app symbols, SDK_VERSION, and non-enumerable default self-reference', async () => {
-    expect(SDK_VERSION).toBe('14.5.1');
+    expect(SDK_VERSION).toBe('14.6.0');
     expect(admin.SDK_VERSION).toBe(SDK_VERSION);
     expect(modularApp.SDK_VERSION).toBe(SDK_VERSION);
 

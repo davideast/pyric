@@ -1,6 +1,7 @@
 import { FirebaseError } from '../sandbox/internal/firebase-error.js';
 
-export { SDK_VERSION } from '@pyric/rules/internal/rtdb-runtime';
+/** The Firebase JS SDK version whose behavior pyric currently mirrors. */
+export const SDK_VERSION = '13.5.0';
 
 export type LogLevel = 'debug' | 'verbose' | 'info' | 'warn' | 'error' | 'silent';
 

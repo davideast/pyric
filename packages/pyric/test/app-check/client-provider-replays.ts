@@ -152,11 +152,22 @@ export function replayRecaptchaProvidersWithoutDocumentMode(
       () => appCheck.initializeAppCheck(app, { provider: make('demo-site-key') }),
       app.name,
     );
-    const handle = appCheck.initializeAppCheck(app, { provider: make('demo-site-key') });
-    const secondSameSiteKey = {
+    let secondSameSiteKey = {
       synchronousThrow: false,
-      returnsAppCheckForSameApp: handle.app === app,
+      returnsAppCheckForSameApp: false,
     };
+    try {
+      const handle = appCheck.initializeAppCheck(app, { provider: make('demo-site-key') });
+      secondSameSiteKey = {
+        synchronousThrow: false,
+        returnsAppCheckForSameApp: handle.app === app,
+      };
+    } catch {
+      secondSameSiteKey = {
+        synchronousThrow: true,
+        returnsAppCheckForSameApp: false,
+      };
+    }
     const thirdDifferentSiteKey = captureSyncInit(
       () => appCheck.initializeAppCheck(app, { provider: make('another-site-key') }),
       app.name,

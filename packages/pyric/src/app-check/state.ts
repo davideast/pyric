@@ -170,6 +170,11 @@ export function activate(app: FirebaseApp, provider: AppCheckProvider, isTokenAu
     debugMode,
     identity: identityOf(app),
   };
+  // Run provider.initialize() before recording the activation or delete hook,
+  // matching @firebase/app-check@0.14.0 (firebase@13.5.0), where _activate runs
+  // before provider.initialize({ options }) so a failed first call leaves no
+  // registered AppCheck instance behind.
+  provider.initialize();
   const runtime = resolveClientAppIncludingDeleted(app);
   if (runtime !== undefined) {
     runtime.onDelete(() => {

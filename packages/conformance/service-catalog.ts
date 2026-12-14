@@ -320,7 +320,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     entryPathId: 'crashlytics',
     tier: 'cli-observable',
     upstreamStability: 'preview',
-    previewVersion: '@firebase/crashlytics@0.2.0 (firebase@13.4.0)',
+    previewVersion: '@firebase/crashlytics@0.2.1 (firebase@13.5.0)',
     minNodeVersion: '24.12.0',
     storesState: true,
     hasRetentionCap: true,

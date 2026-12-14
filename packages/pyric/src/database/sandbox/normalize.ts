@@ -32,16 +32,62 @@
  */
 import {
   errorPrefix,
+  inlinePriorities as rulesInlinePriorities,
   isInvalidJSONNumber,
+  SDK_VERSION as RULES_SDK_VERSION,
   validateData as validateFirebaseData,
+  writePriority as rulesWritePriority,
   type InlinePriority,
 } from '@pyric/rules/internal/rtdb-runtime';
+import { SDK_VERSION } from '../../app/diagnostics.js';
 import { validateUpdatePaths } from '../writable-path.js';
 import { pathSegments, setOwnProperty, type JsonValue } from './data-tree.js';
 
-export { inlinePriorities, writePriority } from '@pyric/rules/internal/rtdb-runtime';
 export type { InlinePriority } from '@pyric/rules/internal/rtdb-runtime';
 export { errorPrefix } from '@pyric/rules/internal/rtdb-runtime';
+
+const RULES_SDK_VERSION_STRING: string = RULES_SDK_VERSION;
+const RULES_ASSERT_PREFIX = `Firebase Database (${RULES_SDK_VERSION}) INTERNAL ASSERT FAILED:`;
+const PYRIC_ASSERT_PREFIX = `Firebase Database (${SDK_VERSION}) INTERNAL ASSERT FAILED:`;
+
+function rewriteRulesSdkVersion(error: unknown): never {
+  if (
+    RULES_SDK_VERSION_STRING !== SDK_VERSION
+    && error instanceof Error
+    && error.message.startsWith(RULES_ASSERT_PREFIX)
+  ) {
+    error.message = `${PYRIC_ASSERT_PREFIX}${error.message.slice(RULES_ASSERT_PREFIX.length)}`;
+  }
+  throw error;
+}
+
+/**
+ * Wrapper around `@pyric/rules`'s `inlinePriorities` that keeps the SDK version
+ * in thrown RTDB assertion messages aligned with `pyric`'s `SDK_VERSION` when
+ * `@pyric/rules` is pinned to an earlier release.
+ */
+export function inlinePriorities(value: unknown): InlinePriority[] {
+  try {
+    return rulesInlinePriorities(value);
+  } catch (error) {
+    rewriteRulesSdkVersion(error);
+  }
+}
+
+/**
+ * Wrapper around `@pyric/rules`'s `writePriority` that rewrites any
+ * `inlinePriorities` assertion prefix to match `pyric`'s `SDK_VERSION`.
+ */
+export function writePriority(
+  value: unknown,
+  argument: string | number | null,
+): ReturnType<typeof rulesWritePriority> {
+  try {
+    return rulesWritePriority(value, argument);
+  } catch (error) {
+    rewriteRulesSdkVersion(error);
+  }
+}
 
 export interface NormalizeNodeOptions {
   /**

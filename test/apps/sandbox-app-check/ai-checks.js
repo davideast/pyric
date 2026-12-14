@@ -143,9 +143,9 @@ const RECAPTCHA_PROVIDERS = { ReCaptchaV3Provider, ReCaptchaEnterpriseProvider }
 
 /**
  * In a process with no `document`, the SDK's reCAPTCHA providers throw from
- * `initializeAppCheck`, with or without the debug token, after App Check is
- * set up for the app: the same options then return its handle, and other
- * options are refused as a second initialization.
+ * `initializeAppCheck`, with or without the debug token, without registering
+ * an instance (`@firebase/app-check@0.14.0` / `firebase@13.5.0`): retries with
+ * the same or different site key throw the same ReferenceError.
  */
 function recaptchaOutcome(tag, name, debug) {
   const Provider = RECAPTCHA_PROVIDERS[name];

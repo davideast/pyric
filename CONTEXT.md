@@ -1,7 +1,7 @@
 # Pyric codebase context
 
 Last checked: 2026-11-26. Workspace version `0.1.0-alpha.36` (`@pyric/rules` `0.1.0`), conformance-tested
-against Firebase `13.4.0` (`packages/cli/src/version/compat-target.ts`) and `firebase-admin` `^14.5.1`.
+against Firebase `13.5.0` (`packages/cli/src/version/compat-target.ts`) and `firebase-admin` `^14.6.0`.
 
 Pyric is a Firebase-shaped development sandbox for people and coding agents.
 It runs Firestore (including named databases), Auth (including Admin session

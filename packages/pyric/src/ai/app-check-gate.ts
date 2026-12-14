@@ -13,13 +13,13 @@
  * the sandbox sent before came from an unenforced project and is kept in
  * `earlier-captures/ai-logic-refusal-unenforced.json`. See #1300.
  *
- * The App Check claim a request carries comes from the handle: `getAI(app)`
- * reads the app's App Check activation when it builds the handle, as the SDK's
- * AI service reads the provider it was constructed with, so a handle built
- * before `initializeAppCheck` never attaches a token (capture
- * `app-check-client-get-token-before-initialize`). Handles with no app
- * (`getAI(sandbox)`, `createConfiguredSandboxAI`) carry no claim and are not
- * gated: production has no such handle.
+ * The App Check claim a request carries is resolved lazily at request time,
+ * matching `@firebase/ai@3.2.0` (`firebase@13.5.0`), where `AIService.appCheck`
+ * and `apiSettings.getAppCheckToken` look up `app-check-internal` per request
+ * instead of once in `getAI()`'s constructor, so `initializeAppCheck` called
+ * after `getAI(app)` attaches a token on subsequent requests. Handles with no
+ * app (`getAI(sandbox)`, `createConfiguredSandboxAI`) carry no claim and are
+ * not gated: production has no such handle.
  *
  * The error the app gets stays production's. Pyric's guidance rides beside
  * it: on the `request_rejected` event the dev server prints, and once per app
@@ -31,7 +31,7 @@
  * works there, so they keep the page guidance.
  */
 import type { FirebaseApp } from '../app/types.js';
-import { appCheckTokenFor, hasAppCheckTokenSource } from '../sandbox/internal/app-check-activation.js';
+import { appCheckTokenFor } from '../sandbox/internal/app-check-activation.js';
 import { APP_CHECK_PLACEHOLDER_TOKEN, checkAppCheckToken } from '../sandbox/internal/app-check-token.js';
 import type { AppCheckClaim, AppCheckRuntime, WireErrorEnvelope } from './broker/types.js';
 import { RequestHeadersFailure } from './errors.js';
@@ -219,22 +219,19 @@ function buildClaim(
 }
 
 /**
- * The attachment for a handle `getAI(app)` builds now. App Check is read once,
- * here: a handle built before `initializeAppCheck` never attaches a token.
- * With `useLimitedUseAppCheckTokens`, each request takes a fresh limited-use
- * token; `withLimitedUse` lets each built model snapshot the latest `getAI`
- * option while preserving `activeAtCreation`.
+ * The attachment for a handle `getAI(app)` builds. App Check is resolved lazily
+ * at request time (matching `@firebase/ai@3.2.0` / `firebase@13.5.0`), so a
+ * handle built before `initializeAppCheck` attaches the token once App Check is
+ * initialized. With `useLimitedUseAppCheckTokens`, each request takes a fresh
+ * limited-use token; `withLimitedUse` lets each built model snapshot the latest
+ * `getAI` option.
  */
 export function appCheckAttachmentFor(app: FirebaseApp, limitedUse: boolean): AppCheckAttachment {
-  const activeAtCreation = hasAppCheckTokenSource(app);
   const identity = snapshotAppIdentity(app);
   function buildAttachment(mode: boolean): AppCheckAttachment {
     return {
       claim: async () => {
         const runtime = appCheckRuntimeForThisRealm();
-        if (!activeAtCreation) {
-          return buildClaim(null, runtime, identity);
-        }
         const token = await tokenForRequest(app, mode);
         return buildClaim(token, runtime, identity);
       },

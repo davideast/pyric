@@ -12,7 +12,7 @@
     "crashlytics-web-"
   ],
   "coverage": true,
-  "scopeNote": "mirror of firebase/crashlytics (@firebase/crashlytics@0.2.0 public preview) via CrashlyticsBroker and the served SharedWorker / HostedRuntime WebSocket bridge. All 5 public runtime exports are mirrored; the two @internal-annotated helpers (logViewBoundary, unregisterLoggerInstrumentations) are explicitly dispositioned. Evidence currently relies on offline SDK bundle captures (not live Firebase backend).",
+  "scopeNote": "mirror of firebase/crashlytics (@firebase/crashlytics@0.2.1 public preview) via CrashlyticsBroker and the served SharedWorker / HostedRuntime WebSocket bridge. All 14 public runtime exports are mirrored; the @internal-annotated helper (logViewBoundary) is explicitly dispositioned. Evidence currently relies on offline SDK bundle captures (not live Firebase backend).",
   "captureRigs": [],
   "conformanceSuite": "packages/pyric/test/crashlytics/crashlytics.test.ts",
   "climb": true,
@@ -22,14 +22,12 @@
       "id": "crashlytics-upstream-internal-helpers",
       "availability": "deferred",
       "reasonCode": "implementation-deferred",
-      "summary": "Marked @internal in @firebase/crashlytics@0.2.0 declarations (not part of the public Web Crashlytics API surface, though exported without a leading underscore).",
+      "summary": "Marked @internal in @firebase/crashlytics@0.2.1 declarations (not part of the public Web Crashlytics API surface, though exported without a leading underscore).",
       "evidenceRefs": [
-        "upstream:@firebase/crashlytics@0.2.0/dist/src/api.d.ts",
-        "upstream:@firebase/crashlytics@0.2.0/dist/src/breadcrumbs.d.ts"
+        "upstream:@firebase/crashlytics@0.2.1/dist/src/api.d.ts"
       ],
       "symbols": [
-        "logViewBoundary",
-        "unregisterLoggerInstrumentations"
+        "logViewBoundary"
       ]
     }
   ]

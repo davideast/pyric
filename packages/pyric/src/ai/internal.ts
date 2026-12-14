@@ -101,8 +101,8 @@ export function createTransportAI(
     transport,
     app,
     resolveLimitedUse: () => handle.options?.useLimitedUseAppCheckTokens === true,
-    // Read App Check now, as the SDK's AI service does when it is built; the
-    // claim crosses to the remote broker with every request.
+    // Resolve App Check lazily at request time, matching @firebase/ai@3.2.0
+    // (firebase@13.5.0); the claim crosses to the remote broker with every request.
     appCheck: appCheckAttachmentFor(app, resolvedOptions.useLimitedUseAppCheckTokens === true),
   };
   if (assertAlive !== undefined) {

@@ -11,15 +11,15 @@ description: "Capture Firebase Crashlytics errors, breadcrumbs, and logs in Pyri
 
 Keep using `firebase/crashlytics` and its framework adapters unchanged during development. Pyric routes calls to an in-memory, persisted local broker (`CrashlyticsBroker`) with zero network egress to `clienttelemetry.googleapis.com` or any other off-machine endpoint.
 
-> **Upstream preview status and Node version.** Web Crashlytics (`@firebase/crashlytics@0.2.0`, shipped inside `firebase@13.4.0`) is an upstream Firebase public preview. `firebase@13.4.0` declares `engines.node >= 24.12`; `pyric` keeps `engines.node >= 22` so Node 22 apps that do not import Crashlytics continue installing cleanly, while apps installing `firebase@13.4.0` for Web Crashlytics should run Node 24.12 or newer.
+> **Upstream preview status and Node version.** Web Crashlytics (`@firebase/crashlytics@0.2.1`, shipped inside `firebase@13.5.0`) is an upstream Firebase public preview. `firebase@13.5.0` declares `engines.node >= 24.12`; `pyric` keeps `engines.node >= 22` so Node 22 apps that do not import Crashlytics continue installing cleanly, while apps installing `firebase@13.5.0` for Web Crashlytics should run Node 24.12 or newer.
 
 ## Web API surface
 
-The `pyric/crashlytics` mirror exposes the five public Web SDK runtime exports from `@firebase/crashlytics@0.2.0`:
+The `pyric/crashlytics` mirror exposes all 14 public Web SDK runtime exports from `@firebase/crashlytics@0.2.1`:
 
 | Subpath | Key Exports | Role |
 | :--- | :--- | :--- |
-| `pyric/crashlytics` | `getCrashlytics`, `log`, `recordError`, `flush`, `breadcrumbs` | Local Crashlytics telemetry broker |
+| `pyric/crashlytics` | `getCrashlytics`, `log`, `recordError`, `flush`, `breadcrumbs`, `all`, `documentLoads`, `fetchRequests`, `lifecycleEvents`, `navigationTimings`, `routeChanges`, `userActions`, `webVitals`, `xhrRequests` | Local Crashlytics telemetry broker and breadcrumb instrumentations |
 
 ```ts
 import { initializeApp } from 'firebase/app';
@@ -47,7 +47,7 @@ recordError(crashlytics, new RangeError('card-declined'), { retryable: true });
 await flush(crashlytics);
 ```
 
-Methods such as `setUserId` and `setCustomKey` belong to native Android, iOS, and Flutter Crashlytics SDKs rather than the Web `@firebase/crashlytics@0.2.0` entry point. When native clients connect to the same Pyric host, their `userId` and `customKeys` values still appear in `inspect` and in Studio.
+Methods such as `setUserId` and `setCustomKey` belong to native Android, iOS, and Flutter Crashlytics SDKs rather than the Web `@firebase/crashlytics@0.2.1` entry point. When native clients connect to the same Pyric host, their `userId` and `customKeys` values still appear in `inspect` and in Studio.
 
 ## Framework adapters
 

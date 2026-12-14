@@ -11,5 +11,5 @@
  * certified versions and to the chat template's package.json files, which are
  * static assets and cannot import this module.
  */
-export const FIREBASE_PIN = '~13.4.0';
-export const FIREBASE_ADMIN_PIN = '~14.5.1';
+export const FIREBASE_PIN = '~13.5.0';
+export const FIREBASE_ADMIN_PIN = '~14.6.0';

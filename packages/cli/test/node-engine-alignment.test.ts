@@ -59,49 +59,59 @@ interface ReviewedException {
 
 /**
  * Explicit reviewed exceptions where workspace `engines.node` intentionally
- * remains at `>=22` / `>=22.15` while dev/test `firebase@^13.4.0` subpackages
- * advertise `>=24.12.0` (`@firebase/crashlytics@0.2.0` preview line).
+ * remains at `>=22` / `>=22.15` while dev/test `firebase@^13.5.0` subpackages
+ * advertise `>=24.12.0` (`@firebase/crashlytics@0.2.1` preview line).
  */
 const FIREBASE_13_NODE_24_REASON =
   'Workspace packages remain on Node >=22 / >=22.15 so Node 22 LTS consumers stay supported; ' +
   'pyric mirrors avoid runtime Node 24-only APIs and no published package takes firebase as a runtime ' +
   'dependency (@pyric/live and @pyric/ui peer-accept firebase >=12) while devDependencies track ' +
-  'firebase@^13.4.0 (locked 13.4.0; unlocked drift covers 13.5.0+); tracked in #3532.';
+  'firebase@^13.5.0 (locked 13.5.0; unlocked drift covers 13.5.0+); tracked in #3532.';
 
 const FIREBASE_13_TRACKING = 'https://github.com/davideast/pyric/issues/3532';
 
 const REVIEWED_ENGINE_EXCEPTIONS: Readonly<Record<string, ReviewedException>> = {
-  '@firebase/ai@3.1.0': {
+  '@firebase/ai@3.2.0': {
     upstreamRange: '>=24.12.0',
     reason: FIREBASE_13_NODE_24_REASON,
     tracking: FIREBASE_13_TRACKING,
   },
-  '@firebase/app@0.16.7': {
+  '@firebase/app@0.16.8': {
     upstreamRange: '>=24.12.0',
     reason: FIREBASE_13_NODE_24_REASON,
     tracking: FIREBASE_13_TRACKING,
   },
-  '@firebase/app-check@0.13.2': {
+  '@firebase/app-check@0.14.0': {
     upstreamRange: '>=24.12.0',
     reason: FIREBASE_13_NODE_24_REASON,
     tracking: FIREBASE_13_TRACKING,
   },
-  '@firebase/auth@1.13.11': {
+  '@firebase/auth@1.13.12': {
     upstreamRange: '>=24.12.0',
     reason: FIREBASE_13_NODE_24_REASON,
     tracking: FIREBASE_13_TRACKING,
   },
-  '@firebase/database@1.1.6': {
+  '@firebase/database@1.1.7': {
     upstreamRange: '>=24.12.0',
     reason: FIREBASE_13_NODE_24_REASON,
     tracking: FIREBASE_13_TRACKING,
   },
-  '@firebase/firestore@4.20.0': {
+  '@firebase/firestore@4.21.0': {
     upstreamRange: '>=24.12.0',
     reason: FIREBASE_13_NODE_24_REASON,
     tracking: FIREBASE_13_TRACKING,
   },
-  '@firebase/storage@0.14.6': {
+  '@firebase/functions@0.15.0': {
+    upstreamRange: '>=24.12.0',
+    reason: FIREBASE_13_NODE_24_REASON,
+    tracking: FIREBASE_13_TRACKING,
+  },
+  '@firebase/storage@0.14.7': {
+    upstreamRange: '>=24.12.0',
+    reason: FIREBASE_13_NODE_24_REASON,
+    tracking: FIREBASE_13_TRACKING,
+  },
+  '@firebase/util@1.15.4': {
     upstreamRange: '>=24.12.0',
     reason: FIREBASE_13_NODE_24_REASON,
     tracking: FIREBASE_13_TRACKING,
@@ -109,28 +119,12 @@ const REVIEWED_ENGINE_EXCEPTIONS: Readonly<Record<string, ReviewedException>> = 
 };
 
 /**
- * Under unlocked SDK drift (`PYRIC_SDK_DRIFT=1`) within `firebase@^13.4`, the
- * pinned subpackages above float to newer versions carrying the same reviewed
- * `>=24.12.0` range. Starting in `firebase@13.5.0`, `@firebase/functions`
- * (0.15.0) and `@firebase/util` (1.15.4) also adopted `>=24.12.0` (previously
- * `>=20.0.0`) without introducing Node 24-only runtime imports. Drift still
- * fails closed on any other package, any higher/different range, or
- * `firebase` >=14; locked CI still requires exact `name@version` pins in
- * `REVIEWED_ENGINE_EXCEPTIONS`. See #3532.
+ * Under unlocked SDK drift (`PYRIC_SDK_DRIFT=1`) within `firebase@^13.5`, the
+ * nine pinned subpackages above float to newer versions carrying the same
+ * reviewed `>=24.12.0` range. Drift still fails closed on any other package,
+ * any higher/different range, or `firebase` >=14; locked CI still requires
+ * exact `name@version` pins in `REVIEWED_ENGINE_EXCEPTIONS`. See #3532.
  */
-const DRIFT_EXTRA_FIREBASE_13_5_EXCEPTIONS: Readonly<Record<string, ReviewedException>> = {
-  '@firebase/functions': {
-    upstreamRange: '>=24.12.0',
-    reason: FIREBASE_13_NODE_24_REASON,
-    tracking: FIREBASE_13_TRACKING,
-  },
-  '@firebase/util': {
-    upstreamRange: '>=24.12.0',
-    reason: FIREBASE_13_NODE_24_REASON,
-    tracking: FIREBASE_13_TRACKING,
-  },
-};
-
 function packageNameFromKey(key: string): string {
   const at = key.lastIndexOf('@');
   return at > 0 ? key.slice(0, at) : key;
@@ -138,16 +132,11 @@ function packageNameFromKey(key: string): string {
 
 function buildDriftExceptions(firebaseVersion: SemverTuple | null): ReadonlyMap<string, ReviewedException> {
   const byName = new Map<string, ReviewedException>();
-  if (!firebaseVersion || firebaseVersion[0] !== 13 || compareSemver(firebaseVersion, [13, 4, 0]) < 0) {
+  if (!firebaseVersion || firebaseVersion[0] !== 13 || compareSemver(firebaseVersion, [13, 5, 0]) < 0) {
     return byName;
   }
   for (const [key, exc] of Object.entries(REVIEWED_ENGINE_EXCEPTIONS)) {
     byName.set(packageNameFromKey(key), exc);
-  }
-  if (compareSemver(firebaseVersion, [13, 5, 0]) >= 0) {
-    for (const [name, exc] of Object.entries(DRIFT_EXTRA_FIREBASE_13_5_EXCEPTIONS)) {
-      byName.set(name, exc);
-    }
   }
   return byName;
 }
@@ -172,7 +161,6 @@ interface WorkspaceFloor {
 interface AlignmentResult {
   readonly unreviewed: string[];
   readonly staleLocked: string[];
-  readonly staleDriftExtras: string[];
 }
 
 function evaluateAlignment(
@@ -209,21 +197,12 @@ function evaluateAlignment(
   }
 
   if (isSdkDrift) {
-    return { unreviewed, staleLocked: [], staleDriftExtras: [] };
+    return { unreviewed, staleLocked: [] };
   }
 
   const staleLocked = Object.keys(REVIEWED_ENGINE_EXCEPTIONS).filter((key) => !triggered.has(key));
-  const lockedNames = new Set(Object.keys(REVIEWED_ENGINE_EXCEPTIONS).map(packageNameFromKey));
-  const lockedAtOrPast135 = firebaseVersion !== null && compareSemver(firebaseVersion, [13, 5, 0]) >= 0;
-  const staleDriftExtras = Object.entries(DRIFT_EXTRA_FIREBASE_13_5_EXCEPTIONS)
-    .filter(([name, exc]) => {
-      if (lockedAtOrPast135 || lockedNames.has(name)) return true;
-      const excMin = parseMinNodeVersion(exc.upstreamRange);
-      return excMin === null || workspaceFloors.every((ws) => compareSemver(excMin, ws.min) <= 0);
-    })
-    .map(([name]) => name);
 
-  return { unreviewed, staleLocked, staleDriftExtras };
+  return { unreviewed, staleLocked };
 }
 
 function readJson(path: string): PkgManifest {
@@ -290,37 +269,32 @@ describe('node engine alignment gate', () => {
       result.staleLocked,
       `Remove stale REVIEWED_ENGINE_EXCEPTIONS entries: ${result.staleLocked.join(', ')}`,
     ).toEqual([]);
-    expect(
-      result.staleDriftExtras,
-      `Remove stale DRIFT_EXTRA_FIREBASE_13_5_EXCEPTIONS entries: ${result.staleDriftExtras.join(', ')}`,
-    ).toEqual([]);
   });
 
   test('drift exceptions stay scoped to reviewed firebase@13.5+ packages at >=24.12.0', () => {
     const floors: WorkspaceFloor[] = [{ pkg: 'pyric', range: '>=22', min: [22, 0, 0] }];
     const drifted: PkgManifest[] = [
-      { name: 'firebase', version: '13.5.0' },
-      { name: '@firebase/ai', version: '3.2.0', engines: { node: '>=24.12.0' } },
-      { name: '@firebase/functions', version: '0.15.0', engines: { node: '>=24.12.0' } },
-      { name: '@firebase/util', version: '1.15.4', engines: { node: '>=24.12.0' } },
-      { name: 'firebase-admin', version: '14.6.0', engines: { node: '>=22' } },
+      { name: 'firebase', version: '13.6.0' },
+      { name: '@firebase/ai', version: '3.3.0', engines: { node: '>=24.12.0' } },
+      { name: '@firebase/functions', version: '0.16.0', engines: { node: '>=24.12.0' } },
+      { name: '@firebase/util', version: '1.16.0', engines: { node: '>=24.12.0' } },
+      { name: 'firebase-admin', version: '14.7.0', engines: { node: '>=22' } },
     ];
     expect(evaluateAlignment(drifted, floors, true).unreviewed).toEqual([]);
-    // Non-drift runs fail closed on bumped pins and flag extras once firebase >=13.5 is locked.
+    // Non-drift runs fail closed on bumped pins.
     const locked = evaluateAlignment(drifted, floors, false);
     expect(locked.unreviewed).toHaveLength(3);
-    expect(locked.staleDriftExtras).toEqual(['@firebase/functions', '@firebase/util']);
     // Unreviewed packages, higher ranges, and firebase >=14 still fail under drift.
     expect(
       evaluateAlignment(
-        [...drifted, { name: '@firebase/messaging', version: '0.13.4', engines: { node: '>=24.12.0' } }],
+        [...drifted, { name: '@firebase/messaging', version: '0.13.5', engines: { node: '>=24.12.0' } }],
         floors,
         true,
       ).unreviewed,
     ).toHaveLength(1);
     expect(
       evaluateAlignment(
-        [{ name: 'firebase', version: '13.5.0' }, { name: '@firebase/ai', version: '3.2.0', engines: { node: '>=26.0.0' } }],
+        [{ name: 'firebase', version: '13.6.0' }, { name: '@firebase/ai', version: '3.3.0', engines: { node: '>=26.0.0' } }],
         floors,
         true,
       ).unreviewed,

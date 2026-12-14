@@ -19,8 +19,8 @@ const REPO_ROOT = join(HERE, '..', '..', '..', '..');
 const SCRIPT_PATH = 'packages/conformance/src/check-observation-versions.ts';
 const IS_SDK_DRIFT = process.env.PYRIC_SDK_DRIFT === '1';
 const PINNED_TRANSITION_VERSIONS = {
-  fbSdkVersion: '13.4.0',
-  adminSdkVersion: '14.5.1',
+  fbSdkVersion: '13.5.0',
+  adminSdkVersion: '14.6.0',
 } as const;
 
 function fakeObservation(
@@ -42,24 +42,28 @@ function fakeObservation(
 describe('checkObservationVersionProblems', () => {
   test('strict mode (default) flags pending-recapture observations as mismatches', () => {
     if (!IS_SDK_DRIFT) {
-      expect(resolvedFirebaseVersion()).toBe('13.4.0');
-      expect(resolvedAdminVersion()).toBe('14.5.1');
+      expect(resolvedFirebaseVersion()).toBe('13.5.0');
+      expect(resolvedAdminVersion()).toBe('14.6.0');
     }
     expect(PENDING_RECAPTURE_TRANSITIONS.fbSdkVersion).toEqual({
-      from: '12.19.0',
-      to: '13.4.0',
+      from: ['12.19.0', '13.4.0'],
+      to: '13.5.0',
     });
     expect(PENDING_RECAPTURE_TRANSITIONS.adminSdkVersion).toEqual({
-      from: '13.10.0',
-      to: '14.5.1',
+      from: ['13.10.0', '14.5.1'],
+      to: '14.6.0',
     });
 
-    const fbObs = fakeObservation('ai-sample', 'ai', { fbSdkVersion: '12.19.0' });
-    const adminObs = fakeObservation('admin-sample', 'auth-admin', {
+    const fbOldObs = fakeObservation('ai-sample', 'ai', { fbSdkVersion: '12.19.0' });
+    const fbPrevObs = fakeObservation('auth-sample', 'auth', { fbSdkVersion: '13.4.0' });
+    const adminOldObs = fakeObservation('admin-sample', 'auth-admin', {
       adminSdkVersion: '13.10.0',
     });
+    const adminPrevObs = fakeObservation('admin-prev', 'auth-admin', {
+      adminSdkVersion: '14.5.1',
+    });
     expect(
-      checkObservationVersionProblems([fbObs, adminObs], {
+      checkObservationVersionProblems([fbOldObs, fbPrevObs, adminOldObs, adminPrevObs], {
         resolvedVersions: PINNED_TRANSITION_VERSIONS,
       }),
     ).toEqual({
@@ -68,21 +72,35 @@ describe('checkObservationVersionProblems', () => {
         {
           file: 'ai/ai-sample.json [fbSdkVersion]',
           got: '12.19.0',
-          want: '13.4.0',
+          want: '13.5.0',
+        },
+        {
+          file: 'auth/auth-sample.json [fbSdkVersion]',
+          got: '13.4.0',
+          want: '13.5.0',
         },
         {
           file: 'auth-admin/admin-sample.json [adminSdkVersion]',
           got: '13.10.0',
-          want: '14.5.1',
+          want: '14.6.0',
+        },
+        {
+          file: 'auth-admin/admin-prev.json [adminSdkVersion]',
+          got: '14.5.1',
+          want: '14.6.0',
         },
       ],
     });
   });
 
-  test('allowPendingRecapture records exact 12.19.0 -> 13.4.0 and 13.10.0 -> 14.5.1 transitions without flagging mismatches', () => {
-    const pendingClient = fakeObservation('ai-sample', 'ai', { fbSdkVersion: '12.19.0' });
-    const pendingAdmin = fakeObservation('admin-sample', 'auth-admin', {
+  test('allowPendingRecapture records exact [12.19.0, 13.4.0] -> 13.5.0 and [13.10.0, 14.5.1] -> 14.6.0 transitions without flagging mismatches', () => {
+    const pendingClientOld = fakeObservation('ai-sample', 'ai', { fbSdkVersion: '12.19.0' });
+    const pendingClientPrev = fakeObservation('auth-sample', 'auth', { fbSdkVersion: '13.4.0' });
+    const pendingAdminOld = fakeObservation('admin-sample', 'auth-admin', {
       adminSdkVersion: '13.10.0',
+    });
+    const pendingAdminPrev = fakeObservation('admin-prev', 'auth-admin', {
+      adminSdkVersion: '14.5.1',
     });
     const currentCrashlytics = fakeObservation('crashlytics-sample', 'crashlytics', {
       fbSdkVersion: ISOLATED_CRASHLYTICS_FIREBASE_VERSION,
@@ -90,10 +108,13 @@ describe('checkObservationVersionProblems', () => {
     });
 
     expect(
-      checkObservationVersionProblems([pendingClient, pendingAdmin, currentCrashlytics], {
-        allowPendingRecapture: true,
-        resolvedVersions: PINNED_TRANSITION_VERSIONS,
-      }),
+      checkObservationVersionProblems(
+        [pendingClientOld, pendingClientPrev, pendingAdminOld, pendingAdminPrev, currentCrashlytics],
+        {
+          allowPendingRecapture: true,
+          resolvedVersions: PINNED_TRANSITION_VERSIONS,
+        },
+      ),
     ).toEqual({
       missing: [],
       mismatched: [],
@@ -102,13 +123,25 @@ describe('checkObservationVersionProblems', () => {
           file: 'ai/ai-sample.json',
           field: 'fbSdkVersion',
           got: '12.19.0',
-          want: '13.4.0',
+          want: '13.5.0',
+        },
+        {
+          file: 'auth/auth-sample.json',
+          field: 'fbSdkVersion',
+          got: '13.4.0',
+          want: '13.5.0',
         },
         {
           file: 'auth-admin/admin-sample.json',
           field: 'adminSdkVersion',
           got: '13.10.0',
-          want: '14.5.1',
+          want: '14.6.0',
+        },
+        {
+          file: 'auth-admin/admin-prev.json',
+          field: 'adminSdkVersion',
+          got: '14.5.1',
+          want: '14.6.0',
         },
       ],
     });
@@ -134,12 +167,12 @@ describe('checkObservationVersionProblems', () => {
       {
         file: 'auth/auth-old.json [fbSdkVersion]',
         got: '12.12.0',
-        want: '13.4.0',
+        want: '13.5.0',
       },
       {
         file: 'auth-admin/admin-old.json [adminSdkVersion]',
         got: '13.6.0',
-        want: '14.5.1',
+        want: '14.6.0',
       },
       {
         file: 'crashlytics/crashlytics-bad.json [fbSdkVersion]',
@@ -324,7 +357,11 @@ describe('checkObservationVersionProblems', () => {
       const from = match[3];
       const to = match[4];
       expect(count).toBeGreaterThan(0);
-      expect(PENDING_RECAPTURE_TRANSITIONS[field]).toEqual({ from, to });
+      const transition = PENDING_RECAPTURE_TRANSITIONS[field];
+      expect(transition).toBeDefined();
+      const allowedFrom = Array.isArray(transition!.from) ? transition!.from : [transition!.from];
+      expect(allowedFrom).toContain(from);
+      expect(transition!.to).toBe(to);
       reportedPendingByKey.set(`${field}|${from}|${to}`, count);
     }
 

@@ -382,19 +382,14 @@ describe('ai#sandbox-app-check-required: the error URL follows the handle backen
 });
 
 describe('ai#sandbox-app-check-initialize-after-getai', () => {
-  it('getAI then initializeAppCheck is refused, though getToken works', async () => {
+  it('getAI then initializeAppCheck attaches the late token and answers (firebase@13.5.0)', async () => {
     const app = newApp();
     const model = getGenerativeModel(getAI(app), { model: MODEL });
     const appCheck = withAppCheck(app);
     expect(beforeInitialize.initializeAfterAi.threw).toBe(false);
     expect((await getToken(appCheck)).token.split('.')).toHaveLength(beforeInitialize.getTokenAfterLateInitialize.token.segmentCount);
-    const error = await rejection(model.generateContent('ping'));
-    expect(beforeInitialize.aiRequestAfterLateInitialize.appCheckHeaderPresent).toBe(false);
-    expect(beforeInitialize.aiRequestAfterLateInitialize.responseStatus).toBe(gateWire.noHeader.httpStatus);
-    expect(error.code).toBe(beforeInitialize.aiGenerationAfterLateInitialize.code);
-    expect(error.message).toBe(
-      (beforeInitialize.aiGenerationAfterLateInitialize.message as string).replace(CAPTURED_PROJECT, 'projects/sandbox/'),
-    );
+    const result = await model.generateContent('ping');
+    expect(result.response.candidates?.[0]?.finishReason).toBe(gateWire.validAdminMintedToken.finishReason);
   });
 });
 
