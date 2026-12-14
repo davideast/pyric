@@ -17,7 +17,7 @@ import {
   type TestResult,
 } from 'pyric/rules/internal';
 
-import { deriveRulesTestCases } from './cases.js';
+import { deriveRulesTestCases, LEGACY_FIRESTORE_RECORDING_NOTE } from './cases.js';
 import {
   filterFixtureForFirestoreDatabase,
   recordedFirestoreDatabases,
@@ -51,6 +51,15 @@ type FirestoreCandidateSource = string | { source: string };
 
 function isInformational(divergence: VerifyDivergence): boolean {
   return divergence.kind === 'expected-drift';
+}
+
+function uniqueNotes(lists: ReadonlyArray<readonly string[] | undefined>): string[] | undefined {
+  const seen = new Set<string>();
+  for (const list of lists) {
+    if (!list) continue;
+    for (const note of list) seen.add(note);
+  }
+  return seen.size > 0 ? [...seen] : undefined;
 }
 
 function withDatabaseTag(
@@ -124,11 +133,13 @@ export async function verifyFirestore(
       };
     });
     const divergences = sandboxRuns.flatMap((run) => run.divergences);
+    const sandboxNotes = uniqueNotes(sandboxRuns.map((run) => run.notes));
     engineResults.sandbox = {
       engine: 'sandbox',
       ok: divergences.every(isInformational),
       checkedEvents: sandboxRuns.reduce((sum, run) => sum + run.checkedEvents, 0),
       divergences,
+      ...(sandboxNotes ? { notes: sandboxNotes } : {}),
     };
   }
 
@@ -145,6 +156,7 @@ export async function verifyFirestore(
       });
     }
     const divergences = apiRuns.flatMap((run) => run.divergences);
+    const apiNotes = uniqueNotes(apiRuns.map((run) => run.notes));
     const aggregated: VerifyEngineResult = {
       engine: 'rulesTestApi',
       ok: divergences.every(isInformational) && apiRuns.every((run) => run.ok),
@@ -154,6 +166,7 @@ export async function verifyFirestore(
       failed: apiRuns.reduce((sum, run) => sum + (run.failed ?? 0), 0),
       unsupported: apiRuns.reduce((sum, run) => sum + (run.unsupported ?? 0), 0),
       divergences,
+      ...(apiNotes ? { notes: apiNotes } : {}),
     };
     if (apiRuns.length === 1 && apiRuns[0] !== undefined) {
       if (apiRuns[0].derivation !== undefined) aggregated.derivation = apiRuns[0].derivation;
@@ -163,6 +176,7 @@ export async function verifyFirestore(
   }
 
   const divergences = Object.values(engineResults).flatMap((res) => res?.divergences ?? []);
+  const serviceNotes = uniqueNotes(Object.values(engineResults).map((res) => res?.notes));
   const checkedEvents =
     engineResults.sandbox?.checkedEvents ?? engineResults.rulesTestApi?.checkedEvents ?? 0;
   const serviceResult: VerifyServiceResult = {
@@ -173,6 +187,7 @@ export async function verifyFirestore(
     checkedEvents,
     divergences,
     engines: engineResults,
+    ...(serviceNotes ? { notes: serviceNotes } : {}),
   };
   if (skippedDatabases.length > 0) {
     serviceResult.skippedDatabases = skippedDatabases;
@@ -302,8 +317,8 @@ function verifyFirestoreSandbox(
       const queryUnprovable =
         tc.method === 'list' &&
         testResult.queryProof !== undefined &&
-        !testResult.queryProof.provable;
-      const effectiveDecision = queryUnprovable ? 'DENY' : testResult.decision;
+        testResult.queryProof.verdict === 'UNPROVABLE';
+      const effectiveDecision = queryUnprovable ? 'UNSUPPORTED' : testResult.decision;
       recordSimulatedCaseDivergence(
         mapped,
         tc,
@@ -319,6 +334,7 @@ function verifyFirestoreSandbox(
   const live = verifyLiveFirestoreCalls(fixture, rules);
   mapped.push(...live.divergences);
 
+  const usedLegacyFallback = derivation.derived.some((item) => item.legacyFallback === true);
   return {
     engine: 'sandbox',
     ok: mapped.every(isInformational),
@@ -329,6 +345,7 @@ function verifyFirestoreSandbox(
       rolledBackAllowedWriteCases.length +
       live.checkedEvents,
     divergences: mapped,
+    ...(usedLegacyFallback ? { notes: [LEGACY_FIRESTORE_RECORDING_NOTE] } : {}),
   };
 }
 
@@ -348,7 +365,9 @@ function recordSimulatedCaseDivergence(
         kind: 'unsupported',
         path: tc.path,
         method: tc.method,
-        reason: testResult.notes.join('\n') || 'unsupported read simulation',
+        reason:
+          testResult.queryProof?.reason ??
+          (testResult.notes.join('\n') || 'unsupported read simulation'),
       });
     } else if (tc.expectation === 'ALLOW' && effectiveDecision !== 'ALLOW') {
       mapped.push({

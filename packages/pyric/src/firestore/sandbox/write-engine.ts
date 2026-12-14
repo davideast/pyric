@@ -13,9 +13,11 @@ import {
 } from '@pyric/rules/internal/firestore-runtime';
 import { RulesState } from './rules-state.js';
 import {
+  isoFromTimestamp,
   SimulatorUnsupportedError,
   unsupportedMessage,
 } from './rules-evaluation.js';
+import { writeModeForOperation } from './request-events.js';
 import type {
   BatchOperationInput,
   BatchResult,
@@ -151,6 +153,11 @@ export class WriteEngine {
     // the sandbox clock so the rule eval re-evaluates against the captured
     // instant, eliminating time-drift on replay.
     const serverTime = pinnedRequestTime ?? Timestamp.fromMillis(this.runtime.clock.now());
+    const requestTimeIso = isoFromTimestamp(serverTime);
+    const priorForMode = snapshot[path] ?? null;
+    const ruleMethod: 'create' | 'update' | 'delete' =
+      method === 'set' ? (priorForMode !== null ? 'update' : 'create') : method;
+    const writeMode = writeModeForOperation(method, ruleMethod, merge);
 
     // Resolve the write payload BEFORE rule evaluation so rules see the
     // same shape storage will see (Item 0: write-boundary value-resolve).
@@ -219,6 +226,8 @@ export class WriteEngine {
         result: 'deny',
         rulesDisposition: { kind: 'not-evaluated', reason: 'runtime-error' },
         debugMessages: [`FieldValue resolve error: ${msg}`],
+        requestTime: requestTimeIso,
+        writeMode,
         resourceBefore: { data: priorForError, exists: priorForError !== null },
         origin: 'user',
       };
@@ -258,6 +267,8 @@ export class WriteEngine {
         rulesDisposition: { kind: 'not-evaluated', reason: 'runtime-error' },
         debugMessages: [`Simulation error: ${simResult.error.message}`],
         ...(requestPayload ?? {}),
+        requestTime: requestTimeIso,
+        writeMode,
         resourceBefore: { data: snapshot[path] ?? null, exists: (snapshot[path] ?? null) !== null },
         origin: 'user',
         ...(detail ? { detail } : {}),
@@ -281,6 +292,8 @@ export class WriteEngine {
         rulesEvidence,
         debugMessages: renderLegacyDebugMessages(result),
         ...(requestPayload ?? {}),
+        requestTime: requestTimeIso,
+        writeMode,
         resourceBefore: { data: snapshot[path] ?? null, exists: (snapshot[path] ?? null) !== null },
         origin: 'user',
         ...(detail ? { detail } : {}),
@@ -412,6 +425,8 @@ export class WriteEngine {
       evaluatedRule: projectEvaluatedRule(result),
       rulesEvidence,
       ...(requestPayload ?? {}),
+      requestTime: requestTimeIso,
+      writeMode,
       resourceBefore: { data: priorDoc, exists: priorDoc !== null },
       ...(method !== 'delete'
         ? { resourceAfter: { data: finalDoc, exists: finalDoc !== null } }

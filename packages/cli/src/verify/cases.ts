@@ -31,6 +31,9 @@ import {
   unwrapEscapedCaseValue,
 } from './write-projection.js';
 
+export const LEGACY_FIRESTORE_RECORDING_NOTE =
+  'One or more Firestore requests were rebuilt from an older recording without captured requestTime or writeMode and may differ from the request the rules evaluated.';
+
 export type VerifyFixtureWarning = {
   service: 'firestore';
   eventId?: string;
@@ -61,6 +64,8 @@ export interface DerivedRulesTestCase {
   eventId: string;
   database?: string;
   testCase: TestCase;
+  /** True when the event lacked captured `requestTime` or write `writeMode` and fell back to legacy derivation. */
+  legacyFallback?: true;
 }
 
 export interface DeriveRulesTestCasesResult {
@@ -89,6 +94,7 @@ export function deriveRulesTestCases(
   const derived: DerivedRulesTestCase[] = [];
   const warnings: VerifyFixtureWarning[] = [];
   const unsupportedEvents: VerifyUnsupportedEvent[] = [];
+  let usedLegacyFallback = false;
   const committedGroupFinalStates = buildCommittedGroupFinalStates(fixture.events);
   const committedGroupIds = new Set(committedGroupFinalStates.keys());
   const uncommittedGroupProjections = buildUncommittedGroupProjections(
@@ -161,6 +167,9 @@ export function deriveRulesTestCases(
     }
 
     const eventDatabase = firestoreEventDatabase(event);
+    const legacyFallback =
+      recordedRequestTimeOf(event) === undefined ||
+      (isWriteMethod(method) && !isValidWriteMode(event.request?.writeMode));
     const entry: DerivedRulesTestCase = {
       eventId: event.id,
       testCase: buildTestCase(
@@ -174,7 +183,19 @@ export function deriveRulesTestCases(
     if (eventDatabase !== undefined) {
       entry.database = eventDatabase;
     }
+    if (legacyFallback) {
+      entry.legacyFallback = true;
+      usedLegacyFallback = true;
+    }
     derived.push(entry);
+  }
+
+  if (usedLegacyFallback) {
+    warnings.push({
+      service: 'firestore',
+      code: 'LEGACY_RECORDING',
+      message: LEGACY_FIRESTORE_RECORDING_NOTE,
+    });
   }
 
   const result: DeriveRulesTestCasesResult = {
@@ -246,7 +267,7 @@ function buildTestCase(
     method,
     path: event.path,
     auth: event.auth,
-    requestTime: new Date(event.at).toISOString(),
+    requestTime: recordedRequestTimeOf(event) ?? new Date(event.at).toISOString(),
   };
 
   // A create's rules see no existing resource, as the simulator and the
@@ -297,9 +318,8 @@ function buildTestCase(
           event.resourceAfter!.data!,
           event.resourceAfter!.unescapedPaths,
         ) as Record<string, unknown>;
-        if (method !== 'update') {
-          testCase.writeMode = writeModeForEvent(event, method);
-        }
+        testCase.writeMode =
+          method === 'create' ? { kind: 'create' } : { kind: 'set', merge: false };
       } else {
         let sourceRawData: unknown = event.resourceAfter?.data;
         let sourceUnescapedPaths = event.resourceAfter?.unescapedPaths;
@@ -371,14 +391,29 @@ function buildTestCase(
   return testCase;
 }
 
+function recordedRequestTimeOf(event: RequestEvent): string | undefined {
+  const raw = event.request?.requestTime;
+  if (typeof raw !== 'string' || raw.length === 0) return undefined;
+  return Number.isNaN(Date.parse(raw)) ? undefined : raw;
+}
+
+function isValidWriteMode(value: unknown): value is NonNullable<TestCase['writeMode']> {
+  if (!isCapturedRecord(value)) return false;
+  if (value.kind === 'create' || value.kind === 'update' || value.kind === 'delete') return true;
+  return value.kind === 'set' && typeof value.merge === 'boolean';
+}
+
 function writeModeForEvent(
   event: RequestEvent,
   method: FirestoreMethod,
 ): TestCase['writeMode'] | undefined {
+  const recorded = event.request?.writeMode;
+  if (isValidWriteMode(recorded)) return recorded;
   if (method === 'create') return { kind: 'create' };
   if (method === 'delete') return { kind: 'delete' };
   if (method === 'update') {
     const reqObj = event.request as { updateMask?: unknown; merge?: unknown } | undefined;
+    if (reqObj?.merge === true) return { kind: 'set', merge: true };
     if (event.method === 'set' || reqObj?.merge === false) {
       return { kind: 'set', merge: false };
     }

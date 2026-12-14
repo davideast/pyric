@@ -219,6 +219,8 @@ service cloud.firestore {
     expect(request?.kind === 'request' ? request.request : undefined).toEqual({
       resourceData: { 'a.b': 'x', board: { c1r1: 'y' } },
       updateMask: [['a.b'], ['board', 'c1r1']],
+      requestTime: expect.any(String),
+      writeMode: { kind: 'update' },
     });
     const write = events.find((event) => event.kind === 'write' && event.method === 'update');
     expect(write?.kind === 'write' ? [write.data, write.updateMask] : undefined).toEqual([

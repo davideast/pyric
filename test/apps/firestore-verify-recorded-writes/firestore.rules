@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /docs/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null
+        && resource.data.owner == request.auth.uid
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.stage == 'open';
+    }
+    match /batchItems/{id} {
+      allow create, update: if request.auth != null
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /batchAudit/{id} {
+      allow create, update: if request.auth != null
+        && getAfter(/databases/$(database)/documents/batchItems/b1).data.updatedAt == request.time;
+    }
+    match /posts/{id} {
+      allow create: if request.auth != null;
+      allow list: if resource.data.visibility == 'public';
+    }
+  }
+}

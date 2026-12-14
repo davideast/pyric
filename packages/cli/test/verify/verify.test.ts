@@ -1131,17 +1131,17 @@ service cloud.firestore {
     expect(result.services.firestore?.checkedEvents).toBeGreaterThanOrEqual(1);
   });
 
-  it('reports now-denied when candidate rules make a captured list query unprovable', async () => {
+  it('reports unsupported when candidate rules make a captured list query unprovable', async () => {
     const fixture = await captureListQueryJourney();
     const result = await verifyFixture(fixture, {
       rules: { firestore: TENANT_TIGHTENED_RULES },
     });
     expect(result.ok).toBe(false);
-    const nowDenied = (result.services.firestore?.divergences ?? []).filter(
-      (d) => d.kind === 'now-denied' && d.method === 'list' && d.path === 'posts',
+    const unsupported = (result.services.firestore?.divergences ?? []).filter(
+      (d) => d.kind === 'unsupported' && d.method === 'list' && d.path === 'posts',
     );
-    expect(nowDenied.length).toBeGreaterThanOrEqual(1);
-    expect(nowDenied[0]?.reason).toContain('tenantId');
+    expect(unsupported.length).toBeGreaterThanOrEqual(1);
+    expect(unsupported[0]?.reason).toContain('tenantId');
 
     const casesRun = runDerivedCases(fixture, TENANT_TIGHTENED_RULES);
     if ('error' in casesRun) throw new Error(casesRun.error);

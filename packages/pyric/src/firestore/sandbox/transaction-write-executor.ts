@@ -17,6 +17,7 @@ import { AtomicWritePipeline, type AtomicRuleMethod } from './atomic-write-pipel
 import { WriteRuntime } from './write-runtime.js';
 import { renderLegacyDebugMessages, Timestamp, projectEvaluatedRule } from '@pyric/rules/internal/firestore-runtime';
 import {
+  isoFromTimestamp,
   SimulatorUnsupportedError,
   unsupportedMessage,
 } from './rules-evaluation.js';
@@ -397,12 +398,14 @@ export class TransactionWriteExecutor {
     txProjection: Map<string, DocumentData | null>,
   ): FirestoreSimError | null {
     const evalAt = this.runtime.clock.now();
+    const readServerTime = Timestamp.fromMillis(evalAt);
+    const requestTime = isoFromTimestamp(readServerTime);
     const evalStart = performance.now();
     const testCase = this.runtime.buildTestCase({
       method: 'get',
       path,
       auth: options.auth,
-    }, Timestamp.fromMillis(evalAt));
+    }, readServerTime);
     const simulation = this.runtime.runSimulate(
       [testCase],
       options.bypassRules,
@@ -411,8 +414,7 @@ export class TransactionWriteExecutor {
     const evalMs = performance.now() - evalStart;
     const priorExists = prior !== null;
 
-    const simulationFailed = !simulation.success;
-    if (simulationFailed) {
+    if (!simulation.success) {
       const failedRequest: EmitRequestInput = {
         at: evalAt,
         evalMs,
@@ -422,21 +424,19 @@ export class TransactionWriteExecutor {
         result: 'deny',
         rulesDisposition: { kind: 'not-evaluated', reason: 'runtime-error' },
         debugMessages: [`Simulation error: ${simulation.error.message}`],
+        requestTime,
         resourceBefore: { data: prior, exists: priorExists },
         origin: 'transaction',
         groupId: txId,
       };
-      const hasProvenance = options.provenance !== undefined;
-      if (hasProvenance) failedRequest.provenance = options.provenance;
+      if (options.provenance !== undefined) failedRequest.provenance = options.provenance;
       this.runtime.emitRequest(failedRequest);
-      const error = makeError('invalid-argument', simulation.error.message);
-      return error;
+      return makeError('invalid-argument', simulation.error.message);
     }
 
     const evaluated = simulation.data.results[0];
     const debugMessages = renderLegacyDebugMessages(evaluated);
-    const isUnsupported = evaluated.state === 'UNSUPPORTED';
-    if (isUnsupported) {
+    if (evaluated.state === 'UNSUPPORTED') {
       const unsupportedRequest: EmitRequestInput = {
         at: evalAt,
         evalMs,
@@ -445,13 +445,13 @@ export class TransactionWriteExecutor {
         auth: options.auth,
         result: 'unsupported',
         debugMessages,
+        requestTime,
         resourceBefore: { data: prior, exists: priorExists },
         origin: 'transaction',
         groupId: txId,
         rulesEvidence: this.runtime.captureEvidence(evaluated),
       };
-      const hasProvenance = options.provenance !== undefined;
-      if (hasProvenance) unsupportedRequest.provenance = options.provenance;
+      if (options.provenance !== undefined) unsupportedRequest.provenance = options.provenance;
       this.runtime.emitRequest(unsupportedRequest);
       throw new SimulatorUnsupportedError(
         unsupportedMessage('get', path, debugMessages),
@@ -461,8 +461,7 @@ export class TransactionWriteExecutor {
       );
     }
 
-    const isAllowed = evaluated.state === 'PASSED';
-    if (isAllowed) {
+    if (evaluated.state === 'PASSED') {
       const allowedRequest: EmitRequestInput = {
         at: evalAt,
         evalMs,
@@ -471,6 +470,7 @@ export class TransactionWriteExecutor {
         auth: options.auth,
         result: 'allow',
         debugMessages,
+        requestTime,
         evaluatedRule: projectEvaluatedRule(evaluated),
         resourceBefore: { data: prior, exists: priorExists },
         origin: 'transaction',
@@ -490,13 +490,13 @@ export class TransactionWriteExecutor {
       auth: options.auth,
       result: 'deny',
       debugMessages,
+      requestTime,
       resourceBefore: { data: prior, exists: priorExists },
       origin: 'transaction',
       groupId: txId,
       rulesEvidence: this.runtime.captureEvidence(evaluated),
     };
-    const hasProvenance = options.provenance !== undefined;
-    if (hasProvenance) deniedRequest.provenance = options.provenance;
+    if (options.provenance !== undefined) deniedRequest.provenance = options.provenance;
     this.runtime.emitRequest(deniedRequest);
 
     const evalRule = projectEvaluatedRule(evaluated);

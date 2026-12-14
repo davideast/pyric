@@ -33,6 +33,7 @@ import type { FirestoreEventBus } from './event-bus.js';
 import type { TriggerScope } from './trigger-scope.js';
 import type { RulesState } from './rules-state.js';
 import {
+  isoFromTimestamp,
   SimulatorUnsupportedError,
   unsupportedMessage,
 } from './rules-evaluation.js';
@@ -137,6 +138,7 @@ export class RulesReadEngine implements ListenerDispatchHost {
       return { allowed: true, data };
     }
     const readServerTime = Timestamp.fromMillis(this.clock.now());
+    const requestTime = isoFromTimestamp(readServerTime);
     const testCase = buildRulesTestCase(this.state, { method: 'get', path, auth }, readServerTime);
     // Time the simulate call for listener-origin RequestEvents.
     const evalAt = this.clock.now();
@@ -150,6 +152,7 @@ export class RulesReadEngine implements ListenerDispatchHost {
       this.emitRequest({
         at: evalAt, evalMs, method: 'get', path, auth, result: 'deny',
         debugMessages: [`Simulation error: ${simResult.error.message}`],
+        requestTime,
         origin: 'listener',
         ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
       });
@@ -165,7 +168,7 @@ export class RulesReadEngine implements ListenerDispatchHost {
     if (result.state === 'UNSUPPORTED') {
       this.emitRequest({
         at: evalAt, evalMs, method: 'get', path, auth, result: 'unsupported',
-        rulesEvidence, debugMessages: renderLegacyDebugMessages(result), origin: 'listener',
+        rulesEvidence, debugMessages: renderLegacyDebugMessages(result), requestTime, origin: 'listener',
         ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
       });
       throw new SimulatorUnsupportedError(
@@ -191,6 +194,7 @@ export class RulesReadEngine implements ListenerDispatchHost {
       debugMessages: string[];
       evaluatedRule?: unknown;
       rulesEvidence: import('../../sandbox/types/rules-evidence.js').RulesEvidence;
+      requestTime: string;
       origin: 'listener';
       resourceBefore: { data: Record<string, unknown> | null; exists: boolean };
       triggeredBy?: unknown;
@@ -204,6 +208,7 @@ export class RulesReadEngine implements ListenerDispatchHost {
       debugMessages: renderLegacyDebugMessages(result),
       evaluatedRule: evalRule,
       rulesEvidence,
+      requestTime,
       origin: 'listener',
       resourceBefore: { data, exists: isDataNotNull },
     };

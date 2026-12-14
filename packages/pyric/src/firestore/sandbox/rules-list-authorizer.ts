@@ -37,6 +37,7 @@ import type { DocStore } from './local-state.js';
 import { buildRequestEvent, type EmitRequestInput } from './request-events.js';
 import { listQueryFromStructured } from './reads.js';
 import {
+  isoFromTimestamp,
   SimulatorUnsupportedError,
   unsupportedMessage,
 } from './rules-evaluation.js';
@@ -102,6 +103,7 @@ export class RulesListAuthorizer {
     const requestTime = request.timing?.requestTime ?? (
       request.bypassRules ? undefined : Timestamp.fromMillis(this.clock.now())
     );
+    const requestTimeIso = requestTime ? isoFromTimestamp(requestTime) : undefined;
     const evalAt = request.timing?.at ?? this.clock.now();
 
     if (request.bypassRules) {
@@ -140,6 +142,7 @@ export class RulesListAuthorizer {
         auth,
         result: 'deny',
         debugMessages: [message],
+        ...(requestTimeIso !== undefined ? { requestTime: requestTimeIso } : {}),
         origin,
         ...(detail ? { detail } : {}),
         ...(triggeredBy ? { triggeredBy } : {}),
@@ -179,6 +182,8 @@ export class RulesListAuthorizer {
           evalAt,
           performance.now() - evalStart,
           detail,
+          undefined,
+          requestTimeIso,
         );
       }
 
@@ -214,6 +219,7 @@ export class RulesListAuthorizer {
           auth,
           result: 'deny',
           debugMessages: [`Simulation error: ${simulation.error.message}`],
+          ...(requestTimeIso !== undefined ? { requestTime: requestTimeIso } : {}),
           origin,
           ...(detail ? { detail } : {}),
           ...(triggeredBy ? { triggeredBy } : {}),
@@ -239,6 +245,7 @@ export class RulesListAuthorizer {
           result: 'unsupported',
           rulesEvidence,
           debugMessages,
+          ...(requestTimeIso !== undefined ? { requestTime: requestTimeIso } : {}),
           origin,
           ...(detail ? { detail } : {}),
           ...(triggeredBy ? { triggeredBy } : {}),
@@ -259,6 +266,7 @@ export class RulesListAuthorizer {
           evalMs,
           detail,
           { reasons: debugMessages, rule: projectEvaluatedRule(result), evidence: rulesEvidence },
+          requestTimeIso,
         );
       }
 
@@ -278,6 +286,7 @@ export class RulesListAuthorizer {
       debugMessages: lastDebugMessages,
       evaluatedRule: lastEvaluatedRule,
       rulesEvidence: lastRulesEvidence,
+      ...(requestTimeIso !== undefined ? { requestTime: requestTimeIso } : {}),
       origin,
       ...(allowDetail ? { detail: allowDetail } : {}),
       ...(triggeredBy ? { triggeredBy } : {}),
@@ -294,6 +303,7 @@ export class RulesListAuthorizer {
     evalMs: number,
     detail: EmitRequestInput['detail'],
     residual: { reasons: string[]; rule?: EvaluatedRuleInfo; evidence?: EmitRequestInput['rulesEvidence'] } = { reasons: [] },
+    requestTime?: string,
   ): ListAuthorizationResult {
     const { reasons: residualReasons, rule: evaluatedRule } = residual;
     const failures = proof.kind === 'no-rule' ? [] : proof.failures;
@@ -333,6 +343,7 @@ export class RulesListAuthorizer {
     this.emitRequest({
       at, evalMs, method: 'list', path: request.path, auth: request.auth,
       result: 'deny', debugMessages: reasons, queryProof, rulesEvidence: this.rules.captureQueryEvidence(queryProof, residual.evidence),
+      ...(requestTime !== undefined ? { requestTime } : {}),
       ...(evaluatedRule ? { evaluatedRule } : {}),
       origin: request.origin,
       ...(detail ? { detail } : {}),

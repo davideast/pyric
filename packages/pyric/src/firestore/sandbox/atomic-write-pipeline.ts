@@ -8,12 +8,13 @@ import {
   type TestFirestoreRulesResult,
 } from '@pyric/rules/internal/firestore-runtime';
 import {
+  isoFromTimestamp,
   SimulatorUnsupportedError,
   unsupportedMessage,
 } from './rules-evaluation.js';
 import type { Operation } from './writes.js';
 import type { EventProvenance } from '../../sandbox/types/events.js';
-import type { EmitRequestInput } from './request-events.js';
+import { writeModeForOperation, type EmitRequestInput } from './request-events.js';
 import { walkForSentinels } from './sentinel-capture.js';
 import {
   advancePendingServerTimestamps,
@@ -163,6 +164,7 @@ export class AtomicWritePipeline {
           'deny',
           [`Write preparation error: ${message}`],
           undefined,
+          serverTime,
         );
         request.rulesDisposition = { kind: 'not-evaluated', reason: 'runtime-error' };
         return { index, input, message, error: wrapped, request };
@@ -230,6 +232,7 @@ export class AtomicWritePipeline {
           'deny',
           [`Simulation error: ${simulation.error.message}`],
           plan,
+          serverTime,
         );
         simFailedRequest.rulesDisposition = { kind: 'not-evaluated', reason: 'runtime-error' };
         outcomes.push({
@@ -260,6 +263,7 @@ export class AtomicWritePipeline {
           'unsupported',
           debugMessages,
           plan,
+          serverTime,
         );
         unsupportedRequest.rulesEvidence = this.runtime.captureEvidence(evaluated);
         this.runtime.emitRequest(unsupportedRequest);
@@ -287,6 +291,7 @@ export class AtomicWritePipeline {
           isAllowed ? 'allow' : 'deny',
           debugMessages,
           plan,
+          serverTime,
         ),
       };
       outcome.request.rulesEvidence = this.runtime.captureEvidence(evaluated);
@@ -428,6 +433,7 @@ export class AtomicWritePipeline {
     result: EmitRequestInput['result'],
     debugMessages: string[],
     plan: CollapsedPathPlan | undefined,
+    serverTime: Timestamp,
   ): EmitRequestInput {
     const request: EmitRequestInput = {
       at,
@@ -437,6 +443,8 @@ export class AtomicWritePipeline {
       auth: context.auth,
       result,
       debugMessages,
+      requestTime: isoFromTimestamp(serverTime),
+      writeMode: writeModeForOperation(input.method, input.ruleMethod, input.merge),
       resourceBefore: { data: prior, exists: prior !== null },
       origin: context.origin,
       groupId: context.groupId,
