@@ -243,7 +243,7 @@ export const SERVICE_CATALOG: readonly ServiceCatalogEntry[] = [
     readSurfaces: {
       cliMcp: ['ai_logic.status', 'ai_logic.scripts'],
       clearMethod: 'ai_logic.clearScripts',
-      studioExemption: 'Traffic-only request viewer plus CLI/MCP scripted-engine inspection.',
+      studioRoute: 'ai',
       runtimeChip: true,
       runtimeChipKeys: ['ai'],
       docsSlug: 'ai-logic',

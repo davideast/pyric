@@ -20,6 +20,7 @@ const AREA_BY_ROUTE: Record<RouteId, UiArea> = {
   crashlytics: null,
   'app-check': null,
   messaging: null,
+  ai: null,
   traffic: 'traffic',
   assurance: null,
   settings: null,

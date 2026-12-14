@@ -121,6 +121,40 @@ describe('home activity projection', () => {
     });
   });
 
+  it('projects AI Logic mutations to the AI Logic tab and flags rejections as denied', () => {
+    const completed = toActivityRow({
+      kind: 'service_mutation',
+      id: 'ai-1',
+      at: 3100,
+      service: 'ai',
+      op: 'generate_content',
+      path: 'gemini-2.5-flash',
+      auth: null,
+      detail: { engine: 'scripted' },
+    } as unknown as SandboxEvent);
+    expect(completed).toMatchObject({
+      denied: false,
+      summary: 'AI Logic generate content gemini-2.5-flash',
+      target: { tab: 'ai' },
+    });
+
+    const rejected = toActivityRow({
+      kind: 'service_mutation',
+      id: 'ai-2',
+      at: 3200,
+      service: 'ai',
+      op: 'request_rejected',
+      path: 'gemini-2.5-flash',
+      auth: null,
+      detail: { code: 401, status: 'UNAUTHENTICATED', engine: 'scripted' },
+    } as unknown as SandboxEvent);
+    expect(rejected).toMatchObject({
+      denied: true,
+      summary: 'AI Logic request rejected gemini-2.5-flash (401 UNAUTHENTICATED)',
+      target: { tab: 'ai' },
+    });
+  });
+
   it('caps at N newest, newest first', () => {
     const events = Array.from({ length: 30 }, (_, i) =>
       write({ id: `w${i}`, at: i }),

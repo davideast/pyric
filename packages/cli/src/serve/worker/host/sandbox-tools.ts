@@ -12,6 +12,10 @@ import {
 } from '../../../bridge/surface/method-types.js';
 import { createSandboxSurfaceContext } from '../../../bridge/surface/sandbox-context.js';
 import type { OperationResult, SurfaceContext } from '../../../bridge/surface/types.js';
+import aiLogicClearScripts from '../../../bridge/surface/methods/ai_logic/clearScripts.js';
+import aiLogicScript from '../../../bridge/surface/methods/ai_logic/script.js';
+import aiLogicScripts from '../../../bridge/surface/methods/ai_logic/scripts.js';
+import aiLogicStatus from '../../../bridge/surface/methods/ai_logic/status.js';
 import appCheckClearConsumed from '../../../bridge/surface/methods/app_check/clearConsumed.js';
 import appCheckConsumed from '../../../bridge/surface/methods/app_check/consumed.js';
 import appCheckStatus from '../../../bridge/surface/methods/app_check/status.js';
@@ -28,6 +32,10 @@ import type { HostCtx } from '../host-context.js';
 import { hostDatabaseInstances } from './rtdb-instance-catalog.js';
 
 const ENTRIES: ReadonlyArray<readonly [string, string, SandboxMethodRecord]> = [
+  ['ai_logic', 'status', aiLogicStatus],
+  ['ai_logic', 'scripts', aiLogicScripts],
+  ['ai_logic', 'script', aiLogicScript],
+  ['ai_logic', 'clearScripts', aiLogicClearScripts],
   ['app_check', 'status', appCheckStatus],
   ['app_check', 'tokens', appCheckTokens],
   ['app_check', 'consumed', appCheckConsumed],

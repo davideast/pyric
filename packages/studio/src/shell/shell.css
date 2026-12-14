@@ -302,6 +302,7 @@ a.studio__nav-tab {
 .studio__content[data-surface='crashlytics'] > *,
 .studio__content[data-surface='app-check'] > *,
 .studio__content[data-surface='messaging'] > *,
+.studio__content[data-surface='ai'] > *,
 .studio__content[data-surface='traffic'] > *,
 .studio__content[data-surface='settings'] > * {
   display: block;
@@ -477,6 +478,7 @@ a.studio__nav-tab {
   .studio__content[data-surface='crashlytics'] > *,
   .studio__content[data-surface='app-check'] > *,
   .studio__content[data-surface='messaging'] > *,
+  .studio__content[data-surface='ai'] > *,
   .studio__content[data-surface='traffic'] > *,
   .studio__content[data-surface='settings'] > *,
   .studio__content[data-surface='storage'] > *,
