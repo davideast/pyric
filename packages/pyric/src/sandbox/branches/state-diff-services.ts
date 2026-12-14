@@ -5,6 +5,7 @@
  * Extracted from `state-diff.ts` so every module stays focused and well under
  * the 600-line ceiling while keeping `diff` and `promote` on one shared walk.
  */
+import { MAX_CRASHLYTICS_LOGS, MAX_CRASHLYTICS_REPORTS } from '../../crashlytics/broker-query.js';
 import type { CrashlyticsAppState, CrashlyticsReport } from '../../crashlytics/types.js';
 import type { FunctionsTaskQueueSnapshot, FunctionsTaskSnapshot } from '../../functions/persistence.js';
 import type { AppCheckTokenRecord } from '../internal/app-check-observability.js';
@@ -161,6 +162,20 @@ export function diffCrashlytics(
   helpers: DiffHelpers,
 ): BranchDivergence[] {
   const out: BranchDivergence[] = [];
+  const beforeReportsCap = before.crashlytics?.reportsCap ?? MAX_CRASHLYTICS_REPORTS;
+  const afterReportsCap = after.crashlytics?.reportsCap ?? MAX_CRASHLYTICS_REPORTS;
+  if (beforeReportsCap !== afterReportsCap) {
+    out.push(
+      helpers.divergenceAt('crashlytics', 'retention', 'reportsCap', beforeReportsCap, afterReportsCap),
+    );
+  }
+  const beforeLogsCap = before.crashlytics?.logsCap ?? MAX_CRASHLYTICS_LOGS;
+  const afterLogsCap = after.crashlytics?.logsCap ?? MAX_CRASHLYTICS_LOGS;
+  if (beforeLogsCap !== afterLogsCap) {
+    out.push(
+      helpers.divergenceAt('crashlytics', 'retention', 'logsCap', beforeLogsCap, afterLogsCap),
+    );
+  }
   const beforeApps = new Map(before.crashlytics?.apps ?? []);
   const afterApps = new Map(after.crashlytics?.apps ?? []);
   const appIds = [...new Set([...beforeApps.keys(), ...afterApps.keys()])].sort(compareText);

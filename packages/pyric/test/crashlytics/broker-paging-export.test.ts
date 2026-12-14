@@ -15,7 +15,16 @@ import {
   parseCrashlyticsCursor,
 } from '../../src/crashlytics/internal.js';
 import { hasCrashlyticsSnapshotData, isCrashlyticsSnapshot } from '../../src/crashlytics/persistence.js';
-import { initializeSandbox, type ServiceMutationEventOf } from '../../src/sandbox/index.js';
+import {
+  applyFullState,
+  captureFullState,
+  diff,
+  discard,
+  fork,
+  initializeSandbox,
+  promote,
+  type ServiceMutationEventOf,
+} from '../../src/sandbox/index.js';
 
 function crashlyticsEvents(
   sandbox: ReturnType<typeof initializeSandbox>,
@@ -239,6 +248,75 @@ describe('CrashlyticsBroker bounded retention, cursor paging, search, and export
       expect(payload.app?.reports[0]?.message).toBe('checkout timed out');
     } finally {
       sandbox.dispose();
+    }
+  });
+
+  test('preserves custom retention caps across full-state capture, branch diff, and promote', async () => {
+    const source = initializeSandbox();
+    const target = initializeSandbox();
+    try {
+      const sourceBroker = getCrashlyticsBroker(source);
+      sourceBroker.setRetention({ reportsCap: 512, logsCap: 64 });
+
+      const captured = await captureFullState(source);
+      expect(captured.crashlytics).toEqual({
+        version: 1,
+        nextSequence: 1,
+        reportsCap: 512,
+        logsCap: 64,
+        apps: [],
+      });
+
+      await applyFullState(target, captured);
+      expect(getCrashlyticsBroker(target).getRetention().reportsCap).toBe(512);
+      expect(getCrashlyticsBroker(target).getRetention().logsCap).toBe(64);
+
+      const branch = await fork(captured);
+      try {
+        const branchBroker = getCrashlyticsBroker(branch.sandbox);
+        expect(branchBroker.getRetention().reportsCap).toBe(512);
+        branchBroker.setRetention({ reportsCap: 300 });
+        for (let i = 0; i < 270; i += 1) {
+          branchBroker.recordError({ appId: 'web', message: `err-${i}`, timestampMs: 1000 + i });
+        }
+
+        const divergences = await diff(branch, captured);
+        expect(
+          divergences.some(
+            (d) =>
+              d.service === 'crashlytics' &&
+              d.path === 'retention' &&
+              d.field === 'reportsCap' &&
+              d.before === 512 &&
+              d.after === 300,
+          ),
+        ).toBe(true);
+
+        await promote(branch, source);
+        expect(sourceBroker.getRetention().reportsCap).toBe(300);
+        expect(sourceBroker.getRetention().logsCap).toBe(64);
+        expect(sourceBroker.getState('web').reports.length).toBe(270);
+      } finally {
+        if (!branch.discarded) discard(branch);
+      }
+
+      const resetBase = await captureFullState(source);
+      const resetBranch = await fork(resetBase);
+      try {
+        getCrashlyticsBroker(resetBranch.sandbox).setRetention({
+          reportsCap: MAX_CRASHLYTICS_REPORTS,
+          logsCap: MAX_CRASHLYTICS_LOGS,
+        });
+        await promote(resetBranch, source);
+        expect(sourceBroker.getRetention().reportsCap).toBe(MAX_CRASHLYTICS_REPORTS);
+        expect(sourceBroker.getRetention().logsCap).toBe(MAX_CRASHLYTICS_LOGS);
+        expect(sourceBroker.getState('web').reports.length).toBe(MAX_CRASHLYTICS_REPORTS);
+      } finally {
+        if (!resetBranch.discarded) discard(resetBranch);
+      }
+    } finally {
+      source.dispose();
+      target.dispose();
     }
   });
 });
