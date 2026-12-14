@@ -137,4 +137,29 @@ describe('docs claims pinned against production captures', () => {
     expect(row15.behavior).toContain(servedCallersClause);
     expect(row15.behavior).not.toContain("call to an invoker: 'private' function");
   });
+
+  test('#1189: local-only claims disclose Studio/docs web fonts, README lists /pyric:pyric and firestore.modules.rules, and swap table reflects firebase/functions', () => {
+    for (const rel of [
+      'README.md',
+      'packages/site-docs/src/content/overview.md',
+      'packages/site-docs/src/content/agent/set-up-your-agent.md',
+      'packages/site-docs/src/content/get-started/how-the-swap-works.md',
+    ]) {
+      const content = readFileSync(join(repoRoot, rel), 'utf8');
+      expect(content).toContain('use.typekit.net');
+      expect(content).toContain('fonts.googleapis.com');
+      expect(content).not.toContain('No request leaves your machine.');
+      expect(content).not.toContain('Nothing it does leaves your machine.');
+    }
+
+    const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
+    expect(readme).toContain('`/pyric:pyric` in Claude Code');
+    expect(readme).not.toContain('`npx plugins add davideast/pyric`, then `/pyric`)');
+    expect(readme).toContain('`firestore.modules.rules`');
+
+    const swapDoc = docs('get-started/how-the-swap-works.md');
+    expect(swapDoc).toContain('| `firebase/functions` | routes `httpsCallable`');
+    expect(swapDoc).toContain('`firebase/analytics`, `firebase/firestore/lite`, `firebase/performance`, `firebase/remote-config`');
+    expect(swapDoc).not.toContain('`firebase/analytics`, `firestore/lite`, `functions`, `performance`, `remote-config`');
+  });
 });

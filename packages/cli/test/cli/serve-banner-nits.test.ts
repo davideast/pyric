@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'bun:test';
@@ -119,40 +119,4 @@ describe('pyric sandbox startup banner polish (#1189)', () => {
       });
     }
   }, 30_000);
-});
-
-describe('release-verification doc nits (#1189)', () => {
-  const repoRoot = resolve(import.meta.dir, '../../../..');
-
-  it('narrows local-only traffic claims and discloses Studio/docs web fonts', () => {
-    for (const rel of [
-      'README.md',
-      'packages/site-docs/src/content/overview.md',
-      'packages/site-docs/src/content/agent/set-up-your-agent.md',
-      'packages/site-docs/src/content/get-started/how-the-swap-works.md',
-    ]) {
-      const content = readFileSync(join(repoRoot, rel), 'utf8');
-      expect(content).toContain('use.typekit.net');
-      expect(content).toContain('fonts.googleapis.com');
-      expect(content).not.toContain('No request leaves your machine.');
-      expect(content).not.toContain('Nothing it does leaves your machine.');
-    }
-  });
-
-  it('keeps README skill invocation and Firestore rules discovery accurate', () => {
-    const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
-    expect(readme).toContain('`/pyric:pyric` in Claude Code');
-    expect(readme).not.toContain('`npx plugins add davideast/pyric`, then `/pyric`)');
-    expect(readme).toContain('`firestore.modules.rules`');
-  });
-
-  it('aligns how-the-swap-works.md SSR table with firebase/functions gateway routing', () => {
-    const swapDoc = readFileSync(
-      join(repoRoot, 'packages/site-docs/src/content/get-started/how-the-swap-works.md'),
-      'utf8',
-    );
-    expect(swapDoc).toContain('| `firebase/functions` | routes `httpsCallable`');
-    expect(swapDoc).toContain('`firebase/analytics`, `firebase/firestore/lite`, `firebase/performance`, `firebase/remote-config`');
-    expect(swapDoc).not.toContain('`firebase/analytics`, `firestore/lite`, `functions`, `performance`, `remote-config`');
-  });
 });
