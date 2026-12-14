@@ -239,7 +239,7 @@ test('self-contained and shared-runtime modes match across values, equality, met
     eq: true,
     neq: false,
     listEq: false,
-    inList: false,
+    inList: true,
     setEq: true,
   });
   expect(selfMod.eqMatrix!(-0, -0)).toEqual({

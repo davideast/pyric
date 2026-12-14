@@ -134,7 +134,7 @@ export const scenario: ScenarioRecord = {
     },
     {
       "description": "eq0: 9007199254740993 == 9007199254740992.0",
-      "expectation": "ALLOW",
+      "expectation": "DENY",
       "method": "get",
       "path": "eq0/1"
     },

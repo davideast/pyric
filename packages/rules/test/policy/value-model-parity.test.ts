@@ -76,7 +76,7 @@ describe('Rules-v2-faithful value model parity (standalone ES module === interpr
       listEqNegZero: true,
       listEqIntZero: false,
       inFloatZero: true,
-      inIntZero: false,
+      inIntZero: true,
       str: '-0.0',
     });
     expect(mod.probe(0)).toEqual({
@@ -87,7 +87,7 @@ describe('Rules-v2-faithful value model parity (standalone ES module === interpr
       listEqPosZero: false,
       listEqNegZero: false,
       listEqIntZero: true,
-      inFloatZero: false,
+      inFloatZero: true,
       inIntZero: true,
       str: '0',
     });
@@ -108,7 +108,7 @@ describe('Rules-v2-faithful value model parity (standalone ES module === interpr
     const bigRes = mod.int64Checks(9007199254740993n, 9007199254740992);
     expect(bigRes).toEqual(interp.int64Checks(9007199254740993n, 9007199254740992));
     expect(bigRes).toEqual({
-      crossEq: true,
+      crossEq: false,
       inSet: false,
       divTrunc: -3,
       remSign: -1,
@@ -171,7 +171,7 @@ describe('Rules-v2-faithful value model parity (standalone ES module === interpr
     expect(expected.setInter).toBe(true);
     expect(expected.setUnion).toBe(3);
     expect(expected.setDiff).toBe(true);
-    expect(expected.listRemove).toEqual([1, 2]);
+    expect(expected.listRemove).toEqual([2]);
     expect(expected.listJoin).toBe('1,1.0,true,null');
     expect(expected.asciiLower).toBe('abc\u00c9');
     expect(expected.asciiUpper).toBe('ABC\u00e9');

@@ -14,7 +14,8 @@ import { listElementsEqual } from './value-equality.js';
  * converts each element as `string()` does, so an int, float, bool, null or
  * path element is text and a List, Map or Bytes element is `string()`'s
  * error. `removeAll()` and the membership tests compare elements under
- * `listElementsEqual`, so an int never matches the equal float. The corpus
+ * `listElementsEqual`, matching an int and a float of exact equal numeric
+ * value while nested Lists and Maps still compare identically. The corpus
  * scenarios `upload-primitives-boundaries` (Storage) and
  * `list-methods-concat-removeall-toset` (Firestore) record production's
  * verdicts and messages for every shape, which are the same in both services.

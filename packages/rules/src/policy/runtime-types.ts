@@ -212,9 +212,8 @@ function cmpNum(mode, a, b) {
     if (mode === 3) return a === b || (a !== a && b !== b);
     return a === b;
   }
-  if (mode === 1 || mode === 2) return false;
-  if (mode === 3) return ai ? intIsFloat(a, b) : intIsFloat(b, a);
-  return (ai ? Number(a) : a) === (bi ? Number(b) : b);
+  if (mode === 1) return false;
+  return ai ? intIsFloat(a, b) : intIsFloat(b, a);
 }
 function valsEq(st, a, b, mode) {
   rtTick(st);

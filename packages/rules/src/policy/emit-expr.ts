@@ -239,8 +239,6 @@ function emitDirectBinary(
     ) {
       return `${fastRef(sh, 'fTk')}($,${a} ${jsOp} ${b})`;
     }
-    if (li.kind === 'float' && ri.kind === 'int') return `${fastRef(sh, 'fTk')}($,${a} ${jsOp} Number(${b}))`;
-    if (li.kind === 'int' && ri.kind === 'float') return `${fastRef(sh, 'fTk')}($,Number(${a}) ${jsOp} ${b})`;
   }
   return undefined;
 }

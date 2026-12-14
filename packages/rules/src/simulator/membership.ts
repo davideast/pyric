@@ -6,8 +6,9 @@ import { listElementsEqual } from './value-equality.js';
  * The `in` operator of the rules language, shared by the Firestore simulator
  * and the Storage evaluator.
  *
- * `x in list` tests the list's elements under `listElementsEqual`, so an int
- * is not in a List of the equal float. `x in set` tests the set's elements
+ * `x in list` tests the list's elements under `listElementsEqual`, matching an
+ * int and a float of exact equal numeric value while nested Lists and Maps
+ * still compare identically. `x in set` tests the set's elements
  * as the Set compares them, by numeric value. `x in map` tests the map's own
  * keys, never inherited object members. A null right operand is `Null value
  * error.`, any other value that is not a list, set or map (string, int,

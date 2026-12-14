@@ -32,7 +32,7 @@ export const scenario: ScenarioRecord = {
     },
     {
       "description": "s2: 1 in [1.0]",
-      "expectation": "DENY",
+      "expectation": "ALLOW",
       "method": "get",
       "path": "s2/1"
     },
@@ -44,19 +44,19 @@ export const scenario: ScenarioRecord = {
     },
     {
       "description": "s4: [1].hasAll([1.0])",
-      "expectation": "DENY",
+      "expectation": "ALLOW",
       "method": "get",
       "path": "s4/1"
     },
     {
       "description": "s5: [1.0].hasAny([1])",
-      "expectation": "DENY",
+      "expectation": "ALLOW",
       "method": "get",
       "path": "s5/1"
     },
     {
       "description": "s6: [1, 2].removeAll([1.0]) == [2]",
-      "expectation": "DENY",
+      "expectation": "ALLOW",
       "method": "get",
       "path": "s6/1"
     },
@@ -74,7 +74,7 @@ export const scenario: ScenarioRecord = {
     },
     {
       "description": "b0: 9007199254740993 == 9007199254740992.0",
-      "expectation": "ALLOW",
+      "expectation": "DENY",
       "method": "get",
       "path": "b0/1"
     },
@@ -98,7 +98,7 @@ export const scenario: ScenarioRecord = {
     },
     {
       "description": "b4: 9007199254740992 in [9007199254740992.0]",
-      "expectation": "DENY",
+      "expectation": "ALLOW",
       "method": "get",
       "path": "b4/1"
     },
@@ -116,7 +116,7 @@ export const scenario: ScenarioRecord = {
     },
     {
       "description": "b7: 9007199254740993 != 9007199254740992.0",
-      "expectation": "DENY",
+      "expectation": "ALLOW",
       "method": "get",
       "path": "b7/1"
     }
