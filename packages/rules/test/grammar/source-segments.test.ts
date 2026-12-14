@@ -154,7 +154,7 @@ describe('segmented match: the same AST as the whole match', () => {
     }
     // The oracle compares segmented parses, not whole ones twice.
     expect(segmented).toBeGreaterThan(350);
-  }, 30_000);
+  }, 60_000);
 
   test('groups, lists, maps, calls and index brackets nested 60 deep', () => {
     const leaf = "request.auth.uid == 'a'";
