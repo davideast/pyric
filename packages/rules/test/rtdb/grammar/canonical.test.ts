@@ -88,10 +88,10 @@ describe('canonicalRtdbExpression: rewrites', () => {
     same("newData.child('role').val() != 'admin'", "'admin' !== newData.child('role').val()");
   });
 
-  test('the spaces legacy and compiled metadata rule canonicalize identically', () => {
+  test('the chat legacy and compiled metadata rule canonicalize identically', () => {
     same(
-      "auth.uid !== null && root.child('spaces_app/spaces/' + $spaceid + '/metadata/members').child(auth.uid).exists() && root.child('spaces_app/spaces/' + $spaceid + '/metadata/members').child(auth.uid).child('removed').val() !== true",
-      "auth != null && root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('spaces_app').child('spaces').child($spaceid).child('metadata').child('members').child(auth.uid).child('removed').val() == true)",
+      "auth.uid !== null && root.child('chat_app/rooms/' + $roomid + '/metadata/members').child(auth.uid).exists() && root.child('chat_app/rooms/' + $roomid + '/metadata/members').child(auth.uid).child('removed').val() !== true",
+      "auth != null && root.child('chat_app').child('rooms').child($roomid).child('metadata').child('members').child(auth.uid).exists() && !(root.child('chat_app').child('rooms').child($roomid).child('metadata').child('members').child(auth.uid).child('removed').val() == true)",
     );
   });
 });
