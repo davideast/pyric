@@ -149,7 +149,7 @@ export const DISCRIMINATOR_TOOLS: readonly DiscriminatorTool[] = [
   {
     name: 'manage_crashlytics',
     description:
-      'List apps with local Crashlytics telemetry, inspect recorded reports, unsent queues, breadcrumbs, attributes, and logs, toggle collectionEnabled, flush or drop unsent reports, or clear per-app buffers (256-entry caps, zero egress).',
+      'List and search apps with local Crashlytics telemetry, page/filter recorded reports, unsent queues, and logs, export versioned JSON payloads, configure bounded retention caps (up to 2048), toggle collectionEnabled, manage unsent reports, or clear buffers (zero egress).',
     parameters: manageCrashlyticsSchema,
   },
   {

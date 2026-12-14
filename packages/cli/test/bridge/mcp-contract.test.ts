@@ -117,10 +117,12 @@ const SERVICE_METHODS: Readonly<Record<string, string[]>> = {
   crashlytics: [
     'clear',
     'deleteUnsentReports',
+    'export',
     'inspect',
     'list',
     'sendUnsentReports',
     'setCollectionEnabled',
+    'setRetention',
   ],
   app_check: ['clearConsumed', 'consumed', 'status', 'tokens'],
   ai_logic: ['clearScripts', 'script', 'scripts', 'status'],

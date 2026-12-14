@@ -60,19 +60,30 @@ Pyric also mirrors all four official Web framework subpaths locally:
 
 Off-machine `endpointUrl` overrides passed to `getCrashlytics(app, options)` are refused before any network call can leave the machine. Only loopback URLs and relative sandbox paths are permitted.
 
-## Inspect and clear captured state
+## Inspect, page, export, and clear captured state
 
-Reports and logs are each kept in a bounded **256-entry ring buffer per app** (`unsentReports` is also capped at 256 per app when collection is disabled or reports are queued as deferred). State persists across sandbox checkpoints and host restarts.
+Reports and logs are each kept in a bounded **256-entry ring buffer per app by default** (`unsentReports` shares the per-app report cap). You can raise or lower those per-app caps between `1` and `2048` with `setRetention` while keeping memory strictly bounded. Eviction counts and custom retention caps persist across sandbox checkpoints and host restarts.
 
 From the CLI:
 
 ```bash
-# List every app with Crashlytics state and its counts
+# List and search apps with Crashlytics state (supports --query, --limit, --offset, --cursor)
 pyric crashlytics list --json
+pyric crashlytics list --query ios --limit 20
 
-# Inspect reports, unsent queue, breadcrumbs, attributes, and logs
+# Inspect and page reports, unsent queue, breadcrumbs, attributes, and logs
 pyric crashlytics inspect --appId 1:100000000000:web:abcdef123456 --json
-pyric crashlytics inspect --fatalOnly --limit 20
+pyric crashlytics inspect --fatalOnly --limit 50 --bucket reports
+pyric crashlytics inspect --bucket reports --limit 50 --cursor before:crash-42
+pyric crashlytics inspect --query "TypeError" --platform web --limit 25
+
+# Adjust bounded per-app retention caps (1..2048)
+pyric crashlytics setRetention --reportsCap 512 --logsCap 512
+
+# Export versioned crash payload JSON to stdout (pipe-safe) or a file with --out
+pyric crashlytics export --appId 1:100000000000:web:abcdef123456 --out crash-report.json
+pyric crashlytics export --reportId crash-42 --out single-crash.json
+pyric crashlytics export --all --fatalOnly | jq '.apps[].counts'
 
 # Clear one app (or pass --all to clear every app)
 pyric crashlytics clear --appId 1:100000000000:web:abcdef123456
@@ -88,11 +99,11 @@ pyric crashlytics sendUnsentReports --appId 1:100000000000:web:abcdef123456
 pyric crashlytics deleteUnsentReports --appId 1:100000000000:web:abcdef123456
 ```
 
-When exactly one app has recorded state, `pyric crashlytics inspect`, `setCollectionEnabled`, `sendUnsentReports`, and `deleteUnsentReports` auto-select it. When multiple apps exist, they ask for an explicit `--appId` so callers never inspect or mutate the wrong app silently. Clearing always requires either `--appId` or `--all` and preserves non-default `appVersion`, `region`, and `collectionEnabled` configuration.
+When exactly one app has recorded state, `pyric crashlytics inspect`, `export`, `setCollectionEnabled`, `sendUnsentReports`, and `deleteUnsentReports` auto-select it. When multiple apps exist, they ask for an explicit `--appId` (or `--all` on `export`/`clear`) so callers never act on the wrong app silently. `inspect` returns `before:<reportId>` cursors for reports and unsent queues so paging stays stable while new errors arrive, and `offset:<n>` cursors for logs and `list`. Clearing preserves non-default `appVersion`, `region`, and `collectionEnabled` configuration.
 
-From MCP, use the `crashlytics` service tool (`list`, `inspect`, `clear`, `setCollectionEnabled`, `sendUnsentReports`, `deleteUnsentReports`) or the `manage_crashlytics` intent tool (`list`, `inspect`, `clear`, `set_collection_enabled`, `send_unsent_reports`, `delete_unsent_reports`).
+From MCP, use the `crashlytics` service tool (`list`, `inspect`, `export`, `setRetention`, `clear`, `setCollectionEnabled`, `sendUnsentReports`, `deleteUnsentReports`) or the `manage_crashlytics` intent tool (`list`, `inspect`, `export`, `set_retention`, `clear`, `set_collection_enabled`, `send_unsent_reports`, `delete_unsent_reports`).
 
-In Pyric Studio, open the **Crashlytics** tab (`/__pyric/ui/crashlytics`) to switch apps, filter to fatal crashes, inspect stack traces, attributes, and attached breadcrumb timelines, monitor 256-entry cap highlights, toggle `collectionEnabled` from **App details** (or re-enable directly from the disabled notice), send or delete queued reports from the **Unsent** tab, and clear per-app buffers inline. Mutating Crashlytics operations also stream into Studio's **Activity** feed and **Traffic** view as typed `service_mutation` events.
+In Pyric Studio, open the **Crashlytics** tab (`/__pyric/ui/crashlytics`) to switch apps, filter and search across retained history, load older pages on demand with cursor paging, adjust per-app retention caps (`256`-`2048`) and inspect eviction counts in **App details**, download app-level or single-report JSON payloads with zero egress, toggle `collectionEnabled`, send or delete queued reports from the **Unsent** tab, and clear per-app buffers inline. Mutating Crashlytics operations also stream into Studio's **Activity** feed and **Traffic** view as typed `service_mutation` events.
 
 ## Live mode and zero egress
 

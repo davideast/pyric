@@ -64,6 +64,7 @@
   "setClock",
   "setCollectionEnabled",
   "setCrossServiceIam",
+  "setRetention",
   "simulate",
   "start",
   "status",

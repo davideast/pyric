@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const WORKER_OP_HELPER = `
@@ -360,6 +361,89 @@ test('Studio Crashlytics enforces content hierarchy, groups bursts, reveals filt
 
     // ConfirmDialog clear removes telemetry and shows readable toast without fatal errors.
     await studio.setViewportSize({ width: 1440, height: 900 });
+
+    // Retention cap selector in App details updates per-app retention up to 512.
+    const retentionSelect = studio.locator('[data-crashlytics-control="retention-cap"]');
+    await expect(retentionSelect).toHaveValue('256');
+    await retentionSelect.selectOption('512');
+    await expect(
+      studio.locator('[data-pyric-toast]').filter({ hasText: 'Retention cap updated' }),
+    ).toBeVisible();
+    await expect(studio.locator('[data-pyric-ui="crashlytics-app-details"]')).toContainText('/ 512');
+
+    // Seeding > 50 reports surfaces cursor pagination and Load older loads the rest.
+    await app.evaluate(
+      async ({ helper, targetAppId, startTs }) => {
+        // eslint-disable-next-line no-new-func
+        const op = new Function(`${helper}; return workerOp;`)();
+        const generation = localStorage.getItem('pyric:worker-generation');
+        const workerName = generation ? `pyric-shared-worker:${generation}` : 'pyric-shared-worker';
+        const worker = new SharedWorker('/__pyric/sdk/worker.js', { name: workerName });
+        for (let i = 0; i < 48; i += 1) {
+          await op(worker, {
+            t: 'op',
+            id: `cr-page-${i}`,
+            method: 'crashlytics.recordError',
+            appId: targetAppId,
+            name: `PagedError${i}`,
+            message: `Paged burst item #${i}`,
+            stack: null,
+            fatal: false,
+            timestampMs: startTs + i * 10,
+            sdkPlatform: 'web',
+          });
+        }
+      },
+      { helper: WORKER_OP_HELPER, targetAppId: appId, startTs: baseTs + 20_000 },
+    );
+
+    const pagination = studio.locator('[data-pyric-ui="crashlytics-pagination"]');
+    await expect(pagination).toBeVisible();
+    await expect(pagination).toContainText('Showing 50 of');
+    await studio.locator('[data-crashlytics-control="load-older"]').click();
+    await expect(pagination).toHaveCount(0);
+
+    // Header Export JSON downloads a valid versioned pyric.crashlytics.export JSON payload.
+    const [appDownload] = await Promise.all([
+      studio.waitForEvent('download'),
+      studio.locator('[data-crashlytics-control="export-json"]').click(),
+    ]);
+    const appDownloadPath = await appDownload.path();
+    expect(appDownloadPath).toBeTruthy();
+    const exportedApp = JSON.parse(readFileSync(appDownloadPath!, 'utf8')) as {
+      schemaVersion: number;
+      kind: string;
+      scope: string;
+      retention: { reportsCap: number };
+      app: { appId: string; reports: unknown[] };
+    };
+    expect(exportedApp.schemaVersion).toBe(1);
+    expect(exportedApp.kind).toBe('pyric.crashlytics.export');
+    expect(exportedApp.scope).toBe('app');
+    expect(exportedApp.retention.reportsCap).toBe(512);
+    expect(exportedApp.app.appId).toBe(appId);
+    expect(exportedApp.app.reports.length).toBeGreaterThan(50);
+
+    // Per-report Export JSON in expanded row footer downloads a single-report payload.
+    const topRow = studio.locator('[data-crashlytics-report]').first();
+    await topRow.locator('summary').click();
+    await topRow.locator('.crashlytics__meta-footer').hover();
+    const exportReportBtn = topRow.locator('[data-crashlytics-control="export-report"]');
+    const [reportDownload] = await Promise.all([
+      studio.waitForEvent('download'),
+      exportReportBtn.click(),
+    ]);
+    const reportDownloadPath = await reportDownload.path();
+    expect(reportDownloadPath).toBeTruthy();
+    const exportedReport = JSON.parse(readFileSync(reportDownloadPath!, 'utf8')) as {
+      schemaVersion: number;
+      scope: string;
+      report: { appId: string; reportId: string };
+    };
+    expect(exportedReport.schemaVersion).toBe(1);
+    expect(exportedReport.scope).toBe('report');
+    expect(exportedReport.report.appId).toBe(appId);
+
     await studio.getByRole('button', { name: /^Clear/i }).click();
     const confirmBtn = studio.locator('[data-pyric-confirm-confirm]');
     await expect(confirmBtn).toBeVisible();

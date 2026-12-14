@@ -1,6 +1,6 @@
 /**
- * State, routing, runtime-connection, and live-feed subscription hooks for the
- * Pyric Studio Crashlytics surface.
+ * State, routing, runtime-connection, paging, and live-feed subscription hooks
+ * for the Pyric Studio Crashlytics surface.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useToast } from '@pyric/ui/primitives';
@@ -8,33 +8,39 @@ import type { WorkerLivePlane } from '../../clients/worker-live.js';
 import type { StudioWorkerRuntimeSnapshot } from '../../clients/worker-runtime.js';
 import { currentPath, pushPath, subscribeToLocation } from '../../shell/router.js';
 import {
-  clearCrashlyticsApp,
-  deleteCrashlyticsUnsentReports,
   inspectCrashlyticsApp,
   listCrashlyticsApps,
-  sendCrashlyticsUnsentReports,
-  setCrashlyticsCollectionEnabled,
+  prependUniqueReports,
   type CrashlyticsAppSummary,
-  type CrashlyticsClearScope,
   type CrashlyticsInspectData,
+  type CrashlyticsPageMeta,
   type CrashlyticsReport,
 } from './crashlytics-client.js';
 import {
   FILTER_BAR_THRESHOLD,
-  formatClearSummary,
   groupReportsBySignature,
   keyLogEntries,
   matchesLogQuery,
   matchesReportQuery,
-  pluralCount,
   type GroupedCrashlyticsReport,
 } from './crashlytics-model.js';
 import type {
   CrashlyticsSeverityFilter,
   CrashlyticsSubView,
 } from './CrashlyticsChrome.js';
+import { useCrashlyticsActions } from './use-crashlytics-actions.js';
 
 const NOOP_SUBSCRIBE = () => () => {};
+const STUDIO_PAGE_SIZE = 50;
+const FILTER_DEBOUNCE_MS = 120;
+
+const EMPTY_PAGE: CrashlyticsPageMeta = {
+  returned: 0,
+  total: 0,
+  hasMore: false,
+  nextCursor: null,
+  nextOffset: null,
+};
 
 function routedAppFromLocation(): string | undefined {
   const loc = currentPath();
@@ -91,19 +97,18 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
   const [severity, setSeverity] = useState<CrashlyticsSeverityFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [clearOpen, setClearOpen] = useState(false);
-  const [clearScope, setClearScope] = useState<CrashlyticsClearScope>('all');
-  const [clearing, setClearing] = useState(false);
-  const [togglingCollection, setTogglingCollection] = useState(false);
-  const [sendingUnsent, setSendingUnsent] = useState(false);
-  const [deleteUnsentOpen, setDeleteUnsentOpen] = useState(false);
-  const [deletingUnsent, setDeletingUnsent] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
 
   const inFlightRef = useRef(false);
   const queuedRef = useRef(false);
   const mountedRef = useRef(true);
   const routedAppRef = useRef(routedApp);
   routedAppRef.current = routedApp;
+  const loadedLimitRef = useRef(STUDIO_PAGE_SIZE);
+  const serverFilterRef = useRef<{ fatalOnly: boolean; query: string }>({
+    fatalOnly: false,
+    query: '',
+  });
 
   useEffect(() => {
     mountedRef.current = true;
@@ -129,11 +134,14 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
         : requested !== undefined
           ? undefined
           : nextApps[0]?.appId;
+      const activeServerFilter = serverFilterRef.current;
       const nextDetail =
         selected !== undefined
           ? await inspectCrashlyticsApp(live.db, {
               appId: selected,
-              fatalOnly: false,
+              fatalOnly: activeServerFilter.fatalOnly ? true : undefined,
+              query: activeServerFilter.query.length > 0 ? activeServerFilter.query : undefined,
+              limit: loadedLimitRef.current,
               includeLogs: true,
             })
           : null;
@@ -157,15 +165,38 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     }
   }, [live.db]);
 
+  const activeAppSummary = useMemo(
+    () => apps.find((entry) => entry.appId === (detail?.appId ?? routedApp ?? apps[0]?.appId)),
+    [apps, detail?.appId, routedApp],
+  );
+  const activeAppId = detail?.appId ?? activeAppSummary?.appId;
+
+  const clearExpanded = useCallback(() => {
+    setExpandedIds(new Set());
+  }, []);
+
+  const actions = useCrashlyticsActions({
+    db: live.db,
+    activeAppId,
+    detail,
+    severity,
+    searchQuery,
+    mountedRef,
+    refresh,
+    setSubView,
+    clearExpanded,
+  });
+
   useEffect(() => {
-    setClearOpen(false);
-    setDeleteUnsentOpen(false);
+    actions.resetDialogs();
     setSubView('reports');
     setSeverity('all');
     setSearchQuery('');
     setExpandedIds(new Set());
+    loadedLimitRef.current = STUDIO_PAGE_SIZE;
+    serverFilterRef.current = { fatalOnly: false, query: '' };
     void refresh();
-  }, [refresh, routedApp]);
+  }, [actions.resetDialogs, refresh, routedApp]);
 
   useEffect(() => {
     return live.feed.subscribe((event) => {
@@ -187,12 +218,6 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     error === null &&
     routedApp !== undefined &&
     !apps.some((entry) => entry.appId === routedApp);
-
-  const activeAppSummary = useMemo(
-    () => apps.find((entry) => entry.appId === (detail?.appId ?? routedApp ?? apps[0]?.appId)),
-    [apps, detail?.appId, routedApp],
-  );
-  const activeAppId = detail?.appId ?? activeAppSummary?.appId;
 
   const customKeys = useMemo(
     () => (detail ? Object.entries(detail.customKeys) : []),
@@ -239,6 +264,43 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
   const hasActiveFilters =
     searchQuery.trim().length > 0 || (activeSubView !== 'logs' && severity === 'fatal');
 
+  const activePage: CrashlyticsPageMeta = useMemo(() => {
+    if (!detail?.page) return EMPTY_PAGE;
+    return activeSubView === 'logs'
+      ? detail.page.logs
+      : activeSubView === 'unsent'
+        ? detail.page.unsent
+        : detail.page.reports;
+  }, [activeSubView, detail?.page]);
+
+  const activeLoadedRawCount =
+    activeSubView === 'logs'
+      ? detail?.logs.length ?? 0
+      : activeSubView === 'unsent'
+        ? detail?.unsentReports.length ?? 0
+        : detail?.reports.length ?? 0;
+
+  const hasBrokerOverflow =
+    detail !== null &&
+    (detail.totalReportCount > STUDIO_PAGE_SIZE ||
+      detail.totalUnsentCount > STUDIO_PAGE_SIZE ||
+      detail.totalLogCount > STUDIO_PAGE_SIZE);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    const fatalOnly = severity === 'fatal';
+    const prev = serverFilterRef.current;
+    const needsBrokerSync = hasBrokerOverflow || prev.fatalOnly || prev.query.length > 0;
+    if (!needsBrokerSync) return;
+    if (prev.fatalOnly === fatalOnly && prev.query === trimmed) return;
+    const timer = setTimeout(() => {
+      serverFilterRef.current = { fatalOnly, query: trimmed };
+      loadedLimitRef.current = STUDIO_PAGE_SIZE;
+      void refresh();
+    }, FILTER_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [hasBrokerOverflow, refresh, searchQuery, severity]);
+
   const activeUnfilteredCount =
     activeSubView === 'logs'
       ? logsNewest.length
@@ -246,7 +308,8 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
         ? allGroupedUnsent.length
         : allGroupedReports.length;
 
-  const showFilters = activeUnfilteredCount > FILTER_BAR_THRESHOLD || hasActiveFilters;
+  const showFilters =
+    activeUnfilteredCount > FILTER_BAR_THRESHOLD || hasActiveFilters || activePage.hasMore;
 
   const setRowOpen = useCallback((id: string, isOpen: boolean) => {
     setExpandedIds((prev) => {
@@ -265,100 +328,66 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     detail !== null &&
     (detail.totalReportCount > 0 || detail.totalUnsentCount > 0 || detail.totalLogCount > 0);
 
-  const handleConfirmClear = useCallback(async () => {
-    if (!activeAppId || clearing) return;
-    setClearing(true);
+  const handleLoadOlder = useCallback(async () => {
+    if (!activeAppId || !detail || !activePage.hasMore || !activePage.nextCursor || loadingOlder) {
+      return;
+    }
+    setLoadingOlder(true);
     try {
-      const result = await clearCrashlyticsApp(live.db, {
+      const activeServerFilter = serverFilterRef.current;
+      const older = await inspectCrashlyticsApp(live.db, {
         appId: activeAppId,
-        scope: clearScope,
+        bucket: activeSubView,
+        limit: STUDIO_PAGE_SIZE,
+        cursor: activePage.nextCursor,
+        fatalOnly: activeServerFilter.fatalOnly ? true : undefined,
+        query: activeServerFilter.query.length > 0 ? activeServerFilter.query : undefined,
+        includeLogs: activeSubView === 'logs',
       });
-      setClearOpen(false);
-      setExpandedIds(new Set());
-      toast({
-        title: 'Crashlytics state cleared',
-        body: formatClearSummary(result, clearScope),
-        kind: 'success',
+      if (!mountedRef.current) return;
+      setDetail((prev) => {
+        if (!prev || prev.appId !== activeAppId) return prev;
+        const prevPage = prev.page ?? {
+          reports: EMPTY_PAGE,
+          unsent: EMPTY_PAGE,
+          logs: EMPTY_PAGE,
+        };
+        if (activeSubView === 'reports') {
+          const nextReports = prependUniqueReports(older.reports, prev.reports);
+          loadedLimitRef.current = Math.max(loadedLimitRef.current, nextReports.length);
+          const nextMeta = older.page?.reports ?? EMPTY_PAGE;
+          return {
+            ...prev,
+            reports: nextReports,
+            page: { ...prevPage, reports: { ...nextMeta, returned: nextReports.length } },
+          };
+        }
+        if (activeSubView === 'unsent') {
+          const nextUnsent = prependUniqueReports(older.unsentReports, prev.unsentReports);
+          loadedLimitRef.current = Math.max(loadedLimitRef.current, nextUnsent.length);
+          const nextMeta = older.page?.unsent ?? EMPTY_PAGE;
+          return {
+            ...prev,
+            unsentReports: nextUnsent,
+            page: { ...prevPage, unsent: { ...nextMeta, returned: nextUnsent.length } },
+          };
+        }
+        const nextLogs = [...older.logs, ...prev.logs];
+        loadedLimitRef.current = Math.max(loadedLimitRef.current, nextLogs.length);
+        const nextMeta = older.page?.logs ?? EMPTY_PAGE;
+        return {
+          ...prev,
+          logs: nextLogs,
+          page: { ...prevPage, logs: { ...nextMeta, returned: nextLogs.length } },
+        };
       });
-      await refresh();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast({ title: 'Could not clear Crashlytics state', body: msg, kind: 'error' });
+      toast({ title: 'Could not load older entries', body: msg, kind: 'error' });
     } finally {
-      setClearing(false);
+      if (mountedRef.current) setLoadingOlder(false);
     }
-  }, [activeAppId, clearScope, clearing, live.db, refresh, toast]);
-
-  const handleToggleCollection = useCallback(async () => {
-    if (!activeAppId || !detail || togglingCollection) return;
-    const nextEnabled = detail.collectionEnabled === false;
-    setTogglingCollection(true);
-    try {
-      const result = await setCrashlyticsCollectionEnabled(live.db, {
-        appId: activeAppId,
-        enabled: nextEnabled,
-      });
-      toast({
-        title: result.enabled ? 'Collection enabled' : 'Collection disabled',
-        body: result.enabled
-          ? `New errors for ${activeAppId} will record directly into Reports.`
-          : `New errors for ${activeAppId} will queue in Unsent until sent or deleted.`,
-        kind: 'success',
-      });
-      await refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      toast({ title: 'Could not update collection setting', body: msg, kind: 'error' });
-    } finally {
-      setTogglingCollection(false);
-    }
-  }, [activeAppId, detail, live.db, refresh, toast, togglingCollection]);
-
-  const handleSendUnsent = useCallback(async () => {
-    if (!activeAppId || sendingUnsent || deletingUnsent) return;
-    setSendingUnsent(true);
-    try {
-      const result = await sendCrashlyticsUnsentReports(live.db, { appId: activeAppId });
-      setSubView('reports');
-      toast({
-        title: 'Unsent reports sent',
-        body:
-          result.sentCount === 0
-            ? 'No unsent reports were queued.'
-            : `Moved ${pluralCount(result.sentCount, 'unsent report', 'unsent reports')} into Reports.`,
-        kind: 'success',
-      });
-      await refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      toast({ title: 'Could not send unsent reports', body: msg, kind: 'error' });
-    } finally {
-      setSendingUnsent(false);
-    }
-  }, [activeAppId, deletingUnsent, live.db, refresh, sendingUnsent, toast]);
-
-  const handleConfirmDeleteUnsent = useCallback(async () => {
-    if (!activeAppId || deletingUnsent || sendingUnsent) return;
-    setDeletingUnsent(true);
-    try {
-      const result = await deleteCrashlyticsUnsentReports(live.db, { appId: activeAppId });
-      setDeleteUnsentOpen(false);
-      toast({
-        title: 'Unsent reports deleted',
-        body:
-          result.deletedCount === 0
-            ? 'No unsent reports were queued.'
-            : `Dropped ${pluralCount(result.deletedCount, 'unsent report', 'unsent reports')}.`,
-        kind: 'success',
-      });
-      await refresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      toast({ title: 'Could not delete unsent reports', body: msg, kind: 'error' });
-    } finally {
-      setDeletingUnsent(false);
-    }
-  }, [activeAppId, deletingUnsent, live.db, refresh, sendingUnsent, toast]);
+  }, [activeAppId, activePage, activeSubView, detail, live.db, loadingOlder, toast]);
 
   const resetFilters = useCallback(() => {
     setSeverity('all');
@@ -382,22 +411,12 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     searchQuery,
     setSearchQuery,
     showFilters,
+    activePage,
+    activeLoadedRawCount,
+    loadingOlder,
+    handleLoadOlder,
     expandedIds,
     setRowOpen,
-    clearOpen,
-    setClearOpen,
-    clearScope,
-    setClearScope,
-    clearing,
-    handleConfirmClear,
-    togglingCollection,
-    handleToggleCollection,
-    sendingUnsent,
-    handleSendUnsent,
-    deleteUnsentOpen,
-    setDeleteUnsentOpen,
-    deletingUnsent,
-    handleConfirmDeleteUnsent,
     unknownRoutedApp,
     activeAppId,
     customKeys,
@@ -407,5 +426,6 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     hasAnyTelemetry,
     hasActiveFilters,
     resetFilters,
+    ...actions,
   };
 }

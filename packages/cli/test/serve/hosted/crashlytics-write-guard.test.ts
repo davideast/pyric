@@ -8,8 +8,10 @@ describe('Crashlytics hosted write-guard classification', () => {
     expect(workerSurfaceMethodEffect('crashlytics.setCollectionEnabled')).toBe('write');
     expect(workerSurfaceMethodEffect('crashlytics.sendUnsentReports')).toBe('write');
     expect(workerSurfaceMethodEffect('crashlytics.deleteUnsentReports')).toBe('write');
+    expect(workerSurfaceMethodEffect('crashlytics.setRetention')).toBe('write');
     expect(workerSurfaceMethodEffect('crashlytics.list')).toBe('read');
     expect(workerSurfaceMethodEffect('crashlytics.inspect')).toBe('read');
+    expect(workerSurfaceMethodEffect('crashlytics.export')).toBe('read');
   });
 
   it('reports mutating crashlytics tool frames as port writes for live-mode refusal', () => {
@@ -41,10 +43,21 @@ describe('Crashlytics hosted write-guard classification', () => {
       }),
     ).toBe('crashlytics.deleteUnsentReports');
     expect(
+      portWriteOf({
+        t: 'tool',
+        id: 't-1e',
+        name: 'crashlytics.setRetention',
+        args: { reportsCap: 512 },
+      }),
+    ).toBe('crashlytics.setRetention');
+    expect(
       portWriteOf({ t: 'tool', id: 't-2', name: 'crashlytics.list', args: {} }),
     ).toBeNull();
     expect(
       portWriteOf({ t: 'tool', id: 't-3', name: 'crashlytics.inspect', args: { appId: 'app-1' } }),
+    ).toBeNull();
+    expect(
+      portWriteOf({ t: 'tool', id: 't-4', name: 'crashlytics.export', args: { all: true } }),
     ).toBeNull();
   });
 });

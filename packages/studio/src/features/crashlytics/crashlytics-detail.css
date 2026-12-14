@@ -453,6 +453,13 @@
   color: var(--line-2);
 }
 
+.crashlytics__meta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
 /* ── ConfirmDialog portal body (mounts under <body>) ────────────────────── */
 .crashlytics__confirm-body {
   --crashlytics-secondary: color-mix(in srgb, var(--ink) 36%, var(--muted));

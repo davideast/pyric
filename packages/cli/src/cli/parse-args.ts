@@ -66,7 +66,7 @@ function consumeFlag(
   canTakeValue: boolean,
 ): number {
   const next = argv[currentIndex + 1];
-  if (canTakeValue && next !== undefined && !next.startsWith('-')) {
+  if (canTakeValue && next !== undefined && (!next.startsWith('-') || next === '-')) {
     setFlag(flags, key, next);
     return currentIndex + 1;
   }

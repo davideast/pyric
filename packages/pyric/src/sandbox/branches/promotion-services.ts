@@ -6,7 +6,7 @@
  * forked `base`, preserving concurrent untouched state on `target`.
  */
 import { MAX_AI_SCRIPT_ENTRIES, type SerializedAiScriptSlot } from '../../ai/persistence.js';
-import { MAX_CRASHLYTICS_REPORTS } from '../../crashlytics/broker.js';
+import { MAX_CRASHLYTICS_LOGS, MAX_CRASHLYTICS_REPORTS } from '../../crashlytics/broker.js';
 import { hasCrashlyticsAppStateData } from '../../crashlytics/persistence.js';
 import type { CrashlyticsAppState, CrashlyticsReport } from '../../crashlytics/types.js';
 import {
@@ -101,6 +101,7 @@ function upsertOrRemoveReport(
   baseExisted: boolean,
   nextReport: CrashlyticsReport | undefined,
   allocateReportId: () => string,
+  reportsCap: number,
 ): void {
   const existingIndex = list.findIndex((entry) => entry.reportId === reportId);
   if (nextReport === undefined) {
@@ -114,7 +115,7 @@ function upsertOrRemoveReport(
       // preserve target's concurrent report and assign a fresh id to the promoted report.
       cloned.reportId = allocateReportId();
       list.push(cloned);
-      while (list.length > MAX_CRASHLYTICS_REPORTS) {
+      while (list.length > reportsCap) {
         list.shift();
       }
       return;
@@ -122,7 +123,7 @@ function upsertOrRemoveReport(
     list[existingIndex] = cloned;
   } else {
     list.push(cloned);
-    while (list.length > MAX_CRASHLYTICS_REPORTS) {
+    while (list.length > reportsCap) {
       list.shift();
     }
   }
@@ -176,6 +177,15 @@ export function promoteCrashlytics(
     return app;
   };
 
+  let reportsCap = current?.reportsCap;
+  let logsCap = current?.logsCap;
+  for (const divergence of divergences) {
+    if (divergence.path !== 'retention') continue;
+    if (divergence.field === 'reportsCap') reportsCap = next.crashlytics?.reportsCap;
+    else if (divergence.field === 'logsCap') logsCap = next.crashlytics?.logsCap;
+  }
+  const effectiveReportsCap = reportsCap ?? MAX_CRASHLYTICS_REPORTS;
+
   for (const divergence of divergences) {
     if (!divergence.path.startsWith('apps/')) continue;
     const reportsSplit = divergence.path.lastIndexOf('/reports/');
@@ -194,6 +204,7 @@ export function promoteCrashlytics(
         baseExisted,
         nextReport,
         allocateReportId,
+        effectiveReportsCap,
       );
       continue;
     }
@@ -213,6 +224,7 @@ export function promoteCrashlytics(
         baseExisted,
         nextReport,
         allocateReportId,
+        effectiveReportsCap,
       );
       continue;
     }
@@ -251,9 +263,20 @@ export function promoteCrashlytics(
     allocatedSequence,
     maxCrashSequenceInApps(mergedApps.values()) + 1,
   );
+  const hasCustomCaps =
+    (reportsCap !== undefined && reportsCap !== MAX_CRASHLYTICS_REPORTS) ||
+    (logsCap !== undefined && logsCap !== MAX_CRASHLYTICS_LOGS);
   applyCrashlytics(
     target,
-    mergedApps.size === 0 ? undefined : { version: 1, nextSequence, apps: [...mergedApps] },
+    mergedApps.size === 0 && !hasCustomCaps
+      ? undefined
+      : {
+          version: 1,
+          nextSequence,
+          ...(reportsCap !== undefined ? { reportsCap } : {}),
+          ...(logsCap !== undefined ? { logsCap } : {}),
+          apps: [...mergedApps],
+        },
   );
 }
 

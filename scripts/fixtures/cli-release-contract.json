@@ -74,10 +74,12 @@
     "auth whoami",
     "crashlytics clear",
     "crashlytics deleteUnsentReports",
+    "crashlytics export",
     "crashlytics inspect",
     "crashlytics list",
     "crashlytics sendUnsentReports",
     "crashlytics setCollectionEnabled",
+    "crashlytics setRetention",
     "database crawl",
     "database extractIndexes",
     "database get",
@@ -290,10 +292,12 @@
     "crashlytics": [
       "clear",
       "deleteUnsentReports",
+      "export",
       "inspect",
       "list",
       "sendUnsentReports",
-      "setCollectionEnabled"
+      "setCollectionEnabled",
+      "setRetention"
     ],
     "database": [
       "crawl",

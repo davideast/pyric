@@ -24,6 +24,8 @@ export interface CrashlyticsReportRowProps {
   readonly onOpenChange: (open: boolean) => void;
   /** Current active-app custom keys so matching crash snapshots stay off the detail view. */
   readonly currentAppCustomKeys?: Readonly<Record<string, string | number | boolean>>;
+  /** Export a single report payload as JSON. */
+  readonly onExportReport?: (reportId: string) => void;
 }
 
 function AttributeList({
@@ -60,6 +62,7 @@ export function CrashlyticsReportRow({
   open,
   onOpenChange,
   currentAppCustomKeys,
+  onExportReport,
 }: CrashlyticsReportRowProps) {
   const { toast } = useToast();
   const occurrenceCount = occurrences.length;
@@ -232,13 +235,25 @@ export function CrashlyticsReportRow({
               </span>
             ))}
           </div>
-          <CopyButton
-            text={`${report.name}: ${report.message}`}
-            label="Copy error"
-            ariaLabel="Copy error message"
-            className="studio-button crashlytics__copy-btn crashlytics__reveal-action"
-            onError={handleCopyError}
-          />
+          <div className="crashlytics__meta-actions">
+            {onExportReport ? (
+              <button
+                type="button"
+                className="studio-button crashlytics__copy-btn crashlytics__reveal-action"
+                data-crashlytics-control="export-report"
+                onClick={() => onExportReport(report.reportId)}
+              >
+                Export JSON
+              </button>
+            ) : null}
+            <CopyButton
+              text={`${report.name}: ${report.message}`}
+              label="Copy error"
+              ariaLabel="Copy error message"
+              className="studio-button crashlytics__copy-btn crashlytics__reveal-action"
+              onError={handleCopyError}
+            />
+          </div>
         </footer>
       </Fold>
     </article>

@@ -14,7 +14,12 @@ import {
   isAiSnapshot,
   type AiSnapshot,
 } from '../../ai/internal.js';
-import { getCrashlyticsBroker, type CrashlyticsSnapshot } from '../../crashlytics/internal.js';
+import {
+  getCrashlyticsBroker,
+  MAX_CRASHLYTICS_LOGS,
+  MAX_CRASHLYTICS_REPORTS,
+  type CrashlyticsSnapshot,
+} from '../../crashlytics/internal.js';
 import { hasCrashlyticsAppStateData, isCrashlyticsSnapshot } from '../../crashlytics/persistence.js';
 import {
   MAX_FUNCTIONS_EXECUTIONS,
@@ -129,8 +134,29 @@ export function normalizeCrashlyticsSnapshot(raw: unknown): CrashlyticsSnapshot 
     .map(([appId, state]): [string, typeof state] => [appId, structuredClone(state)])
     .sort((left, right) => compareText(left[0], right[0]));
   const nextSequence = Math.max(1, Math.floor(raw.nextSequence));
-  if (apps.length === 0 && nextSequence === 1) return undefined;
-  return { version: 1, nextSequence, apps };
+  const reportsCap =
+    raw.reportsCap !== undefined && raw.reportsCap !== MAX_CRASHLYTICS_REPORTS
+      ? raw.reportsCap
+      : undefined;
+  const logsCap =
+    raw.logsCap !== undefined && raw.logsCap !== MAX_CRASHLYTICS_LOGS
+      ? raw.logsCap
+      : undefined;
+  if (
+    apps.length === 0 &&
+    nextSequence === 1 &&
+    reportsCap === undefined &&
+    logsCap === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    version: 1,
+    nextSequence,
+    ...(reportsCap !== undefined ? { reportsCap } : {}),
+    ...(logsCap !== undefined ? { logsCap } : {}),
+    apps,
+  };
 }
 
 /** Pure read of the sandbox's durable Crashlytics state, if any app data exists. */

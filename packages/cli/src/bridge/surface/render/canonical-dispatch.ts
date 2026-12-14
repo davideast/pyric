@@ -177,11 +177,25 @@ const ROUTES: Readonly<Record<string, CanonicalRoute>> = {
     toMethodArgs: (args) => pick(args, ['since']),
   },
 
-  // Crashlytics: local telemetry inspection, collection toggle, unsent controls, and clearing.
-  list_crashlytics_apps: { key: 'crashlytics.list' },
+  // Crashlytics: local telemetry inspection, paging, retention, export, controls, and clearing.
+  list_crashlytics_apps: {
+    key: 'crashlytics.list',
+    toMethodArgs: (args) => pick(args, ['query', 'limit', 'offset', 'cursor']),
+  },
   inspect_crashlytics_app: {
     key: 'crashlytics.inspect',
-    toMethodArgs: (args) => pick(args, ['appId', 'fatalOnly', 'limit', 'includeLogs']),
+    toMethodArgs: (args) =>
+      pick(args, [
+        'appId',
+        'fatalOnly',
+        'limit',
+        'includeLogs',
+        'bucket',
+        'query',
+        'platform',
+        'offset',
+        'cursor',
+      ]),
   },
   clear_crashlytics_app: {
     key: 'crashlytics.clear',
@@ -198,6 +212,24 @@ const ROUTES: Readonly<Record<string, CanonicalRoute>> = {
   delete_crashlytics_unsent_reports: {
     key: 'crashlytics.deleteUnsentReports',
     toMethodArgs: (args) => pick(args, ['appId']),
+  },
+  set_crashlytics_retention: {
+    key: 'crashlytics.setRetention',
+    toMethodArgs: (args) => pick(args, ['reportsCap', 'logsCap']),
+  },
+  export_crashlytics_payload: {
+    key: 'crashlytics.export',
+    toMethodArgs: (args) =>
+      pick(args, [
+        'appId',
+        'all',
+        'reportId',
+        'fatalOnly',
+        'query',
+        'platform',
+        'includeUnsent',
+        'includeLogs',
+      ]),
   },
 
   // App Check: metadata-only token inspection and consumed-token clearing.

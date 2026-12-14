@@ -93,3 +93,43 @@ export function CrashlyticsDeleteUnsentDialog({
     />
   );
 }
+
+export function CrashlyticsPaginationBar({
+  loadedCount,
+  totalCount,
+  nounSingular,
+  nounPlural,
+  filtered,
+  loading,
+  onLoadOlder,
+}: {
+  readonly loadedCount: number;
+  readonly totalCount: number;
+  readonly nounSingular: string;
+  readonly nounPlural: string;
+  readonly filtered: boolean;
+  readonly loading: boolean;
+  readonly onLoadOlder: () => void;
+}) {
+  const remaining = Math.max(0, totalCount - loadedCount);
+  const qualifier = filtered ? ' matching' : '';
+  return (
+    <div className="crashlytics__pagination" data-pyric-ui="crashlytics-pagination">
+      <span className="crashlytics__pagination-copy">
+        Showing <strong className="crashlytics__num">{loadedCount}</strong> of{' '}
+        <strong className="crashlytics__num">{totalCount}</strong>
+        {qualifier} {totalCount === 1 ? nounSingular : nounPlural}
+        {remaining > 0 ? ` (${remaining} older available)` : ''}
+      </span>
+      <button
+        type="button"
+        className="studio-button"
+        data-crashlytics-control="load-older"
+        disabled={loading}
+        onClick={onLoadOlder}
+      >
+        {loading ? 'Loading...' : 'Load older'}
+      </button>
+    </div>
+  );
+}

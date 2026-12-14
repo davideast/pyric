@@ -197,12 +197,17 @@ export interface CrashlyticsAppState {
   logs: CrashlyticsLogEntry[];
   reports: CrashlyticsReport[];
   unsentReports: CrashlyticsReport[];
+  evictedReports?: number;
+  evictedUnsentReports?: number;
+  evictedLogs?: number;
 }
 
 /** Durable snapshot shape persisted across sandbox checkpoints and restarts. */
 export interface CrashlyticsSnapshot {
   version: 1;
   nextSequence: number;
+  reportsCap?: number;
+  logsCap?: number;
   apps: Array<[string, CrashlyticsAppState]>;
 }
 
@@ -232,4 +237,95 @@ export interface CrashlyticsAppSummary {
   latestReportAtMs: number | null;
   reportsCap: number;
   logsCap: number;
+  evictedReports?: number;
+  evictedUnsentReports?: number;
+  evictedLogs?: number;
+}
+
+/** Bounded per-app retention limits active on a {@link CrashlyticsBroker}. */
+export interface CrashlyticsRetentionConfig {
+  reportsCap: number;
+  logsCap: number;
+  maxCap: number;
+  defaultReportsCap: number;
+  defaultLogsCap: number;
+}
+
+/** Input for updating bounded per-app Crashlytics retention limits. */
+export interface CrashlyticsRetentionInput {
+  reportsCap?: number;
+  logsCap?: number;
+}
+
+/** Result returned by `CrashlyticsBroker.setRetention`. */
+export interface CrashlyticsSetRetentionResult extends CrashlyticsRetentionConfig {
+  trimmedReports: number;
+  trimmedUnsentReports: number;
+  trimmedLogs: number;
+  changed: boolean;
+}
+
+/** Bucket selector for cursor/offset paging in `crashlytics.inspect`. */
+export type CrashlyticsPageBucket = 'all' | 'reports' | 'unsent' | 'logs';
+
+/** Paging metadata returned for each Crashlytics bucket. */
+export interface CrashlyticsPageMeta {
+  returned: number;
+  total: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+  nextOffset: number | null;
+}
+
+/** Active filters recorded inside a {@link CrashlyticsExportPayload}. */
+export interface CrashlyticsExportFilters {
+  fatalOnly?: boolean;
+  query?: string;
+  platform?: CrashlyticsSdkPlatform;
+  includeUnsent?: boolean;
+  includeLogs?: boolean;
+}
+
+/** Exported per-app telemetry snapshot inside {@link CrashlyticsExportPayload}. */
+export interface CrashlyticsExportAppBundle {
+  appId: string;
+  collectionEnabled: boolean;
+  userId: string | null;
+  customKeys: Record<string, string | number | boolean>;
+  appVersion: string | null;
+  region: string | null;
+  didCrashOnPreviousExecution: boolean;
+  reports: CrashlyticsReport[];
+  unsentReports: CrashlyticsReport[];
+  logs: CrashlyticsLogEntry[];
+  counts: {
+    reports: number;
+    unsentReports: number;
+    logs: number;
+    evictedReports: number;
+    evictedUnsentReports: number;
+    evictedLogs: number;
+  };
+}
+
+/** Exported single-report entry annotated with its source bucket. */
+export interface CrashlyticsExportReportEntry extends CrashlyticsReport {
+  bucket: 'reports' | 'unsent';
+}
+
+/** Versioned JSON export envelope produced by `crashlytics.export`. */
+export interface CrashlyticsExportPayload {
+  schemaVersion: 1;
+  kind: 'pyric.crashlytics.export';
+  exportedAt: string;
+  scope: 'report' | 'app' | 'all';
+  retention: {
+    reportsCap: number;
+    logsCap: number;
+    maxCap: number;
+  };
+  filters?: CrashlyticsExportFilters;
+  app?: CrashlyticsExportAppBundle;
+  report?: CrashlyticsExportReportEntry;
+  apps?: CrashlyticsExportAppBundle[];
 }
