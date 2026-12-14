@@ -25,6 +25,13 @@ import type { Divergence } from '../replay/index.js';
 import { decodeStateDocument } from '../internal/state-values.js';
 import { normalizeObjectBucket } from '../internal/storage-full-state.js';
 import { jsonEqual } from '@pyric/rules/internal/rtdb';
+import {
+  diffAi,
+  diffAppCheck,
+  diffCrashlytics,
+  diffFunctions,
+  diffMessaging,
+} from './state-diff-services.js';
 
 export { jsonEqual };
 
@@ -480,46 +487,10 @@ function diffRules(before: FullSandboxState, after: FullSandboxState): BranchDiv
   return out;
 }
 
-/** Messaging token records (`tokens/<token>`) and topic memberships (`topics/<topic>`, field `<token>`). */
-function diffMessaging(before: FullSandboxState, after: FullSandboxState): BranchDivergence[] {
-  const out: BranchDivergence[] = [];
-  const beforeTokens = new Map(before.messaging?.tokens ?? []);
-  const afterTokens = new Map(after.messaging?.tokens ?? []);
-  for (const token of [...new Set([...beforeTokens.keys(), ...afterTokens.keys()])].sort()) {
-    const beforeRec = beforeTokens.get(token);
-    const afterRec = afterTokens.get(token);
-    if (beforeRec === undefined || afterRec === undefined) {
-      out.push(divergenceAt('messaging', `tokens/${token}`, undefined, beforeRec, afterRec));
-      continue;
-    }
-    walkDocument('messaging', `tokens/${token}`, beforeRec, afterRec, out);
-  }
-  const toTopicSets = (state: FullSandboxState): Map<string, Set<string>> => {
-    const map = new Map<string, Set<string>>();
-    for (const [topic, members] of state.messaging?.topics ?? []) {
-      if (members.length > 0) map.set(topic, new Set(members));
-    }
-    return map;
-  };
-  const beforeTopics = toTopicSets(before);
-  const afterTopics = toTopicSets(after);
-  for (const topic of [...new Set([...beforeTopics.keys(), ...afterTopics.keys()])].sort()) {
-    const beforeSet = beforeTopics.get(topic) ?? new Set<string>();
-    const afterSet = afterTopics.get(topic) ?? new Set<string>();
-    for (const token of [...new Set([...beforeSet, ...afterSet])].sort()) {
-      const wasSubscribed = beforeSet.has(token);
-      const isSubscribed = afterSet.has(token);
-      if (wasSubscribed === isSubscribed) continue;
-      out.push(divergenceAt('messaging', `topics/${topic}`, token, wasSubscribed, isSubscribed));
-    }
-  }
-  return out;
-}
-
 /**
  * Every difference between two full sandbox states, ordered service by service:
  * Firestore, then the Realtime Database, then Storage, then auth, then rules,
- * then messaging.
+ * then messaging, crashlytics, app-check, ai, and functions.
  *
  * `before` is the reference and `after` is the state being described, so a
  * record's `before` and `after` read the way a caller asking "what would
@@ -529,12 +500,17 @@ export function diffFullStates(
   before: FullSandboxState,
   after: FullSandboxState,
 ): BranchDivergence[] {
+  const helpers = { divergenceAt, walkDocument, jsonEqual };
   return [
     ...diffFirestore(before, after),
     ...diffDatabase(before, after),
     ...diffStorage(before, after),
     ...diffAuth(before.auth, after.auth),
     ...diffRules(before, after),
-    ...diffMessaging(before, after),
+    ...diffMessaging(before, after, helpers),
+    ...diffCrashlytics(before, after, helpers),
+    ...diffAppCheck(before, after, helpers),
+    ...diffAi(before, after, helpers),
+    ...diffFunctions(before, after, helpers),
   ];
 }

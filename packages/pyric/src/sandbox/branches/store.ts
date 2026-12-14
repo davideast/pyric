@@ -204,6 +204,14 @@ function readState(dir: string, stateDir: string): FullSandboxState {
   };
   const messaging = readSandboxService(dir, stateDir, 'messaging') as FullSandboxState['messaging'] | null;
   if (messaging !== null && messaging !== undefined) state.messaging = messaging;
+  const crashlytics = readSandboxService(dir, stateDir, 'crashlytics') as FullSandboxState['crashlytics'] | null;
+  if (crashlytics !== null && crashlytics !== undefined) state.crashlytics = crashlytics;
+  const appCheck = readSandboxService(dir, stateDir, 'app-check') as FullSandboxState['app-check'] | null;
+  if (appCheck !== null && appCheck !== undefined) state['app-check'] = appCheck;
+  const ai = readSandboxService(dir, stateDir, 'ai') as FullSandboxState['ai'] | null;
+  if (ai !== null && ai !== undefined) state.ai = ai;
+  const functions = readSandboxService(dir, stateDir, 'functions') as FullSandboxState['functions'] | null;
+  if (functions !== null && functions !== undefined) state.functions = functions;
   return state;
 }
 

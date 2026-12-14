@@ -131,12 +131,17 @@ export type { Divergence, ReplayOptions, ReplayResult } from './replay/index.js'
 // replace that installs one. Firestore documents, the Realtime Database tree,
 // Storage objects with their bytes and metadata, auth accounts, and the three
 // rule sources. This is what a branch forks from and promotes onto.
-export { captureFullState, applyFullState, holdsBytesInline } from './full-state.js';
+export { SANDBOX_SERVICES, captureFullState, applyFullState, holdsBytesInline } from './full-state.js';
 export type {
+  AiSnapshot,
+  AppCheckSnapshot,
   AuthAccountsState,
+  CrashlyticsSnapshot,
   DatabaseRuleset,
   FullSandboxState,
   FullStateCaptureOptions,
+  FunctionsSnapshot,
+  MessagingSnapshot,
   SandboxRuleSources,
   SandboxService,
   StorageObjectState,

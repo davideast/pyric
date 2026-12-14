@@ -4,6 +4,7 @@
  * Studio and `functions.executions` observe HTTP runs alongside trigger runs,
  * while browser mode remains log-line-only (functions-http#21, #1768).
  */
+import { notifyFunctionsExecutionRecorded } from 'pyric/functions/internal';
 import { getClock, type LocalSandbox, type Sandbox } from 'pyric/sandbox';
 import type { CheckpointBackend } from 'pyric/sandbox/checkpoints';
 import { emitSandboxEvent, makeServiceMutationEvent } from 'pyric/sandbox/internal';
@@ -126,6 +127,7 @@ export function emitHttpExecutionEvent(
       detail,
     });
     emitSandboxEvent(sandbox, event, { service: 'functions' });
+    notifyFunctionsExecutionRecorded(sandbox);
   } catch {
     // Observational: never let event emission break a served HTTP request.
   }

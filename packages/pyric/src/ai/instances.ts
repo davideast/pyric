@@ -8,6 +8,7 @@ import type { Sandbox } from '../sandbox/types/service.js';
 import { Backend, BackendType, GoogleAIBackend } from './backend.js';
 import { AIError, AIErrorCode } from './errors.js';
 import { AiBroker } from './broker/broker.js';
+import { ScriptedEngine } from './broker/scripted-engine.js';
 import { appCheckAttachmentFor } from './app-check-gate.js';
 import type { AnswerEngine, EngineConfig } from './broker/types.js';
 import { TARGET_SYMBOL, isSandbox } from './target.js';
@@ -106,6 +107,18 @@ function resolveInstanceOptions(options: AIOptions | undefined): AIOptions {
   return { useLimitedUseAppCheckTokens: useLimitedUse };
 }
 
+function registerScriptedPersistence(sandbox: Sandbox, broker: AiBroker): void {
+  const engine = broker.engine;
+  if (!(engine instanceof ScriptedEngine)) return;
+  if (typeof sandbox.registerPersistableService !== 'function') return;
+  sandbox.registerPersistableService('ai', {
+    snapshot: () => engine.snapshot(),
+    restore: (data) => engine.restore(data),
+    reset: () => engine.reset(),
+    subscribe: (listener) => engine.onChange(listener),
+  });
+}
+
 function sandboxAI(sandbox: Sandbox, options?: AIOptions, app?: FirebaseApp): AI {
   const backend = options?.backend ?? new GoogleAIBackend();
   const { key } = describeBackend(backend);
@@ -124,6 +137,7 @@ function sandboxAI(sandbox: Sandbox, options?: AIOptions, app?: FirebaseApp): AI
     broker = new AiBroker({ engine: options?.engine, sandbox, validateModels: true });
     brokersBySandbox.set(sandbox, broker);
     brokerEngineBySandbox.set(sandbox, options?.engine);
+    registerScriptedPersistence(sandbox, broker);
   }
   const handle = sandboxHandle(sandbox, broker, options, app);
   handles.set(key, handle);
@@ -137,6 +151,44 @@ function sandboxAI(sandbox: Sandbox, options?: AIOptions, app?: FirebaseApp): AI
 export function getExistingSandboxAI(sandbox: Sandbox): AI | undefined {
   if (!brokersBySandbox.has(sandbox)) return undefined;
   return getAI(sandbox);
+}
+
+/**
+ * Return an existing `ScriptedEngine` for `sandbox`, or `undefined` when no
+ * broker exists yet or the sandbox runs a non-scripted engine.
+ */
+export function getExistingScriptedAiEngine(sandbox: Sandbox): ScriptedEngine | undefined {
+  const broker = brokersBySandbox.get(sandbox);
+  if (broker === undefined || !(broker.engine instanceof ScriptedEngine)) return undefined;
+  return broker.engine;
+}
+
+/**
+ * Ensure `sandbox` has a `ScriptedEngine` broker (quietly suppressing the
+ * construction info line when hydrating from a snapshot/branch). Throws if
+ * `sandbox` is already bound to a non-scripted engine (`gemini` / `openai` / custom).
+ */
+export function getOrCreateScriptedAiEngine(sandbox: Sandbox): ScriptedEngine {
+  const existing = brokersBySandbox.get(sandbox);
+  if (existing !== undefined) {
+    if (existing.engine instanceof ScriptedEngine) return existing.engine;
+    throw new AIError(
+      AIErrorCode.UNSUPPORTED,
+      `Cannot apply scripted AI state onto a sandbox configured with the '${existing.describeStatus().engine}' engine.`,
+    );
+  }
+  const originalInfo = console.info;
+  console.info = () => {};
+  try {
+    getAI(sandbox);
+  } finally {
+    console.info = originalInfo;
+  }
+  const created = brokersBySandbox.get(sandbox);
+  if (created === undefined || !(created.engine instanceof ScriptedEngine)) {
+    throw new AIError(AIErrorCode.UNSUPPORTED, 'Failed to initialize scripted AI engine on sandbox.');
+  }
+  return created.engine;
 }
 
 /**

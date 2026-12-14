@@ -16,6 +16,7 @@ import { diffFullStates, type SandboxSnapshot } from 'pyric/sandbox';
 import {
   comparableStorageReferenceOf,
   hasSavedStorage,
+  liftSiblingServices,
   savedStateOf,
 } from '../../shell/saved-state-branches.js';
 
@@ -50,10 +51,18 @@ function divergencesFrom(branch: WorkspaceBranch, live: SandboxSnapshot): number
     liveState.storage = [];
     branchStorage = [];
   }
+  const branchServices = liftSiblingServices(
+    branch.services as Record<string, unknown> | undefined,
+  );
   const held = {
     ...liveState,
     firestore: branch.documents,
     storage: branchStorage,
+    messaging: branchServices.messaging,
+    crashlytics: branchServices.crashlytics,
+    'app-check': branchServices['app-check'],
+    ai: branchServices.ai,
+    functions: branchServices.functions,
   };
   return diffFullStates(liveState, held).length;
 }

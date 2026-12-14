@@ -8,7 +8,8 @@
  * `execution_finished` event per run and this module folds those events back
  * into the records a caller reads. There is no second copy to drift from it.
  */
-import type { LocalSandbox, SandboxEvent } from 'pyric/sandbox';
+import { listFunctionsExecutions, type FunctionsExecutionSnapshot } from 'pyric/functions/internal';
+import type { LocalSandbox } from 'pyric/sandbox';
 import { emitExecutionFinished, type FunctionExecutionOutcome } from './events.js';
 import { redactActiveSecretString, redactActiveSecretValue } from './secret-redaction.js';
 
@@ -34,51 +35,41 @@ export interface FunctionExecutionRecord {
   codebase?: string;
 }
 
-/** Whether one event is a finished Functions run. */
-function isExecutionFinished(event: SandboxEvent): boolean {
-  if (event.kind !== 'service_mutation') return false;
-  if (event.service !== 'functions') return false;
-  return event.op === 'execution_finished';
-}
-
-/** The finished-run events this sandbox carries, in the order they landed. */
-function finishedRuns(sandbox: LocalSandbox): SandboxEvent[] {
-  return sandbox.history().filter(isExecutionFinished);
-}
-
 /**
  * The id the next run to finish will carry.
  *
- * Ids count the finished runs the stream already holds, so they stay the
- * one-based sequence a caller saw before the log became a fold, and a restore
- * that replaces the stream renumbers with it rather than drifting past it.
+ * Ids count the retained runs in the Functions execution log, so they stay the
+ * one-based sequence a caller saw before the log became branchable and a restore
+ * or branch fork renumbers with it rather than drifting past it.
  */
 export function executionIdFor(sandbox: LocalSandbox): string {
-  return String(finishedRuns(sandbox).length + 1);
+  return String(listFunctionsExecutions(sandbox).length + 1);
 }
 
-/** Rebuild one record from the event that reported the run. */
-function toRecord(event: SandboxEvent, ordinal: number): FunctionExecutionRecord {
-  const mutation = event as { path?: string; detail?: Record<string, unknown> };
-  const detail = mutation.detail ?? {};
+/** Rebuild one caller-facing record with its one-based ordinal id. */
+function toRecord(snapshot: FunctionsExecutionSnapshot, ordinal: number): FunctionExecutionRecord {
   const record: FunctionExecutionRecord = {
     id: String(ordinal),
-    trigger: String(detail.trigger),
+    trigger: snapshot.trigger,
     cause: {
-      ref: mutation.path ?? '',
-      params: (detail.params as Record<string, string> | undefined) ?? {},
+      ref: snapshot.ref,
+      params: { ...snapshot.params },
     },
-    startedAt: Number(detail.startedAt),
-    durationMs: Number(detail.durationMs),
-    status: statusOf(detail.status),
+    startedAt: snapshot.startedAt,
+    durationMs: snapshot.durationMs,
+    status: snapshot.status,
   };
-  if (record.status === 'fulfilled') record.result = detail.result;
-  if (record.status === 'rejected') record.error = String(detail.error);
-  if (typeof detail.retryConfig === 'object' && detail.retryConfig !== null) {
-    record.retryConfig = detail.retryConfig as Record<string, number>;
+  if (record.status === 'fulfilled' && snapshot.result !== undefined) {
+    record.result = structuredClone(snapshot.result);
   }
-  if (typeof detail.codebase === 'string' && detail.codebase.length > 0) {
-    record.codebase = detail.codebase;
+  if (record.status === 'rejected') {
+    record.error = snapshot.error ?? 'Unknown error';
+  }
+  if (snapshot.retryConfig !== undefined) {
+    record.retryConfig = { ...snapshot.retryConfig };
+  }
+  if (snapshot.codebase !== undefined && snapshot.codebase.length > 0) {
+    record.codebase = snapshot.codebase;
   }
   return record;
 }
@@ -115,14 +106,7 @@ export function listExecutions(
   sandbox: LocalSandbox,
   since?: number,
 ): FunctionExecutionRecord[] {
-  const records = finishedRuns(sandbox).map((event, index) => toRecord(event, index + 1));
+  const records = listFunctionsExecutions(sandbox).map((entry, index) => toRecord(entry, index + 1));
   if (since === undefined) return records;
   return records.filter((record) => record.startedAt >= since);
-}
-
-/** The record status an emitted outcome status folds to. */
-function statusOf(status: unknown): FunctionExecutionRecord['status'] {
-  if (status === 'rejected') return 'rejected';
-  if (status === 'timeout') return 'timeout';
-  return 'fulfilled';
 }

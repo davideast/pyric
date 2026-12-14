@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { rtdbRulesSourceRejection } from '../../rules/internal/rtdb.js';
 import { seedUserSchema } from '../internal/state-schemas.js';
+import { hasAiSnapshotData, isAiSnapshot } from '../../ai/persistence.js';
 import { isConsumedAppCheckSnapshot } from '../internal/app-check-token.js';
 import { hasCrashlyticsSnapshotData, isCrashlyticsSnapshot } from '../../crashlytics/persistence.js';
+import { hasFunctionsSnapshotData, isFunctionsSnapshot } from '../../functions/persistence.js';
 import { isMessagingSnapshot } from '../../messaging/broker/persistence.js';
 
 const authState = z.object({ users: z.array(seedUserSchema), providers: z.record(z.string(), z.boolean()) });
@@ -64,6 +66,16 @@ export function validatePersistedService(name: string, value: unknown): void {
     if (invalidSnapshot) throw new Error('Invalid persisted App Check state.');
     return;
   }
+  const isAi = name === 'ai';
+  if (isAi) {
+    if (!isAiSnapshot(value)) throw new Error('Invalid persisted AI Logic state.');
+    return;
+  }
+  const isFunctions = name === 'functions';
+  if (isFunctions) {
+    if (!isFunctionsSnapshot(value)) throw new Error('Invalid persisted Cloud Functions state.');
+    return;
+  }
   const noDurableState = name === 'storage' || name.startsWith('auth-session:');
   if (noDurableState) {
     const invalid = value !== null;
@@ -93,7 +105,11 @@ export function persistedServiceHasData(name: string, value: unknown): boolean {
   const isCrashlytics = name === 'crashlytics' && isCrashlyticsSnapshot(value);
   if (isCrashlytics) return hasCrashlyticsSnapshotData(value);
   const isAppCheck = name === 'app-check' && isConsumedAppCheckSnapshot(value);
-  if (isAppCheck) return value.consumedTokens.length > 0;
+  if (isAppCheck) return value.consumedTokens.length > 0 || (value.tokens?.length ?? 0) > 0;
+  const isAi = name === 'ai' && isAiSnapshot(value);
+  if (isAi) return hasAiSnapshotData(value);
+  const isFunctions = name === 'functions' && isFunctionsSnapshot(value);
+  if (isFunctions) return hasFunctionsSnapshotData(value);
   return false;
 }
 

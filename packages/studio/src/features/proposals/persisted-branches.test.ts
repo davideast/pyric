@@ -18,6 +18,7 @@ import { EnvironmentProvider } from '../../shell/environment.js';
 import type { SavedNamedFirestoreSnapshot } from '../../shell/saved-state-branches.js';
 import type {
   WorkspaceBranch,
+  WorkspaceBranchServices,
   WorkspaceBranchStorageReference,
   WorkspaceChange,
   WorkspaceStore,
@@ -69,6 +70,7 @@ function branch(
   documents: Record<string, Record<string, unknown>>,
   eventCount = 0,
   storage?: WorkspaceBranchStorageReference[],
+  services?: WorkspaceBranchServices,
 ): WorkspaceBranch {
   const out: WorkspaceBranch = {
     name,
@@ -78,6 +80,7 @@ function branch(
     documents,
   };
   if (storage !== undefined) out.storage = storage;
+  if (services !== undefined) out.services = services;
   return out;
 }
 
@@ -178,6 +181,75 @@ describe('readPersistedBranches', () => {
       liveWithStorage,
     );
     expect(firstBranch(changed).divergences).toBe(1);
+  });
+
+  it('counts branch drift across messaging, crashlytics, app-check, ai, and functions slices', async () => {
+    const baseLive = liveSnapshot();
+    const sharedServices: WorkspaceBranchServices = {
+      messaging: {
+        version: 1,
+        tokens: [['tok-1', { registrationId: 'r1', recipientId: 'u1', state: 'active' }]],
+        topics: [['news', ['tok-1']]],
+      },
+      crashlytics: {
+        version: 1,
+        nextSequence: 2,
+        apps: [
+          [
+            'app-1',
+            {
+              collectionEnabled: true,
+              userId: 'u1',
+              customKeys: {},
+              appVersion: null,
+              region: null,
+              didCrashOnPreviousExecution: false,
+              logs: [],
+              reports: [],
+              unsentReports: [],
+            },
+          ],
+        ],
+      },
+      'app-check': { consumedTokens: ['jti-1'] },
+      ai: { version: 1, scripts: [{ respond: { text: 'ok' }, consumed: false }] },
+      functions: {
+        version: 1,
+        taskQueues: [],
+        executions: [
+          {
+            trigger: 'onOrder',
+            ref: 'orders/1',
+            params: {},
+            startedAt: 100,
+            durationMs: 5,
+            status: 'fulfilled',
+          },
+        ],
+      },
+    };
+    const liveWithServices: SandboxSnapshot = {
+      ...baseLive,
+      services: { ...sharedServices },
+    };
+
+    const matching = await readPersistedBranches(
+      workspaceOver([branch('same', baseLive.firestore, 0, undefined, sharedServices)]),
+      liveWithServices,
+    );
+    expect(firstBranch(matching).divergences).toBe(0);
+
+    const diverged = await readPersistedBranches(
+      workspaceOver([
+        branch('diverged', baseLive.firestore, 0, undefined, {
+          ...sharedServices,
+          'app-check': { consumedTokens: ['jti-1', 'jti-2'] },
+          ai: { version: 1, scripts: [{ respond: { text: 'ok' }, consumed: true }] },
+        }),
+      ]),
+      liveWithServices,
+    );
+    expect(firstBranch(diverged).divergences).toBe(2);
   });
 
   it('usePersistedBranches returns empty list in browser mode before workspace hydration', () => {

@@ -16,9 +16,15 @@
  */
 import type { Sandbox } from '../types/service.js';
 import {
+  MAX_APP_CHECK_TOKEN_RECORDS,
   clearAppCheckTokenRecords,
   emitAppCheckEvent,
+  isAppCheckTokenRecord,
   isRawJwtLike,
+  registerAppCheckMintObserver,
+  restoreAppCheckTokenRecords,
+  snapshotAppCheckTokenRecords,
+  type AppCheckTokenRecord,
 } from './app-check-observability.js';
 import {
   base64url,
@@ -124,7 +130,11 @@ export const MAX_CONSUMED_TOKEN_ID_LENGTH = 16_384;
 
 export interface ConsumedAppCheckSnapshot {
   consumedTokens: string[];
+  /** Metadata-only minted token records (never raw JWTs). Optional for legacy snapshots. */
+  tokens?: AppCheckTokenRecord[];
 }
+
+export type AppCheckSnapshot = ConsumedAppCheckSnapshot;
 
 function isValidConsumedTokenId(value: unknown): value is string {
   return (
@@ -141,13 +151,26 @@ export function isConsumedAppCheckSnapshot(value: unknown): value is ConsumedApp
   for (const item of rawTokens) {
     if (!isValidConsumedTokenId(item)) return false;
   }
+  if (value.tokens !== undefined) {
+    if (!Array.isArray(value.tokens) || value.tokens.length > MAX_APP_CHECK_TOKEN_RECORDS) {
+      return false;
+    }
+    if (!value.tokens.every(isAppCheckTokenRecord)) {
+      return false;
+    }
+  }
   return true;
 }
+
+export const isAppCheckSnapshot = isConsumedAppCheckSnapshot;
 
 interface ConsumedAppCheckStore {
   consume(tokenId: string): { alreadyConsumed: boolean };
   list(): string[];
   clear(tokenId?: string): { clearedCount: number };
+  restore(data: unknown): void;
+  reset(): void;
+  notifyMint(): void;
 }
 
 const CONSUMED_BY_SANDBOX = Symbol.for('pyric.sandbox.appCheck.consumedBySandbox');
@@ -177,6 +200,17 @@ function parsePersistedConsumedTokens(data: unknown): string[] {
   return tokens;
 }
 
+function parsePersistedTokenRecords(data: unknown): AppCheckTokenRecord[] {
+  if (!isPlainRecord(data) || !Array.isArray(data.tokens)) return [];
+  const records: AppCheckTokenRecord[] = [];
+  for (const item of data.tokens) {
+    if (isAppCheckTokenRecord(item)) {
+      records.push({ ...item });
+    }
+  }
+  return records.slice(-MAX_APP_CHECK_TOKEN_RECORDS);
+}
+
 function createConsumedStore(sandbox: Sandbox): ConsumedAppCheckStore {
   const tokens = new Set<string>();
   const listeners = new Set<() => void>();
@@ -187,22 +221,37 @@ function createConsumedStore(sandbox: Sandbox): ConsumedAppCheckStore {
     }
   };
 
+  const applyRestored = (data: unknown): void => {
+    tokens.clear();
+    for (const tokenId of parsePersistedConsumedTokens(data)) {
+      tokens.add(tokenId);
+    }
+    restoreAppCheckTokenRecords(sandbox, parsePersistedTokenRecords(data));
+  };
+
+  const applyReset = (): void => {
+    const hadTokens = tokens.size > 0 || snapshotAppCheckTokenRecords(sandbox).length > 0;
+    tokens.clear();
+    clearAppCheckTokenRecords(sandbox);
+    if (hadTokens) {
+      notify();
+    }
+  };
+
   if (typeof sandbox.registerPersistableService === 'function') {
     sandbox.registerPersistableService(APP_CHECK_PERSISTENCE_KEY, {
-      snapshot: (): ConsumedAppCheckSnapshot => ({ consumedTokens: [...tokens] }),
-      restore: (data: unknown): void => {
-        tokens.clear();
-        for (const tokenId of parsePersistedConsumedTokens(data)) {
-          tokens.add(tokenId);
+      snapshot: (): ConsumedAppCheckSnapshot => {
+        const records = snapshotAppCheckTokenRecords(sandbox);
+        if (records.length > 0) {
+          return { consumedTokens: [...tokens], tokens: records };
         }
+        return { consumedTokens: [...tokens] };
+      },
+      restore: (data: unknown): void => {
+        applyRestored(data);
       },
       reset: (): void => {
-        const hadTokens = tokens.size > 0;
-        tokens.clear();
-        clearAppCheckTokenRecords(sandbox);
-        if (hadTokens) {
-          notify();
-        }
+        applyReset();
       },
       subscribe: (listener: () => void): (() => void) => {
         listeners.add(listener);
@@ -237,6 +286,16 @@ function createConsumedStore(sandbox: Sandbox): ConsumedAppCheckStore {
         notify();
       }
       return { clearedCount };
+    },
+    restore(data: unknown): void {
+      applyRestored(data);
+      notify();
+    },
+    reset(): void {
+      applyReset();
+    },
+    notifyMint(): void {
+      notify();
     },
   };
 }
@@ -316,3 +375,22 @@ export function clearConsumedAppCheckTokens(
   }
   return result;
 }
+
+/** Replace App Check consumed IDs and metadata-only token records on `sandbox`. */
+export function restoreAppCheckSnapshot(sandbox: Sandbox, snapshot: AppCheckSnapshot): void {
+  getOrCreateConsumedStore(sandbox).restore(snapshot);
+}
+
+/** Clear App Check consumed IDs and metadata-only token records without emitting events. */
+export function resetAppCheckState(sandbox: Sandbox): void {
+  const store = existingConsumedStore(sandbox);
+  if (store !== undefined) {
+    store.reset();
+    return;
+  }
+  clearAppCheckTokenRecords(sandbox);
+}
+
+registerAppCheckMintObserver((sandbox) => {
+  getOrCreateConsumedStore(sandbox).notifyMint();
+});

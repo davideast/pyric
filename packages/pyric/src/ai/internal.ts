@@ -116,4 +116,21 @@ export function createTransportAI(
 export { packAiEvidence, unpackAiEvidence, getAiEvidence, setAiEvidence, type AiEvidence } from '../sandbox/internal/ai-evidence.js';
 
 /** Explicit host configuration revisions sharing one sandbox event/state owner. */
-export { createConfiguredSandboxAI, getExistingSandboxAI } from './instances.js';
+export {
+  createConfiguredSandboxAI,
+  getExistingSandboxAI,
+  getExistingScriptedAiEngine,
+  getOrCreateScriptedAiEngine,
+} from './instances.js';
+export {
+  MAX_AI_SCRIPT_ENTRIES,
+  buildSelectorMatcher,
+  deserializeAiScriptSlot,
+  hasAiSnapshotData,
+  isAiSnapshot,
+  serializeAiScriptSlot,
+  type AiScriptSelectorMatch,
+  type AiSnapshot,
+  type SerializedAiScriptMatcher,
+  type SerializedAiScriptSlot,
+} from './persistence.js';

@@ -1,7 +1,10 @@
 import { z } from 'zod';
+import { isAiSnapshot } from '../../ai/persistence.js';
 import { DOC_VALUE_ENCODING } from '../../firestore/internal/value-codec.js';
 import { isCrashlyticsSnapshot } from '../../crashlytics/persistence.js';
+import { isFunctionsSnapshot } from '../../functions/persistence.js';
 import { isMessagingSnapshot } from '../../messaging/broker/persistence.js';
+import { isAppCheckSnapshot } from '../internal/app-check-token.js';
 import { rulesSourceRejection } from '../../rules/internal/index.js';
 import { rtdbRulesSourceRejection } from '../../rules/internal/rtdb.js';
 import { base64ToBytes } from '../../storage/base64.js';
@@ -99,6 +102,9 @@ const stateFields = {
   }),
   messaging: z.unknown().refine(isMessagingSnapshot, 'Invalid Messaging snapshot').optional(),
   crashlytics: z.unknown().refine(isCrashlyticsSnapshot, 'Invalid Crashlytics snapshot').optional(),
+  'app-check': z.unknown().refine(isAppCheckSnapshot, 'Invalid App Check snapshot').optional(),
+  ai: z.unknown().refine(isAiSnapshot, 'Invalid AI Logic snapshot').optional(),
+  functions: z.unknown().refine(isFunctionsSnapshot, 'Invalid Cloud Functions snapshot').optional(),
   clock: z.object({ mode: z.enum(['wall', 'fixed', 'offset']),
     fixedAt: z.number().finite(), offsetMs: z.number().finite() }).optional(),
 } satisfies Record<keyof FullSandboxState, z.ZodType<unknown>>;

@@ -13,6 +13,9 @@
  *   the three rule sources: Firestore, Realtime Database, and Storage
  *   Messaging broker state: tokens, tombstones, and topic subscriptions
  *   Crashlytics broker state: per-app reports, unsent queues, logs, keys, and userId
+ *   App Check state: consumed limited-use token IDs and metadata-only token records
+ *   AI Logic state: deterministic scripted answer queue entries and consumed flags
+ *   Cloud Functions state: standalone task queues (tasks + tombstones) and recorded executions
  *
  * {@link captureFullState} is a pure read: it reaches each service's backend
  * through the same seams persistence already uses, and leaves every one of
@@ -34,11 +37,7 @@ import { getOrCreateBackend, heldDatabaseInstances } from '../database/sandbox/b
 import type { RtdbBackend } from '../database/sandbox/backend.js';
 import type { JsonValue } from '../database/sandbox/data-tree.js';
 import { DOC_VALUE_ENCODING, type DocValueEncoding } from '../firestore/internal/value-codec.js';
-import { getCrashlyticsBroker, type CrashlyticsSnapshot } from '../crashlytics/internal.js';
-import { hasCrashlyticsAppStateData, isCrashlyticsSnapshot } from '../crashlytics/persistence.js';
-import { getMessagingBroker } from '../messaging/internal.js';
-import { isMessagingSnapshot, type MessagingSnapshot } from '../messaging/broker/persistence.js';
-import { getInternalEnv, isSandboxImpl } from './internal/sandbox-impl.js';
+import { getInternalEnv } from './internal/sandbox-impl.js';
 import { authAccountsFor, type AuthAccountHistory } from './internal/auth-accounts.js';
 import { databaseInstanceNamed } from './internal/instances.js';
 import {
@@ -48,6 +47,23 @@ import {
   stripDatabaseRules,
   type DatabaseRuleset,
 } from './internal/rtdb-envelope.js';
+import {
+  applyAi,
+  applyAppCheck,
+  applyCrashlytics,
+  applyFunctions,
+  applyMessaging,
+  captureAi,
+  captureAppCheck,
+  captureCrashlytics,
+  captureFunctions,
+  captureMessaging,
+  type AiSnapshot,
+  type AppCheckSnapshot,
+  type CrashlyticsSnapshot,
+  type FunctionsSnapshot,
+  type MessagingSnapshot,
+} from './internal/service-full-state.js';
 import {
   applyStorageObjects,
   applyStorageRulesState,
@@ -61,8 +77,29 @@ import { encodeStateDocument, decodeStateDocument } from './internal/state-value
 import { getClock, type SandboxClockState } from './clock.js';
 import type { LocalSandbox } from './types/service.js';
 
-export type { DatabaseRuleset, MessagingSnapshot, StorageObjectState };
-export { holdsBytesInline, inlineStorageBytes };
+export type {
+  AiSnapshot,
+  AppCheckSnapshot,
+  CrashlyticsSnapshot,
+  DatabaseRuleset,
+  FunctionsSnapshot,
+  MessagingSnapshot,
+  StorageObjectState,
+};
+export {
+  applyAi,
+  applyAppCheck,
+  applyCrashlytics,
+  applyFunctions,
+  applyMessaging,
+  captureAi,
+  captureAppCheck,
+  captureCrashlytics,
+  captureFunctions,
+  captureMessaging,
+  holdsBytesInline,
+  inlineStorageBytes,
+};
 
 /** How a capture records Storage bytes. */
 export interface FullStateCaptureOptions {
@@ -118,7 +155,18 @@ export interface SandboxRuleSources {
  * file per entry. A service added to {@link FullSandboxState} is added here, and
  * the type, the diff, and the store follow without a second list to edit.
  */
-export const SANDBOX_SERVICES = ['firestore', 'database', 'storage', 'auth', 'rules', 'messaging'] as const;
+export const SANDBOX_SERVICES = [
+  'firestore',
+  'database',
+  'storage',
+  'auth',
+  'rules',
+  'messaging',
+  'crashlytics',
+  'app-check',
+  'ai',
+  'functions',
+] as const;
 
 /** One service a full state carries. */
 export type SandboxService = (typeof SANDBOX_SERVICES)[number];
@@ -154,6 +202,23 @@ export interface FullSandboxState {
    */
   crashlytics?: CrashlyticsSnapshot;
   /**
+   * Durable App Check state: consumed limited-use token IDs and metadata-only
+   * minted token records (never raw JWTs). Optional: omitted when empty or in
+   * states captured before App Check was included.
+   */
+  'app-check'?: AppCheckSnapshot;
+  /**
+   * Durable AI Logic scripted queue state (entries and consumed flags; never
+   * upstream credentials). Optional: omitted when empty or on non-scripted engines.
+   */
+  ai?: AiSnapshot;
+  /**
+   * Durable Cloud Functions sandbox state: standalone task queues (pending tasks
+   * and duplicate-ID tombstones) and recorded function execution outcomes.
+   * Optional: omitted when empty.
+   */
+  functions?: FunctionsSnapshot;
+  /**
    * The sandbox clock's state at capture. A checkpoint restore and a branch
    * fork both carry it, so a forked branch reaches the same `request.time`
    * verdict its base reached and a restored checkpoint stamps the same
@@ -181,98 +246,6 @@ function captureAuth(sandbox: LocalSandbox, auth: Auth): AuthAccountsState {
   const providers = { ...authSandbox.exportProviderConfig(auth) };
   const history = authAccountsFor(sandbox)?.history();
   return history === undefined ? { users, providers } : { users, providers, history: structuredClone(history) };
-}
-
-function compareText(left: string, right: string): number {
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
-}
-
-function normalizeMessagingSnapshot(raw: unknown): MessagingSnapshot | undefined {
-  if (!isMessagingSnapshot(raw)) return undefined;
-  const tokens = raw.tokens
-    .map(([token, record]): [string, typeof record] => [token, { ...record }])
-    .sort((left, right) => compareText(left[0], right[0]));
-  const topics: Array<[string, string[]]> = [];
-  for (const [topic, members] of raw.topics) {
-    const unique = [...new Set(members)].sort(compareText);
-    if (unique.length > 0) topics.push([topic, unique]);
-  }
-  topics.sort((left, right) => compareText(left[0], right[0]));
-  if (tokens.length === 0 && topics.length === 0) return undefined;
-  return { version: 1, tokens, topics };
-}
-
-/** Pure read of the sandbox's durable Messaging state, if any tokens or topics exist. */
-export function captureMessaging(sandbox: LocalSandbox): MessagingSnapshot | undefined {
-  if (!isSandboxImpl(sandbox)) return undefined;
-  const registered = sandbox.getServiceRegistry().get('messaging');
-  if (registered !== undefined) return normalizeMessagingSnapshot(registered.snapshot());
-  const pending = sandbox.getPendingSnapshotServices().get('messaging');
-  if (pending !== undefined) return normalizeMessagingSnapshot(pending);
-  return undefined;
-}
-
-/** Replace or clear the sandbox's Messaging broker state without leaving stale tokens or topics behind. */
-export function applyMessaging(sandbox: LocalSandbox, captured: MessagingSnapshot | undefined): void {
-  const normalized = normalizeMessagingSnapshot(captured);
-  if (normalized === undefined) {
-    if (!isSandboxImpl(sandbox)) return;
-    const registered = sandbox.getServiceRegistry().get('messaging');
-    if (registered !== undefined) {
-      registered.reset?.();
-      return;
-    }
-    if (sandbox.getPendingSnapshotServices().has('messaging')) {
-      getMessagingBroker(sandbox).reset();
-    }
-    return;
-  }
-  const broker = getMessagingBroker(sandbox);
-  broker.reset();
-  broker.restore(structuredClone(normalized));
-}
-
-function normalizeCrashlyticsSnapshot(raw: unknown): CrashlyticsSnapshot | undefined {
-  if (!isCrashlyticsSnapshot(raw)) return undefined;
-  const apps = raw.apps
-    .filter(([, state]) => hasCrashlyticsAppStateData(state))
-    .map(([appId, state]): [string, typeof state] => [appId, structuredClone(state)])
-    .sort((left, right) => compareText(left[0], right[0]));
-  const nextSequence = Math.max(1, Math.floor(raw.nextSequence));
-  if (apps.length === 0 && nextSequence === 1) return undefined;
-  return { version: 1, nextSequence, apps };
-}
-
-/** Pure read of the sandbox's durable Crashlytics state, if any app data exists. */
-function captureCrashlytics(sandbox: LocalSandbox): CrashlyticsSnapshot | undefined {
-  if (!isSandboxImpl(sandbox)) return undefined;
-  const registered = sandbox.getServiceRegistry().get('crashlytics');
-  if (registered !== undefined) return normalizeCrashlyticsSnapshot(registered.snapshot());
-  const pending = sandbox.getPendingSnapshotServices().get('crashlytics');
-  if (pending !== undefined) return normalizeCrashlyticsSnapshot(pending);
-  return undefined;
-}
-
-/** Replace or clear the sandbox's Crashlytics broker state without leaving stale reports behind. */
-function applyCrashlytics(sandbox: LocalSandbox, captured: CrashlyticsSnapshot | undefined): void {
-  const normalized = normalizeCrashlyticsSnapshot(captured);
-  if (normalized === undefined) {
-    if (!isSandboxImpl(sandbox)) return;
-    const registered = sandbox.getServiceRegistry().get('crashlytics');
-    if (registered !== undefined) {
-      registered.reset?.();
-      return;
-    }
-    if (sandbox.getPendingSnapshotServices().has('crashlytics')) {
-      getCrashlyticsBroker(sandbox).reset();
-    }
-    return;
-  }
-  const broker = getCrashlyticsBroker(sandbox);
-  broker.reset();
-  broker.restore(structuredClone(normalized));
 }
 
 /**
@@ -340,6 +313,9 @@ export async function captureFullState(sandbox: LocalSandbox, options: FullState
 
   const messaging = captureMessaging(sandbox);
   const crashlytics = captureCrashlytics(sandbox);
+  const appCheck = captureAppCheck(sandbox);
+  const ai = captureAi(sandbox);
+  const functions = captureFunctions(sandbox);
   const fullState: FullSandboxState = {
     firestore: Object.fromEntries(Object.entries(env.snapshot()).map(([path, data]) => [path, encodeStateDocument(data)])),
     firestoreEncoding: DOC_VALUE_ENCODING,
@@ -351,6 +327,9 @@ export async function captureFullState(sandbox: LocalSandbox, options: FullState
   };
   if (messaging !== undefined) fullState.messaging = messaging;
   if (crashlytics !== undefined) fullState.crashlytics = crashlytics;
+  if (appCheck !== undefined) fullState['app-check'] = appCheck;
+  if (ai !== undefined) fullState.ai = ai;
+  if (functions !== undefined) fullState.functions = functions;
   return fullState;
 }
 
@@ -455,6 +434,9 @@ export async function applyFullState(
   applyAuth(sandbox, state.auth);
   applyMessaging(sandbox, state.messaging);
   applyCrashlytics(sandbox, state.crashlytics);
+  applyAppCheck(sandbox, state['app-check']);
+  applyAi(sandbox, state.ai);
+  applyFunctions(sandbox, state.functions);
   await applyStorageObjects(sandbox, state.storage);
   await applyStorageRulesState(sandbox, state.rules);
 }

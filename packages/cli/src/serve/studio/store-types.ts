@@ -49,6 +49,15 @@ export interface WorkspaceBranchStorageReference {
  * the Firestore documents the branch holds after its events were applied, and
  * any Storage objects represented as SHA-256 byte references.
  */
+/** Retained sibling-service branch slices carried across the workspace port (metadata-only; never raw JWTs or upstream keys). */
+export interface WorkspaceBranchServices {
+  messaging?: unknown;
+  crashlytics?: unknown;
+  'app-check'?: unknown;
+  ai?: unknown;
+  functions?: unknown;
+}
+
 export interface WorkspaceBranch {
   name: string;
   /** When the branch was forked, as an ISO 8601 instant. */
@@ -60,6 +69,8 @@ export interface WorkspaceBranch {
   documents: Record<string, Record<string, unknown>>;
   /** The branch's Storage objects by SHA-256 reference; omitted when empty. */
   storage?: WorkspaceBranchStorageReference[];
+  /** Retained sibling-service state slices (`messaging`, `crashlytics`, `app-check`, `ai`, `functions`); omitted when empty. */
+  services?: WorkspaceBranchServices;
 }
 
 export interface WorkspaceStore {
