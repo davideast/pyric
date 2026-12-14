@@ -41,13 +41,20 @@ import {
 } from './expression-tree.js';
 import { isSupportedRegexFlags } from './type-rules.js';
 import { rtdbRegexError } from './regex.js';
+import { brandError, isBrandedError } from '../../api/error-brand.js';
 import { CHAINED_TERMS_MESSAGE } from '../expression-engine.js';
+
+const RTDB_EXPRESSION_SYNTAX_ERROR_BRAND = Symbol.for('pyric.rules.RtdbExpressionSyntaxError');
 
 /** Why {@link canonicalRtdbExpression} could not read its input. */
 export class RtdbExpressionSyntaxError extends Error {
   constructor(readonly raw: string, message: string) {
     super(`Not an RTDB rule expression: ${message}`);
     this.name = 'RtdbExpressionSyntaxError';
+    brandError(this, RTDB_EXPRESSION_SYNTAX_ERROR_BRAND);
+  }
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return isBrandedError(this, RtdbExpressionSyntaxError, RTDB_EXPRESSION_SYNTAX_ERROR_BRAND, value);
   }
 }
 

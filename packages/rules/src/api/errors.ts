@@ -7,7 +7,12 @@
  * data.
  */
 
+import { brandError, isBrandedError } from './error-brand.js';
 import type { RuleIssue } from './issue.js';
+
+const RULES_COMPILE_ERROR_BRAND = Symbol.for('pyric.rules.RulesCompileError');
+const RULES_ASSERTION_ERROR_BRAND = Symbol.for('pyric.rules.RulesAssertionError');
+const RULES_UNSUPPORTED_ERROR_BRAND = Symbol.for('pyric.rules.RulesUnsupportedError');
 
 /**
  * Thrown by `firestoreRules(source)` / `rtdbRules(...)` when the source
@@ -20,6 +25,10 @@ export class RulesCompileError extends Error {
     super(message);
     this.name = 'RulesCompileError';
     this.issues = issues;
+    brandError(this, RULES_COMPILE_ERROR_BRAND);
+  }
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return isBrandedError(this, RulesCompileError, RULES_COMPILE_ERROR_BRAND, value);
   }
 }
 
@@ -33,6 +42,10 @@ export class RulesAssertionError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'RulesAssertionError';
+    brandError(this, RULES_ASSERTION_ERROR_BRAND);
+  }
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return isBrandedError(this, RulesAssertionError, RULES_ASSERTION_ERROR_BRAND, value);
   }
 }
 
@@ -47,5 +60,9 @@ export class RulesUnsupportedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'RulesUnsupportedError';
+    brandError(this, RULES_UNSUPPORTED_ERROR_BRAND);
+  }
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return isBrandedError(this, RulesUnsupportedError, RULES_UNSUPPORTED_ERROR_BRAND, value);
   }
 }
