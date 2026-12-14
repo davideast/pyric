@@ -27,7 +27,7 @@ import { pyric } from '@pyric/cli/vite';
 export default { plugins: [pyric()] };
 ```
 
-When the bundler reaches `firebase/firestore` in browser code, it gets Pyric's mirror instead of the Firebase SDK. Your `addDoc` call lands in a local backend with your rules enforced. No request leaves your machine. Because resolution happens before bundling, the swap reaches your dependencies too. A library that imports `firebase/firestore` on your behalf lands on the sandbox exactly like your own code.
+When the bundler reaches `firebase/firestore` in browser code, it gets Pyric's mirror instead of the Firebase SDK. Your `addDoc` call lands in a local backend with your rules enforced, so no Firebase or app sandbox request leaves your machine (Pyric Studio and docs pages still load web fonts from `use.typekit.net` and `fonts.googleapis.com` / `fonts.gstatic.com`). Because resolution happens before bundling, the swap reaches your dependencies too. A library that imports `firebase/firestore` on your behalf lands on the sandbox exactly like your own code.
 
 ### Server-rendered modules
 
@@ -36,10 +36,13 @@ Under `vite dev`, modules Vite loads for server rendering get the swap too: `ser
 | In a server-rendered module | `pyric({ hosted: true })` | the default SharedWorker sandbox |
 |---|---|---|
 | `firebase/app`, `auth`, `database`, `firestore`, `storage` | reach the dev server's sandbox, signed in as the server's own user, under your rules | each call fails with `failed-precondition`, naming `hosted: true` |
+| `firebase/functions` | routes `httpsCallable` and `httpsCallableFromURL` calls to the local Pyric Functions gateway (forwarding the server user's auth token when signed in) | each call fails with `failed-precondition`, naming `hosted: true` |
 | `firebase/ai`, `firebase/messaging` | each call fails with `failed-precondition` | the same |
 | `firebase/app-check` | `initializeAppCheck` with a `CustomProvider`, and token calls, work in the server's process; tokens are minted locally with production's shape, except that the `CustomProvider` is called when no debug token is set. A reCAPTCHA provider throws `ReferenceError: document is not defined`, as the Firebase SDK does on a server | the same |
-| `firebase/analytics`, `firestore/lite`, `functions`, `performance`, `remote-config` | imports resolve; each call fails with `PyricDeferredApiError` naming the subpath | the same |
+| `firebase/analytics`, `firebase/firestore/lite`, `firebase/performance`, `firebase/remote-config` | imports resolve; each call fails with `PyricDeferredApiError` naming the subpath | the same |
 | `firebase-admin/*` | reaches the dev server's sandbox as admin, past your rules | each call fails with `failed-precondition`, naming `hosted: true` |
+
+In browser code too, `firebase/functions` routes `httpsCallable` and `httpsCallableFromURL` calls to the local Pyric Functions gateway, while unmodeled subpaths (`firebase/analytics`, `firebase/firestore/lite`, `firebase/performance`, `firebase/remote-config`) resolve to deferred entries that throw `PyricDeferredApiError` naming the subpath.
 
 Server code has one signed-in user for the whole dev server process, shared by every request, as a Node server that calls `initializeApp` has in production. Browser sessions are separate.
 
@@ -83,4 +86,4 @@ The sandbox never hands these imports to the real `firebase-admin`, so code unde
 
 ## Prove which one you're on
 
-Don't take the page's word for it. In development, kill your network and run a write — it succeeds, because nothing left the machine. Open [Pyric Studio](../agent/watch-and-review.md) and the write is sitting in the local backend. A production build with the network killed fails the same call. The swap is observable, not declared.
+Don't take the page's word for it. In development, kill your network and run a write -- it succeeds, because no Firebase request left the machine. Open [Pyric Studio](../agent/watch-and-review.md) and the write is sitting in the local backend. A production build with the network killed fails the same call. The swap is observable, not declared.

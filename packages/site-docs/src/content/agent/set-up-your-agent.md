@@ -9,7 +9,7 @@ description: "Connect Claude Code, Cursor, Codex, Antigravity CLI, OpenCode, or 
 
 # Connect an agent to the sandbox
 
-One connection and your agent has the whole backend as tools. It can read and write documents as any user, run queries, lint and simulate rules, seed data, and inspect everything, against the same sandbox your app and Studio see. Nothing it does leaves your machine.
+One connection and your agent has the whole backend as tools. It can read and write documents as any user, run queries, lint and simulate rules, seed data, and inspect everything, against the same sandbox your app and Studio see. All Firebase and sandbox traffic stays on your machine (Pyric Studio and docs pages still load web fonts from `use.typekit.net` and `fonts.googleapis.com` / `fonts.gstatic.com`).
 
 ## Install the plugin
 
