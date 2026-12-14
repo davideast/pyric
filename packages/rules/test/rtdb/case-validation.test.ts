@@ -4,7 +4,7 @@
  * records it.
  */
 import { describe, expect, test } from 'bun:test';
-import { rtdbRules, type RtdbCase } from '../../src/index.js';
+import { assertCase, RulesUnsupportedError, rtdbRules, type RtdbCase } from '../../src/index.js';
 
 const open = rtdbRules({
   rules: {
@@ -126,5 +126,110 @@ describe("CS-4: a write case whose 'updates' disagree with it", () => {
     expect(run({ operation: 'write', path: '/a', newData: 'str', updates }).decision).toBe('DENY');
     expect(run({ operation: 'write', path: '/a', updates }).decision).toBe('DENY');
     expect(run({ operation: 'validate', path: '/a', updates: [{ path: '/a', value: 2 }] }).decision).toBe('ALLOW');
+  });
+});
+
+describe('#1262: direct @pyric/rules refuses SDK-invalid written data as UNSUPPORTED', () => {
+  const sampleFn = () => 1;
+
+  test('write and validate refuse invalid keys in newData with SDK text', () => {
+    for (const key of ['bad.key', 'bad#key', 'bad$key', 'bad/key', 'bad[key', 'bad]key', '', 'bad\x00key']) {
+      const expected = `set failed: value argument  contains an invalid key (${key}) in property 'validation.node'.  ${KEY_SUFFIX}`;
+      for (const operation of ['write', 'validate'] as const) {
+        const result = run({ operation, path: '/validation/node', newData: { [key]: 1 } });
+        expect(result.decision).toBe('UNSUPPORTED');
+        expect(result.unsupported).toBe(true);
+        expect(result.trace).toEqual([]);
+        expect(result.reason).toBe(expected);
+      }
+    }
+  });
+
+  test('write refuses NaN, +-Infinity, undefined, functions, .value beside children, and depth/cycle/length limits', () => {
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    const cases: Array<[string, unknown, string]> = [
+      ['NaN child', { a: NaN }, "set failed: value argument contains NaN in property 'validation.node.a'"],
+      ['+Infinity', { a: Infinity }, "set failed: value argument contains Infinity in property 'validation.node.a'"],
+      ['-Infinity', { a: -Infinity }, "set failed: value argument contains -Infinity in property 'validation.node.a'"],
+      ['top-level undefined', undefined, "set failed: value argument contains undefined in property 'validation.node'"],
+      ['nested undefined', { a: undefined }, "set failed: value argument contains undefined in property 'validation.node.a'"],
+      ['array element undefined', ['a', undefined], "set failed: value argument contains undefined in property 'validation.node.1'"],
+      ['function value', sampleFn, `set failed: value argument contains a function in property 'validation.node' with contents = ${String(sampleFn)}`],
+      ['.value beside child', { '.value': 1, a: 2 }, 'set failed: value argument  contains ".value" child in property \'validation.node\' in addition to actual children.'],
+      ['key path > 768 bytes', { ['b'.repeat(766)]: 1 }, 'set failed: value argument has a key path longer than 768 bytes (783).'],
+      ['cyclic object', cycle, 'exceeds the maximum depth that can be written (32) or object contains a cycle'],
+    ];
+    for (const [_label, newData, expected] of cases) {
+      const result = run({ operation: 'write', path: '/validation/node', newData });
+      expect(result.decision).toBe('UNSUPPORTED');
+      expect(result.unsupported).toBe(true);
+      expect(result.trace).toEqual([]);
+      expect(result.reason).toContain(expected);
+    }
+  });
+
+  test('update and updates entries validate written values with update prefix and combined path', () => {
+    const patchDot = run({ operation: 'update', path: '/users', newData: { c: { 'a.b': 1 } } });
+    expect(patchDot.decision).toBe('UNSUPPORTED');
+    expect(patchDot.reason).toBe(
+      `update failed: values argument  contains an invalid key (a.b) in property 'users.c'.  ${KEY_SUFFIX}`,
+    );
+
+    const patchNan = run({ operation: 'update', path: '/validation/node', newData: { a: NaN } });
+    expect(patchNan.decision).toBe('UNSUPPORTED');
+    expect(patchNan.reason).toBe("update failed: values argument contains NaN in property 'validation.node.a'");
+
+    const updatesInvalid = run({
+      operation: 'write',
+      path: '/a',
+      newData: 1,
+      updates: [{ path: '/a', value: 1 }, { path: '/x', value: { 'a#': 1 } }],
+    });
+    expect(updatesInvalid.decision).toBe('UNSUPPORTED');
+    expect(updatesInvalid.reason).toBe(
+      `update failed: values argument  contains an invalid key (a#) in property 'x'.  ${KEY_SUFFIX}`,
+    );
+  });
+
+  test('explain(), assertCase(), coverage exclusion, and pre-validation precedence match SDK contracts', () => {
+    const badCase: RtdbCase = {
+      expectation: 'ALLOW',
+      operation: 'write',
+      path: '/users/alice',
+      auth: 'alice',
+      newData: { 'a.b': 1 },
+    };
+    const explained = open.explain(badCase);
+    expect(explained.decision).toBe('UNSUPPORTED');
+    expect(explained.unsupported).toBe(true);
+    expect(explained.reason).toContain('invalid key (a.b)');
+    expect(() => assertCase(open, badCase)).toThrow(RulesUnsupportedError);
+
+    const summary = open.simulate([badCase]);
+    expect(summary.unsupported).toBe(1);
+    expect(summary.coverage.rules.every((rule) => rule.evaluated === 0)).toBe(true);
+
+    // Path, /.info, update-key, and updates-mismatch checks retain precedence.
+    expect(run({ operation: 'write', path: '/users/a.b', newData: { 'x.y': 1 } }).reason).toContain('invalid path');
+    expect(run({ operation: 'write', path: '/.info/x', newData: NaN }).reason).toBe("set failed = Can't modify data under /.info/");
+    expect(run({ operation: 'update', path: '/users', newData: { 'bad.key': { 'x.y': 1 } } }).reason).toContain('in path /bad.key');
+    expect(run({
+      operation: 'write',
+      path: '/a',
+      newData: 'different',
+      updates: [{ path: '/a', value: { 'a#': 1 } }],
+    }).reason).toContain("newData differs from the value 'updates' writes at '/a'");
+  });
+
+  test('controls: .priority, .value, .sv, sparse array holes, omitted newData, and __proto__ still evaluate', () => {
+    expect(run({ operation: 'write', path: '/users/alice', auth: 'alice', newData: { '.priority': 1, name: 'Alice' } }).decision).toBe('ALLOW');
+    expect(run({ operation: 'write', path: '/users/alice', auth: 'alice', newData: { '.value': 'ok', '.priority': 1 } }).decision).toBe('ALLOW');
+    expect(run({ operation: 'write', path: '/users/alice', auth: 'alice', newData: { '.sv': 'timestamp' } }).decision).toBe('ALLOW');
+    expect(run({ operation: 'write', path: '/users/alice', auth: 'alice', newData: { '.sv': { increment: 1 } } }).decision).toBe('ALLOW');
+    // eslint-disable-next-line no-sparse-arrays
+    expect(run({ operation: 'write', path: '/users/alice', auth: 'alice', newData: ['a', , 'c'] }).decision).toBe('ALLOW');
+    expect(run({ operation: 'write', path: '/users/alice', auth: 'alice' }).decision).toBe('ALLOW');
+    expect(run({ operation: 'write', path: '/users/__proto__', auth: '__proto__', newData: JSON.parse('{"__proto__":1,"constructor":2}') }).decision).toBe('ALLOW');
   });
 });

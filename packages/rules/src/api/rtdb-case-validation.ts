@@ -8,6 +8,7 @@
  */
 
 import { validateReferencePath, validateUpdatePaths, validateWritablePath } from '../rtdb/data/writable-path.js';
+import { errorPrefix, validateData } from '../rtdb/data/write-validation.js';
 import { jsonEqual } from '../rtdb/data/json-equal.js';
 import { simulationQueryProblem } from '../rtdb/simulation/spec-runtime.js';
 import { thrownMessage } from '../rtdb/simulation/thrown-message.js';
@@ -119,6 +120,47 @@ function caseReferencePathProblem(c: RtdbCase, path: string): string | null {
   return thrownMessage(() => validateReferencePath(path, false));
 }
 
+/**
+ * Why the client SDK would refuse the written data of `c` in
+ * `validateFirebaseData` before any rule runs, or null when it would accept it
+ * (#1262):
+ * - `write` / `validate` `newData` (when present) is checked as `set` at `c.path`;
+ * - `update` patch values are checked as `update` at `<path>/<key>`;
+ * - `updates` entries are checked as `update` at each entry's `path`.
+ */
+function writtenDataProblem(c: RtdbCase): string | null {
+  if (c.operation === 'update') {
+    const base = rtdbPathSegments(c.path);
+    const prefix = errorPrefix('update', 'values');
+    for (const [key, value] of Object.entries(c.newData as Record<string, unknown>)) {
+      const problem = thrownMessage(() =>
+        validateData(value, [...base, ...rtdbPathSegments(key)], prefix),
+      );
+      if (problem !== null) return problem;
+    }
+    return null;
+  }
+
+  if (c.operation !== 'write' && c.operation !== 'validate') return null;
+
+  if (c.updates !== undefined) {
+    const prefix = errorPrefix('update', 'values');
+    for (const entry of c.updates) {
+      const problem = thrownMessage(() =>
+        validateData(entry.value, rtdbPathSegments(entry.path), prefix),
+      );
+      if (problem !== null) return problem;
+    }
+    return null;
+  }
+
+  if (Object.hasOwn(c, 'newData')) {
+    return thrownMessage(() => validateData(c.newData, rtdbPathSegments(c.path), errorPrefix('set', 'value')));
+  }
+
+  return null;
+}
+
 export function rtdbCaseProblem(c: RtdbCase): string | null {
   const path: unknown = c.path;
   if (typeof path !== 'string') return "a case needs 'path' to be a string, such as '/users/alice'.";
@@ -126,5 +168,6 @@ export function rtdbCaseProblem(c: RtdbCase): string | null {
     ?? writableProblem(c)
     ?? queryProblem(c)
     ?? updatesProblem(c)
-    ?? patchProblem(c);
+    ?? patchProblem(c)
+    ?? writtenDataProblem(c);
 }
