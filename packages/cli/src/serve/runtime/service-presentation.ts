@@ -11,6 +11,7 @@ const SERVICE_LABELS: Record<string, string> = {
   crashlytics: 'Crashlytics',
   app_check: 'App Check',
   'app-check': 'App Check',
+  functions: 'Cloud Functions',
 };
 
 export function serviceLabel(service: string | null): string {

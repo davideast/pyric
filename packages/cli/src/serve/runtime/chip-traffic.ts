@@ -296,8 +296,40 @@ function isCompanionRtdbListenerEvent(event: SandboxEvent): boolean {
   return event.phase === 'errored' && event.result === 'deny';
 }
 
+function functionsExecutionRequest(event: SandboxEvent): ChipRequest | null {
+  if (event.kind !== 'service_mutation' || event.service !== 'functions' || event.op !== 'execution_finished') {
+    return null;
+  }
+  const detail = (event.detail ?? {}) as Record<string, unknown>;
+  const trigger = typeof detail.trigger === 'string' && detail.trigger.length > 0
+    ? detail.trigger
+    : typeof detail.function === 'string' && detail.function.length > 0
+      ? detail.function
+      : event.op;
+  const status = detail.status;
+  const verdict: ChipRequest['verdict'] = status === 'rejected' || status === 'timeout' ? 'error' : 'ok';
+  const path = event.path ?? (typeof detail.path === 'string' ? detail.path : null);
+  const errorLabel = typeof detail.error === 'string' && detail.error.length > 0
+    ? detail.error
+    : status === 'timeout'
+      ? 'Function execution timed out'
+      : undefined;
+  return {
+    id: event.id,
+    at: event.at,
+    service: 'functions',
+    method: trigger,
+    path,
+    ...(errorLabel !== undefined ? { label: errorLabel } : {}),
+    verdict,
+    identity: null,
+  };
+}
+
 function projectRequest(event: SandboxEvent): ChipRequest | null {
   if (isCompanionRtdbListenerEvent(event)) return null;
+  const functionsRequest = functionsExecutionRequest(event);
+  if (functionsRequest !== null) return functionsRequest;
   const record = toOperationRecord(event);
   const observed = observedRequest(event, record?.rules);
   if (observed !== null) return observed;
