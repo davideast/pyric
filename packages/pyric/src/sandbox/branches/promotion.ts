@@ -28,6 +28,7 @@ import {
   pruneStorageBucketRules,
   replaceCrossServiceIam,
   replaceStorageRules,
+  restoreStorageReferences,
   restoreStorageState,
   storageBucketsWithRules,
 } from '../../storage/internal.js';
@@ -49,7 +50,8 @@ import type { AuthAccountHistory } from '../internal/auth-accounts.js';
 import { databaseInstanceNamed } from '../internal/instances.js';
 import { getInternalEnv } from '../internal/sandbox-impl.js';
 import { decodeStateDocument } from '../internal/state-values.js';
-import { normalizeObjectBucket } from '../internal/storage-full-state.js';
+import { isSha256Hex } from '../internal/inline-storage-limit.js';
+import { normalizeObjectBucket, rootBackendSupportsReferences } from '../internal/storage-full-state.js';
 import type { LocalSandbox } from '../types/service.js';
 import {
   AUTH_DELETIONS_PATH,
@@ -319,6 +321,7 @@ async function promoteStorage(
     map.set(object.path, object);
   }
 
+  const supportsNativeReferences = await rootBackendSupportsReferences(target);
   for (const [bucket, slice] of byBucket) {
     const storage = handleForStorageBucket(target, bucket);
     const targetBucket = bucket ?? DEFAULT_BUCKET;
@@ -329,9 +332,38 @@ async function promoteStorage(
         await removeTargetStorageObject(storage, path);
         continue;
       }
-      // A branch is captured with its bytes inline; a reference names bytes only its own store holds.
-      const inline = holdsBytesInline(object);
-      if (!inline) throw new Error(`Storage object '${path}' in a branch carries no bytes to promote.`);
+      if (!holdsBytesInline(object)) {
+        const metadata = object.metadata;
+        if (metadata === undefined) {
+          throw new Error(`Storage object '${path}' is a reference without its metadata.`);
+        }
+        if (!isSha256Hex(object.sha256)) {
+          throw new Error(`Storage object '${path}' has an invalid SHA-256 reference '${String(object.sha256)}'.`);
+        }
+        const isValidSize = Number.isSafeInteger(object.size) && object.size >= 0;
+        if (!isValidSize) {
+          throw new Error(`Storage object '${path}' has an invalid byte size ${String(object.size)}.`);
+        }
+        if (!supportsNativeReferences) {
+          throw new Error(
+            `Storage object '${path}' in a branch is a SHA-256 reference and target Storage backend holds no object files to promote it onto.`,
+          );
+        }
+        await restoreStorageReferences(storage, [{
+          sha256: object.sha256,
+          size: object.size,
+          blobType: object.blobType ?? object.contentType ?? '',
+          metadata: {
+            ...metadata,
+            bucket: targetBucket,
+            fullPath: object.path,
+            size: object.size,
+            contentType: object.contentType,
+            customMetadata: { ...object.customMetadata },
+          },
+        }]);
+        continue;
+      }
       const metadata = object.metadata;
       if (metadata !== undefined) {
         await restoreStorageState(storage, [{

@@ -31,6 +31,7 @@ export default {
       return refuseUnknownBranch(ctx.projectDir, name, failFor('sandbox', 'discard'));
     }
     removeBranch(ctx.projectDir, name);
+    ctx.branchObjects?.remove(name);
     return {
       ok: true,
       summary: `Discarded branch '${name}'. The live sandbox is unchanged.`,

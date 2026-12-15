@@ -307,7 +307,7 @@ export async function createHostedRuntime(
       error: { code: 'persistence-unhealthy', message: 'Hosted persistence failed. Mutations are blocked; reads may include unsaved changes. Repair the store and restart the host.' },
     }));
   });
-  const surfaceContext = createSurfaceContext(sandbox, ownedProjectDir, undefined, persistence.checkpoints);
+  const surfaceContext = createSurfaceContext(sandbox, ownedProjectDir, undefined, persistence.checkpoints, persistence.branchObjects);
   // A `database` method's `instance` resolves as a client's does on this host.
   const hostInstances = hostDatabaseInstances(ctx);
   surfaceContext.databaseInstances = async () => hostInstances;

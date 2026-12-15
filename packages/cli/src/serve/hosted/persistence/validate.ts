@@ -1,4 +1,5 @@
 import { bundleRecords } from 'pyric/sandbox';
+import { BRANCH_NAME_PATTERN } from 'pyric/sandbox/branches/store';
 import { CHECKPOINT_FORMAT, CHECKPOINT_NAME_PATTERN, isCheckpointEnvelope } from 'pyric/sandbox/checkpoints';
 import {
   assertCheckpointState,
@@ -20,6 +21,8 @@ import type { openHostedDatabase } from './database.js';
 import { sqlText } from './sqlite.js';
 import { storedObjects, type StoredObjectRow, type StoredObjects } from './stored-objects.js';
 import { MAX_STORAGE_OBJECT_BYTES } from '../../worker/protocol/storage.js';
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /** One Storage object whose recorded size disagreed with its stored bytes. */
 export interface StorageMetadataRepair {
@@ -127,6 +130,21 @@ export function validateHostedDatabase(database: Awaited<ReturnType<typeof openH
             );
           }
         }
+      }
+    }
+  }
+  const hasBranchObjectsTable =
+    database.connection.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='branch_objects'").get() !== undefined;
+  if (hasBranchObjectsTable) {
+    const branchRows = database.connection.prepare('SELECT name, sha256 FROM branch_objects ORDER BY name, sha256').all();
+    for (const row of branchRows) {
+      const name = sqlText(row, 'name');
+      const sha256 = sqlText(row, 'sha256');
+      if (!BRANCH_NAME_PATTERN.test(name) || !SHA256_HEX.test(sha256)) {
+        throw new Error(`Persisted branch object entry '${name}/${sha256}' is invalid.`);
+      }
+      if (database.objects.size(sha256) === undefined) {
+        throw new Error(`Persisted branch '${name}' object '${sha256}' has no file.`);
       }
     }
   }

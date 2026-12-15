@@ -90,6 +90,10 @@ test('a hosted checkpoint records its objects by hash in SQLite, and the sweep k
   expect(await runNodeFixture('checkpoints', 60_000)).toBe('Checkpoints passed');
 }, 90_000);
 
+test('hosted branches fork, diff, promote, and GC Storage objects by SHA-256 reference without inline bytes (#910)', async () => {
+  expect(await runNodeFixture('branch-storage-refs', 60_000)).toBe('Branch storage references passed');
+}, 90_000);
+
 // Serves a 300 MiB object and receives a 256 MiB upload.
 test('the byte route serves object ranges to either token and takes an upload with its own token', async () => {
   expect(await runNodeFixture('byte-route', 90_000)).toBe('Byte route passed');

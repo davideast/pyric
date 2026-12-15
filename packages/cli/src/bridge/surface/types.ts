@@ -55,6 +55,21 @@ export interface SandboxSurfaceContext {
   storageBucketName?: () => string | undefined;
 }
 
+/** One Storage object hash pinned by a persisted branch on the Node host. */
+export interface BranchObjectReference {
+  readonly sha256: string;
+  readonly size?: number;
+  readonly path?: string;
+}
+
+/** Node host GC-root tracker for SHA-256 Storage references held by branches. */
+export interface BranchObjectsStore {
+  readonly storage: 'reference';
+  set(branchName: string, references: readonly BranchObjectReference[]): void;
+  remove(branchName: string): void;
+  list(branchName: string): string[];
+}
+
 /**
  * Everything a handler in the bridge process is given: the sandbox context,
  * plus the project directory, the checkpoint store, the target router, and a
@@ -71,6 +86,8 @@ export interface SurfaceContext extends SandboxSurfaceContext {
   projectDir: string;
   /** Where the host keeps checkpoints, when not the project's directory. */
   checkpoints?: import('pyric/sandbox/checkpoints').CheckpointBackend;
+  /** Where the Node host tracks Storage blob hashes referenced by branches. */
+  branchObjects?: BranchObjectsStore;
   /** Dynamic target router for hosted following (ADR 0016). */
   targetRouter?: SurfaceTargetRouter;
   /** Per-call caller identity override carried by `--surface discriminator`. */
