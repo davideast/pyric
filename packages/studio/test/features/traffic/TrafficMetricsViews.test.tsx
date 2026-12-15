@@ -107,7 +107,11 @@ describe('<BillableMetricsView>', () => {
     );
 
     expect(getByText('5 observed billable operations')).toBeTruthy();
-    expect(getByText('Read operations accounted for 60% of activity in this window.')).toBeTruthy();
+    expect(getByText('Billable reads accounted for 60% of activity in this window.')).toBeTruthy();
+    expect(
+      container.querySelector('[data-pyric-metric-key="reads"] [data-pyric-metric-label]')
+        ?.textContent,
+    ).toBe('Billable reads');
     expect(
       container.querySelector('[data-pyric-metric-key="reads"] [data-pyric-metric-value]')
         ?.textContent,
@@ -135,9 +139,9 @@ describe('<BillableMetricsView>', () => {
     expect(methodology.open).toBe(false);
     expect(getByText('How this is counted')).toBeTruthy();
     expect(container.textContent).toContain(
-      'Source: Pyric Firestore sandbox events · Operation counts, not a Firebase invoice',
+      'Source: Pyric Firestore sandbox events · Document-counted reads and write/delete counts, not a Firebase invoice',
     );
-    expect(container.textContent).toContain('Read ops are a proxy, not billed document reads.');
+    expect(container.textContent).toContain('Allowed queries bill one read per returned document');
     expect(container.textContent).toContain('not a Firebase invoice');
   });
 
@@ -159,7 +163,40 @@ describe('<BillableMetricsView>', () => {
     );
 
     expect(getByText('1 observed billable operation')).toBeTruthy();
-    expect(getByText('Read operations accounted for 100% of activity in this window.')).toBeTruthy();
+    expect(getByText('Billable reads accounted for 100% of activity in this window.')).toBeTruthy();
+  });
+
+  it('bills Firestore list queries at one read per returned document and ignores denied reads', () => {
+    const allowedList = {
+      ...operation('list-1', 'list', 1_000),
+      returnedCount: 4,
+    } as StudioTrafficEvent;
+    const emptyList = {
+      ...operation('list-empty', 'list', 2_000),
+      returnedCount: 0,
+    } as StudioTrafficEvent;
+    const deniedList = {
+      ...operation('list-denied', 'list', 3_000),
+      result: 'deny',
+      rulesDisposition: { kind: 'evaluated', verdict: 'deny' },
+    } as StudioTrafficEvent;
+
+    const { container, getByText } = render(
+      <BillableMetricsView
+        events={[allowedList, emptyList, deniedList, operation('w1', 'set', 4_000)]}
+        window={{ start: 0, end: 10_000 }}
+      />,
+    );
+
+    expect(getByText('5 observed billable operations')).toBeTruthy();
+    expect(
+      container.querySelector('[data-pyric-metric-key="reads"] [data-pyric-metric-value]')
+        ?.textContent,
+    ).toBe('4');
+    expect(
+      container.querySelector('[data-pyric-metric-key="writes"] [data-pyric-metric-value]')
+        ?.textContent,
+    ).toBe('1');
   });
 
   it('uses each prominent metric as its chart-series toggle', () => {

@@ -333,6 +333,40 @@ describe('RulesReadEngine.runQuery', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]!.result).toBe('allow');
     expect(seen[0]!.origin).toBe('user');
+    expect(seen[0]!.returnedCount).toBe(2);
+  });
+
+  test('attaches exact constrained returnedCount on allowed runQuery and omits it on denied queries', () => {
+    const { engine, events } = makeEngine(DATA_GATED_LIST_RULES, {
+      'posts/p1': { visibility: 'public', score: 1 },
+      'posts/p2': { visibility: 'public', score: 2 },
+      'posts/p3': { visibility: 'private', score: 3 },
+    });
+    const seen: RequestEvent[] = [];
+    events.request.subscribe((e) => seen.push(e));
+
+    const allowed = engine.runQuery({
+      scope: { kind: 'collection', path: 'posts' },
+      auth: null,
+      execution: {
+        filters: [{ kind: 'where', field: 'visibility', op: '==', value: 'public' }],
+        orders: [{ field: 'score', direction: 'desc' }],
+        limitCount: 1,
+        limitFromEnd: false,
+      },
+    });
+    expect(allowed.allowed).toBe(true);
+    expect(seen[0]!.result).toBe('allow');
+    expect(seen[0]!.returnedCount).toBe(1);
+
+    const denied = engine.runQuery({
+      scope: { kind: 'collection', path: 'posts' },
+      auth: null,
+      execution,
+    });
+    expect(denied.allowed).toBe(false);
+    expect(seen[1]!.result).toBe('deny');
+    expect(seen[1]!.returnedCount).toBeUndefined();
   });
 
   test('derives authorization path from candidate scope', () => {

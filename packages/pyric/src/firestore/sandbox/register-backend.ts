@@ -24,6 +24,7 @@ function createFirestoreAdapter(clock: SandboxClock): FirestoreSandboxAdapter {
   return {
     env,
     attach(callbacks: FirestoreAdapterCallbacks): () => void {
+      env.setProvenanceBridge(callbacks.provenanceBridge);
       const unsubs: Array<() => void> = [
         env.onStateChange(callbacks.onDocumentChange),
         env.onRequest((event) => callbacks.emitEvent(event)),
@@ -55,6 +56,7 @@ function createFirestoreAdapter(clock: SandboxClock): FirestoreSandboxAdapter {
         }),
       ];
       return () => {
+        env.setProvenanceBridge(undefined);
         for (const unsub of unsubs) unsub();
       };
     },

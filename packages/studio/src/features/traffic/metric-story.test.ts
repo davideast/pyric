@@ -4,7 +4,7 @@ import { billableStory, liveRulesStory, rtdbTransferStory, rulesStory } from './
 
 function series(reads: number, writes: number, deletes: number): MetricSeries[] {
   return [
-    { key: 'reads', label: 'Read ops', values: [], total: reads },
+    { key: 'reads', label: 'Billable reads', values: [], total: reads },
     { key: 'writes', label: 'Writes', values: [], total: writes },
     { key: 'deletes', label: 'Deletes', values: [], total: deletes },
   ];
@@ -15,13 +15,13 @@ describe('billableStory', () => {
     expect(billableStory(series(8, 1, 1))).toEqual({
       total: 10,
       headline: '10 observed billable operations',
-      finding: 'Read operations accounted for 80% of activity in this window.',
+      finding: 'Billable reads accounted for 80% of activity in this window.',
     });
   });
 
   it('describes a tie without choosing a false leader', () => {
     expect(billableStory(series(2, 2, 1)).finding).toBe(
-      'Read operations and writes tied for the largest share of activity in this window.',
+      'Billable reads and writes tied for the largest share of activity in this window.',
     );
   });
 

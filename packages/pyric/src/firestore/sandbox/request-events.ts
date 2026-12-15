@@ -49,6 +49,7 @@ export interface EmitRequestInput {
   detail?: { admin?: boolean } & Record<string, unknown>;
   rulesDisposition?: RulesDisposition;
   provenance?: EventProvenance;
+  returnedCount?: number;
 }
 
 let _requestEventSeq = 0;
@@ -187,6 +188,7 @@ export function buildRequestEvent(input: EmitRequestInput): import('../../sandbo
   if (input.triggeredBy !== undefined) out.triggeredBy = input.triggeredBy;
   if (input.detail !== undefined) out.detail = input.detail;
   if (input.rulesDisposition !== undefined) out.rulesDisposition = input.rulesDisposition;
+  if (input.returnedCount !== undefined) out.returnedCount = input.returnedCount;
   if (input.provenance !== undefined) Object.assign(out, input.provenance);
   return out;
 }

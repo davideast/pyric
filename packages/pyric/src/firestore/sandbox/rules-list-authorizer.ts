@@ -75,6 +75,10 @@ export type ListAuthorizationResult =
   | { allowed: true }
   | { allowed: false; error: FirestoreSimError };
 
+export type ListAuthorizationDeferredResult =
+  | { allowed: true; emitAllow: (returnedCount?: number) => void }
+  | { allowed: false; error: FirestoreSimError };
+
 /**
  * Owns the shared list-rule proof, residual simulation, and request-event
  * policy used by listener and one-shot query reads.
@@ -91,6 +95,18 @@ export class RulesListAuthorizer {
   ) {}
 
   authorize(request: ListAuthorizationRequest): ListAuthorizationResult {
+    const outcome = this.authorizeQuery(request);
+    if (!outcome.allowed) return outcome;
+    outcome.emitAllow();
+    return { allowed: true };
+  }
+
+  /**
+   * Evaluate query authorization without emitting the `allow` request event yet,
+   * so callers can compute the returned document count before emitting. Denials
+   * and unsupported outcomes still emit immediately without a doc count.
+   */
+  authorizeQuery(request: ListAuthorizationRequest): ListAuthorizationDeferredResult {
     const { path, auth, constraints, origin, triggeredBy } = request;
     const requestQuery = listQueryFromStructured(constraints);
     const requestDetail = {
@@ -107,21 +123,26 @@ export class RulesListAuthorizer {
     const evalAt = request.timing?.at ?? this.clock.now();
 
     if (request.bypassRules) {
-      this.emitRequest({
-        at: evalAt,
-        evalMs: 0,
-        method: 'list',
-        path,
-        auth,
-        result: 'allow',
-        debugMessages: [origin === 'listener'
-          ? 'admin lens — rules bypassed'
-          : 'admin lens — rules bypassed (Studio Gap #2)'],
-        origin,
-        ...(allowDetail ? { detail: allowDetail } : {}),
-        ...(triggeredBy ? { triggeredBy } : {}),
-      });
-      return { allowed: true };
+      return {
+        allowed: true,
+        emitAllow: (returnedCount?: number) => {
+          this.emitRequest({
+            at: evalAt,
+            evalMs: 0,
+            method: 'list',
+            path,
+            auth,
+            result: 'allow',
+            debugMessages: [origin === 'listener'
+              ? 'admin lens — rules bypassed'
+              : 'admin lens — rules bypassed (Studio Gap #2)'],
+            origin,
+            ...(allowDetail ? { detail: allowDetail } : {}),
+            ...(triggeredBy ? { triggeredBy } : {}),
+            ...(returnedCount !== undefined ? { returnedCount } : {}),
+          });
+        },
+      };
     }
 
     const database = this.host.databaseId ?? '(default)';
@@ -276,22 +297,27 @@ export class RulesListAuthorizer {
     }
 
     const evalMs = performance.now() - evalStart;
-    this.emitRequest({
-      at: evalAt,
-      evalMs,
-      method: 'list',
-      path,
-      auth,
-      result: 'allow',
-      debugMessages: lastDebugMessages,
-      evaluatedRule: lastEvaluatedRule,
-      rulesEvidence: lastRulesEvidence,
-      ...(requestTimeIso !== undefined ? { requestTime: requestTimeIso } : {}),
-      origin,
-      ...(allowDetail ? { detail: allowDetail } : {}),
-      ...(triggeredBy ? { triggeredBy } : {}),
-    });
-    return { allowed: true };
+    return {
+      allowed: true,
+      emitAllow: (returnedCount?: number) => {
+        this.emitRequest({
+          at: evalAt,
+          evalMs,
+          method: 'list',
+          path,
+          auth,
+          result: 'allow',
+          debugMessages: lastDebugMessages,
+          evaluatedRule: lastEvaluatedRule,
+          rulesEvidence: lastRulesEvidence,
+          ...(requestTimeIso !== undefined ? { requestTime: requestTimeIso } : {}),
+          origin,
+          ...(allowDetail ? { detail: allowDetail } : {}),
+          ...(triggeredBy ? { triggeredBy } : {}),
+          ...(returnedCount !== undefined ? { returnedCount } : {}),
+        });
+      },
+    };
   }
 
   /** Combine local proof failures with actual residual evaluation, without
@@ -304,7 +330,7 @@ export class RulesListAuthorizer {
     detail: EmitRequestInput['detail'],
     residual: { reasons: string[]; rule?: EvaluatedRuleInfo; evidence?: EmitRequestInput['rulesEvidence'] } = { reasons: [] },
     requestTime?: string,
-  ): ListAuthorizationResult {
+  ): ListAuthorizationDeferredResult {
     const { reasons: residualReasons, rule: evaluatedRule } = residual;
     const failures = proof.kind === 'no-rule' ? [] : proof.failures;
     const primary = failures.find(failure => failure.kind !== 'constraints-not-satisfied') ?? failures[0];

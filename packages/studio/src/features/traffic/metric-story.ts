@@ -3,7 +3,7 @@ import type { MetricSeries } from '@pyric/ui/traffic';
 const numberFormatter = new Intl.NumberFormat();
 
 const billableLabels: Record<string, string> = {
-  reads: 'read operations',
+  reads: 'billable reads',
   writes: 'writes',
   deletes: 'deletes',
 };

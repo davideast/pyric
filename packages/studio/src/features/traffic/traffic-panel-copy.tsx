@@ -20,19 +20,18 @@ export const BILLABLE_OPERATION_COPY: Record<TrafficHostMode, JournalPanelCopy> 
     eyebrow: 'Billable activity',
     emptyLabel: 'No reads, writes, or deletes in this session yet.',
     evidenceTitle: 'When the activity happened',
-    source: 'Source: Pyric Firestore sandbox events · Operation counts, not a Firebase invoice',
+    source: 'Source: Pyric Firestore sandbox events · Document-counted reads and write/delete counts, not a Firebase invoice',
     methodology: (
       <>
         <p>
-          Counts successful Firestore sandbox <code>get</code>/<code>list</code>,{' '}
-          <code>create</code>/<code>update</code>/<code>set</code>, and <code>delete</code>/
-          <code>remove</code> operations in the displayed window. Rules-bypassed admin operations
-          are included because they still execute.
+          Counts successful Firestore sandbox <code>get</code> (1 read) and <code>list</code>/query
+          (1 read per returned document), <code>create</code>/<code>update</code>/<code>set</code>,
+          and <code>delete</code>/<code>remove</code> operations in the displayed window.
+          Rules-bypassed admin operations are included because they still execute.
         </p>
         <p>
-          <strong>Read ops are a proxy, not billed document reads.</strong> Each <code>list</code>{' '}
-          is counted once because the event does not report how many documents the query returned.
-          This is observed sandbox activity, not a Firebase invoice.
+          <strong>Observed sandbox activity, not a Firebase invoice.</strong> Allowed queries bill
+          one read per returned document; denied or missing-index queries bill nothing.
         </p>
       </>
     ),

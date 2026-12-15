@@ -34,7 +34,6 @@ import {
 } from './snapshot-listeners.js';
 import type { QueryScope } from './query-execution.js';
 import { docDataEqual, anyPathInQueryScope } from './listener-delivery.js';
-import { nextRequestEventId } from './request-events.js';
 import type { FirestoreEventBus } from './event-bus.js';
 import type { TriggerScope, TriggeringOps } from './trigger-scope.js';
 import type {
@@ -46,6 +45,20 @@ import type {
 import { listenerAttachOwners } from '../../sandbox/attribution/listener-owners.js';
 import { recordEffectRegions } from '../../sandbox/attribution/effect-regions.js';
 import { SandboxClock } from '../../sandbox/clock.js';
+import {
+  buildListenerLifecycleEvent,
+  buildSnapshotDeliveryEvent,
+  buildSnapshotSuppressedEvent,
+  queryEventTarget,
+  sameListenerAuth,
+} from './listener-events.js';
+import {
+  captureListenerProvenance,
+  runInListenerProvenance,
+  updateListenerProvenanceAuthLens,
+  type ListenerProvenanceBridge,
+  type ListenerProvenancePair,
+} from './listener-provenance.js';
 
 /**
  * The engine capabilities listener dispatch needs — nothing more. Both are
@@ -72,31 +85,6 @@ export interface ListenerDispatchHost {
   getRawDoc?(path: string): DocumentData | null;
   captureReadView?(): DocStore | undefined;
   withReadView?<T>(view: DocStore | undefined, fn: () => T): T;
-}
-
-function sameListenerAuth(
-  left: { readonly uid: string | null } | null | undefined,
-  right: ListenerAuth,
-): boolean {
-  if (left === undefined) return false;
-  const leftUid = left?.uid ?? null;
-  const rightUid = right?.uid ?? null;
-  return leftUid === rightUid;
-}
-
-/** The public event shape of a query listener's target. */
-function queryEventTarget(
-  target: QuerySnapshotTarget,
-  withQuery = false,
-): { kind: 'query'; collection: string; collectionGroup?: true; query?: unknown } {
-  return {
-    kind: 'query',
-    collection: target.collection,
-    ...(target.collectionGroup ? { collectionGroup: true as const } : {}),
-    ...(withQuery && target.constraints?.activityQuery
-      ? { query: target.constraints.activityQuery }
-      : {}),
-  };
 }
 
 const LOOKUP_COLLECTOR_KEY = Symbol.for('pyric.firestore.lookupCollector');
@@ -142,25 +130,32 @@ export class ListenerDispatch {
    */
   private deliveryQueue: Array<() => void> = [];
   private deliveryScheduled = false;
-
-  /**
-   * Effect attribution for the delivery currently being emitted, keyed by
-   * listener id. The instrumented callback writes the entry while the user
-   * callback runs; the delivery event that follows on the same synchronous
-   * stack takes it back out. One entry per listener at most, cleared on
-   * every invocation and on detach, so a suppressed or errored re-eval can
-   * never publish a previous delivery's regions.
-   */
   private deliveryOwners: Map<string, ListenerOwner[]> = new Map();
+  private listenerProvenance: Map<string, ListenerProvenancePair> = new Map();
+  private provenanceBridge?: ListenerProvenanceBridge;
 
   constructor(
     private readonly events: FirestoreEventBus,
     private readonly triggerScope: TriggerScope,
     private readonly host: ListenerDispatchHost,
-    /** The sandbox's clock, read for every server-set time this produces.
-     *  Defaults to a private wall clock for a standalone construction. */
     private readonly clock: SandboxClock = new SandboxClock(),
   ) {}
+
+  setProvenanceBridge(bridge: ListenerProvenanceBridge | undefined): void {
+    this.provenanceBridge = bridge;
+  }
+
+  private withListenerProvenance<T>(
+    listenerId: string,
+    phase: 'initial' | 'steady',
+    fn: () => T,
+  ): T {
+    return runInListenerProvenance(
+      this.provenanceBridge,
+      this.listenerProvenance.get(listenerId)?.[phase],
+      fn,
+    );
+  }
 
   // ═══ Listener-owned event payloads ═══
 
@@ -199,26 +194,7 @@ export class ListenerDispatch {
   }): void {
     const owners = this.takeDeliveryOwners(input.listenerId);
     if (!this.events.delivery.hasSubscribers) return;
-    const event: SnapshotDeliveryEvent = {
-      kind: 'snapshot_delivery',
-      id: nextRequestEventId().replace(/^req-/, 'snd-'),
-      at: this.clock.now(),
-      listenerId: input.listenerId,
-      target: input.target,
-      auth: input.auth
-        ? { uid: input.auth.uid, ...(input.auth.token ? { token: input.auth.token } : {}) }
-        : null,
-      addedCount: input.addedCount,
-      modifiedCount: input.modifiedCount,
-      removedCount: input.removedCount,
-      size: input.size,
-      ...(input.sample ? { sample: input.sample } : {}),
-      ...(input.triggeredBy ? { triggeredBy: input.triggeredBy } : {}),
-    };
-    if (owners !== undefined) {
-      event.owners = owners;
-    }
-    this.events.delivery.emit(event);
+    this.events.delivery.emit(buildSnapshotDeliveryEvent({ ...input, at: this.clock.now(), owners }));
   }
 
   private emitSnapshotSuppressed(input: {
@@ -228,19 +204,7 @@ export class ListenerDispatch {
     triggeredBy?: { method: string; path: string };
   }): void {
     if (!this.events.suppressed.hasSubscribers) return;
-    const event: SnapshotSuppressedEvent = {
-      kind: 'snapshot_suppressed',
-      id: nextRequestEventId().replace(/^req-/, 'sup-'),
-      at: this.clock.now(),
-      listenerId: input.listenerId,
-      target: input.target,
-      auth: input.auth
-        ? { uid: input.auth.uid, ...(input.auth.token ? { token: input.auth.token } : {}) }
-        : null,
-      reason: 'no-op',
-      ...(input.triggeredBy ? { triggeredBy: input.triggeredBy } : {}),
-    };
-    this.events.suppressed.emit(event);
+    this.events.suppressed.emit(buildSnapshotSuppressedEvent({ ...input, at: this.clock.now() }));
   }
 
   private emitLifecycle(input: {
@@ -251,20 +215,7 @@ export class ListenerDispatch {
     owners?: ListenerOwner[];
   }): void {
     if (!this.events.lifecycle.hasSubscribers) return;
-    const event: ListenerLifecycleEvent = {
-      kind: input.phase,
-      id: nextRequestEventId().replace(/^req-/, 'lc-'),
-      at: this.clock.now(),
-      listenerId: input.listenerId,
-      target: input.target,
-      auth: input.auth
-        ? { uid: input.auth.uid, ...(input.auth.token ? { token: input.auth.token } : {}) }
-        : null,
-    };
-    if (input.owners !== undefined) {
-      event.owners = input.owners;
-    }
-    this.events.lifecycle.emit(event);
+    this.events.lifecycle.emit(buildListenerLifecycleEvent({ ...input, at: this.clock.now() }));
   }
 
   private emitSnapshotError(
@@ -332,6 +283,7 @@ export class ListenerDispatch {
       ...(errorCallback ? { errorCallback } : {}),
     };
     this.snapshotListeners.set(id, record);
+    this.listenerProvenance.set(id, captureListenerProvenance(this.provenanceBridge));
 
     // Issue #307 — emit lifecycle BEFORE the initial fire so observers
     // see attach → delivery in causal order.
@@ -345,16 +297,7 @@ export class ListenerDispatch {
       owners: attachOwners,
     });
 
-    // Items 3 + 5 — the initial snapshot is delivered off-stack through the
-    // delivery scheduler, never synchronously during register. Production's
-    // event queue schedules even a *cached* initial event asynchronously
-    // (COMPAT firestore#80: "asynchronous, never during register"), so the
-    // register-then-read-synchronously agent pattern that returns `undefined`
-    // on prod also returns `undefined` here — the sandbox no longer trains
-    // users into a pattern prod breaks. The unsubscribe-before-drain guard
-    // mirrors prod: a listener detached before its first fire never sees one.
-    // Errors still route through the listener's `errorCallback` (inside
-    // `fireInitialSnapshot`), never thrown out of `addSnapshotListener`.
+    // Items 3 + 5 — initial snapshot delivers off-stack (COMPAT firestore#80).
     this.scheduleDelivery(() => {
       if (!this.snapshotListeners.has(id)) return;
       this.fireInitialSnapshot(record);
@@ -362,21 +305,22 @@ export class ListenerDispatch {
 
     return () => {
       const stillRegistered = this.snapshotListeners.has(id);
+      const steadyProv = this.listenerProvenance.get(id)?.steady;
       this.snapshotListeners.delete(id);
       this.deliveryOwners.delete(id);
       this.listenerLookupDeps.delete(id);
-      // Only emit detach if the listener was actually registered when
-      // the unsubscribe was called. Idempotent calls and listeners
-      // dropped by `reset()` don't double-emit.
+      this.listenerProvenance.delete(id);
       if (stillRegistered) {
-        this.emitLifecycle({
-          phase: 'listener_detach',
-          listenerId: id,
-          target: target.kind === 'doc'
-            ? { kind: 'doc', path: target.path }
-            : queryEventTarget(target, true),
-          auth,
-        });
+        runInListenerProvenance(this.provenanceBridge, steadyProv, () =>
+          this.emitLifecycle({
+            phase: 'listener_detach',
+            listenerId: id,
+            target: target.kind === 'doc'
+              ? { kind: 'doc', path: target.path }
+              : queryEventTarget(target, true),
+            auth,
+          }),
+        );
       }
     };
   }
@@ -437,49 +381,53 @@ export class ListenerDispatch {
   private fireInitialSnapshot(record: ListenerRecord): void {
     if (record.errored) return;
     if (record.target.kind === 'doc') {
-      const result = this.readDocWithLookupDeps(record, record.target.path);
+      const docPath = record.target.path;
+      const result = this.withListenerProvenance(record.id, 'initial', () =>
+        this.readDocWithLookupDeps(record, docPath),
+      );
       if (!result.allowed) {
-        this.markErrored(record, result.error);
+        this.markErrored(record, result.error, 'initial');
         return;
       }
-      const snap = buildDocumentSnapshot(record.target.path, result.data);
+      const snap = buildDocumentSnapshot(docPath, result.data);
       record.currentSnapshot = snap;
       record.currentDocData = result.data;
       record.lastAppliedSeq = this.writeSeq;
       try {
         record.callback(snap);
       } catch {
-        /* swallow — a faulty consumer callback must not destabilize the
-         * simulator. */
+        /* swallow — a faulty consumer callback must not destabilize the simulator. */
       }
-      // Issue #307 — initial fire counts as a delivery. No triggeredBy
-      // because there was no user op that caused this; the listener
-      // just attached.
-      this.emitSnapshotDelivery({
-        listenerId: record.id,
-        target: { kind: 'doc', path: record.target.path },
-        auth: record.auth,
-        addedCount: result.data !== null ? 1 : 0,
-        modifiedCount: 0,
-        removedCount: 0,
-        size: result.data !== null ? 1 : 0,
-        sample: { docs: [{ path: record.target.path, data: result.data }] },
-      });
+      this.withListenerProvenance(record.id, 'initial', () =>
+        this.emitSnapshotDelivery({
+          listenerId: record.id,
+          target: { kind: 'doc', path: docPath },
+          auth: record.auth,
+          addedCount: result.data !== null ? 1 : 0,
+          modifiedCount: 0,
+          removedCount: 0,
+          size: result.data !== null ? 1 : 0,
+          sample: { docs: [{ path: docPath, data: result.data }] },
+        }),
+      );
       return;
     }
 
     // Query target.
-    const result = this.readCollectionWithLookupDeps(
-      record,
-      querySnapshotScope(record.target),
-      record.target.constraints,
+    const queryTarget = record.target;
+    const result = this.withListenerProvenance(record.id, 'initial', () =>
+      this.readCollectionWithLookupDeps(
+        record,
+        querySnapshotScope(queryTarget),
+        queryTarget.constraints,
+      ),
     );
     if (!result.allowed) {
-      this.markErrored(record, result.error);
+      this.markErrored(record, result.error, 'initial');
       return;
     }
     const snap = buildQuerySnapshot(
-      { path: record.target.collection },
+      { path: queryTarget.collection },
       result.docs,
       { excludesMetadataChanges: !record.options.includeMetadataChanges },
     );
@@ -491,17 +439,18 @@ export class ListenerDispatch {
     } catch {
       /* swallow — see above */
     }
-    this.emitSnapshotDelivery({
-      listenerId: record.id,
-      target: queryEventTarget(record.target),
-      auth: record.auth,
-      // Initial fire: every doc surfaces as `added`.
-      addedCount: result.docs.length,
-      modifiedCount: 0,
-      removedCount: 0,
-      size: result.docs.length,
-      sample: { docs: result.docs.map((d) => ({ path: d.path, data: d.data })) },
-    });
+    this.withListenerProvenance(record.id, 'initial', () =>
+      this.emitSnapshotDelivery({
+        listenerId: record.id,
+        target: queryEventTarget(queryTarget),
+        auth: record.auth,
+        addedCount: result.docs.length,
+        modifiedCount: 0,
+        removedCount: 0,
+        size: result.docs.length,
+        sample: { docs: result.docs.map((d) => ({ path: d.path, data: d.data })) },
+      }),
+    );
   }
 
   // ═══ Delivery scheduler (items 3 + 5) ═══
@@ -637,8 +586,10 @@ export class ListenerDispatch {
     const touchesDependency = this.touchesLookupDependency(record.id, touchedPaths);
     if (!touchesTarget && !touchesDependency) return;
 
-    const result = this.withCapturedReadView(stateView, () =>
-      this.readDocWithLookupDeps(record, docTarget.path),
+    const result = this.withListenerProvenance(record.id, 'steady', () =>
+      this.withCapturedReadView(stateView, () =>
+        this.readDocWithLookupDeps(record, docTarget.path),
+      ),
     );
     if (!result.allowed) {
       // FL-26: a local write by the same client that revokes its own read
@@ -665,27 +616,29 @@ export class ListenerDispatch {
           } catch {
             /* swallow — see fireInitialSnapshot doc */
           }
-          this.emitSnapshotDelivery({
-            listenerId: record.id,
-            target: { kind: 'doc', path },
-            auth: record.auth,
-            addedCount: !wasExists && isExists ? 1 : 0,
-            modifiedCount: wasExists && isExists ? 1 : 0,
-            removedCount: wasExists && !isExists ? 1 : 0,
-            size: isExists ? 1 : 0,
-            sample: { docs: [{ path, data: writtenData }] },
-            ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
-          });
+          this.withListenerProvenance(record.id, 'steady', () =>
+            this.emitSnapshotDelivery({
+              listenerId: record.id,
+              target: { kind: 'doc', path },
+              auth: record.auth,
+              addedCount: !wasExists && isExists ? 1 : 0,
+              modifiedCount: wasExists && isExists ? 1 : 0,
+              removedCount: wasExists && !isExists ? 1 : 0,
+              size: isExists ? 1 : 0,
+              sample: { docs: [{ path, data: writtenData }] },
+              ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
+            }),
+          );
           const err = result.error;
           this.scheduleTriggeredDelivery(this.triggerScope.current(), () => {
             if (!this.snapshotListeners.has(record.id)) return;
             if (record.errored) return;
-            this.markErrored(record, err);
+            this.markErrored(record, err, 'steady');
           });
           return;
         }
       }
-      this.markErrored(record, result.error);
+      this.markErrored(record, result.error, 'steady');
       return;
     }
     if (!touchesTarget) return;
@@ -696,15 +649,14 @@ export class ListenerDispatch {
     // by comparing the raw data we'd hand to `buildDocumentSnapshot`.
     const prev = record.currentDocData ?? null;
     if (docDataEqual(prev, result.data)) {
-      // Issue #307 — surface the suppressed re-eval so inspector-style
-      // consumers can answer "the listener woke up but had nothing to
-      // deliver".
-      this.emitSnapshotSuppressed({
-        listenerId: record.id,
-        target: { kind: 'doc', path: record.target.path },
-        auth: record.auth,
-        ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
-      });
+      this.withListenerProvenance(record.id, 'steady', () =>
+        this.emitSnapshotSuppressed({
+          listenerId: record.id,
+          target: { kind: 'doc', path: docTarget.path },
+          auth: record.auth,
+          ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
+        }),
+      );
       return;
     }
 
@@ -733,17 +685,19 @@ export class ListenerDispatch {
     }
     // Emit delivery AFTER the user callback runs so subscribers see
     // the same ordering as the user code: callback first, observer second.
-    this.emitSnapshotDelivery({
-      listenerId: record.id,
-      target: { kind: 'doc', path },
-      auth: record.auth,
-      addedCount,
-      modifiedCount,
-      removedCount,
-      size: isExists ? 1 : 0,
-      sample: { docs: [{ path, data: result.data }] },
-      ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
-    });
+    this.withListenerProvenance(record.id, 'steady', () =>
+      this.emitSnapshotDelivery({
+        listenerId: record.id,
+        target: { kind: 'doc', path },
+        auth: record.auth,
+        addedCount,
+        modifiedCount,
+        removedCount,
+        size: isExists ? 1 : 0,
+        sample: { docs: [{ path, data: result.data }] },
+        ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
+      }),
+    );
     this.scheduleDocMetadataAck(record, path, result.data, echoEpoch);
   }
 
@@ -775,17 +729,19 @@ export class ListenerDispatch {
       } catch {
         /* swallow — see fireInitialSnapshot doc */
       }
-      this.emitSnapshotDelivery({
-        listenerId: record.id,
-        target: { kind: 'doc', path },
-        auth: record.auth,
-        addedCount: 0,
-        modifiedCount: 0,
-        removedCount: 0,
-        size: data !== null ? 1 : 0,
-        sample: { docs: [{ path, data }] },
-        ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
-      });
+      this.withListenerProvenance(record.id, 'steady', () =>
+        this.emitSnapshotDelivery({
+          listenerId: record.id,
+          target: { kind: 'doc', path },
+          auth: record.auth,
+          addedCount: 0,
+          modifiedCount: 0,
+          removedCount: 0,
+          size: data !== null ? 1 : 0,
+          sample: { docs: [{ path, data }] },
+          ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
+        }),
+      );
     });
   }
 
@@ -803,11 +759,13 @@ export class ListenerDispatch {
     const touchesDependency = this.touchesLookupDependency(record.id, touchedPaths);
     if (!touchesScope && !touchesDependency) return;
 
-    const result = this.withCapturedReadView(stateView, () =>
-      this.readCollectionWithLookupDeps(record, scope, queryTarget.constraints),
+    const result = this.withListenerProvenance(record.id, 'steady', () =>
+      this.withCapturedReadView(stateView, () =>
+        this.readCollectionWithLookupDeps(record, scope, queryTarget.constraints),
+      ),
     );
     if (!result.allowed) {
-      this.markErrored(record, result.error);
+      this.markErrored(record, result.error, 'steady');
       return;
     }
     if (!touchesScope) return;
@@ -850,26 +808,30 @@ export class ListenerDispatch {
         } catch {
           /* swallow — see fireInitialSnapshot doc */
         }
-        this.emitSnapshotDelivery({
-          listenerId: record.id,
-          target: eventTarget,
-          auth: record.auth,
-          addedCount: 0,
-          modifiedCount: 0,
-          removedCount: 0,
-          size: result.docs.length,
-          sample: { docs: result.docs.map((d) => ({ path: d.path, data: d.data })) },
-          ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
-        });
+        this.withListenerProvenance(record.id, 'steady', () =>
+          this.emitSnapshotDelivery({
+            listenerId: record.id,
+            target: eventTarget,
+            auth: record.auth,
+            addedCount: 0,
+            modifiedCount: 0,
+            removedCount: 0,
+            size: result.docs.length,
+            sample: { docs: result.docs.map((d) => ({ path: d.path, data: d.data })) },
+            ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
+          }),
+        );
         this.scheduleQueryMetadataAck(record, record.target, result.docs, pendingInQuery, echoEpoch);
         return;
       }
-      this.emitSnapshotSuppressed({
-        listenerId: record.id,
-        target: eventTarget,
-        auth: record.auth,
-        ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
-      });
+      this.withListenerProvenance(record.id, 'steady', () =>
+        this.emitSnapshotSuppressed({
+          listenerId: record.id,
+          target: eventTarget,
+          auth: record.auth,
+          ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
+        }),
+      );
       return;
     }
 
@@ -888,28 +850,24 @@ export class ListenerDispatch {
     } catch {
       /* swallow — see fireInitialSnapshot doc */
     }
-    this.emitSnapshotDelivery({
-      listenerId: record.id,
-      target: eventTarget,
-      auth: record.auth,
-      addedCount,
-      modifiedCount,
-      removedCount,
-      size: result.docs.length,
-      sample: { docs: result.docs.map((d) => ({ path: d.path, data: d.data })) },
-      ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
-    });
+    this.withListenerProvenance(record.id, 'steady', () =>
+      this.emitSnapshotDelivery({
+        listenerId: record.id,
+        target: eventTarget,
+        auth: record.auth,
+        addedCount,
+        modifiedCount,
+        removedCount,
+        size: result.docs.length,
+        sample: { docs: result.docs.map((d) => ({ path: d.path, data: d.data })) },
+        ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
+      }),
+    );
     if (hasPendingDoc) {
       this.scheduleQueryMetadataAck(record, record.target, result.docs, pendingInQuery, echoEpoch);
     }
   }
 
-  /**
-   * Item 3 — query counterpart of {@link scheduleDocMetadataAck}. Re-delivers
-   * the echoed doc set with `hasPendingWrites:false` as a metadata-only change
-   * (no added/modified/removed — `prevDocs` equals the current docs), for
-   * includeMetadataChanges listeners only. COMPAT firestore#85.
-   */
   private scheduleQueryMetadataAck(
     record: ListenerRecord,
     target: QuerySnapshotTarget,
@@ -938,35 +896,31 @@ export class ListenerDispatch {
       } catch {
         /* swallow — see fireInitialSnapshot doc */
       }
-      this.emitSnapshotDelivery({
-        listenerId: record.id,
-        target: eventTarget,
-        auth: record.auth,
-        addedCount: 0,
-        modifiedCount: 0,
-        removedCount: 0,
-        size: docs.length,
-        sample: { docs: docs.map((d) => ({ path: d.path, data: d.data })) },
-        ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
-      });
+      this.withListenerProvenance(record.id, 'steady', () =>
+        this.emitSnapshotDelivery({
+          listenerId: record.id,
+          target: eventTarget,
+          auth: record.auth,
+          addedCount: 0,
+          modifiedCount: 0,
+          removedCount: 0,
+          size: docs.length,
+          sample: { docs: docs.map((d) => ({ path: d.path, data: d.data })) },
+          ...(this.triggerScope.current() ? { triggeredBy: this.triggerScope.current() } : {}),
+        }),
+      );
     });
   }
 
-  /**
-   * Mark a listener as errored and fan the error out to two channels:
-   *   1. The listener's own `errorCallback` (per-listener handler the
-   *      Web SDK consumer registered via `onSnapshot(next, error)`).
-   *   2. Every env-level `onSnapshotError` subscriber (Slice 7) — the
-   *      playground UI surfaces stream errors here without each
-   *      listener needing to register its own toast handler.
-   *
-   * Fan-out is unconditional even when `errorCallback` is missing: the
-   * env-level channel is the catch-all so the host environment can
-   * surface errors from listeners that didn't supply their own handler.
-   */
-  private markErrored(record: ListenerRecord, error: FirestoreSimError): void {
+  private markErrored(
+    record: ListenerRecord,
+    error: FirestoreSimError,
+    phase: 'initial' | 'steady' = 'steady',
+  ): void {
     record.errored = true;
-    this.emitSnapshotError(error, record.target, record.id);
+    this.withListenerProvenance(record.id, phase, () =>
+      this.emitSnapshotError(error, record.target, record.id),
+    );
     if (!record.errorCallback) return;
     try {
       record.errorCallback(error);
@@ -1038,6 +992,7 @@ export class ListenerDispatch {
       record.auth = newAuth;
       if (bypassRules !== undefined) {
         record.bypassRules = bypassRules;
+        updateListenerProvenanceAuthLens(this.listenerProvenance.get(record.id), bypassRules);
       }
       if (record.target.kind === 'doc') {
         this.reEvaluateDocListener(record);
@@ -1054,14 +1009,17 @@ export class ListenerDispatch {
   private reEvaluateDocListener(record: ListenerRecord): void {
     if (record.target.kind !== 'doc') return;
     if (record.errored) return;
-    const result = this.readDocWithLookupDeps(record, record.target.path);
+    const docPath = record.target.path;
+    const result = this.withListenerProvenance(record.id, 'steady', () =>
+      this.readDocWithLookupDeps(record, docPath),
+    );
     if (!result.allowed) {
-      this.markErrored(record, result.error);
+      this.markErrored(record, result.error, 'steady');
       return;
     }
     const prev = record.currentDocData ?? null;
     if (docDataEqual(prev, result.data)) return;
-    const snap = buildDocumentSnapshot(record.target.path, result.data);
+    const snap = buildDocumentSnapshot(docPath, result.data);
     record.currentSnapshot = snap;
     record.currentDocData = result.data;
     try {
@@ -1078,18 +1036,21 @@ export class ListenerDispatch {
   private reEvaluateQueryListener(record: ListenerRecord): void {
     if (record.target.kind !== 'query') return;
     if (record.errored) return;
-    const result = this.readCollectionWithLookupDeps(
-      record,
-      querySnapshotScope(record.target),
-      record.target.constraints,
+    const queryTarget = record.target;
+    const result = this.withListenerProvenance(record.id, 'steady', () =>
+      this.readCollectionWithLookupDeps(
+        record,
+        querySnapshotScope(queryTarget),
+        queryTarget.constraints,
+      ),
     );
     if (!result.allowed) {
-      this.markErrored(record, result.error);
+      this.markErrored(record, result.error, 'steady');
       return;
     }
     const prevDocs = record.currentDocs ?? [];
     const snap = buildQuerySnapshot(
-      { path: record.target.collection },
+      { path: queryTarget.collection },
       result.docs,
       { excludesMetadataChanges: !record.options.includeMetadataChanges },
       prevDocs,
@@ -1124,6 +1085,7 @@ export class ListenerDispatch {
     this.snapshotListeners.clear();
     this.deliveryOwners.clear();
     this.listenerLookupDeps.clear();
+    this.listenerProvenance.clear();
     this.deliveryQueue.length = 0;
     this.deliveryScheduled = false;
   }

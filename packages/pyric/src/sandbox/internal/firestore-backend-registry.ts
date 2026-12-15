@@ -3,6 +3,7 @@
  * `LocalEnvironment`, so RTDB-only (and Auth/Storage/Messaging/AI-only)
  * browser bundles never import or instantiate Firestore.
  */
+import type { ListenerProvenanceBridge } from '../../firestore/sandbox/listener-provenance.js';
 import type { LocalEnvironment } from '../../firestore/sandbox/local-environment.js';
 import type { SandboxClock } from '../clock.js';
 import type { AuthState } from '../types/auth-state.js';
@@ -14,6 +15,7 @@ export interface FirestoreAdapterCallbacks {
   emitEvent(event: SandboxEvent): void;
   makeEventId(): string;
   now(): number;
+  provenanceBridge?: ListenerProvenanceBridge;
 }
 
 export interface FirestoreSnapshotSlice {
