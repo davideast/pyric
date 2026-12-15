@@ -7,21 +7,14 @@
 import type { DocumentData, DocumentReference, PartialWithFieldValue, SetOptions, UpdateData, WithFieldValue, WriteBatch } from 'pyric/firestore';
 import type { FullMetadata, SettableMetadata, StorageObserver, StorageReference, TaskEvent, UploadTask, UploadTaskSnapshot } from 'pyric/storage';
 import type { DatabaseReference, OnDisconnect, ThenableReference } from 'pyric/database';
-import { startInPageRuntime } from './in-page-runtime.js';
-import { pageBackendReady, startPageBackend } from './page-backend-wait.js';
-import { useWorker } from './worker-runtime.js';
+import { pageBackendReady } from './page-backend-wait.js';
 
 /**
  * Resolves once any pending in-page backend initialization settles; `null`
- * on worker/hosted/ServiceWorker paths or once the backend has already loaded.
- * Starts the in-page runtime if no page script published it yet.
+ * on worker/hosted/ServiceWorker paths, when no runtime starter published
+ * `__PYRIC_PAGE_BACKEND__`, or once the backend has already loaded.
  */
 export function inPageBackendReady(): Promise<void> | null {
-  if (useWorker) return null;
-  if (globalThis.__PYRIC_PAGE_BACKEND_LOADED__ === true) return null;
-  if (globalThis.__PYRIC_PAGE_BACKEND__ === undefined) {
-    startPageBackend(startInPageRuntime());
-  }
   return pageBackendReady();
 }
 

@@ -118,6 +118,11 @@ export function installServedStorageRules(
   return resolvePendingStorageTargets(sandbox, appProjectBySandbox.get(sandbox));
 }
 
+/** Whether {@link installServedStorageRules} has already installed Storage rules on `sandbox`. */
+export function hasInstalledServedStorageRules(sandbox: Sandbox): boolean {
+  return policyBySandbox.has(sandbox);
+}
+
 /** Whether the sandbox holds deploy targets that wait for an app config's project. */
 export function hasPendingStorageTargets(sandbox: Sandbox): boolean {
   const pending = pendingTargetsBySandbox.get(sandbox);

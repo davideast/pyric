@@ -36,7 +36,10 @@ import {
 } from '../worker/client.js';
 import { useWorker } from './worker-runtime.js';
 import { sandbox as pageSandbox } from './app-backend.js';
-import { resolvePendingStorageTargets } from '../storage-rules-install.js';
+import {
+  hasInstalledServedStorageRules,
+  resolvePendingStorageTargets,
+} from '../storage-rules-install.js';
 import {
   afterInPageBackend,
   inPageBackendReady,
@@ -68,7 +71,7 @@ export function getStorage(app?: FirebaseApp, bucketUrl?: string): FirebaseStora
     const inPageTarget = targetOf(inPageHandle);
     if (inPageTarget.bucket !== DEFAULT_STORAGE_BUCKET) {
       const bucketName = rulesBucketName(inPageTarget.bucket, inPageTarget.bucketName);
-      const ready = inPageBackendReady();
+      const ready = hasInstalledServedStorageRules(pageSandbox) ? null : inPageBackendReady();
       if (ready === null) {
         noticeUndeployedStorageBucket(pageSandbox, bucketName);
       } else {
