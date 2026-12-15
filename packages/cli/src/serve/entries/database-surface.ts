@@ -8,7 +8,7 @@
  */
 import * as ip from 'pyric/database';
 import { getDatabase as pyricGetDatabase } from 'pyric/database';
-import { queryIdentifier } from 'pyric/database/internal';
+import { errorPrefix, queryIdentifier, validateWritablePath, validateWrite } from 'pyric/database/internal';
 import {
   defaultDatabaseInstanceName,
   isDefaultDatabaseInstance,
@@ -57,6 +57,12 @@ import { markServiceUsed } from './service-use.js';
 import { getApp, type FirebaseApp } from 'pyric/app';
 import { workerClientForApp } from './app-client.js';
 import { databaseRules } from './page-database-rules.js';
+import {
+  afterInPageBackend,
+  inPageOnDisconnect,
+  inPagePush,
+  subscribeAfterInPageBackend,
+} from './in-page-surface-wait.js';
 
 type WorkerSnapshot = Awaited<ReturnType<typeof rtdbGet>>;
 
@@ -153,12 +159,29 @@ export const get = (
   useWorker
     ? (async (target: Parameters<typeof ip.get>[0]) =>
         wrapWorkerSnapshot(await rtdbGet(target as never)))
-    : ip.get
+    : afterInPageBackend(ip.get)
 ) as typeof ip.get;
-export const set = (useWorker ? rtdbSet : ip.set) as typeof ip.set;
-export const update = (useWorker ? rtdbUpdate : ip.update) as typeof ip.update;
-export const remove = (useWorker ? rtdbRemove : ip.remove) as typeof ip.remove;
-export const push = (useWorker ? rtdbPush : ip.push) as typeof ip.push;
+export const set = (useWorker ? rtdbSet : afterInPageBackend(ip.set)) as typeof ip.set;
+export const update = (useWorker ? rtdbUpdate : afterInPageBackend(ip.update)) as typeof ip.update;
+export const remove = (useWorker ? rtdbRemove : afterInPageBackend(ip.remove)) as typeof ip.remove;
+export const push = (
+  useWorker
+    ? rtdbPush
+    : ((target: ip.DatabaseReference, value?: unknown) =>
+        inPagePush(
+          (r) => ip.push(r),
+          (r, nextValue) => ip.set(r, nextValue),
+          target,
+          value,
+          (r, nextValue) => {
+            validateWritablePath('push', r._path);
+            validateWrite(nextValue, r._path, errorPrefix('push', 'value'), {
+              checkInlinePriorities: true,
+              checkServerValues: true,
+            });
+          },
+        ))
+) as typeof ip.push;
 export const onValue = (
   useWorker
     ? ((
@@ -173,34 +196,34 @@ export const onValue = (
         options,
         callback,
       ))
-    : ip.onValue
+    : subscribeAfterInPageBackend(ip.onValue)
 ) as typeof ip.onValue;
 export const onChildAdded = (
   useWorker
     ? ((target: Parameters<typeof ip.onChildAdded>[0], callback: Parameters<typeof ip.onChildAdded>[1], cancelOrOptions?: Parameters<typeof ip.onChildAdded>[2], options?: Parameters<typeof ip.onChildAdded>[3]) =>
         rtdbOnChildAdded(target as never, (snapshot, previous) => callback(wrapWorkerSnapshot(snapshot), previous), cancelOrOptions as never, options, callback))
-    : ip.onChildAdded
+    : subscribeAfterInPageBackend(ip.onChildAdded)
 ) as typeof ip.onChildAdded;
 export const onChildChanged = (
   useWorker
     ? ((target: Parameters<typeof ip.onChildChanged>[0], callback: Parameters<typeof ip.onChildChanged>[1], cancelOrOptions?: Parameters<typeof ip.onChildChanged>[2], options?: Parameters<typeof ip.onChildChanged>[3]) =>
         rtdbOnChildChanged(target as never, (snapshot, previous) => callback(wrapWorkerSnapshot(snapshot), previous), cancelOrOptions as never, options, callback))
-    : ip.onChildChanged
+    : subscribeAfterInPageBackend(ip.onChildChanged)
 ) as typeof ip.onChildChanged;
 export const onChildRemoved = (
   useWorker
     ? ((target: Parameters<typeof ip.onChildRemoved>[0], callback: Parameters<typeof ip.onChildRemoved>[1], cancelOrOptions?: Parameters<typeof ip.onChildRemoved>[2], options?: Parameters<typeof ip.onChildRemoved>[3]) =>
         rtdbOnChildRemoved(target as never, (snapshot, previous) => callback(wrapWorkerSnapshot(snapshot), previous), cancelOrOptions as never, options, callback))
-    : ip.onChildRemoved
+    : subscribeAfterInPageBackend(ip.onChildRemoved)
 ) as typeof ip.onChildRemoved;
 export const onChildMoved = (
   useWorker
     ? ((target: Parameters<typeof ip.onChildMoved>[0], callback: Parameters<typeof ip.onChildMoved>[1], cancelOrOptions?: Parameters<typeof ip.onChildMoved>[2], options?: Parameters<typeof ip.onChildMoved>[3]) =>
         rtdbOnChildMoved(target as never, (snapshot, previous) => callback(wrapWorkerSnapshot(snapshot), previous), cancelOrOptions as never, options, callback))
-    : ip.onChildMoved
+    : subscribeAfterInPageBackend(ip.onChildMoved)
 ) as typeof ip.onChildMoved;
 export const onDisconnect = (
-  useWorker ? rtdbOnDisconnect : ip.onDisconnect
+  useWorker ? rtdbOnDisconnect : (target: ip.DatabaseReference) => inPageOnDisconnect(() => ip.onDisconnect(target))
 ) as typeof ip.onDisconnect;
 export const OnDisconnect = (
   useWorker ? RtdbOnDisconnect : ip.OnDisconnect
@@ -247,7 +270,7 @@ export const runTransaction = (
           update as (current: unknown) => unknown,
           options,
         ).then((result) => new ip.TransactionResult(result.committed, wrapWorkerSnapshot(result.snapshot))))
-    : ip.runTransaction
+    : afterInPageBackend(ip.runTransaction)
 ) as typeof ip.runTransaction;
 
 export const query = (
@@ -283,10 +306,10 @@ export const limitToFirst = ip.limitToFirst;
 export const limitToLast = ip.limitToLast;
 
 export const setPriority = (
-  useWorker ? rtdbSetPriority : ip.setPriority
+  useWorker ? rtdbSetPriority : afterInPageBackend(ip.setPriority)
 ) as typeof ip.setPriority;
 export const setWithPriority = (
-  useWorker ? rtdbSetWithPriority : ip.setWithPriority
+  useWorker ? rtdbSetWithPriority : afterInPageBackend(ip.setWithPriority)
 ) as typeof ip.setWithPriority;
 
 // Runtime constructors and type-only declarations expected by common

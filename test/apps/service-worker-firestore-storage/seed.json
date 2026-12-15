@@ -1,0 +1,5 @@
+{
+  "firestore": {
+    "items/from-sw": { "message": "hello from firestore", "count": 42 }
+  }
+}

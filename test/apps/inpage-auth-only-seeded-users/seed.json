@@ -1,0 +1,10 @@
+{
+  "users": [
+    {
+      "uid": "seeded-alice",
+      "email": "alice@example.com",
+      "password": "alice-password",
+      "displayName": "Alice Seeded"
+    }
+  ]
+}

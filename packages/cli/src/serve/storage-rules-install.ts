@@ -58,6 +58,14 @@ const pendingTargetsBySandbox = new WeakMap<Sandbox, Map<string, PendingTarget>>
 /** The first project an app config named on each sandbox, kept for targets installed after it. */
 const appProjectBySandbox = new WeakMap<Sandbox, string>();
 
+/** Each sandbox's pending async storage rules replacement when opened before init.json settled. */
+const pendingRuleInstallBySandbox = new WeakMap<Sandbox, Promise<void>>();
+
+/** Wait for any async Storage rules/policy installation started by {@link installServedStorageRules}. */
+export function awaitPendingStorageRules(sandbox: Sandbox): Promise<void> | undefined {
+  return pendingRuleInstallBySandbox.get(sandbox);
+}
+
 /**
  * Open the sandbox's Storage service with the payload's rules for every
  * bucket. Returns the notices of pending targets an app config that named
@@ -78,8 +86,27 @@ export function installServedStorageRules(
   if (payload.projectKey) {
     storageOptions.projectId = payload.projectKey;
   }
-  getStorageSandbox(sandbox, storageOptions);
-  void setStorageDefaultPolicy(sandbox, policy);
+  let openedEarly = false;
+  try {
+    getStorageSandbox(sandbox, storageOptions);
+  } catch (error) {
+    if (
+      payload.storageRules &&
+      error instanceof Error &&
+      error.message.includes('rules is honored only on the FIRST storage call')
+    ) {
+      openedEarly = true;
+    } else {
+      throw error;
+    }
+  }
+  const policySync = setStorageDefaultPolicy(sandbox, policy);
+  if (openedEarly && payload.storageRules) {
+    const ruleSync = replaceStorageRules(sandbox, payload.storageRules);
+    pendingRuleInstallBySandbox.set(sandbox, Promise.all([policySync, ruleSync]).then(() => undefined));
+  } else {
+    pendingRuleInstallBySandbox.set(sandbox, policySync);
+  }
   policyBySandbox.set(sandbox, policy);
   lockUndeployedStorageBuckets(sandbox, policy);
   for (const [bucket, deployed] of Object.entries(payload.storageBucketRules ?? {})) {

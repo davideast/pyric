@@ -26,8 +26,11 @@ import { getAuthTokenForApp } from './active-auth.js';
 import { initPayload } from './init-payload.js';
 import { nodeRuntimeOrigin } from './runtime-origin.js';
 import { markServiceUsed } from './service-use.js';
+import { inPageBackendReady } from './in-page-surface-wait.js';
 
 async function servedGatewayOrigin(): Promise<string | null> {
+  const ready = inPageBackendReady();
+  if (ready !== null) await ready;
   const origin = nodeRuntimeOrigin();
   if (origin !== undefined) {
     const [configuration, host] = await Promise.all([initPayload, origin.host()]);
@@ -44,6 +47,8 @@ async function servedGatewayOrigin(): Promise<string | null> {
 }
 
 async function servedAuthToken(app: FirebaseApp): Promise<string | null> {
+  const ready = inPageBackendReady();
+  if (ready !== null) await ready;
   const activeToken = await getAuthTokenForApp(app);
   if (activeToken !== null) {
     return activeToken;

@@ -1,12 +1,13 @@
 /**
  * The bundle the import map serves for `firebase/storage`.
  *
- * The page runtime deploys the project's rules (and seed, persistence, bridge)
- * with top-level await, so app code that imports this entry runs after them.
- * `firebase/auth` cannot import it: Service Workers reject top-level await (#697).
- * The SDK surface lives in `./storage-surface.js`, which a Node process that
- * `@pyric/cli/register` activated imports without the page runtime (#1082).
+ * Imports `./in-page-runtime.js` (no top-level await) so module Service Workers
+ * evaluate cleanly (#1070), while in-page apps without SharedWorker still wait
+ * for rules, seed state, and persistence to load before their first operation
+ * completes. The SDK surface lives in `./storage-surface.js`, which a Node
+ * process activated via `@pyric/cli/register` shares without the page runtime.
  */
 import './init.js';
-import './runtime.js';
+import { ensurePageRuntimeStarted } from './in-page-runtime.js';
+ensurePageRuntimeStarted();
 export * from './storage-surface.js';
