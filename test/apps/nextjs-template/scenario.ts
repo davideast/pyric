@@ -211,17 +211,64 @@ async function runCase(app: App, testCase: Case): Promise<void> {
     );
   });
 
+  const signedInTitle = `signed-in under ${testCase.name}`;
+  await app.step(`${testCase.name}: Google sign-in dialog signs in and allows a post write`, async () => {
+    await page.click('#sign-in-button');
+    const dialog = page.locator('dialog[data-pyric-auth][open]');
+    await dialog.waitFor({ state: 'visible', timeout: 30_000 });
+    await dialog.locator('input[type="email"]').fill('ada@example.com');
+    await dialog.locator('input[placeholder="Display name (optional)"]').fill('Ada');
+    await dialog.locator('button.submit').click();
+    await page.waitForFunction(
+      () => document.querySelector('#auth-status')?.textContent === 'Signed in as Ada',
+      undefined,
+      { timeout: 30_000 },
+    );
+    await page.locator('#sign-out-button').waitFor({ state: 'visible', timeout: 30_000 });
+
+    await page.fill('#post-title-input', signedInTitle);
+    await page.click('#submit-post-button');
+    await page.waitForFunction(
+      (expected) => document.querySelector('#posts-list')?.textContent?.includes(expected) === true,
+      signedInTitle,
+      { timeout: 30_000 },
+    );
+  });
+
+  await app.step(`${testCase.name}: reload keeps the signed-in session and reads back the write`, async () => {
+    const seededTitle = `seeded under ${testCase.name}`;
+    await page.reload();
+    await page.waitForFunction(
+      () => document.querySelector('#auth-status')?.textContent === 'Signed in as Ada',
+      undefined,
+      { timeout: 60_000 },
+    );
+    await page.locator('#sign-out-button').waitFor({ state: 'visible', timeout: 30_000 });
+    await page.waitForFunction(
+      ([seeded, written]) => {
+        const text = document.querySelector('#posts-list')?.textContent ?? '';
+        return text.includes(seeded) && text.includes(written);
+      },
+      [seededTitle, signedInTitle] as const,
+      { timeout: 30_000 },
+    );
+  });
+
   if (testCase.persist) {
     // The SharedWorker saves state through the rewrite with the Next origin.
     // The driver does not see SharedWorker requests, so the file is the evidence.
-    await app.step(`${testCase.name}: the sandbox saves its state, with the seeded post`, async () => {
+    await app.step(`${testCase.name}: the sandbox saves its state, with the seeded and signed-in posts`, async () => {
       const stateFile = join(app.dir, '.pyric', 'state', 'state.json');
       const title = `seeded under ${testCase.name}`;
       // Persistence debounces a save by 400 ms; 30 s is ample for one to land.
       const deadline = Date.now() + 30_000;
-      const saved = () => existsSync(stateFile) && readFileSync(stateFile, 'utf8').includes(title);
+      const saved = () => {
+        if (!existsSync(stateFile)) return false;
+        const content = readFileSync(stateFile, 'utf8');
+        return content.includes(title) && content.includes(signedInTitle);
+      };
       while (!saved()) {
-        assert.ok(Date.now() < deadline, `${stateFile} did not save the post "${title}" within 30s`);
+        assert.ok(Date.now() < deadline, `${stateFile} did not save "${title}" and "${signedInTitle}" within 30s`);
         await sleep(250);
       }
     });

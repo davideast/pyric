@@ -20,11 +20,16 @@ describe('a denial relayed from a real host names its RTDB instance', () => {
   const realFetch = globalThis.fetch;
   const previousWorker = (globalThis as { SharedWorker?: unknown }).SharedWorker;
   let relayed: Array<Parameters<typeof formatDenialBlock>[0]>;
+  let keepaliveFlags: Array<boolean | undefined>;
 
   beforeEach(() => {
     relayed = [];
+    keepaliveFlags = [];
     globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
-      if (url === '/__pyric/denials') relayed.push(JSON.parse(String(init?.body)));
+      if (url === '/__pyric/denials') {
+        relayed.push(JSON.parse(String(init?.body)));
+        keepaliveFlags.push(init?.keepalive);
+      }
       return new Response(null, { status: 204 });
     }) as typeof fetch;
   });
@@ -54,5 +59,6 @@ describe('a denial relayed from a real host names its RTDB instance', () => {
       '      get /rooms/r1 (demo-app-shard-1)',
       '      get /rooms/r2',
     ]);
+    expect(keepaliveFlags).toEqual([true, true, true]);
   });
 });
