@@ -1,0 +1,27 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "e7200bab53075acaea3fba2d821bfadf06088dc2c3150a3154a50d0413296310",
+  "currentProbeDigest": "e7200bab53075acaea3fba2d821bfadf06088dc2c3150a3154a50d0413296310",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "conversion-functions",
+    "float-modulo-unary-minus",
+    "list-map-literals-and-slice",
+    "math-namespace",
+    "stdlib-sets-and-mapdiff",
+    "stdlib-timestamp-duration",
+    "upload-primitives-boundaries",
+    "xref-shared-language-semantics"
+  ],
+  "verifiedByRows": [
+    "storage-rules#123",
+    "storage-rules#219"
+  ],
+  "divergedByRows": []
+}

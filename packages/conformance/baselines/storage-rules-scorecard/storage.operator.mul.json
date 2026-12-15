@@ -1,0 +1,24 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "f98202322ce143bed2860e431a46be73586824d864ffe565ff3a3f368bf0e81f",
+  "currentProbeDigest": "f98202322ce143bed2860e431a46be73586824d864ffe565ff3a3f368bf0e81f",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "float-modulo-unary-minus",
+    "functions-let-scope",
+    "metadata-verbs-and-arithmetic",
+    "parse-compound-storage-ruleset",
+    "request-resource-size-strict-less-than"
+  ],
+  "verifiedByRows": [
+    "storage-rules#123"
+  ],
+  "divergedByRows": []
+}

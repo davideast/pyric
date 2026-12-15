@@ -1,0 +1,25 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "05bb337a78603a30aab815038811a5d8f5cefdde74d28f557da72f993310a478",
+  "currentProbeDigest": "05bb337a78603a30aab815038811a5d8f5cefdde74d28f557da72f993310a478",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "get-missing-doc",
+    "interpolated-lookup-path-segments",
+    "simcase-mock-and-path-fidelity",
+    "simulator-language-semantics"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#165",
+    "firestore-rules#196",
+    "firestore-rules#197",
+    "firestore-rules#224"
+  ],
+  "divergedByRows": []
+}

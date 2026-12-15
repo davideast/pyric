@@ -1,0 +1,16 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r10-snapshot-type-guards",
+    "r32-method-argument-types",
+    "r49-value-edges"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#41"
+  ],
+  "divergedByRows": []
+}

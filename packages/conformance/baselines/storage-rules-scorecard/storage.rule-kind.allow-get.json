@@ -1,0 +1,34 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "00cea604db51712837e8119c1d1699f72fd8d2a3ecf0bd7e79943400e9d1c4b9",
+  "currentProbeDigest": "00cea604db51712837e8119c1d1699f72fd8d2a3ecf0bd7e79943400e9d1c4b9",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "firestore-lookup",
+    "h1-resource-unmodeled-fields",
+    "metadata-access",
+    "resource-object-identity",
+    "st3-case-mapping",
+    "st3-case-mapping-ascii",
+    "st3-wildcard-shadows-global",
+    "stdlib-sets-and-mapdiff",
+    "stdlib-string-bytes-hashing",
+    "stdlib-timestamp-duration",
+    "storage-path-bind-forms",
+    "storage-path-literal-brace-bind",
+    "storage-path-literal-dollar-bound-bind",
+    "storage-path-literal-dollar-unbound-bind",
+    "upload-primitives-boundaries",
+    "verbs-umbrella-granular"
+  ],
+  "verifiedByRows": [
+    "storage-rules#96"
+  ],
+  "divergedByRows": []
+}

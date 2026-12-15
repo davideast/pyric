@@ -1,0 +1,17 @@
+{
+  "productionAcceptance": "rejected",
+  "localAcceptance": "rejected",
+  "productionRejectionSignature": "function-not-found:bool",
+  "localRejectionSignature": "function-not-found:bool",
+  "localCapability": "error",
+  "productionProbeDigest": "571b1662091a91c45941f58250d9add7027427f4f7909a5fda4c1e75e24d0f4c",
+  "currentProbeDigest": "571b1662091a91c45941f58250d9add7027427f4f7909a5fda4c1e75e24d0f4c",
+  "acceptanceProbeBound": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "bool-function"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

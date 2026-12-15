@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { canIUse, deriveConformanceModel, registerImportEvidence, type ConformanceModel, type FeatureSupport } from '../../src/conformance-model.ts';
+import { readCommittedScorecardSummary } from '../../src/rules-scorecard-baseline.ts';
 import { assuranceNodeCountProblems } from '../../src/assurance-node-counts.ts';
 import { allCompatibilityRows } from '../../registry/index.ts';
 import { surfaceContracts } from '../../surfaces/load.ts';
@@ -23,15 +24,9 @@ describe('multi-axis conformance model', () => {
     expect(Object.keys(model.nodeVerdicts).length).toBeGreaterThan(Object.keys(model.assuranceNodeVerdicts).length);
     expect(model.rulesLanguage.capability.engines).toHaveLength(3);
     expect(model.rulesLanguage.coverage.engines).toHaveLength(3);
-    expect(model.rulesLanguage.firestoreScorecard.score).toEqual({
-      numerator: 137, denominator: 140, ratio: 137 / 140, percent: 97.9,
-    });
-    expect(model.rulesLanguage.storageScorecard.score).toEqual({
-      numerator: 127, denominator: 140, ratio: 127 / 140, percent: 90.7,
-    });
-    expect(model.rulesLanguage.rtdbScorecard.score).toEqual({
-      numerator: 91, denominator: 91, ratio: 91 / 91, percent: 100,
-    });
+    expect(model.rulesLanguage.firestoreScorecard.score).toEqual(readCommittedScorecardSummary('firestore').score);
+    expect(model.rulesLanguage.storageScorecard.score).toEqual(readCommittedScorecardSummary('storage').score);
+    expect(model.rulesLanguage.rtdbScorecard.score).toEqual(readCommittedScorecardSummary('rtdb').score);
     expect(model.documentation.registries.length).toBeGreaterThan(0);
     expect(model.documentation.descriptors.length).toBeGreaterThan(0);
     expect(model.documentation.rows.length).toBeGreaterThan(600);

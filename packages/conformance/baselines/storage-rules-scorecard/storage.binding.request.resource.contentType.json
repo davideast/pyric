@@ -1,0 +1,29 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "202eb87e8debc0684bfffab97b2971cd9ef032c2b2b9739025681728ddce88aa",
+  "currentProbeDigest": "202eb87e8debc0684bfffab97b2971cd9ef032c2b2b9739025681728ddce88aa",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "function-scopes-and-shadowing",
+    "functions-let-scope",
+    "in-membership-and-proto-keys",
+    "matches-regex",
+    "metadata-verbs-and-arithmetic",
+    "parse-compound-storage-ruleset",
+    "request-resource-content-type-equality",
+    "stdlib-storage-modules",
+    "type-checks-is",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [
+    "storage-rules#126",
+    "storage-rules#132"
+  ],
+  "divergedByRows": []
+}

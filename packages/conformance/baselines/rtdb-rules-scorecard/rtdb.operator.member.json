@@ -1,0 +1,32 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r11-string-validation",
+    "r12-server-time-and-token",
+    "r16-auth-provider-and-tenant",
+    "r17-validate-runtime-error",
+    "r2-own-uid",
+    "r22-strict-equality-types",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r30-query-rules",
+    "r31-token-claims",
+    "r32-method-argument-types",
+    "r34-stdlib-auth-membership-quota",
+    "r37-runtime-comparison-and-length-types",
+    "r39-root-parent-runtime",
+    "r40-auth-token-dynamic-index",
+    "r42-custom-token-standard-claims",
+    "r45-not-operator-runtime",
+    "r49-value-edges",
+    "r63-ancestor-write-data-newdata",
+    "r7-pathvar-binding",
+    "r8-combined-check"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

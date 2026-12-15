@@ -1,0 +1,19 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "ef363b83e3be59750baf35552052cf41cce3e6fe5ca8696e160229b547c10cd8",
+  "currentProbeDigest": "ef363b83e3be59750baf35552052cf41cce3e6fe5ca8696e160229b547c10cd8",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "math-namespace"
+  ],
+  "verifiedByRows": [
+    "storage-rules#124"
+  ],
+  "divergedByRows": []
+}

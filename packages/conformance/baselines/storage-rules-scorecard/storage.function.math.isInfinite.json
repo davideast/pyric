@@ -1,0 +1,19 @@
+{
+  "productionAcceptance": "rejected",
+  "localAcceptance": "rejected",
+  "productionRejectionSignature": "function-not-found:math.isInfinite",
+  "localRejectionSignature": "function-not-found:math.isInfinite",
+  "localCapability": "error",
+  "productionProbeDigest": "642a2e83fa783ed84362f8173a92ba88cfe4dea19211e3828e0961b89aefb66f",
+  "currentProbeDigest": "642a2e83fa783ed84362f8173a92ba88cfe4dea19211e3828e0961b89aefb66f",
+  "acceptanceProbeBound": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "math-namespace"
+  ],
+  "verifiedByRows": [
+    "storage-rules#124"
+  ],
+  "divergedByRows": []
+}

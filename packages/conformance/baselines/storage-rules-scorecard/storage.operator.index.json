@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "8c90726c4236489e8c25abba886bd575d80653c13d39e4f5726606b49bfe47b0",
+  "currentProbeDigest": "8c90726c4236489e8c25abba886bd575d80653c13d39e4f5726606b49bfe47b0",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "bytes-literal",
+    "common-auth-membership",
+    "list-map-literals-and-slice",
+    "metadata-access",
+    "resource-object-identity",
+    "stdlib-storage-modules",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

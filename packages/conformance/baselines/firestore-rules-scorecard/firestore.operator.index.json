@@ -1,0 +1,26 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "c5172c6b1e239853d508a222cacd40282af3bbb2fab969907725d6ec90fe358b",
+  "currentProbeDigest": "c5172c6b1e239853d508a222cacd40282af3bbb2fab969907725d6ec90fe358b",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "bytes-toutf8-and-hashing",
+    "common-auth-membership-firestore",
+    "cross-type-operator-overloads",
+    "functions-verbs-and-recursive",
+    "list-methods-concat-removeall-toset",
+    "path-constructor-and-bind",
+    "range-slice-list-and-string",
+    "required-fields-and-mapdiff",
+    "simulator-language-semantics",
+    "undefined-field-access"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

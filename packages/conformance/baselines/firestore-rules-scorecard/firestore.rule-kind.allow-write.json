@@ -1,0 +1,21 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "4d91cbee8e28ec1e756c5010eafe7ef6bb5bf52c668eea50d821314df92031d8",
+  "currentProbeDigest": "4d91cbee8e28ec1e756c5010eafe7ef6bb5bf52c668eea50d821314df92031d8",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "ast-strictness-and-unsupported-casts",
+    "functions-verbs-and-recursive",
+    "optional-rules-version",
+    "root-recursive-own-allow-write",
+    "service-root-match-path"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

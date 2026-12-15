@@ -111,7 +111,7 @@ const RULES_ONLY_PATHS = [
   /^packages\/conformance\/rules-corpus\//,
   /^packages\/conformance\/observations\/(firestore|storage|rtdb)-rules\//,
   /^packages\/conformance\/storage-rules-exceptions\//,
-  /^packages\/conformance\/baselines\/(firestore|storage|rtdb)-rules-scorecard\.json$/,
+  /^packages\/conformance\/baselines\/(firestore|storage|rtdb)-rules-scorecard\//,
 ];
 
 function isRulesOnlyPath(path: string): boolean {

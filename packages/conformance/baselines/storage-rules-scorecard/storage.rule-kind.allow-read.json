@@ -1,0 +1,39 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "1056d1f23b92b66425edca4a6c1fd02fe264e1720a21017b9953e9e16da034e6",
+  "currentProbeDigest": "1056d1f23b92b66425edca4a6c1fd02fe264e1720a21017b9953e9e16da034e6",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "auth-non-null-read-guard",
+    "error-absorption-and-direction",
+    "float-modulo-unary-minus",
+    "function-scopes-and-shadowing",
+    "functions-let-scope",
+    "h1-deploy-cloud-storage-service",
+    "h1-v1-recursive-wildcard",
+    "list-map-literals-and-slice",
+    "math-namespace",
+    "metadata-verbs-and-arithmetic",
+    "ordering-operand-types",
+    "parse-compound-storage-ruleset",
+    "path-param-binding-in-condition",
+    "storage-named-bucket-binding",
+    "storage-two-top-level-bucket-matches",
+    "strict-boolean-allow-and-ternary",
+    "ternary-and-error-absorption",
+    "v2-recursive-wildcard-zero-or-more",
+    "verbs-umbrella-granular",
+    "xref-root-literal-bucket"
+  ],
+  "verifiedByRows": [
+    "storage-rules#96"
+  ],
+  "divergedByRows": []
+}

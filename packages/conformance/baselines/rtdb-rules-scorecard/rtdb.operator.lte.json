@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r11-string-validation",
+    "r12-server-time-and-token",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r30-query-rules",
+    "r33-null-operands",
+    "r34-stdlib-auth-membership-quota",
+    "r49-value-edges",
+    "r9-quota-arithmetic"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#22"
+  ],
+  "divergedByRows": []
+}

@@ -1,0 +1,15 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r12-server-time-and-token",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r34-stdlib-auth-membership-quota"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r11-string-validation",
+    "r12-server-time-and-token",
+    "r13-priority-and-index-directive",
+    "r14-root-lookup",
+    "r2-own-uid",
+    "r22-strict-equality-types",
+    "r48-object-equality",
+    "r7-pathvar-binding",
+    "r8-combined-check",
+    "r9-quota-arithmetic"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#40"
+  ],
+  "divergedByRows": []
+}

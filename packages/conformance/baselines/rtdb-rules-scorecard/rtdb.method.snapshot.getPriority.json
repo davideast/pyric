@@ -1,0 +1,15 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r13-priority-and-index-directive",
+    "r20-priority-values"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#20"
+  ],
+  "divergedByRows": []
+}

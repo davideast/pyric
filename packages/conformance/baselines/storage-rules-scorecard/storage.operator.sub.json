@@ -1,0 +1,25 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "0e3c2fb39f3110daf981ea79c02e317c1c4d70197b8204ddd13653958300adea",
+  "currentProbeDigest": "0e3c2fb39f3110daf981ea79c02e317c1c4d70197b8204ddd13653958300adea",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "h1-int64-precision",
+    "math-namespace",
+    "metadata-verbs-and-arithmetic",
+    "stdlib-timestamp-duration",
+    "xref-shared-language-semantics"
+  ],
+  "verifiedByRows": [
+    "storage-rules#123",
+    "storage-rules#207"
+  ],
+  "divergedByRows": []
+}

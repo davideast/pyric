@@ -1,0 +1,42 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "827747d7c28a35485ee31efb2140514464b0ec1319a2b94214a21c0af130de0f",
+  "currentProbeDigest": "827747d7c28a35485ee31efb2140514464b0ec1319a2b94214a21c0af130de0f",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "bool-function",
+    "conversion-functions",
+    "error-absorption-and-direction",
+    "float-modulo-unary-minus",
+    "function-scopes-and-shadowing",
+    "functions-let-scope",
+    "h1-in-is-precedence-deploy",
+    "h1-int64-precision",
+    "h1-lookup-interpolated-slash",
+    "in-membership-and-proto-keys",
+    "matches-regex",
+    "metadata-access",
+    "metadata-verbs-and-arithmetic",
+    "parse-compound-storage-ruleset",
+    "path-param-binding-in-condition",
+    "request-resource-content-type-equality",
+    "request-resource-size-strict-less-than",
+    "resource-object-identity",
+    "stdlib-sets-and-mapdiff",
+    "stdlib-storage-modules",
+    "storage-named-bucket-binding",
+    "ternary-and-error-absorption",
+    "type-checks-is",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [
+    "storage-rules#128"
+  ],
+  "divergedByRows": []
+}

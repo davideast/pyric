@@ -1,32 +1,30 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { computeFirestoreRulesScorecard } from './firestore-rules-scorecard.ts';
 import {
-  computeFirestoreRulesScorecard,
-} from './firestore-rules-scorecard.ts';
-import {
-  FIRESTORE_SCORECARD_BASELINE_PATH,
+  FIRESTORE_SCORECARD_BASELINE_DIR,
   firestoreScorecardBaseline,
   compareFirestoreScorecardBaseline,
-  type FirestoreScorecardBaseline,
+  type FirestoreConstructFacts,
 } from './firestore-rules-scorecard-gate.ts';
+import { computeStorageRulesScorecard } from './storage-rules-scorecard.ts';
 import {
-  computeStorageRulesScorecard,
-} from './storage-rules-scorecard.ts';
-import {
-  STORAGE_SCORECARD_BASELINE_PATH,
+  STORAGE_SCORECARD_BASELINE_DIR,
   storageScorecardBaseline,
   compareStorageScorecardBaseline,
-  type StorageScorecardBaseline,
+  type StorageConstructFacts,
 } from './storage-rules-scorecard-gate.ts';
+import { computeRtdbRulesScorecard } from './rtdb-rules-scorecard.ts';
 import {
-  computeRtdbRulesScorecard,
-} from './rtdb-rules-scorecard.ts';
-import {
-  RTDB_SCORECARD_BASELINE_PATH,
+  RTDB_SCORECARD_BASELINE_DIR,
   rtdbScorecardBaseline,
   compareRtdbScorecardBaseline,
-  type RtdbScorecardBaseline,
+  type RtdbConstructFacts,
 } from './rtdb-rules-scorecard-gate.ts';
+import {
+  hasScorecardBaselineDir,
+  loadScorecardBaselineDir,
+  writeScorecardBaselineDir,
+} from './rules-scorecard-baseline.ts';
 
 async function main(): Promise<void> {
   const [firestore, storage, rtdb] = await Promise.all([
@@ -41,49 +39,49 @@ async function main(): Promise<void> {
   }
 
   if (process.argv.includes('--update')) {
-    writeFileSync(
-      FIRESTORE_SCORECARD_BASELINE_PATH,
-      JSON.stringify(firestoreScorecardBaseline(firestore), null, 2) + '\n',
-      'utf8',
+    const fsResult = writeScorecardBaselineDir(
+      FIRESTORE_SCORECARD_BASELINE_DIR,
+      firestoreScorecardBaseline(firestore),
     );
-    writeFileSync(
-      STORAGE_SCORECARD_BASELINE_PATH,
-      JSON.stringify(storageScorecardBaseline(storage), null, 2) + '\n',
-      'utf8',
+    const stResult = writeScorecardBaselineDir(
+      STORAGE_SCORECARD_BASELINE_DIR,
+      storageScorecardBaseline(storage),
     );
-    writeFileSync(
-      RTDB_SCORECARD_BASELINE_PATH,
-      JSON.stringify(rtdbScorecardBaseline(rtdb), null, 2) + '\n',
-      'utf8',
+    const rtResult = writeScorecardBaselineDir(
+      RTDB_SCORECARD_BASELINE_DIR,
+      rtdbScorecardBaseline(rtdb),
     );
     console.log(
       `Updated Firestore Rules scorecard baseline: ${firestore.score.numerator}/${firestore.score.denominator} ` +
-        `(${firestore.score.percent}%), universe ${firestore.universe.hash}`,
+        `(${firestore.score.percent}%), universe ${firestore.universe.hash} ` +
+        `(${fsResult.written} written, ${fsResult.deleted} deleted)`,
     );
     console.log(
       `Updated Storage Rules scorecard baseline:   ${storage.score.numerator}/${storage.score.denominator} ` +
-        `(${storage.score.percent}%), universe ${storage.universe.hash}`,
+        `(${storage.score.percent}%), universe ${storage.universe.hash} ` +
+        `(${stResult.written} written, ${stResult.deleted} deleted)`,
     );
     console.log(
       `Updated RTDB Rules scorecard baseline:      ${rtdb.score.numerator}/${rtdb.score.denominator} ` +
-        `(${rtdb.score.percent}%), universe ${rtdb.universe.hash}`,
+        `(${rtdb.score.percent}%), universe ${rtdb.universe.hash} ` +
+        `(${rtResult.written} written, ${rtResult.deleted} deleted)`,
     );
     return;
   }
 
   if (
-    !existsSync(FIRESTORE_SCORECARD_BASELINE_PATH) ||
-    !existsSync(STORAGE_SCORECARD_BASELINE_PATH) ||
-    !existsSync(RTDB_SCORECARD_BASELINE_PATH)
+    !hasScorecardBaselineDir(FIRESTORE_SCORECARD_BASELINE_DIR) ||
+    !hasScorecardBaselineDir(STORAGE_SCORECARD_BASELINE_DIR) ||
+    !hasScorecardBaselineDir(RTDB_SCORECARD_BASELINE_DIR)
   ) {
     console.error('One or more scorecard baselines are missing; run compat:rules-score -- --update after review.');
     process.exitCode = 1;
     return;
   }
 
-  const baseFirestore = JSON.parse(readFileSync(FIRESTORE_SCORECARD_BASELINE_PATH, 'utf8')) as FirestoreScorecardBaseline;
-  const baseStorage = JSON.parse(readFileSync(STORAGE_SCORECARD_BASELINE_PATH, 'utf8')) as StorageScorecardBaseline;
-  const baseRtdb = JSON.parse(readFileSync(RTDB_SCORECARD_BASELINE_PATH, 'utf8')) as RtdbScorecardBaseline;
+  const baseFirestore = loadScorecardBaselineDir<FirestoreConstructFacts>(FIRESTORE_SCORECARD_BASELINE_DIR);
+  const baseStorage = loadScorecardBaselineDir<StorageConstructFacts>(STORAGE_SCORECARD_BASELINE_DIR);
+  const baseRtdb = loadScorecardBaselineDir<RtdbConstructFacts>(RTDB_SCORECARD_BASELINE_DIR);
 
   const compFirestore = compareFirestoreScorecardBaseline(baseFirestore, firestore);
   const compStorage = compareStorageScorecardBaseline(baseStorage, storage);
@@ -136,7 +134,6 @@ async function main(): Promise<void> {
   } else {
     console.log('Tip: Pass --breakdown (e.g. bun run compat:rules-score -- --breakdown) to inspect each non-conformant finding.');
   }
-
 
   const totalChanges =
     compFirestore.universeChanges.length +

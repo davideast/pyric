@@ -1,0 +1,24 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "acf2fb088a3e6eb927f81bb1365f59af300d7aa49b5e098d85c63f84744089da",
+  "currentProbeDigest": "acf2fb088a3e6eb927f81bb1365f59af300d7aa49b5e098d85c63f84744089da",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "parse-compound-storage-ruleset",
+    "request-resource-content-type-equality",
+    "request-resource-size-strict-less-than",
+    "storage-named-bucket-binding",
+    "verbs-umbrella-granular",
+    "xref-root-literal-bucket"
+  ],
+  "verifiedByRows": [
+    "storage-rules#96"
+  ],
+  "divergedByRows": []
+}

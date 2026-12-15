@@ -1,0 +1,13 @@
+{
+  "productionAcceptance": "unprobeable",
+  "localAcceptance": "unprobeable",
+  "localCapability": "unprobeable",
+  "acceptanceProbeBound": false,
+  "productionEvidence": "verified",
+  "classification": "unprobeable",
+  "verifiedBy": [],
+  "verifiedByRows": [
+    "firestore-rules#182"
+  ],
+  "divergedByRows": []
+}

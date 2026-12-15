@@ -1,0 +1,18 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "8e1cee3c10a65e06e027c5529cae7829cd3f2a9f5e27567a0330c313556724c9",
+  "currentProbeDigest": "8e1cee3c10a65e06e027c5529cae7829cd3f2a9f5e27567a0330c313556724c9",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "functions-verbs-and-recursive",
+    "simcase-mock-and-path-fidelity"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

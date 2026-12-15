@@ -1,0 +1,21 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "baef3b847366958392ffb9cf7e534f687c37d0c85648a37d32a7a51d344c388a",
+  "currentProbeDigest": "baef3b847366958392ffb9cf7e534f687c37d0c85648a37d32a7a51d344c388a",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "atomic-batch-sibling-merge",
+    "get-after-and-exists-after"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#164",
+    "firestore-rules#190"
+  ],
+  "divergedByRows": []
+}

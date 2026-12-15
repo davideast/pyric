@@ -1,0 +1,26 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "714989cf523db3a163e9cb61a6ad6b500e6a455988c9df4e48b647d4d3d5976b",
+  "currentProbeDigest": "714989cf523db3a163e9cb61a6ad6b500e6a455988c9df4e48b647d4d3d5976b",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "diverged",
+  "classification": "diverged",
+  "verifiedBy": [
+    "firestore-lookup",
+    "firestore-lookup-budget",
+    "h1-lookup-interpolated-slash",
+    "st3-case-mapping"
+  ],
+  "verifiedByRows": [
+    "storage-rules#131",
+    "storage-rules#134",
+    "storage-rules#212"
+  ],
+  "divergedByRows": [
+    "storage-rules#129"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "a441947a9940582cf12d3770522a9038f0c9d27c7f697fcab02e08ad76ea4f88",
+  "currentProbeDigest": "a441947a9940582cf12d3770522a9038f0c9d27c7f697fcab02e08ad76ea4f88",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "conversion-functions",
+    "in-membership-and-proto-keys",
+    "list-map-literals-and-slice",
+    "stdlib-sets-and-mapdiff",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

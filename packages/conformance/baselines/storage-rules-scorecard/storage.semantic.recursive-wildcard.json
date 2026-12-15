@@ -1,0 +1,24 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "d5b07cafbeddf79ae6d5350ca79044961a6e1210e0027565a4b84998829920ad",
+  "currentProbeDigest": "d5b07cafbeddf79ae6d5350ca79044961a6e1210e0027565a4b84998829920ad",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "h1-v1-recursive-wildcard",
+    "metadata-verbs-and-arithmetic",
+    "storage-lookup-path-interpolation",
+    "storage-two-top-level-bucket-matches",
+    "v2-recursive-wildcard-zero-or-more",
+    "xref-root-literal-bucket"
+  ],
+  "verifiedByRows": [
+    "storage-rules#206"
+  ],
+  "divergedByRows": []
+}

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'bun:test';
+import { loadSnapshot, type RulesEngine } from '../../rules-language/load.ts';
 import { computeCoverageReport } from '../../src/rules-language-coverage.ts';
+import { readCommittedScorecardSummary } from '../../src/rules-scorecard-baseline.ts';
+
+function committedAttributableVerifiedCount(engine: RulesEngine): number {
+  const unattributable = new Set(
+    loadSnapshot(engine).constructs.filter((c) => Boolean(c.unattributable)).map((c) => c.id),
+  );
+  return readCommittedScorecardSummary(engine).constructs.filter(
+    (c) => !unattributable.has(c.id) && c.productionEvidence === 'verified',
+  ).length;
+}
 
 // Loading the whole conformance graph takes about 3 s on a CI runner and up to 7 s on a slow one.
 const FULL_GRAPH_TIMEOUT_MS = 20_000;
@@ -12,7 +23,7 @@ describe('rules-language production coverage', () => {
     expect(firestore?.constructs.find((construct) => construct.id === 'firestore.binding.resource.id')?.verdict).toBe('verified');
     expect(firestore?.constructs.find((construct) => construct.id === 'firestore.binding.resource.__name__')?.verdict).toBe('verified');
     expect(firestore?.constructs.find((construct) => construct.id === 'firestore.semantic.type-dispatch')?.verdict).toBe('verified');
-    expect(firestore?.verifiedConstructs).toBe(138);
+    expect(firestore?.verifiedConstructs).toBe(committedAttributableVerifiedCount('firestore'));
   }, FULL_GRAPH_TIMEOUT_MS);
 
   it('restores RTDB validate scope only after the ancestor case conforms', async () => {
@@ -21,7 +32,7 @@ describe('rules-language production coverage', () => {
 
     expect(rtdb?.constructs.find((construct) => construct.id === 'rtdb.semantic.validate-non-cascade')?.verdict).toBe('verified');
     expect(rtdb?.constructs.find((construct) => construct.id === 'rtdb.method.snapshot.parent')?.verdict).toBe('verified');
-    expect(rtdb?.verifiedConstructs).toBe(90);
+    expect(rtdb?.verifiedConstructs).toBe(committedAttributableVerifiedCount('rtdb'));
   }, FULL_GRAPH_TIMEOUT_MS);
 
   it('verifies Storage corpus constructs with input-digest-bound observations and no unresolved AST nodes but its unknown-method probes', async () => {
@@ -41,6 +52,6 @@ describe('rules-language production coverage', () => {
       unknownMethod('method:foo'),
     ]);
     expect(storage?.verifiedScenarioCount).toBe(61);
-    expect(storage?.verifiedConstructs).toBe(134);
+    expect(storage?.verifiedConstructs).toBe(committedAttributableVerifiedCount('storage'));
   }, FULL_GRAPH_TIMEOUT_MS);
 });

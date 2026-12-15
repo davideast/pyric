@@ -1,0 +1,14 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r13-priority-and-index-directive",
+    "r22-strict-equality-types",
+    "r9-quota-arithmetic"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

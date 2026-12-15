@@ -1,0 +1,11 @@
+{
+  "productionAcceptance": "unprobeable",
+  "localAcceptance": "unprobeable",
+  "localCapability": "unprobeable",
+  "acceptanceProbeBound": false,
+  "productionEvidence": "unverified",
+  "classification": "unprobeable",
+  "verifiedBy": [],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

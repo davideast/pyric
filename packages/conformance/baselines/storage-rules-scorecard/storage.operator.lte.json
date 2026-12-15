@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "ead3e1e9d0f607b4b1ccf84045232bc2ad9d8a3f6b53fd0ea68224582350b913",
+  "currentProbeDigest": "ead3e1e9d0f607b4b1ccf84045232bc2ad9d8a3f6b53fd0ea68224582350b913",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "metadata-verbs-and-arithmetic",
+    "ordering-operand-types",
+    "stdlib-storage-modules",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [
+    "storage-rules#123"
+  ],
+  "divergedByRows": []
+}

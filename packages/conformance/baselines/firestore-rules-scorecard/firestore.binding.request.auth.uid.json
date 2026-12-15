@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "2af3137968f2d082bd2ac6a8626aea99fec3286415a12eb95d34827fb23ce517",
+  "currentProbeDigest": "2af3137968f2d082bd2ac6a8626aea99fec3286415a12eb95d34827fb23ce517",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "common-auth-membership-firestore",
+    "global-and-service-scope-functions",
+    "optional-rules-version",
+    "required-fields-and-mapdiff"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#189"
+  ],
+  "divergedByRows": []
+}

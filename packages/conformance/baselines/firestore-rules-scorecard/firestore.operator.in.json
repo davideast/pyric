@@ -1,0 +1,29 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "4f1f2bf6bc319043d401372a8ab06c95475075f06cfd4d1d8c1dd2bf1289d767",
+  "currentProbeDigest": "4f1f2bf6bc319043d401372a8ab06c95475075f06cfd4d1d8c1dd2bf1289d767",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "bytes-toutf8-and-hashing",
+    "common-auth-membership-firestore",
+    "error-absorption-and-or",
+    "functions-verbs-and-recursive",
+    "int64-conversions-and-mixed-equality",
+    "list-methods-concat-removeall-toset",
+    "mixed-number-collections",
+    "prototype-chain-keys",
+    "set-algebra-difference-union-intersection",
+    "simulator-language-semantics",
+    "undefined-field-access"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#189"
+  ],
+  "divergedByRows": []
+}

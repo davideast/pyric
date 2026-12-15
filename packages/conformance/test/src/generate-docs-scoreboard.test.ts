@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
 import { deriveConformanceModel, type ConformanceModel } from '../../src/conformance-model.ts';
 import { renderScoreboardMarkdown } from '../../src/generate-docs.ts';
+import { readCommittedScorecardSummary } from '../../src/rules-scorecard-baseline.ts';
 
 let model: ConformanceModel;
 beforeAll(async () => {
@@ -18,12 +19,15 @@ describe('generated conformance scoreboard', () => {
     expect(rulesRow).toContain('>Firestore Rules<');
     expect(rulesRow).toContain('>Storage Rules<');
     expect(rulesRow).toContain('>Realtime Database Rules<');
-    expect(rulesRow).toContain('<span class="compat-score-pct">97.9%</span>');
-    expect(rulesRow).toContain('137 of 140 rules-language constructs verified');
-    expect(rulesRow).toContain('<span class="compat-score-pct">90.7%</span>');
-    expect(rulesRow).toContain('127 of 140 rules-language constructs verified');
-    expect(rulesRow).toContain('<span class="compat-score-pct">100%</span>');
-    expect(rulesRow).toContain('91 of 91 rules-language constructs verified');
+    const firestore = readCommittedScorecardSummary('firestore').score;
+    const storage = readCommittedScorecardSummary('storage').score;
+    const rtdb = readCommittedScorecardSummary('rtdb').score;
+    expect(rulesRow).toContain(`<span class="compat-score-pct">${firestore.percent}%</span>`);
+    expect(rulesRow).toContain(`${firestore.numerator} of ${firestore.denominator} rules-language constructs verified`);
+    expect(rulesRow).toContain(`<span class="compat-score-pct">${storage.percent}%</span>`);
+    expect(rulesRow).toContain(`${storage.numerator} of ${storage.denominator} rules-language constructs verified`);
+    expect(rulesRow).toContain(`<span class="compat-score-pct">${rtdb.percent}%</span>`);
+    expect(rulesRow).toContain(`${rtdb.numerator} of ${rtdb.denominator} rules-language constructs verified`);
     expect(rulesRow).not.toContain('Gathering metrics');
   });
 

@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r10-snapshot-type-guards",
+    "r11-string-validation",
+    "r17-validate-runtime-error",
+    "r21-validate-on-delete",
+    "r23-validate-sibling-scope",
+    "r27-stdlib-core-patterns",
+    "r34-stdlib-auth-membership-quota",
+    "r47-regex-runtime",
+    "r49-value-edges",
+    "r50-regex-unsupported-semantics",
+    "r54-regex-alternation-runtime",
+    "r56-regex-classes-runtime"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

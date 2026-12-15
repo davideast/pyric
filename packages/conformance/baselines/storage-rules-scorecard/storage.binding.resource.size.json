@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "63a223966300191bb3d6568a32f6195a1c50338fd1b3a2214d22870158a6bf8b",
+  "currentProbeDigest": "63a223966300191bb3d6568a32f6195a1c50338fd1b3a2214d22870158a6bf8b",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "metadata-verbs-and-arithmetic",
+    "ordering-operand-types",
+    "stdlib-string-bytes-hashing",
+    "stdlib-timestamp-duration",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

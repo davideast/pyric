@@ -1,0 +1,26 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "6f2cb7613b356fc1e07499a2c696428954763c0a28daae1811ccab7a97846808",
+  "currentProbeDigest": "6f2cb7613b356fc1e07499a2c696428954763c0a28daae1811ccab7a97846808",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "list-and-string-methods",
+    "re2-more-classes-and-escapes",
+    "re2-pattern-semantics",
+    "re2-replace-and-split-dialect",
+    "script-classes-and-nested-repeats",
+    "simulator-language-semantics"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#196",
+    "firestore-rules#228",
+    "firestore-rules#232"
+  ],
+  "divergedByRows": []
+}

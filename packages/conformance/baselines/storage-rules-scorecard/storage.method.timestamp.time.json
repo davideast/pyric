@@ -1,0 +1,17 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "f6bca834523039a98ef75d4af5a8e1ea19be2723f804faa6cc30bf4f9ed32ebe",
+  "currentProbeDigest": "f6bca834523039a98ef75d4af5a8e1ea19be2723f804faa6cc30bf4f9ed32ebe",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "stdlib-timestamp-duration"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

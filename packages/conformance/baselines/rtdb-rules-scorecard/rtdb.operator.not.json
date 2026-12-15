@@ -1,0 +1,26 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r26-rule-runtime-error",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r3-data-exists",
+    "r34-stdlib-auth-membership-quota",
+    "r35-operator-precedence",
+    "r36-runtime-arithmetic-types",
+    "r37-runtime-comparison-and-length-types",
+    "r38-div-mod-by-zero",
+    "r41-error-and-false-short-circuit",
+    "r45-not-operator-runtime",
+    "r48-object-equality",
+    "r49-value-edges",
+    "r50-regex-unsupported-semantics",
+    "r63-ancestor-write-data-newdata"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

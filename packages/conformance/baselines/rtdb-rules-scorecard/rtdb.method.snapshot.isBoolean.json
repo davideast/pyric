@@ -1,0 +1,13 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r10-snapshot-type-guards",
+    "r28-stdlib-presence-timing"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

@@ -1,0 +1,28 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "92fa1dde16c5bdd587a7afcf743cf41b5c466916f07733a716fd7b17628d65e0",
+  "currentProbeDigest": "92fa1dde16c5bdd587a7afcf743cf41b5c466916f07733a716fd7b17628d65e0",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "functions-verbs-and-recursive",
+    "list-and-string-methods",
+    "re2-more-classes-and-escapes",
+    "re2-pattern-semantics",
+    "re2-replace-and-split-dialect",
+    "script-classes-and-nested-repeats",
+    "split-and-trim-edges"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#199",
+    "firestore-rules#202",
+    "firestore-rules#228",
+    "firestore-rules#232"
+  ],
+  "divergedByRows": []
+}

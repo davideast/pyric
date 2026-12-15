@@ -1,0 +1,33 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "861269fa47561702194e6374e6048f206cbcac3676962f0c2e9a7f104190bfd6",
+  "currentProbeDigest": "861269fa47561702194e6374e6048f206cbcac3676962f0c2e9a7f104190bfd6",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "h1-resource-unmodeled-fields",
+    "metadata-access",
+    "metadata-verbs-and-arithmetic",
+    "ordering-operand-types",
+    "resource-object-identity",
+    "st3-wildcard-shadows-global",
+    "stdlib-sets-and-mapdiff",
+    "stdlib-storage-modules",
+    "stdlib-string-bytes-hashing",
+    "stdlib-timestamp-duration",
+    "storage-named-bucket-binding",
+    "upload-primitives-boundaries",
+    "verbs-umbrella-granular"
+  ],
+  "verifiedByRows": [
+    "storage-rules#118",
+    "storage-rules#221"
+  ],
+  "divergedByRows": []
+}

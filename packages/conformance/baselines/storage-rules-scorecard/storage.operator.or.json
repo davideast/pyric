@@ -1,0 +1,42 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "89575d76f73459ebc5f099771e30daba5c5a437cd12196f1d5b663e13f09045c",
+  "currentProbeDigest": "89575d76f73459ebc5f099771e30daba5c5a437cd12196f1d5b663e13f09045c",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "bool-function",
+    "bytes-literal",
+    "conversion-functions",
+    "error-absorption-and-direction",
+    "firestore-lookup-budget",
+    "functions-let-scope",
+    "h1-int64-precision",
+    "h1-unknown-method-absorption",
+    "h1-v1-recursive-wildcard",
+    "list-map-literals-and-slice",
+    "math-namespace",
+    "metadata-access",
+    "metadata-verbs-and-arithmetic",
+    "ordering-operand-types",
+    "parse-compound-storage-ruleset",
+    "stdlib-sets-and-mapdiff",
+    "stdlib-timestamp-duration",
+    "strict-boolean-allow-and-ternary",
+    "ternary-and-error-absorption",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [
+    "storage-rules#119",
+    "storage-rules#131",
+    "storage-rules#133",
+    "storage-rules#211"
+  ],
+  "divergedByRows": []
+}

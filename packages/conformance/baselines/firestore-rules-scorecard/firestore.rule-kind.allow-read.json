@@ -1,0 +1,30 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "1d4a839750746dc1bf9b49b8babc42c2519e5ff27680b49cb8344e33d5d9175c",
+  "currentProbeDigest": "1d4a839750746dc1bf9b49b8babc42c2519e5ff27680b49cb8344e33d5d9175c",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "ast-strictness-and-unsupported-casts",
+    "functions-verbs-and-recursive",
+    "global-and-service-scope-functions",
+    "hierarchical-match-cascade",
+    "optional-rules-version",
+    "root-documents-own-allow",
+    "root-recursive-with-own-allow",
+    "service-name-storage-in-firestore",
+    "service-name-unknown-in-firestore",
+    "service-root-match-path",
+    "simcase-mock-and-path-fidelity",
+    "simulator-language-semantics",
+    "string-literals-and-regex",
+    "unsupported-feature-witness"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}
