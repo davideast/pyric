@@ -105,5 +105,53 @@ export default scenario(async (app) => {
       () => (window as unknown as { __pyricAppOptions: Record<string, unknown> }).__pyricAppOptions,
     );
     assert.deepEqual(options, ENV_VALUES);
+
+    await page.waitForFunction(
+      () => document.querySelector('#auth-status')?.textContent === 'Signed out',
+      undefined,
+      { timeout: 30_000 },
+    );
+    await page.fill('#post-title', 'signed-out vite post');
+    await page.click('#add-post button[type="submit"]');
+    await page.waitForFunction(
+      () => document.querySelector('#auth-status')?.textContent?.startsWith('Denied by rules') === true,
+      undefined,
+      { timeout: 30_000 },
+    );
+
+    await page.click('#sign-in');
+    const dialog = page.locator('dialog[data-pyric-auth][open]');
+    await dialog.waitFor({ state: 'visible', timeout: 30_000 });
+    await dialog.locator('input[type="email"]').fill('ada@example.com');
+    await dialog.locator('input[placeholder="Display name (optional)"]').fill('Ada');
+    await dialog.locator('button.submit').click();
+    await page.waitForFunction(
+      () => document.querySelector('#auth-status')?.textContent === 'Signed in as Ada',
+      undefined,
+      { timeout: 30_000 },
+    );
+    await page.locator('#sign-out').waitFor({ state: 'visible', timeout: 30_000 });
+
+    const signedInPost = 'signed-in vite post';
+    await page.fill('#post-title', signedInPost);
+    await page.click('#add-post button[type="submit"]');
+    await page.waitForFunction(
+      (expected) => document.querySelector('#posts')?.textContent?.includes(expected) === true,
+      signedInPost,
+      { timeout: 30_000 },
+    );
+
+    await page.reload();
+    await page.waitForFunction(
+      () => document.querySelector('#auth-status')?.textContent === 'Signed in as Ada',
+      undefined,
+      { timeout: 60_000 },
+    );
+    await page.locator('#sign-out').waitFor({ state: 'visible', timeout: 30_000 });
+    await page.waitForFunction(
+      (expected) => document.querySelector('#posts')?.textContent?.includes(expected) === true,
+      signedInPost,
+      { timeout: 30_000 },
+    );
   });
 });

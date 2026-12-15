@@ -506,11 +506,9 @@ function relayDenial(
     const token = (globalThis as { __PYRIC_WORKER_INIT__?: { sessionToken?: string } }).__PYRIC_WORKER_INIT__?.sessionToken;
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (typeof token === 'string' && token.length > 0) headers['x-pyric-session-token'] = token;
-    void fetch('/__pyric/denials', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    }).catch(() => {});
+    const body = JSON.stringify(payload);
+    const keepalive = (typeof TextEncoder === 'function' ? new TextEncoder().encode(body).length : body.length) <= 60_000;
+    void fetch('/__pyric/denials', { method: 'POST', headers, body, keepalive }).catch(() => {});
   } catch {
     /* fire-and-forget — never let the relay disturb app flow */
   }
