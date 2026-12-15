@@ -1,8 +1,17 @@
+import type { IntegrationTriggerScore } from './integration-trigger-census.ts';
 import type { SurfaceCensus } from './surface-census.ts';
+
+export interface IntegrationTriggerBaselineEntry {
+  upstream: string;
+  integrated: string[];
+  deferred: string[];
+  denominator: number;
+}
 
 export interface CensusGapBaseline {
   runtime: Record<string, string[]>;
   types: Record<string, string[]>;
+  integrationTriggers?: Record<string, IntegrationTriggerBaselineEntry>;
 }
 
 export function censusGapProblems(
@@ -50,5 +59,80 @@ export function censusIntegrityProblems(
       problems.push(`${entry.surface} runtime: stale private classifications: ${entry.runtime.stalePrivateUpstream.join(', ')}`);
     }
   }
+  return problems;
+}
+
+export function integrationTriggerProblems(
+  triggers: readonly Pick<
+    IntegrationTriggerScore,
+    | 'surface'
+    | 'upstream'
+    | 'integrated'
+    | 'deferred'
+    | 'unmapped'
+    | 'staleNonTriggerExports'
+    | 'staleDeferred'
+    | 'redundantDeferred'
+    | 'denominator'
+  >[],
+  baseline: Pick<CensusGapBaseline, 'integrationTriggers'>,
+  options: CensusIntegrityOptions = {},
+): string[] {
+  const allowRemoved = options.allowRemovedUpstreamInDrift === true;
+  const problems: string[] = [];
+  const expectedBySurface = baseline.integrationTriggers ?? {};
+  const seen = new Set<string>();
+
+  for (const entry of triggers) {
+    seen.add(entry.surface);
+    if (entry.unmapped.length > 0) {
+      problems.push(`${entry.surface} triggers: ${entry.unmapped.join(', ')}`);
+    }
+    if (!allowRemoved && entry.staleNonTriggerExports.length > 0) {
+      problems.push(
+        `${entry.surface} triggers: stale non-trigger classifications: ${entry.staleNonTriggerExports.join(', ')}`,
+      );
+    }
+    if (!allowRemoved && entry.staleDeferred.length > 0) {
+      problems.push(
+        `${entry.surface} triggers: stale deferred triggers: ${entry.staleDeferred.join(', ')}`,
+      );
+    }
+    if (entry.redundantDeferred.length > 0) {
+      problems.push(
+        `${entry.surface} triggers: redundant deferred triggers: ${entry.redundantDeferred.join(', ')}`,
+      );
+    }
+    const expected = expectedBySurface[entry.surface];
+    if (!expected) {
+      problems.push(`${entry.surface} triggers: missing from census-baseline.json`);
+      continue;
+    }
+    if (expected.upstream !== entry.upstream) {
+      problems.push(`${entry.surface} triggers: upstream ${expected.upstream} -> ${entry.upstream}`);
+    }
+    if (!allowRemoved && expected.denominator !== entry.denominator) {
+      problems.push(
+        `${entry.surface} triggers: denominator ${expected.denominator} -> ${entry.denominator}`,
+      );
+    }
+    if (!allowRemoved && JSON.stringify(expected.integrated) !== JSON.stringify(entry.integrated)) {
+      problems.push(
+        `${entry.surface} triggers: integrated changed (${expected.integrated.join(', ')} -> ${entry.integrated.join(', ')})`,
+      );
+    }
+    if (!allowRemoved && JSON.stringify(expected.deferred) !== JSON.stringify(entry.deferred)) {
+      problems.push(
+        `${entry.surface} triggers: deferred changed (${expected.deferred.join(', ')} -> ${entry.deferred.join(', ')})`,
+      );
+    }
+  }
+
+  for (const surface of Object.keys(expectedBySurface).sort()) {
+    if (!seen.has(surface)) {
+      problems.push(`${surface} triggers: missing from live integration trigger census`);
+    }
+  }
+
   return problems;
 }

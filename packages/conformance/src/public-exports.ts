@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { workspaceSourceEntry } from './workspace-entry.ts';
+import { workspaceEntryPaths, workspaceSourceEntry } from './workspace-entry.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TYPE_CENSUS_ENTRY = join(HERE, '__public-surface-census__.ts');
@@ -148,4 +148,14 @@ export function publicRuntimeExportNamesFromSource(sourcePath: string): string[]
     })
     .map((exported) => exported.name)
     .sort();
+}
+
+export async function runtimeExportNames(
+  specifier: string,
+  loadModule: (specifier: string) => Promise<Record<string, unknown>> = async (value) => import(value) as Promise<Record<string, unknown>>,
+): Promise<string[]> {
+  const entry = workspaceEntryPaths(specifier);
+  if (entry) return publicRuntimeExportNamesFromSource(entry.source);
+  const mod = await loadModule(specifier);
+  return Object.keys(mod).sort();
 }

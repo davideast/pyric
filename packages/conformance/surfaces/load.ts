@@ -85,6 +85,20 @@ export function surfaceRecordProblems(file: string, value: unknown): string[] {
       }
     }
   }
+  if (record.kind === 'integration' && record.triggerCensus) {
+    const { upstream, deferred, nonTriggerExports } = record.triggerCensus;
+    if (!record.contractSource.startsWith(`${upstream}#`)) {
+      problems.push(
+        `surfaces/${file}: triggerCensus.upstream '${upstream}' must match contractSource '${record.contractSource}'`,
+      );
+    }
+    const nonTriggers = new Set(nonTriggerExports);
+    for (const symbol of deferred) {
+      if (nonTriggers.has(symbol)) {
+        problems.push(`surfaces/${file}: triggerCensus symbol '${symbol}' cannot be both deferred and nonTriggerExports`);
+      }
+    }
+  }
   return problems;
 }
 

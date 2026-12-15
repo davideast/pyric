@@ -13,5 +13,26 @@
   ],
   "conformanceSuite": "packages/cli/test/functions-rtdb/oracle-conformance.test.ts",
   "climb": true,
-  "registry": "functions-rtdb"
+  "registry": "functions-rtdb",
+  "triggerCensus": {
+    "upstream": "firebase-functions/v2/database",
+    "deferred": [
+      "onValueDeleted",
+      "onValueUpdated",
+      "onValueWritten"
+    ],
+    "nonTriggerExports": [
+      "DataSnapshot",
+      "createdEventType",
+      "database_exports",
+      "deletedEventType",
+      "getOpts",
+      "makeEndpoint",
+      "makeParams",
+      "onChangedOperation",
+      "onOperation",
+      "updatedEventType",
+      "writtenEventType"
+    ]
+  }
 }
