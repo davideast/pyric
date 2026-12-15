@@ -6,9 +6,10 @@ runs unchanged under `pyric sandbox` on two answer engines.
 
 The app imports only `firebase/app`, `firebase/app-check`, and `firebase/ai`.
 It initializes App Check before `getAI`: pyric refuses AI Logic requests
-without an App Check token with a 403, and Firebase enforces App Check for AI
-Logic from November 2, 2026, though a project can delay enforcement up to
-January 21, 2027. It uses `getGenerativeModel`, streaming via
+without an App Check token with a 401 (`UNAUTHENTICATED`, `"Firebase App Check token is invalid."`),
+matching an enforced Firebase project (`app-check-ai-gate-wire`, captured
+2026-11-03). Firebase enforces App Check for AI Logic from November 2, 2026,
+though a project can delay enforcement up to January 21, 2027. It uses `getGenerativeModel`, streaming via
 `generateContentStream`, multi-turn history via `ChatSession`, and a
 function-calling round trip with a
 `get_weather` tool. Under `pyric sandbox` the import map serves the pyric mirror
