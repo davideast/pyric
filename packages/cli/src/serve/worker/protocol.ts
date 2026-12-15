@@ -33,6 +33,7 @@ import type {
 import type {
   AuthBlockingRespondOpMessage,
   AuthPersistenceMode,
+  AuthPhoneOpMessage,
   SerializedAuthCredential,
   ResolvedIdentity,
 } from './protocol/auth.js';
@@ -262,6 +263,7 @@ export type OpMessage = (
   | { t: 'op'; id: string; method: 'auth.getEmailEnumerationProtection' }
   | { t: 'op'; id: string; method: 'auth.setEmailEnumerationProtection'; enabled: boolean }
   | AuthBlockingRespondOpMessage
+  | AuthPhoneOpMessage
   // Storage ops. An object op names its bucket with `bucket`, or the host's
   // default bucket without one (see StorageBucketWire).
   | ({ t: 'op'; id: string; method: 'storage.list'; path: string; maxResults?: number | null; pageToken?: string | null } & StorageBucketWire)

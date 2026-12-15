@@ -32,7 +32,7 @@ export function normalizeClientIdTokenResult(
 export type SignInCredential = {
   providerId: string;
   signInMethod?: string;
-  toJSON?: () => Record<string, unknown>;
+  toJSON?: () => object;
 };
 
 type CredentialWire = NonNullable<
@@ -41,9 +41,10 @@ type CredentialWire = NonNullable<
 
 /** A credential with no sign-in method sends an empty one, which the host refuses. */
 export function credentialWire(credential: SignInCredential): CredentialWire {
-  const isEmailCredential = credential.providerId === 'password';
-  if (isEmailCredential) {
-    const serialized = credential.toJSON?.() ?? {};
+  const isStructuredCredential =
+    credential.providerId === 'password' || credential.providerId === 'phone';
+  if (isStructuredCredential) {
+    const serialized = (credential.toJSON?.() ?? {}) as Record<string, unknown>;
     return {
       ...serialized,
       providerId: credential.providerId,
@@ -70,13 +71,17 @@ function federatedCredentialWire(credential: {
 
 /**
  * A credential a signed-in user links or reauthenticates with, as it crosses
- * to the host: an email credential as `toJSON()`, with the password or link
- * the engine verifies, and any other as its provider and sign-in method.
+ * to the host: an email or phone credential as `toJSON()`, and any other as its
+ * provider and sign-in method.
  */
 export function credentialWireOf(credential: AuthCredential): SerializedAuthCredential {
   const { providerId, signInMethod } = credential;
-  if (providerId === 'password') {
-    return { ...credential.toJSON(), providerId, signInMethod };
+  if (providerId === 'password' || providerId === 'phone') {
+    return {
+      ...(credential.toJSON() as Record<string, unknown>),
+      providerId,
+      signInMethod,
+    };
   }
   return { providerId, signInMethod };
 }

@@ -1,6 +1,8 @@
 /** Firebase-shaped Auth sign-in, redirect, persistence, and sign-out operations. */
-import { AuthCredential, EmailAuthCredential } from './credentials.js';
+import { AuthCredential, EmailAuthCredential, PhoneAuthCredential, readPhoneCredentialData } from './credentials.js';
+import { ProviderId } from './enums.js';
 import { signInWithEmailLink } from './email-link.js';
+import { verifyPhoneCodeAndResolveUser } from './sandbox/phone-verification.js';
 import { hasBeforeCreateHook, hasBeforeSignInHook } from './sandbox/blocking-hooks.js';
 import {
   extractBlockingCredentialContext,
@@ -358,8 +360,36 @@ export async function signInWithCredential(
     }
   }
 
+  if (credential instanceof PhoneAuthCredential) {
+    const data = readPhoneCredentialData(credential);
+    const resolved = await verifyPhoneCodeAndResolveUser(auth, {
+      verificationId: data?.verificationId,
+      verificationCode: data?.verificationCode,
+      stageForCurrentUser: true,
+    });
+    if (resolved !== null) {
+      await backend.transitionCurrentUser(resolved.user, ProviderId.PHONE);
+      return {
+        user: resolved.user,
+        providerId: ProviderId.PHONE,
+        operationType: 'signIn',
+        _additionalUserInfo: {
+          isNewUser: resolved.isNewUser,
+          profile: {},
+          providerId: ProviderId.PHONE,
+        },
+      };
+    }
+  }
+
   const mock = backend.consumeMockResult(providerId);
   if (!mock) {
+    if (credential instanceof PhoneAuthCredential) {
+      throw makeAuthError(
+        'auth/invalid-verification-id',
+        'The verification ID used to create the phone auth credential is invalid.',
+      );
+    }
     const idToken = readCredentialIdToken(credential);
     if (idToken !== null && canRedeemFederatedJwt(credential)) {
       const extracted = extractBlockingCredentialContext(credential);

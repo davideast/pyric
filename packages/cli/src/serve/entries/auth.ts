@@ -20,6 +20,7 @@ import * as ipAuth from 'pyric/auth';
 import { getAuth as pyricGetAuth, setPersistence as pyricSetPersistence } from 'pyric/auth';
 import * as wcRaw from '../worker/client.js';
 import { acceptProviderCredential, clientUserSessionKey, restorePortSession, stageSignInResult, type ClientUser } from '../worker/client.js';
+import { mockWorkerPhoneVerificationCode, setWorkerTestPhoneNumber } from '../worker/client/auth-phone.js';
 import { consumeStagedSignIn } from '../worker/client/auth-staged.js';
 import {
   assertOrRecordAuthInitOptions,
@@ -247,6 +248,10 @@ function resolveServedAuth(
     attachServedSandboxHook(handle, {
       mockSignInResult: (result) => ipAuth.sandbox.mockSignInResult(handle, result),
       setEmailEnumerationProtection: (enabled) => ipAuth.sandbox.setEmailEnumerationProtection(handle, enabled),
+      setTestPhoneNumber: (phoneNumber, verificationCode) =>
+        ipAuth.sandbox.setTestPhoneNumber(handle, phoneNumber, verificationCode),
+      mockPhoneVerificationCode: (verificationId, spec) =>
+        ipAuth.sandbox.mockPhoneVerificationCode(handle, verificationId, spec),
     });
     wireAppPersistence(resolved, handle, initialPersistence);
     attachServedInPageAuthStateReady(handle);
@@ -264,6 +269,12 @@ function resolveServedAuth(
     mockSignInResult: (result) => stageSignInResult(handle as never, result),
     setEmailEnumerationProtection: (enabled) => {
       void wcRaw.setEmailEnumerationProtection(handle as never, enabled);
+    },
+    setTestPhoneNumber: (phoneNumber, verificationCode) => {
+      setWorkerTestPhoneNumber(handle as never, phoneNumber, verificationCode);
+    },
+    mockPhoneVerificationCode: (verificationId, spec) => {
+      mockWorkerPhoneVerificationCode(handle as never, verificationId, spec);
     },
   });
   workerAuthByApp.set(resolved, handle);
@@ -401,6 +412,10 @@ export const initializeAuth = ((app?: unknown, deps?: unknown) => {
     attachServedSandboxHook(handle, {
       mockSignInResult: (result) => ipAuth.sandbox.mockSignInResult(handle, result),
       setEmailEnumerationProtection: (enabled) => ipAuth.sandbox.setEmailEnumerationProtection(handle, enabled),
+      setTestPhoneNumber: (phoneNumber, verificationCode) =>
+        ipAuth.sandbox.setTestPhoneNumber(handle, phoneNumber, verificationCode),
+      mockPhoneVerificationCode: (verificationId, spec) =>
+        ipAuth.sandbox.mockPhoneVerificationCode(handle, verificationId, spec),
     });
     wireAppPersistence(resolved, handle, initialPersistence);
     attachServedInPageAuthStateReady(handle);
@@ -462,4 +477,5 @@ export { reauthenticateWithCredential, reauthenticateWithPopup, reauthenticateWi
 export { sendPasswordResetEmail, sendEmailVerification, verifyBeforeUpdateEmail, applyActionCode,
   checkActionCode, verifyPasswordResetCode, confirmPasswordReset, sendSignInLinkToEmail,
   signInWithEmailLink, isSignInWithEmailLink } from './auth-action-codes.js';
+export { PhoneAuthCredential, PhoneAuthProvider, RecaptchaVerifier, signInWithPhoneNumber } from './auth-phone.js';
 export * from './unsupported/auth.js';

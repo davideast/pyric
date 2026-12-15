@@ -99,3 +99,15 @@ export {
   signInBlockedEmailPasswordUser,
 } from './sandbox/blocking-sign-in.js';
 export type { OutboundAuthSms, SendAuthSmsRequest } from './sandbox/blocking-dispatch.js';
+export { readPhoneCredentialData, type PhoneCredentialData } from './credentials.js';
+export {
+  clearTestPhoneNumbers,
+  listTestPhoneNumbers,
+  removeTestPhoneNumber,
+  setTestPhoneNumber,
+  stagePhoneVerificationCode,
+  startPhoneVerification,
+  validatePhoneNumber,
+  verifyPhoneCodeAndResolveUser,
+  type MockPhoneVerificationSpec,
+} from './sandbox/phone-verification.js';

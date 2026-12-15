@@ -17,6 +17,10 @@ export type SerializedAuthCredential = {
   accessToken?: string;
   refreshToken?: string;
   secret?: string;
+  verificationId?: string;
+  verificationCode?: string;
+  phoneNumber?: string;
+  temporaryProof?: string;
 };
 
 /**
@@ -234,6 +238,34 @@ export type AuthSubMessage =
       target: 'authState' | 'idToken';
     }
   | AuthBlockingSubMessage;
+
+export type AuthPhoneOpMessage =
+  | {
+      t: 'op';
+      id: string;
+      method: 'auth.verifyPhoneNumber';
+      phoneNumber: string;
+      recaptchaToken?: string;
+      appVerificationDisabledForTesting?: boolean;
+      tenantId?: string | null;
+    }
+  | {
+      t: 'op';
+      id: string;
+      method: 'auth.setTestPhoneNumber';
+      phoneNumber: string;
+      verificationCode: string;
+    }
+  | {
+      t: 'op';
+      id: string;
+      method: 'auth.mockPhoneVerificationCode';
+      verificationId: string;
+      phoneNumber: string;
+      code: string;
+      expired?: boolean;
+      tenantId?: string | null;
+    };
 
 /** Type guard: is this an auth subscription (vs a Firestore / event one)? */
 export function isAuthSub(msg: { target: unknown }): msg is AuthSubMessage {
