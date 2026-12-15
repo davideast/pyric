@@ -199,31 +199,57 @@ export function renderDecisionSummary(
   const { captureProven, selfTested } = splitConformingRows(rows);
   const reviewedSymbols = reviewedUnsupportedSymbols(surface, projection);
   const unsupportedRows = rows.filter((row) => row.status === 'unsupported');
+  const triggerScore = projection.integrationTriggers.find(
+    (entry) => entry.surface === surface.surface,
+  );
 
-  const publicApiSummary =
-    combined !== null && coverage.runtime !== null && coverage.types !== null
-      ? `${combined.mapped} of ${combined.denominator} public API supported (${combined.pct}%; runtime ${coverage.runtime.mapped}/${coverage.runtime.denominator}, types ${coverage.types.mapped}/${coverage.types.denominator}).`
-      : spec.noCensusKind === 'integration'
-        ? 'Integration contract: unchanged Firebase code run through a Pyric runtime seam (no separate Firebase public API denominator).'
-        : 'Pyric-native surface measured against its own exports (no Firebase public API denominator).';
+  let publicApiSummary =
+    'Pyric-native surface measured against its own exports (no Firebase public API denominator).';
+  if (combined !== null && coverage.runtime !== null && coverage.types !== null) {
+    publicApiSummary =
+      `${combined.mapped} of ${combined.denominator} public API supported ` +
+      `(${combined.pct}%; runtime ${coverage.runtime.mapped}/${coverage.runtime.denominator}, ` +
+      `types ${coverage.types.mapped}/${coverage.types.denominator}).`;
+  } else if (triggerScore !== undefined) {
+    const deferredList = triggerScore.deferred.length > 0
+      ? ` Deferred: ${triggerScore.deferred.join(', ')}.`
+      : '';
+    publicApiSummary =
+      `Integration contract over ${triggerScore.upstream}: ` +
+      `${triggerScore.numerator} of ${triggerScore.denominator} triggers integrated ` +
+      `(${triggerScore.percent}%).${deferredList}`;
+  } else if (spec.noCensusKind === 'integration') {
+    publicApiSummary =
+      'Integration contract: unchanged Firebase code run through a Pyric runtime seam (no separate Firebase public API denominator).';
+  }
 
   const behaviorSummary =
     rows.length === 0
       ? '0 published behavior rows.'
       : `${counts.conforms} of ${rows.length} behavior ${plural(rows.length, 'row')} conform (${captureProven} proven by a Firebase capture; ${selfTested} pass Pyric's own tests only).`;
 
-  const headerLines =
-    combined === null
-      ? [
-          spec.noCensusKind === 'integration'
-            ? '<p class="compat-stat-surface">This page tracks an integration contract: unchanged Firebase code run through a Pyric runtime seam, so there is no separate Firebase public API to measure. The rows below are its signed behavior inventory.</p>'
-            : '<p class="compat-stat-surface">This is a Pyric-native API with no Firebase counterpart, so coverage is measured against its own public exports rather than a Firebase surface.</p>',
-        ]
-      : [
-          `<p class="compat-stat-figure"><span class="compat-stat-pct">${combined.pct}%</span><span class="compat-stat-label">of the public API supported</span></p>`,
-          surfaceMeter(combined.pct),
-          `<p class="compat-stat-denom">${combined.mapped} of ${combined.denominator} public API</p>`,
-        ];
+  let headerLines: string[];
+  if (combined !== null) {
+    headerLines = [
+      `<p class="compat-stat-figure"><span class="compat-stat-pct">${combined.pct}%</span><span class="compat-stat-label">of the public API supported</span></p>`,
+      surfaceMeter(combined.pct),
+      `<p class="compat-stat-denom">${combined.mapped} of ${combined.denominator} public API</p>`,
+    ];
+  } else if (triggerScore !== undefined) {
+    headerLines = [
+      `<p class="compat-stat-figure"><span class="compat-stat-pct">${triggerScore.percent}%</span><span class="compat-stat-label">of upstream triggers integrated</span></p>`,
+      surfaceMeter(triggerScore.percent),
+      `<p class="compat-stat-denom">${triggerScore.numerator} of ${triggerScore.denominator} triggers integrated</p>`,
+    ];
+  } else if (spec.noCensusKind === 'integration') {
+    headerLines = [
+      '<p class="compat-stat-surface">This page tracks an integration contract: unchanged Firebase code run through a Pyric runtime seam, so there is no separate Firebase public API to measure. The rows below are its signed behavior inventory.</p>',
+    ];
+  } else {
+    headerLines = [
+      '<p class="compat-stat-surface">This is a Pyric-native API with no Firebase counterpart, so coverage is measured against its own public exports rather than a Firebase surface.</p>',
+    ];
+  }
 
   const decisionList = [
     '<dl class="compat-decision-summary">',

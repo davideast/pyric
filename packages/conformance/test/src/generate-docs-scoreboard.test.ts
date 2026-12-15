@@ -31,6 +31,28 @@ describe('generated conformance scoreboard', () => {
     expect(rulesRow).not.toContain('Gathering metrics');
   });
 
+  it('publishes the Functions RTDB trigger census score without TBD while keeping HTTP and Callable honest', () => {
+    const markdown = renderScoreboardMarkdown(model);
+    const functionsRtdbRow = markdown.match(
+      /<tr>\s*<th scope="row" class="compat-score-name"><a href="\.\.\/functions-rtdb-compat\/">[\s\S]*?<\/tr>/,
+    )?.[0];
+    expect(functionsRtdbRow).toBeDefined();
+    expect(functionsRtdbRow).toContain('<span class="compat-score-pct">25%</span>');
+    expect(functionsRtdbRow).toContain('1 of 4 triggers integrated');
+    expect(functionsRtdbRow).not.toContain('Gathering metrics');
+    expect(functionsRtdbRow).not.toContain('Total score TBD');
+
+    const functionsHttpRow = markdown.match(
+      /<tr>\s*<th scope="row" class="compat-score-name"><a href="\.\.\/functions-http-compat\/">[\s\S]*?<\/tr>/,
+    )?.[0];
+    expect(functionsHttpRow).toContain('Gathering metrics. Total score TBD.');
+
+    const functionsCallableRow = markdown.match(
+      /<tr>\s*<th scope="row" class="compat-score-name"><a href="\.\.\/functions-callable-compat\/">[\s\S]*?<\/tr>/,
+    )?.[0];
+    expect(functionsCallableRow).toContain('Gathering metrics. Total score TBD.');
+  });
+
   it('keeps Overall scoped to the Firebase public API census', () => {
     const markdown = renderScoreboardMarkdown(model);
     const overallRow = markdown.match(
@@ -40,5 +62,6 @@ describe('generated conformance scoreboard', () => {
     expect(overallRow).toBeDefined();
     expect(overallRow).toContain('public API');
     expect(overallRow).not.toContain('rules-language constructs');
+    expect(overallRow).not.toContain('triggers integrated');
   });
 });

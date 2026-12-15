@@ -1,5 +1,11 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
 import { loadCensusPairs } from '../../surfaces/load.ts';
+import { allCompatibilityRows } from '../../registry/index.ts';
+import {
+  buildIntegrationTriggerCensus,
+  censusForIntegrationTrigger,
+  loadIntegrationTriggerSpecs,
+} from '../../src/integration-trigger-census.ts';
 import { buildSurfaceCensus, censusForPair, runtimeExportNames, type SurfaceCensus } from '../../src/surface-census.ts';
 
 let census: SurfaceCensus[];
@@ -142,5 +148,51 @@ describe('deterministic workspace runtime export census', () => {
       'external-package',
       async () => { throw failure; },
     )).rejects.toBe(failure);
+  });
+});
+
+describe('Firebase Functions integration trigger census (#344)', () => {
+  it('pins the installed firebase-functions/v2/database trigger fraction at 1 of 4 (25%)', async () => {
+    const triggers = await buildIntegrationTriggerCensus(allCompatibilityRows);
+    expect(triggers.map((entry) => entry.surface)).toEqual(['functions-rtdb']);
+    const rtdb = triggers[0]!;
+    expect(rtdb.upstream).toBe('firebase-functions/v2/database');
+    expect(rtdb.integrated).toEqual(['onValueCreated']);
+    expect(rtdb.deferred).toEqual(['onValueDeleted', 'onValueUpdated', 'onValueWritten']);
+    expect(rtdb.unmapped).toEqual([]);
+    expect(rtdb.staleDeferred).toEqual([]);
+    expect(rtdb.redundantDeferred).toEqual([]);
+    expect(rtdb.staleNonTriggerExports).toEqual([]);
+    expect({
+      numerator: rtdb.numerator,
+      denominator: rtdb.denominator,
+      percent: rtdb.percent,
+    }).toEqual({ numerator: 1, denominator: 4, percent: 25 });
+  });
+
+  it('fails closed when upstream adds an unmapped trigger export or lacks oracle conformance', async () => {
+    const spec = loadIntegrationTriggerSpecs().find((entry) => entry.surface === 'functions-rtdb');
+    if (!spec) throw new Error('expected functions-rtdb trigger census spec');
+    const realExports = await runtimeExportNames(spec.upstream);
+
+    const added = await censusForIntegrationTrigger(
+      spec,
+      allCompatibilityRows,
+      async () => [...realExports, 'onValueMoved'],
+    );
+    expect(added.unmapped).toEqual(['onValueMoved']);
+    expect(added.denominator).toBe(5);
+    expect(added.numerator).toBe(1);
+    expect(added.percent).toBe(20);
+
+    const unverified = await censusForIntegrationTrigger(
+      spec,
+      [],
+      async () => realExports,
+    );
+    expect(unverified.integrated).toEqual([]);
+    expect(unverified.unmapped).toEqual(['onValueCreated']);
+    expect(unverified.numerator).toBe(0);
+    expect(unverified.denominator).toBe(4);
   });
 });

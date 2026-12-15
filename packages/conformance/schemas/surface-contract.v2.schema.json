@@ -238,6 +238,34 @@
       ],
       "unevaluatedProperties": false
     },
+    "triggerCensus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "upstream",
+        "deferred",
+        "nonTriggerExports"
+      ],
+      "properties": {
+        "upstream": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "deferred": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "nonTriggerExports": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        }
+      }
+    },
     "integration": {
       "type": "object",
       "allOf": [
@@ -259,6 +287,9 @@
             },
             "evidenceImports": {
               "$ref": "#/$defs/evidenceImports"
+            },
+            "triggerCensus": {
+              "$ref": "#/$defs/triggerCensus"
             }
           }
         }

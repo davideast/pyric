@@ -77,6 +77,8 @@ describe('per-product conformance decision summary (#314)', () => {
     if (!functionsRtdb) throw new Error('missing functions-rtdb registry');
     const rtdbBlock = scoreBlock(functionsRtdb, projection);
     expect(rtdbBlock).toContain('Integration contract');
+    expect(rtdbBlock).toContain('1 of 4 triggers integrated');
+    expect(rtdbBlock).toContain('<span class="compat-stat-pct">25%</span>');
     expect(rtdbBlock).not.toContain('of the public API supported');
 
     const headingByAnchor: Record<string, string> = {

@@ -52,10 +52,17 @@ export interface NativeSurfaceContract extends DescriptorBase, EvidenceRoutedCon
   symbolSource: string;
 }
 
+export interface IntegrationTriggerCensusContract {
+  upstream: string;
+  deferred: string[];
+  nonTriggerExports: string[];
+}
+
 export interface IntegrationSurfaceContract extends DescriptorBase, EvidenceRoutedContract {
   kind: 'integration';
   scopeNote: string;
   contractSource: string;
+  triggerCensus?: IntegrationTriggerCensusContract;
 }
 
 export interface RegistryOnlySurfaceContract extends DescriptorBase, EvidenceRoutedContract {

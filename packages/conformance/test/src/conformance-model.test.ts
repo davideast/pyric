@@ -34,6 +34,13 @@ describe('multi-axis conformance model', () => {
     expect(buildReport(model, () => []).overall.surfaceCoverage.runtime.denominator).toBeGreaterThan(0);
     expect(model.evidence.observations.length).toBeGreaterThan(0);
     expect(Object.keys(model.evidence.observationExceptions).length).toBeGreaterThan(0);
+    expect(model.integrationTriggers.find(({ surface }) => surface === 'functions-rtdb')).toMatchObject({
+      upstream: 'firebase-functions/v2/database',
+      numerator: 1,
+      denominator: 4,
+      percent: 25,
+      unmapped: [],
+    });
   });
 
   it('indexes every developer feature to all of its conformance claims', () => {

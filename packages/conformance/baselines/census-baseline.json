@@ -1,5 +1,5 @@
 {
-  "_comment": "Known unmapped PUBLIC Firebase type exports tolerated by the census ratchet. Runtime gaps are never baseline-tolerated and must be classified in a surface contract. Every type entry remains in the public coverage denominator; the baseline prevents new gaps, it does not grant coverage credit. Regenerate with `bun run compat:census-gate --update`.",
+  "_comment": "Known unmapped PUBLIC Firebase type exports and integration trigger denominators tolerated/pinned by the census ratchet. Runtime gaps are never baseline-tolerated and must be classified in a surface contract. Every type entry remains in the public coverage denominator; the baseline prevents new gaps, it does not grant coverage credit. Regenerate with `bun run compat:census-gate --update`.",
   "generatedFrom": "deriveConformanceModel().census",
   "runtime": {},
   "types": {
@@ -14,5 +14,19 @@
     "messaging-sw": [],
     "database": [],
     "storage": []
+  },
+  "integrationTriggers": {
+    "functions-rtdb": {
+      "upstream": "firebase-functions/v2/database",
+      "integrated": [
+        "onValueCreated"
+      ],
+      "deferred": [
+        "onValueDeleted",
+        "onValueUpdated",
+        "onValueWritten"
+      ],
+      "denominator": 4
+    }
   }
 }

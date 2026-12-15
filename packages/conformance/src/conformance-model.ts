@@ -41,7 +41,8 @@ import censusBaselineJson from '../baselines/census-baseline.json' with { type: 
 import { loadObservations, type Observation } from '../observations/load.ts';
 import { observationExceptions } from '../exceptions/load.ts';
 import { normalizeFeature, resolveCanIUse, type CanIUseOptions, type CanIUseResult } from './can-i-use-query.ts';
-import { censusGapProblems, censusIntegrityProblems, type CensusGapBaseline } from './census-policy.ts';
+import { censusGapProblems, censusIntegrityProblems, integrationTriggerProblems, type CensusGapBaseline } from './census-policy.ts';
+import { buildIntegrationTriggerCensus, type IntegrationTriggerScore } from './integration-trigger-census.ts';
 import { workspaceEntryPaths } from './workspace-entry.ts';
 import { publicRuntimeExportNamesFromSource } from './public-exports.ts';
 import { compatibilitySlug } from './docs-routes.ts';
@@ -105,6 +106,7 @@ export interface ConformanceModel {
   /** The evidence-graph subset shipped to the browser assurance adapter. */
   assuranceNodeVerdicts: Readonly<Record<string, ConformanceVerdict>>;
   census: readonly SurfaceCensus[];
+  integrationTriggers: readonly IntegrationTriggerScore[];
   rulesLanguage: {
     capability: CapabilityReport;
     coverage: CoverageReport;
@@ -116,6 +118,7 @@ export interface ConformanceModel {
     registries: readonly CompatibilitySurfaceRegistry[];
     descriptors: readonly SurfaceDescriptor[];
     census: readonly SurfaceCensus[];
+    integrationTriggers: readonly IntegrationTriggerScore[];
     rows: readonly CompatibilityRow[];
     observationPaths: Readonly<Record<string, string>>;
   };
@@ -274,10 +277,16 @@ export function deriveConformanceModel(options: DeriveConformanceModelOptions = 
 }
 
 async function buildConformanceModel(enforceCensusPolicy: boolean): Promise<ConformanceModel> {
-  const census = await loadOrBuildSurfaceCensus();
+  const allRows = rows();
+  const [census, integrationTriggers] = await Promise.all([
+    loadOrBuildSurfaceCensus(),
+    buildIntegrationTriggerCensus(allRows),
+  ]);
+  const driftOptions = { allowRemovedUpstreamInDrift: process.env.PYRIC_SDK_DRIFT === '1' };
   const censusProblems = [
     ...censusGapProblems(census, censusBaselineJson as CensusGapBaseline),
-    ...censusIntegrityProblems(census, { allowRemovedUpstreamInDrift: process.env.PYRIC_SDK_DRIFT === '1' }),
+    ...censusIntegrityProblems(census, driftOptions),
+    ...integrationTriggerProblems(integrationTriggers, censusBaselineJson as CensusGapBaseline, driftOptions),
   ];
   if (enforceCensusPolicy && censusProblems.length > 0) {
     throw new Error(`Conformance model refused invalid public-surface state:\n${censusProblems.map((gap) => `  - ${gap}`).join('\n')}`);
@@ -286,40 +295,22 @@ async function buildConformanceModel(enforceCensusPolicy: boolean): Promise<Conf
   const verdicts: Record<string, ConformanceVerdict> = { ...deriveAllNodeVerdicts(evidence.graph) };
   const surfaceVerdicts: Record<string, ConformanceVerdict> = {};
   const snapshots = Object.values(loadAllSnapshots());
-  const firestoreSnapshot = snapshots.find(({ engine }) => engine === 'firestore');
-  const firestoreCapability = evidence.capabilityReport.engines.find(({ engine }) => engine === 'firestore');
-  const firestoreCoverage = evidence.coverageReport.engines.find(({ engine }) => engine === 'firestore');
-  const storageSnapshot = snapshots.find(({ engine }) => engine === 'storage');
-  const storageCapability = evidence.capabilityReport.engines.find(({ engine }) => engine === 'storage');
-  const storageCoverage = evidence.coverageReport.engines.find(({ engine }) => engine === 'storage');
-  const rtdbSnapshot = snapshots.find(({ engine }) => engine === 'rtdb');
-  const rtdbCapability = evidence.capabilityReport.engines.find(({ engine }) => engine === 'rtdb');
-  const rtdbCoverage = evidence.coverageReport.engines.find(({ engine }) => engine === 'rtdb');
-  if (
-    !firestoreSnapshot || !firestoreCapability || !firestoreCoverage
-    || !storageSnapshot || !storageCapability || !storageCoverage
-    || !rtdbSnapshot || !rtdbCapability || !rtdbCoverage
-  ) {
-    throw new Error('Security Rules scorecard inputs are missing from the central conformance model');
-  }
-  loadAndValidateFirestoreAcceptanceEvidence(firestoreSnapshot.constructs);
-  const firestoreScorecard = deriveFirestoreRulesScorecard({
-    constructs: firestoreSnapshot.constructs,
-    capabilities: firestoreCapability.constructs,
-    coverage: firestoreCoverage.constructs,
-  });
-  loadAndValidateStorageAcceptanceEvidence(storageSnapshot.constructs);
-  const storageScorecard = deriveStorageRulesScorecard({
-    constructs: storageSnapshot.constructs,
-    capabilities: storageCapability.constructs,
-    coverage: storageCoverage.constructs,
-  });
-  loadAndValidateRtdbAcceptanceEvidence(rtdbSnapshot.constructs);
-  const rtdbScorecard = deriveRtdbRulesScorecard({
-    constructs: rtdbSnapshot.constructs,
-    capabilities: rtdbCapability.constructs,
-    coverage: rtdbCoverage.constructs,
-  });
+  const scorecardInputs = (engine: 'firestore' | 'storage' | 'rtdb') => {
+    const snap = snapshots.find((s) => s.engine === engine);
+    const cap = evidence.capabilityReport.engines.find((e) => e.engine === engine);
+    const cov = evidence.coverageReport.engines.find((e) => e.engine === engine);
+    if (!snap || !cap || !cov) throw new Error('Security Rules scorecard inputs are missing from the central conformance model');
+    return { constructs: snap.constructs, capabilities: cap.constructs, coverage: cov.constructs };
+  };
+  const firestoreInput = scorecardInputs('firestore');
+  loadAndValidateFirestoreAcceptanceEvidence(firestoreInput.constructs);
+  const firestoreScorecard = deriveFirestoreRulesScorecard(firestoreInput);
+  const storageInput = scorecardInputs('storage');
+  loadAndValidateStorageAcceptanceEvidence(storageInput.constructs);
+  const storageScorecard = deriveStorageRulesScorecard(storageInput);
+  const rtdbInput = scorecardInputs('rtdb');
+  loadAndValidateRtdbAcceptanceEvidence(rtdbInput.constructs);
+  const rtdbScorecard = deriveRtdbRulesScorecard(rtdbInput);
   const firestoreScoreById = new Map(firestoreScorecard.constructs.map((construct) => [construct.id, construct]));
   for (const construct of firestoreScorecard.constructs) {
     verdicts[construct.id] = firestoreScoreVerdict(construct.classification);
@@ -565,6 +556,7 @@ async function buildConformanceModel(enforceCensusPolicy: boolean): Promise<Conf
     nodeVerdicts,
     assuranceNodeVerdicts: verdicts,
     census,
+    integrationTriggers,
     rulesLanguage: {
       capability: evidence.capabilityReport,
       coverage: evidence.coverageReport,
@@ -576,7 +568,8 @@ async function buildConformanceModel(enforceCensusPolicy: boolean): Promise<Conf
       registries: surfaceRegistries,
       descriptors: surfaceDescriptors,
       census,
-      rows: rows(),
+      integrationTriggers,
+      rows: allRows,
       observationPaths,
     },
     evidence: {

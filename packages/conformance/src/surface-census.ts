@@ -12,11 +12,21 @@
  * public coverage. A new underscore-prefixed export is deliberately unmapped
  * and fatal until its exact classification is reviewed.
  */
+import { allCompatibilityRows } from '../registry/index.ts';
 import { loadCensusPairs, loadSurfaceDispositions } from '../surfaces/load.ts';
 import type { CensusSurface, DispositionAvailability } from '../surfaces/types.ts';
-import { isPublicExportName, publicRuntimeExportNamesFromSource, publicTypeExportNames } from './public-exports.ts';
+import {
+  buildIntegrationTriggerCensus,
+  type IntegrationTriggerScore,
+} from './integration-trigger-census.ts';
+import {
+  isPublicExportName,
+  publicTypeExportNames,
+  runtimeExportNames,
+} from './public-exports.ts';
 import type { CensusMirrorPair as MirrorPair } from '../surfaces/types.ts';
-import { workspaceEntryPaths } from './workspace-entry.ts';
+
+export { runtimeExportNames };
 
 export interface DispositionedSymbol {
   symbol: string;
@@ -67,16 +77,6 @@ export interface SurfaceCensus {
   runtime: PublicRuntimeCensus;
   types: PublicTypeCensus;
   rawRuntime: RawRuntimeDiagnostic;
-}
-
-export async function runtimeExportNames(
-  specifier: string,
-  loadModule: (specifier: string) => Promise<Record<string, unknown>> = async (value) => import(value) as Promise<Record<string, unknown>>,
-): Promise<string[]> {
-  const entry = workspaceEntryPaths(specifier);
-  if (entry) return publicRuntimeExportNamesFromSource(entry.source);
-  const mod = await loadModule(specifier);
-  return Object.keys(mod).sort();
 }
 
 export async function censusForPair(
@@ -210,31 +210,75 @@ function printSummary(censuses: SurfaceCensus[]): void {
   }
 }
 
+function printIntegrationTriggers(triggers: readonly IntegrationTriggerScore[], wantReport: boolean): void {
+  if (triggers.length === 0) return;
+  console.log('\n# Upstream integration trigger census\n');
+  for (const trigger of triggers) {
+    console.log(
+      `${trigger.surface.padEnd(14)} ${trigger.numerator}/${trigger.denominator} integrated (${trigger.percent}%)` +
+      ` · ${trigger.deferred.length} deferred · ${trigger.unmapped.length} unmapped · ${trigger.nonTriggerExports.length} non-trigger`,
+    );
+    if (wantReport) {
+      console.log(`  upstream: ${trigger.upstream} (${trigger.rawExportCount} raw exports)`);
+      console.log(`  integrated: ${trigger.integrated.join(', ') || '—'}`);
+      console.log(`  deferred:   ${trigger.deferred.join(', ') || '—'}`);
+      console.log(`  unmapped:   ${trigger.unmapped.join(', ') || '—'}`);
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const wantReport = process.argv.includes('--report');
   const wantJson = process.argv.includes('--json');
   const censuses = await buildSurfaceCensus();
+  const integrationTriggers = await buildIntegrationTriggerCensus(allCompatibilityRows);
   const totalRuntimeUnmapped = censuses.reduce((count, census) => count + census.runtime.unmapped.length, 0);
   const totalTypeUnmapped = censuses.reduce((count, census) => count + census.types.unmapped.length, 0);
   const totalStaleOrRedundant = censuses.reduce(
     (count, census) => count + census.runtime.staleDispositions.length + census.runtime.redundantDispositions.length,
     0,
   );
+  const totalTriggerUnmapped = integrationTriggers.reduce((count, entry) => count + entry.unmapped.length, 0);
+  const totalTriggerIntegrity = integrationTriggers.reduce(
+    (count, entry) =>
+      count +
+      entry.staleDeferred.length +
+      entry.redundantDeferred.length +
+      entry.staleNonTriggerExports.length,
+    0,
+  );
+  const hasFailure =
+    totalRuntimeUnmapped > 0 ||
+    totalTypeUnmapped > 0 ||
+    totalStaleOrRedundant > 0 ||
+    totalTriggerUnmapped > 0 ||
+    totalTriggerIntegrity > 0;
 
   if (wantJson) {
-    console.log(JSON.stringify({ surfaces: censuses, totalRuntimeUnmapped, totalTypeUnmapped, totalStaleOrRedundant }, null, 2));
-    process.exit(totalRuntimeUnmapped > 0 || totalTypeUnmapped > 0 || totalStaleOrRedundant > 0 ? 1 : 0);
+    console.log(JSON.stringify({
+      surfaces: censuses,
+      integrationTriggers,
+      totalRuntimeUnmapped,
+      totalTypeUnmapped,
+      totalStaleOrRedundant,
+      totalTriggerUnmapped,
+      totalTriggerIntegrity,
+    }, null, 2));
+    process.exit(hasFailure ? 1 : 0);
   }
 
   if (wantReport) printReport(censuses);
   printSummary(censuses);
+  printIntegrationTriggers(integrationTriggers, wantReport);
 
   if (totalStaleOrRedundant > 0) console.log(`\n✗ ${totalStaleOrRedundant} stale or redundant public-surface disposition(s).`);
   if (totalRuntimeUnmapped > 0) console.log(`\n✗ ${totalRuntimeUnmapped} unmapped public runtime export(s).`);
   if (totalTypeUnmapped > 0) console.log(`\n✗ ${totalTypeUnmapped} unmapped public type export(s).`);
-  if (totalRuntimeUnmapped > 0 || totalTypeUnmapped > 0 || totalStaleOrRedundant > 0) process.exit(1);
+  if (totalTriggerUnmapped > 0) console.log(`\n✗ ${totalTriggerUnmapped} unmapped integration trigger export(s).`);
+  if (totalTriggerIntegrity > 0) console.log(`\n✗ ${totalTriggerIntegrity} stale or redundant integration trigger classification(s).`);
+  if (hasFailure) process.exit(1);
 
-  console.log('\n✓ Every public Firebase runtime and type export is mirrored or explicitly tracked.');
+  console.log('\n✓ Every public Firebase runtime, type, and tracked trigger export is mirrored or explicitly tracked.');
 }
 
 if (import.meta.main) await main();
