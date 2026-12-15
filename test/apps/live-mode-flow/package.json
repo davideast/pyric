@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@pyric/cli": "*",
+    "@pyric/live": "*",
+    "@vitejs/plugin-react": "5.1.4",
+    "firebase": "12.12.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "vite": "7.3.2"
+  }
+}

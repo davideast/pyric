@@ -38,25 +38,40 @@ export interface OwnerBearingOptions {
  * Empty when a bundler erased `import.meta.url`, in which case the filter
  * falls back to pyric's own.
  */
-const CLIENT_ROOT = clientRoot();
-
-function clientRoot(): string {
-  let here: string | undefined;
-  try {
-    const url = (import.meta as { url?: unknown }).url;
-    if (typeof url === 'string') here = url;
-  } catch {
-    here = undefined;
-  }
-  if (here === undefined) return '';
-  const directory = here.slice(0, here.lastIndexOf('/'));
+/**
+ * The directory a module URL sits in, stripped of `file://` and query/hash,
+ * or `''` when a bundler erased `import.meta.url`.
+ */
+export function moduleRootFromUrl(metaUrl: unknown): string {
+  if (typeof metaUrl !== 'string') return '';
+  const clean = metaUrl.split(/[?#]/)[0] ?? metaUrl;
+  const slash = clean.lastIndexOf('/');
+  if (slash === -1) return '';
+  const directory = clean.slice(0, slash);
   return directory.startsWith('file://') ? directory.slice('file://'.length) : directory;
 }
 
-/** A stack with this client's own frames removed, for pyric to read. */
-function callerStack(stack: string): string {
-  if (CLIENT_ROOT.length === 0) return stack;
-  return stack.split('\n').filter((line) => !line.includes(CLIENT_ROOT)).join('\n');
+const CLIENT_ROOT = clientRoot();
+
+function clientRoot(): string {
+  try {
+    return moduleRootFromUrl((import.meta as { url?: unknown }).url);
+  } catch {
+    return '';
+  }
+}
+
+/** A stack with this client's and any caller-supplied wrapper roots removed, for pyric to read. */
+function callerStack(stack: string, extraRoots: readonly string[] = []): string {
+  const roots = [CLIENT_ROOT, ...extraRoots].filter((root) => root.length > 0);
+  if (roots.length === 0) return stack;
+  return stack
+    .split('\n')
+    .filter((line) => {
+      const normalized = line.replace(/\\/g, '/');
+      return !roots.some((root) => normalized.includes(`${root}/`));
+    })
+    .join('\n');
 }
 
 /**
@@ -72,9 +87,10 @@ function callerStack(stack: string): string {
  */
 export function pageListenerOwners(
   options: OwnerBearingOptions | undefined,
+  extraRoots: readonly string[] = [],
 ): ListenerOwner[] | undefined {
   const owners: ListenerOwner[] = [];
-  const frame = pageCreationFrame();
+  const frame = pageCreationFrame(extraRoots);
   if (frame !== undefined) owners.push(frame);
   const explicit = tagOwnerFor(options?.owner as Parameters<typeof tagOwnerFor>[0]);
   if (explicit !== undefined) owners.push(explicit);
@@ -86,9 +102,9 @@ export function pageListenerOwners(
  * The application frame that opened the listener, read from this call's
  * stack, with the frames around it the project's owner-frame policy keeps.
  */
-function pageCreationFrame(): ListenerOwner | undefined {
+function pageCreationFrame(extraRoots: readonly string[] = []): ListenerOwner | undefined {
   if (!listenerAttributionEnabled()) return undefined;
   const stack = captureAttachStack();
   if (stack === undefined) return undefined;
-  return callerFrameFromStack(callerStack(stack));
+  return callerFrameFromStack(callerStack(stack, extraRoots));
 }
