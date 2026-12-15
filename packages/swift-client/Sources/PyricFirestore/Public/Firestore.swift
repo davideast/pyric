@@ -128,8 +128,8 @@ public class Firestore: @unchecked Sendable {
         }
         let targetAppName = app.name
         return AsyncStream { [weak self] continuation in
-            continuation.yield(.anon)
             guard let self else {
+                continuation.yield(.anon)
                 continuation.finish()
                 return
             }
@@ -147,8 +147,9 @@ public class Firestore: @unchecked Sendable {
                 bound = true
                 let obsToRemove = registryObsID
                 registryObsID = nil
+                let providerStream = provider.authLensStream
                 forwardTask = Task {
-                    for await lens in provider.authLensStream {
+                    for await lens in providerStream {
                         if Task.isCancelled { break }
                         continuation.yield(lens)
                     }
@@ -189,6 +190,8 @@ public class Firestore: @unchecked Sendable {
             self.instanceLock.unlock()
             if let immediate = self.credentialProvider {
                 bindProvider(immediate)
+            } else {
+                continuation.yield(.anon)
             }
             continuation.onTermination = { [weak self] _ in
                 forwardLock.lock()
@@ -212,7 +215,7 @@ public class Firestore: @unchecked Sendable {
     }
 
     internal var hasUsed: Bool = false
-    private var rulesDenialListeners: [UUID: @Sendable (PyricBridgeError) -> Void] = [:]
+    private var rulesDenialListeners: [UUID: CancellableCallbackEntry<@Sendable (PyricBridgeError) -> Void>] = [:]
     private var denialObservationTask: Task<Void, Never>?
 
     /// Stream of Security Rules denial errors intercepted by the underlying bridge client.
@@ -223,24 +226,27 @@ public class Firestore: @unchecked Sendable {
     /// Registers a listener callback invoked whenever a Security Rules denial is intercepted.
     public func addRulesDenialListener(_ listener: @escaping @Sendable (PyricBridgeError) -> Void) -> ListenerRegistration {
         let id = UUID()
+        let entry = CancellableCallbackEntry(listener)
         instanceLock.lock()
-        rulesDenialListeners[id] = listener
+        rulesDenialListeners[id] = entry
         startDenialObservationIfNeededLocked()
         instanceLock.unlock()
 
         return SimpleListenerRegistration { [weak self] in
             guard let self else { return }
             self.instanceLock.lock()
-            self.rulesDenialListeners.removeValue(forKey: id)
+            let removed = self.rulesDenialListeners.removeValue(forKey: id)
+            removed?.setCancelled()
             if self.rulesDenialListeners.isEmpty {
                 self.denialObservationTask?.cancel()
                 self.denialObservationTask = nil
             }
             self.instanceLock.unlock()
+            removed?.waitForInFlightCallback()
         }
     }
 
-    private func currentRulesDenialListeners() -> [@Sendable (PyricBridgeError) -> Void] {
+    private func currentRulesDenialListeners() -> [CancellableCallbackEntry<@Sendable (PyricBridgeError) -> Void>] {
         instanceLock.lock()
         defer { instanceLock.unlock() }
         return Array(rulesDenialListeners.values)
@@ -254,9 +260,11 @@ public class Firestore: @unchecked Sendable {
             for await error in stream {
                 guard !Task.isCancelled, let self else { break }
                 let listeners = self.currentRulesDenialListeners()
-                for listener in listeners {
+                for entry in listeners {
                     self.settings.dispatchCallback {
-                        listener(error)
+                        entry.runIfActive { callback in
+                            callback(error)
+                        }
                     }
                 }
             }

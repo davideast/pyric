@@ -1,14 +1,7 @@
 import Foundation
 
 internal final class FirestoreClientLifecycle: @unchecked Sendable {
-    private final class SyncObserverEntry: @unchecked Sendable {
-        var isRemoved = false
-        let callback: @Sendable () -> Void
-
-        init(_ callback: @escaping @Sendable () -> Void) {
-            self.callback = callback
-        }
-    }
+    private typealias SyncObserverEntry = CancellableCallbackEntry<@Sendable () -> Void>
 
     private let appName: String
     private let database: String
@@ -420,7 +413,7 @@ internal final class FirestoreClientLifecycle: @unchecked Sendable {
         listeners = Array(managedListeners.values)
         managedListeners.removeAll()
         for entry in syncObservers.values {
-            entry.isRemoved = true
+            entry.setCancelled()
         }
         syncObservers.removeAll()
         abortedWrites = queuedOfflineWrites
@@ -484,8 +477,7 @@ internal final class FirestoreClientLifecycle: @unchecked Sendable {
 
         if shouldFireInitialNow {
             settings.dispatchCallback {
-                guard !entry.isRemoved else { return }
-                entry.callback()
+                entry.runIfActive { $0() }
             }
         }
 
@@ -493,8 +485,9 @@ internal final class FirestoreClientLifecycle: @unchecked Sendable {
             guard let self else { return }
             self.lock.lock()
             let removed = self.syncObservers.removeValue(forKey: id)
-            removed?.isRemoved = true
+            removed?.setCancelled()
             self.lock.unlock()
+            removed?.waitForInFlightCallback()
         }
     }
 
@@ -528,8 +521,8 @@ internal final class FirestoreClientLifecycle: @unchecked Sendable {
             }
             self.lock.unlock()
 
-            for observer in observers where !observer.isRemoved {
-                observer.callback()
+            for observer in observers {
+                observer.runIfActive { $0() }
             }
         }
     }
@@ -547,8 +540,8 @@ internal final class FirestoreClientLifecycle: @unchecked Sendable {
 
         guard !observers.isEmpty else { return }
         settings.dispatchCallback {
-            for observer in observers where !observer.isRemoved {
-                observer.callback()
+            for observer in observers {
+                observer.runIfActive { $0() }
             }
         }
     }
