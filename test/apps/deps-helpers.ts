@@ -83,6 +83,18 @@ function parentLockPath(pkgPath: string): string {
   return index === -1 ? '' : pkgPath.slice(0, index);
 }
 
+function inferredLibcConstraint(pkgPath: string, rawLibc: unknown): unknown {
+  if (Array.isArray(rawLibc) && rawLibc.length > 0) return rawLibc;
+  // npm 10 (Node 22.15) checks packument `libc` when installing optional
+  // prebuilds, skipping mismatched musl/gnu packages without writing `libc`
+  // into package-lock.json (npm 11 serializes `libc`). Infer from the standard
+  // prebuild suffix when lockfile `libc` is omitted.
+  const leaf = pkgPath.slice(pkgPath.lastIndexOf('node_modules/') + 'node_modules/'.length);
+  if (/(?:^|[-/])musl(?:eabi(?:hf)?)?$/.test(leaf)) return ['musl'];
+  if (/(?:^|[-/])gnu(?:eabi(?:hf)?)?$/.test(leaf)) return ['glibc'];
+  return rawLibc;
+}
+
 /**
  * Optional packages that failed to resolve, fetch, or build during a warm:
  * either unresolved in `package-lock.json` or resolved for the current
@@ -111,7 +123,7 @@ export function failedOptionalPackages(projectDir: string, platform: { os: strin
     if (typeof raw.version !== 'string' || raw.version.length === 0) continue;
     if (!matchesPlatformConstraint(raw.os, platform.os)) continue;
     if (!matchesPlatformConstraint(raw.cpu, platform.arch)) continue;
-    if (!matchesPlatformConstraint(raw.libc, libc)) continue;
+    if (!matchesPlatformConstraint(inferredLibcConstraint(pkgPath, raw.libc), libc)) continue;
     const parent = parentLockPath(pkgPath);
     if (parent !== '' && !existsSync(join(projectDir, parent))) continue;
     if (!existsSync(join(projectDir, pkgPath))) failed.add(pkgPath);

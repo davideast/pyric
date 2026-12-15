@@ -204,6 +204,7 @@ describe('optional dependency validation during warm (#1514)', () => {
         'node_modules/versionless-opt': { optional: true },
         'node_modules/other-os-opt': { version: '1.0.0', optional: true, os: ['darwin'], cpu: ['arm64'] },
         'node_modules/other-libc-opt': { version: '1.0.0', optional: true, os: ['linux'], libc: ['musl'] },
+        'node_modules/@rollup/rollup-linux-x64-musl': { version: '4.70.2', optional: true, os: ['linux'], cpu: ['x64'] },
         'node_modules/other-os-opt/node_modules/nested-under-missing-parent': { version: '1.0.0', optional: true },
         'node_modules/linked-opt': { resolved: 'stubs/empty', link: true },
         'node_modules/bundled-opt': { version: '1.0.0', optional: true, inBundle: true },
