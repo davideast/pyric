@@ -9,7 +9,8 @@ import {
 } from './conformance-model.ts';
 import type { SurfaceCensus } from './surface-census.ts';
 import { compatibilityHref, compatibilitySlug } from './docs-routes.ts';
-import { formatPageBehaviorNote, formatScoreboardBehaviorBasis } from './behavior-split.ts';
+import { formatScoreboardBehaviorBasis } from './behavior-split.ts';
+import { renderDecisionSummary } from './decision-summary.ts';
 import { findTestLineNumber } from './test-line-anchors.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -117,40 +118,16 @@ function splitLine(coverage: SurfaceScore): string {
   return `${combined.mapped} of ${combined.denominator} public API`;
 }
 
-/** One to-scale combined public-surface bar. Plain HTML/CSS, no script. */
-function surfaceMeter(pct: number): string {
-  return [
-    '<div class="compat-meters">',
-    `<span class="compat-meter-track"><span class="compat-meter-fill" style="width: ${pct}%"></span></span>`,
-    '</div>',
-  ].join('\n');
-}
-
 function publishedTableRows(surface: CompatibilitySurfaceRegistry): CompatibilityRow[] {
   return publishedBlocks(surface).flatMap((block) => (block.kind === 'table' ? block.rows : []));
 }
 
-/** Public API breadth and behavior-evidence split shown at the top of each compatibility document. */
+/** Public API breadth, five-state bar, and decision summary shown at the top of each compatibility document. */
 export function scoreBlock(surface: CompatibilitySurfaceRegistry, projection: DocumentationProjection): string | null {
   const spec = scoreSpec(surface, projection);
   const coverage = computeSurface(spec, projection.census);
   const combined = combinedScore(coverage);
-  const behaviorNote = `<p class="compat-stat-note">${formatPageBehaviorNote(publishedTableRows(surface))}</p>`;
-  if (combined === null) {
-    const surfaceLine = spec.noCensusKind === 'integration'
-      ? '<p class="compat-stat-surface">This page tracks an integration contract: unchanged Firebase code run through a Pyric runtime seam, so there is no separate Firebase public API to measure. The rows below are its signed behavior inventory.</p>'
-      : '<p class="compat-stat-surface">This is a Pyric-native API with no Firebase counterpart, so coverage is measured against its own public exports rather than a Firebase surface.</p>';
-    return ['<div class="compat-stat">', surfaceLine, behaviorNote, '</div>', ''].join('\n');
-  }
-  return [
-    '<div class="compat-stat">',
-    `<p class="compat-stat-figure"><span class="compat-stat-pct">${combined.pct}%</span><span class="compat-stat-label">of the public API supported</span></p>`,
-    surfaceMeter(combined.pct),
-    `<p class="compat-stat-denom">${splitLine(coverage)}</p>`,
-    behaviorNote,
-    '</div>',
-    '',
-  ].join('\n');
+  return renderDecisionSummary(surface, projection, publishedTableRows(surface), spec, coverage, combined);
 }
 
 function meterCell(pct: number | string, basis: string): string {

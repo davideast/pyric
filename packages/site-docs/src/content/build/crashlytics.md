@@ -108,3 +108,5 @@ In Pyric Studio, open the **Crashlytics** tab (`/__pyric/ui/crashlytics`) to swi
 ## Live mode and zero egress
 
 Under `@pyric/live`, `firebase/crashlytics` and its four framework subpaths default to a local zero-egress no-op so development crashes are never shipped to Google while observing live Firestore, Auth, Realtime Database, or Storage traffic. Pass `--telemetry=refuse` (or `telemetry: 'refuse'`) to restore strict refusal, or opt into real production telemetry explicitly with `passThrough: ['firebase/crashlytics']`.
+
+Per-feature support is tracked on the [Crashlytics conformance page](crashlytics-compat.md).

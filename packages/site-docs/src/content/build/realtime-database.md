@@ -126,4 +126,4 @@ On the in-page sandbox, `set`, `update`, `remove`, and `push` notify active list
 
 ## Where to go next
 
-When the paths are settled, write the rules that hold them in TypeScript: [RTDB rules in TypeScript](../secure/rtdb-rules-in-typescript.md).
+When the paths are settled, write the rules that hold them in TypeScript: [RTDB rules in TypeScript](../secure/rtdb-rules-in-typescript.md). Per-feature support is tracked on the [Realtime Database conformance page](database-compat.md).
