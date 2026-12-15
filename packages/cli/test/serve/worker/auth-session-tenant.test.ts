@@ -238,6 +238,66 @@ describe('worker-mode session tenant isolation on reload and account mutations',
     expect(firebaseClaim?.tenant).toBeUndefined();
     expect(await outcome(() => client.setDoc(client.doc(db, 'tenants/tenant-b/items/forged'), { forged: true }))).toBe('denied');
   });
+
+  it('pins C11 #1715: setTenantId leaves live currentUser.tenantId and prior listener claims unchanged until the next sign-in', async () => {
+    const { ctx, db, auth } = await setupClientHost('client-set-tenant-live-pin');
+    const hostAuth = getAuth(ctx.sandbox);
+    authSandbox.createUser(hostAuth, {
+      email: 'member-a@example.com',
+      password: 'password123',
+      emailVerified: true,
+      tenantId: 'tenant-a',
+    });
+    authSandbox.createUser(hostAuth, {
+      email: 'member-b@example.com',
+      password: 'password123',
+      emailVerified: true,
+      tenantId: 'tenant-b',
+    });
+
+    const pinnedRef = client.doc(db, 'tenants/tenant-a/items/pinned');
+
+    auth.tenantId = 'tenant-a';
+    await client.signInWithEmailAndPassword(auth, 'member-a@example.com', 'password123');
+    expect(auth.currentUser?.tenantId).toBe('tenant-a');
+    await client.setDoc(pinnedRef, { step: 1 });
+
+    const { db: writerDb } = connectClientToHost(ctx, 'worker://client-set-tenant-writer');
+    const writerAuth = client.getAuth(writerDb);
+    writerAuth.tenantId = 'tenant-a';
+    await client.signInWithEmailAndPassword(writerAuth, 'member-a@example.com', 'password123');
+
+    const snapshots: Array<Record<string, unknown> | undefined> = [];
+    const listenerErrors: unknown[] = [];
+    const unsubscribe = client.onSnapshot(
+      pinnedRef,
+      (snap) => { snapshots.push(snap.data()); },
+      (error) => { listenerErrors.push(error); },
+    );
+    await until(() => snapshots.length === 1, 'initial tenant-a snapshot');
+    expect(snapshots[0]).toEqual({ step: 1 });
+
+    // Mutate auth.tenantId on a live session: must apply only to the next sign-in.
+    auth.tenantId = 'tenant-b';
+    const refreshed = await auth.currentUser!.getIdTokenResult(true);
+    expect(auth.currentUser?.tenantId).toBe('tenant-a');
+    expect((refreshed.claims.firebase as { tenant?: unknown } | undefined)?.tenant).toBe('tenant-a');
+    expect(await outcome(() => client.setDoc(client.doc(db, 'tenants/tenant-b/items/forged'), { forged: true }))).toBe('denied');
+
+    await client.setDoc(client.doc(writerDb, 'tenants/tenant-a/items/pinned'), { step: 2 });
+    await until(() => snapshots.length === 2, 'listener opened before setTenantId still sees tenant-a updates');
+    expect(snapshots[1]).toEqual({ step: 2 });
+    expect(listenerErrors).toEqual([]);
+    unsubscribe();
+
+    // Only the next sign-in picks up the queued tenantId.
+    const nextCred = await client.signInWithEmailAndPassword(auth, 'member-b@example.com', 'password123');
+    expect(nextCred.user.tenantId).toBe('tenant-b');
+    expect(auth.currentUser?.tenantId).toBe('tenant-b');
+    const nextToken = await nextCred.user.getIdTokenResult(false);
+    expect((nextToken.claims.firebase as { tenant?: unknown } | undefined)?.tenant).toBe('tenant-b');
+    expect(await outcome(() => client.setDoc(client.doc(db, 'tenants/tenant-b/items/next-signin'), { ok: true }))).toBe('allowed');
+  });
 });
 
 describe('worker-mode updateEmail email_verified reset and idempotence', () => {

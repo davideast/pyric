@@ -50,7 +50,7 @@ import { methodByKey } from '../../bridge/surface/methods/registry.js';
 import type { OperationResult, SurfaceContext } from '../../bridge/surface/types.js';
 import type { InitPayload, RulesDestination } from '../init-payload.js';
 import { applyServeInit } from '../worker/serve-init.js';
-import { cleanupPortWithDisconnect, handleMessage, type HostCtx, type PortLike } from '../worker/host.js';
+import { cleanupPortWithDisconnect, handleMessage, interruptPortObservations, type HostCtx, type PortLike } from '../worker/host.js';
 import { workerSurfaceMethodEffect } from '../worker/host/sandbox-tools.js';
 import { ensureAuth, setPortSession } from '../worker/host-auth.js';
 import { callerFor, markPortConnection, portClientId, SERVICE_WORKER_TAB_ID, setPortTabId, type PortConnection } from '../worker/host/caller.js';
@@ -611,9 +611,9 @@ export async function createHostedRuntime(
 
   async function closePort(clientSessionId: string): Promise<void> {
     const owned = ports.get(clientSessionId);
-    const isMissingPort = owned === undefined;
-    if (isMissingPort) return;
+    if (owned === undefined) return;
     ports.delete(clientSessionId);
+    interruptPortObservations(ctx, owned.port);
     const closing = owned.pending.then(() => {
       if (!closed) recorder?.note({ kind: 'client', at: Date.now(), session: clientSessionId, event: 'disconnect' });
       return cleanupPortWithDisconnect(ctx, owned.port);

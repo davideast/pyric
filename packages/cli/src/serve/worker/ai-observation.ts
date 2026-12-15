@@ -7,8 +7,52 @@ import { opProvenance } from './host/core.js';
 import { activityJourneyId, type HostCtx, type PortLike } from './host-context.js';
 import { serializeError, type InboundMessage } from './protocol.js';
 
+export type ObservationTerminalStatus = 'completed' | 'failed' | 'cancelled' | 'interrupted';
+
+const PORT_PENDING_OBSERVATIONS = new WeakMap<HostCtx, WeakMap<PortLike, Set<() => void>>>();
+
+function portObservations(ctx: HostCtx, port: PortLike): Set<() => void> | undefined {
+  return PORT_PENDING_OBSERVATIONS.get(ctx)?.get(port);
+}
+
+function trackPortObservation(ctx: HostCtx, port: PortLike, interrupt: () => void): () => void {
+  let byPort = PORT_PENDING_OBSERVATIONS.get(ctx);
+  if (byPort === undefined) {
+    byPort = new WeakMap();
+    PORT_PENDING_OBSERVATIONS.set(ctx, byPort);
+  }
+  let entries = byPort.get(port);
+  if (entries === undefined) {
+    entries = new Set();
+    byPort.set(port, entries);
+  }
+  entries.add(interrupt);
+  return () => {
+    const active = portObservations(ctx, port);
+    if (active === undefined) return;
+    active.delete(interrupt);
+    if (active.size === 0) PORT_PENDING_OBSERVATIONS.get(ctx)?.delete(port);
+  };
+}
+
+/** Mark every pending observation from `port` as `interrupted` when the port drops. */
+export function interruptPortObservations(ctx: HostCtx, port: PortLike): void {
+  const entries = portObservations(ctx, port);
+  if (entries === undefined) return;
+  const pending = [...entries];
+  PORT_PENDING_OBSERVATIONS.get(ctx)?.delete(port);
+  for (const interrupt of pending) interrupt();
+}
+
 /** Observe execution where all worker clients meet; never retain prompts or headers. */
-export function observeAiRequest(ctx: HostCtx, port: PortLike, message: InboundMessage, method: string, model: string) {
+export function observeAiRequest(
+  ctx: HostCtx,
+  port: PortLike,
+  message: InboundMessage,
+  method: string,
+  model: string,
+  onInterrupt?: () => void,
+) {
   const startedAt = Date.now();
   const started = performance.now();
   const id = randomUuid();
@@ -41,10 +85,31 @@ export function observeAiRequest(ctx: HostCtx, port: PortLike, message: InboundM
     });
     emitSandboxEvent(ctx.sandbox, { ...event, operationContext: context });
   };
+  const finish = (status: ObservationTerminalStatus, error?: unknown) => {
+    if (finished) return;
+    finished = true;
+    untrack();
+    const code = status === 'failed'
+      ? serializeError(error).code
+      : status === 'interrupted'
+        ? (typeof error === 'string' ? error : 'client-disconnected')
+        : undefined;
+    const safeCode = code && /^[a-z0-9_/-]{1,100}$/i.test(code) ? code : undefined;
+    publish(status, safeCode);
+  };
+  const untrack = trackPortObservation(ctx, port, () => {
+    onInterrupt?.();
+    finish('interrupted');
+  });
   publish('pending');
   return {
-    identity(value?: AiEvidence) { if (value) ai = { ...value }; publish('pending'); },
+    identity(value?: AiEvidence) {
+      if (finished) return;
+      if (value) ai = { ...value };
+      publish('pending');
+    },
     response(value: Record<string, unknown>, streaming = false) {
+      if (finished) return;
       ai = { ...ai, ...getAiEvidence(value) };
       if (streaming) firstChunkMs ??= performance.now() - started;
       // Only text parts from the model are eligible; no headers, tools, or auth envelopes.
@@ -61,12 +126,6 @@ export function observeAiRequest(ctx: HostCtx, port: PortLike, message: InboundM
         publish('pending');
       }
     },
-    finish(status: 'completed' | 'failed' | 'cancelled', error?: unknown) {
-      if (finished) return;
-      finished = true;
-      const code = status === 'failed' ? serializeError(error).code : undefined;
-      const safeCode = code && /^[a-z0-9_/-]{1,100}$/i.test(code) ? code : undefined;
-      publish(status, safeCode);
-    },
+    finish,
   };
 }

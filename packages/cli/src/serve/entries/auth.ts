@@ -42,6 +42,7 @@ import { registerActiveAuth } from './active-auth.js';
 import { beforeAuthStateChanged as unavailableBeforeAuthStateChanged } from './unsupported/auth.js';
 import { afterPageBackend, runAfterPageBackend, subscribeAfterPageBackend } from './page-backend-wait.js';
 import { markServiceUsed } from './service-use.js';
+import { wireAuthTabSync } from './tab-sync-wiring.js';
 
 // Worker-client auth, cast to the canonical pyric/auth surface for the picked
 // bindings (same names + shapes). Provider-bridge specifics are explicit below.
@@ -133,11 +134,33 @@ function wireAppPersistence(
     return;
   }
   // The restore needs the saved accounts and session records, so it waits for them.
+  let cleanedUp = false;
+  let disableTabSync: (() => void) | null = null;
+  registerAppCleanup(app, () => {
+    cleanedUp = true;
+    disableTabSync?.();
+    disableTabSync = null;
+  });
   runAfterPageBackend(() => {
+    if (cleanedUp) return;
     if (allowsRestore) {
       restoreInPageSession(auth, store, restoreModes);
     }
     saveSessionChanges(auth, store);
+    if (typeof BroadcastChannel !== 'undefined') {
+      disableTabSync = wireAuthTabSync(auth, ipAuth.sandbox, {
+        session: {
+          scope: { apiKey: app.options.apiKey, appName: app.name },
+          onAuthStateChanged: ipAuth.onAuthStateChanged,
+          restoreSession: (target, uid, sessionKey) => {
+            ipAuth.sandbox.restoreSession(target, uid, sessionKey);
+          },
+          getSessionKey: (user) => sessionKeyOf(user as ipAuth.User),
+          signOut: ipAuth.signOut,
+          getPersistenceMode: () => store.getMode(),
+        },
+      });
+    }
   });
 }
 
