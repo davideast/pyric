@@ -8,7 +8,13 @@ import {
 } from '../../src/oracle-rules-session.ts';
 import { installOracleSignalRestoreGuard } from '../../src/oracle-signal-restore.ts';
 import { resolveProbeWebConfig } from '../../src/sdk-probe-runtime.ts';
-import { extractObservedErrorDetails, resolveProbeStorageBucket } from '../../src/storage-probe-session.ts';
+import { resolveProbeStorageBucket } from '../../src/storage-probe-session.ts';
+import {
+  retryOnStorageUnauthorized,
+  waitForStorageRulesPropagation,
+  type RetryStorageUnauthorizedOptions,
+  type StorageRulesPropagationOptions,
+} from '../../src/storage-rules-propagation.ts';
 
 const FIREBASE_MANAGEMENT_SCOPE = 'https://www.googleapis.com/auth/firebase';
 
@@ -113,6 +119,48 @@ ${scopedBlock}
   };
 }
 
+export interface StorageListAllRootLiveOps {
+  rootItemName: string;
+  rootPrefixName: string;
+  nestedChildFullPath: string;
+  checkCanary(): Promise<void>;
+  uploadRootItem(): Promise<void>;
+  uploadNestedChild(): Promise<void>;
+  uploadDashNestedChild(): Promise<void>;
+  listRoot(): Promise<StorageRootListAllSnapshot>;
+}
+
+/**
+ * Waits for the freshly deployed per-run root-list Storage ruleset to settle
+ * across backend servers, then runs the seed uploads and root listing with
+ * bounded retries on `storage/unauthorized`.
+ */
+export async function runStorageListAllRootLiveBody(
+  ops: StorageListAllRootLiveOps,
+  propagationOptions: Omit<StorageRulesPropagationOptions, 'label'> = {},
+  retryOptions: RetryStorageUnauthorizedOptions = {},
+): Promise<Record<string, unknown>> {
+  await waitForStorageRulesPropagation(
+    () => ops.checkCanary(),
+    {
+      ...propagationOptions,
+      label: 'storage-listall-root-ref',
+    },
+  );
+
+  return await observeStorageListAllRootRef({
+    rootItemName: ops.rootItemName,
+    rootPrefixName: ops.rootPrefixName,
+    nestedChildFullPath: ops.nestedChildFullPath,
+    async seedAndListRoot() {
+      await retryOnStorageUnauthorized(() => ops.uploadRootItem(), retryOptions);
+      await retryOnStorageUnauthorized(() => ops.uploadNestedChild(), retryOptions);
+      await retryOnStorageUnauthorized(() => ops.uploadDashNestedChild(), retryOptions);
+      return await retryOnStorageUnauthorized(() => ops.listRoot(), retryOptions);
+    },
+  });
+}
+
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: ['web-config'],
@@ -165,75 +213,75 @@ export const probe: Probe = {
     try {
       return await runWithOracleRulesRestored(session, async () => {
         await signInOracleClientAuth(clientAuth, sa, `storage-root-list-${runId}`);
-        let uid = '';
-        if (clientAuth.currentUser !== null) {
-          uid = clientAuth.currentUser.uid;
-        }
-        if (!/^[A-Za-z0-9_-]+$/.test(uid)) {
-          throw new Error('unexpected characters in oracle client uid');
-        }
-        await session.deploy(rootListOracleTarget(storageBucket, runId, uid));
-        await new Promise((resolve) => setTimeout(resolve, 10_000));
-
+        let rulesDeployed = false;
         try {
-          return await observeStorageListAllRootRef({
+          let uid = '';
+          if (clientAuth.currentUser !== null) {
+            uid = clientAuth.currentUser.uid;
+          }
+          if (!/^[A-Za-z0-9_-]+$/.test(uid)) {
+            throw new Error('unexpected characters in oracle client uid');
+          }
+          await session.deploy(rootListOracleTarget(storageBucket, runId, uid));
+          rulesDeployed = true;
+
+          const rootRef = storageSdk.ref(storage);
+          return await runStorageListAllRootLiveBody({
             rootItemName,
             rootPrefixName,
             nestedChildFullPath,
-            async seedAndListRoot() {
-              const rootRef = storageSdk.ref(storage);
-              let lastErr: unknown = null;
-              for (let attempt = 0; attempt < 5; attempt += 1) {
-                try {
-                  await storageSdk.uploadBytes(rootItemRef, new Uint8Array([0x41]));
-                  await storageSdk.uploadBytes(nestedChildRef, new Uint8Array([0x42, 0x43]));
-                  await storageSdk.uploadBytes(dashNestedChildRef, new Uint8Array([0x44]));
-                  const res = await storageSdk.listAll(rootRef);
-                  return {
-                    rootFullPath: rootRef.fullPath,
-                    rootName: rootRef.name,
-                    rootParentIsNull: rootRef.parent === null,
-                    items: res.items.map((item) => {
-                      let parentFullPath: string | null = null;
-                      if (item.parent !== null) {
-                        parentFullPath = item.parent.fullPath;
-                      }
-                      return {
-                        fullPath: item.fullPath,
-                        name: item.name,
-                        parentFullPath,
-                      };
-                    }),
-                    prefixes: res.prefixes.map((prefix) => {
-                      let parentFullPath: string | null = null;
-                      if (prefix.parent !== null) {
-                        parentFullPath = prefix.parent.fullPath;
-                      }
-                      return {
-                        fullPath: prefix.fullPath,
-                        name: prefix.name,
-                        parentFullPath,
-                      };
-                    }),
-                    nextPageTokenIsUndefined: res.nextPageToken === undefined,
-                  };
-                } catch (err) {
-                  lastErr = err;
-                  const details = extractObservedErrorDetails(err);
-                  if (details.code === 'storage/unauthorized' && attempt < 4) {
-                    await new Promise((resolve) => setTimeout(resolve, 3_000));
-                    continue;
+            async checkCanary() {
+              await storageSdk.uploadBytes(rootItemRef, new Uint8Array([0x41]));
+              await storageSdk.getMetadata(rootItemRef);
+              await storageSdk.list(rootRef, { maxResults: 1 });
+            },
+            async uploadRootItem() {
+              await storageSdk.uploadBytes(rootItemRef, new Uint8Array([0x41]));
+            },
+            async uploadNestedChild() {
+              await storageSdk.uploadBytes(nestedChildRef, new Uint8Array([0x42, 0x43]));
+            },
+            async uploadDashNestedChild() {
+              await storageSdk.uploadBytes(dashNestedChildRef, new Uint8Array([0x44]));
+            },
+            async listRoot() {
+              const res = await storageSdk.listAll(rootRef);
+              return {
+                rootFullPath: rootRef.fullPath,
+                rootName: rootRef.name,
+                rootParentIsNull: rootRef.parent === null,
+                items: res.items.map((item) => {
+                  let parentFullPath: string | null = null;
+                  if (item.parent !== null) {
+                    parentFullPath = item.parent.fullPath;
                   }
-                  throw err;
-                }
-              }
-              throw lastErr;
+                  return {
+                    fullPath: item.fullPath,
+                    name: item.name,
+                    parentFullPath,
+                  };
+                }),
+                prefixes: res.prefixes.map((prefix) => {
+                  let parentFullPath: string | null = null;
+                  if (prefix.parent !== null) {
+                    parentFullPath = prefix.parent.fullPath;
+                  }
+                  return {
+                    fullPath: prefix.fullPath,
+                    name: prefix.name,
+                    parentFullPath,
+                  };
+                }),
+                nextPageTokenIsUndefined: res.nextPageToken === undefined,
+              };
             },
           });
         } finally {
-          await storageSdk.deleteObject(rootItemRef).catch(() => undefined);
-          await storageSdk.deleteObject(nestedChildRef).catch(() => undefined);
-          await storageSdk.deleteObject(dashNestedChildRef).catch(() => undefined);
+          if (rulesDeployed) {
+            await storageSdk.deleteObject(rootItemRef).catch(() => undefined);
+            await storageSdk.deleteObject(nestedChildRef).catch(() => undefined);
+            await storageSdk.deleteObject(dashNestedChildRef).catch(() => undefined);
+          }
           if (clientAuth.currentUser) {
             await deleteUser(clientAuth.currentUser).catch(() => undefined);
           }

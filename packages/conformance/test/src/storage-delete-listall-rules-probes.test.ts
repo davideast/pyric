@@ -9,6 +9,7 @@ import {
   observeStorageListAllRootRef,
   probe as listAllRootProbe,
   rootListOracleTarget,
+  runStorageListAllRootLiveBody,
   type StorageListAllRootSubject,
 } from '../../probes/storage/storage-listall-root-ref.ts';
 import {
@@ -266,5 +267,94 @@ describe('storage deleteObject, root listAll, and rules-enforcement staged probe
       expect(entry.probe.rowIds?.length).toBeGreaterThan(0);
       expect(entry.probe.matrixRow.length).toBeGreaterThan(0);
     }
+  });
+
+  it('runStorageListAllRootLiveBody waits across the settle window and retries seed uploads and listAll on storage/unauthorized', async () => {
+    const unauthorized = (detail: string) =>
+      Object.assign(new Error(detail), {
+        name: 'FirebaseError',
+        code: 'storage/unauthorized',
+      });
+    let nowMs = 0;
+    const sleep = async (ms: number) => {
+      nowMs += ms;
+    };
+
+    let canaryAttempts = 0;
+    let rootUploads = 0;
+    let nestedUploads = 0;
+    let dashUploads = 0;
+    let listCalls = 0;
+
+    const observed = await runStorageListAllRootLiveBody(
+      {
+        rootItemName: 'pyric_oracle_root_r2.bin',
+        rootPrefixName: 'pyric_oracle_root_r2',
+        nestedChildFullPath: 'pyric_oracle_root_r2/nested/child.bin',
+        async checkCanary() {
+          canaryAttempts += 1;
+          if (canaryAttempts <= 2) {
+            throw unauthorized('rules propagating');
+          }
+        },
+        async uploadRootItem() {
+          rootUploads += 1;
+          if (rootUploads === 1) throw unauthorized('transient root upload 403');
+        },
+        async uploadNestedChild() {
+          nestedUploads += 1;
+          if (nestedUploads === 1) throw unauthorized('transient nested upload 403');
+        },
+        async uploadDashNestedChild() {
+          dashUploads += 1;
+          if (dashUploads === 1) throw unauthorized('transient dash upload 403');
+        },
+        async listRoot() {
+          listCalls += 1;
+          if (listCalls === 1) throw unauthorized('transient listAll 403');
+          return {
+            rootFullPath: '',
+            rootName: '',
+            rootParentIsNull: true,
+            items: [
+              {
+                fullPath: 'pyric_oracle_root_r2.bin',
+                name: 'pyric_oracle_root_r2.bin',
+                parentFullPath: '',
+              },
+            ],
+            prefixes: [
+              {
+                fullPath: 'pyric_oracle_root_r2',
+                name: 'pyric_oracle_root_r2',
+                parentFullPath: '',
+              },
+              {
+                fullPath: 'pyric_oracle_root_r2-dash',
+                name: 'pyric_oracle_root_r2-dash',
+                parentFullPath: '',
+              },
+            ],
+            nextPageTokenIsUndefined: true,
+          };
+        },
+      },
+      { now: () => nowMs, sleep },
+      { sleep },
+    );
+
+    expect(nowMs).toBeGreaterThanOrEqual(60_000);
+    expect(canaryAttempts).toBe(11);
+    expect(rootUploads).toBe(2);
+    expect(nestedUploads).toBe(2);
+    expect(dashUploads).toBe(2);
+    expect(listCalls).toBe(2);
+    expect(observed).toMatchObject({
+      containsSeededRootItem: true,
+      containsSeededRootPrefix: true,
+      nestedChildExcludedFromRootItems: true,
+      itemsSortedLexicographically: true,
+      prefixesSortedLexicographically: true,
+    });
   });
 });
