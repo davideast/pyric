@@ -71,12 +71,17 @@ const AUDIT_OFFLINE = [
   '',
 ].join('\n');
 
-const GRPC_UPSTREAM = `(upstream: ${UPSTREAM_ADVISORIES['GHSA-m9gg-hp2v-232j']})`;
+const TEST_UPSTREAM_ADVISORIES: Readonly<Record<string, string>> = {
+  'GHSA-m9gg-hp2v-232j':
+    '@grpc/grpc-js comes from the app\'s own firebase; the bug is in grpc server auth, and Firestore uses grpc-js only as a client in its Node build',
+};
 
-/** The advisory lines AUDIT_V2 gives, most severe first. */
+const GRPC_UPSTREAM = `(upstream: ${TEST_UPSTREAM_ADVISORIES['GHSA-m9gg-hp2v-232j']})`;
+
+/** The advisory lines AUDIT_V2 gives with an empty default allowlist, most severe first. */
 const AUDIT_V2_NOTES = [
   'npm audit --json: critical form-data GHSA-fjxv-7rqg-78g4 at node_modules/form-data',
-  `npm audit --json: high @grpc/grpc-js GHSA-m9gg-hp2v-232j at node_modules/@grpc/grpc-js ${GRPC_UPSTREAM}`,
+  'npm audit --json: high @grpc/grpc-js GHSA-m9gg-hp2v-232j at node_modules/@grpc/grpc-js',
   'npm audit --json: high cross-spawn GHSA-3xgq-45jj-v275 at node_modules/cross-spawn',
   'npm audit --json: high tar-fs GHSA-8cj5-5rvv-wf4v at node_modules/tar-fs',
   'npm audit --json: high tar-fs GHSA-vj76-c3g6-qr5v at node_modules/tar-fs',
@@ -104,10 +109,12 @@ describe('npm audit --json advisories', () => {
   });
 
   test('gives the reason for an advisory known upstream and unreachable, and only for that one', () => {
-    expect(UPSTREAM_ADVISORIES['GHSA-m9gg-hp2v-232j']).toContain('server');
-    const notes = auditAdvisoryNotes({ code: 1, output: AUDIT_V2 });
-    expect(notes.filter((note) => note.includes('(upstream: '))).toEqual([AUDIT_V2_NOTES[1]]);
-    for (const reason of Object.values(UPSTREAM_ADVISORIES)) expect(reason).not.toContain('\n');
+    expect(UPSTREAM_ADVISORIES).toEqual({});
+    const notes = auditAdvisoryNotes({ code: 1, output: AUDIT_V2 }, TEST_UPSTREAM_ADVISORIES);
+    expect(notes.filter((note) => note.includes('(upstream: '))).toEqual([
+      `npm audit --json: high @grpc/grpc-js GHSA-m9gg-hp2v-232j at node_modules/@grpc/grpc-js ${GRPC_UPSTREAM}`,
+    ]);
+    for (const reason of Object.values(TEST_UPSTREAM_ADVISORIES)) expect(reason).not.toContain('\n');
   });
 
   test('reads the report when npm\'s warnings share the stream with it', () => {
@@ -181,7 +188,17 @@ describe('npm audit --json advisories', () => {
   });
 
   test('fails on unallowlisted high and critical advisories while allowing listed upstream advisories', () => {
-    const verdict = crashFindings(run([template({ audit: { code: 1, output: AUDIT_V2 } })]), []);
+    const defaultVerdict = crashFindings(run([template({ audit: { code: 1, output: AUDIT_V2 } })]), []);
+    expect(defaultVerdict.allowed).toEqual([]);
+    expect(defaultVerdict.failing).toContain(
+      'web: npm audit --json: high @grpc/grpc-js GHSA-m9gg-hp2v-232j at node_modules/@grpc/grpc-js',
+    );
+
+    const verdict = crashFindings(
+      run([template({ audit: { code: 1, output: AUDIT_V2 } })]),
+      [],
+      TEST_UPSTREAM_ADVISORIES,
+    );
     expect(verdict.failing).toEqual([
       'web: npm audit --json: critical form-data GHSA-fjxv-7rqg-78g4 at node_modules/form-data',
       'web: npm audit --json: high cross-spawn GHSA-3xgq-45jj-v275 at node_modules/cross-spawn',
@@ -192,7 +209,7 @@ describe('npm audit --json advisories', () => {
     ]);
     expect(verdict.allowed).toEqual([
       'web: allowed (GHSA-m9gg-hp2v-232j): npm audit --json: high @grpc/grpc-js GHSA-m9gg-hp2v-232j '
-      + `at node_modules/@grpc/grpc-js; ${UPSTREAM_ADVISORIES['GHSA-m9gg-hp2v-232j']}`,
+      + `at node_modules/@grpc/grpc-js; ${TEST_UPSTREAM_ADVISORIES['GHSA-m9gg-hp2v-232j']}`,
     ]);
   });
 
@@ -225,7 +242,11 @@ describe('npm audit --json advisories', () => {
         },
       },
     };
-    const verdict = crashFindings(run([template({ audit: { code: 1, output: JSON.stringify(grpcOnly) } })]), []);
+    const verdict = crashFindings(
+      run([template({ audit: { code: 1, output: JSON.stringify(grpcOnly) } })]),
+      [],
+      TEST_UPSTREAM_ADVISORIES,
+    );
     expect(verdict.failing).toEqual([
       'web: npm audit --json: high zod GHSA-mrhx-c7xc-m3w5 at node_modules/zod',
     ]);
@@ -249,11 +270,15 @@ describe('npm audit --json advisories', () => {
         '@grpc/grpc-js': report.vulnerabilities['@grpc/grpc-js'],
       },
     });
-    const verdict = crashFindings(run([template({ audit: { code: 1, output: moderateAndUpstream } })]), []);
+    const verdict = crashFindings(
+      run([template({ audit: { code: 1, output: moderateAndUpstream } })]),
+      [],
+      TEST_UPSTREAM_ADVISORIES,
+    );
     expect(verdict.failing).toEqual([]);
     expect(verdict.allowed).toEqual([
       'web: allowed (GHSA-m9gg-hp2v-232j): npm audit --json: high @grpc/grpc-js GHSA-m9gg-hp2v-232j '
-      + `at node_modules/@grpc/grpc-js; ${UPSTREAM_ADVISORIES['GHSA-m9gg-hp2v-232j']}`,
+      + `at node_modules/@grpc/grpc-js; ${TEST_UPSTREAM_ADVISORIES['GHSA-m9gg-hp2v-232j']}`,
     ]);
   });
 
@@ -271,7 +296,11 @@ describe('npm audit --json advisories', () => {
         },
       },
     });
-    const verdict = crashFindings(run([template({ audit: { code: 1, output: lowercaseReport } })]), []);
+    const verdict = crashFindings(
+      run([template({ audit: { code: 1, output: lowercaseReport } })]),
+      [],
+      TEST_UPSTREAM_ADVISORIES,
+    );
     expect(verdict.failing).toEqual([
       'web: npm audit --json: high zod GHSA-mrhx-c7xc-m3w5 at node_modules/zod',
     ]);

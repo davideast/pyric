@@ -24,4 +24,4 @@ The directory is the optional positional argument; omit it to scaffold in the cu
 
 ## Upstream `npm audit` note
 
-Templates pin `firebase@~13.5.0` and `firebase-admin@~14.6.0`, which resolve `@grpc/grpc-js@~1.14.7` (via `@firebase/firestore@4.21.0`) and report zero vulnerabilities in `npm audit`. Earlier releases pinned to `firebase@~13.4.0` pulled `@grpc/grpc-js@~1.9.0` (`GHSA-m9gg-hp2v-232j`, a gRPC server-auth advisory unreachable from Firestore's client-only Node usage); the nightly fresh-install gate tracks that allowlist in `scripts/ci/upstream-advisories.ts` until published `@exp` packages ship with `~13.5.0` and fails on any other high or critical advisory.
+Templates pin `firebase@~13.5.0` and `firebase-admin@~14.6.0`, which resolve `@grpc/grpc-js@~1.14.7` (via `@firebase/firestore@4.21.0`) and report zero vulnerabilities in `npm audit`. Earlier releases pinned to `firebase@~13.4.0` pulled `@grpc/grpc-js@~1.9.0` (`GHSA-m9gg-hp2v-232j`, a gRPC server-auth advisory unreachable from Firestore's client-only Node usage); `scripts/ci/upstream-advisories.ts` is now empty and the nightly fresh-install gate fails on any high or critical advisory.
