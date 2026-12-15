@@ -211,6 +211,6 @@ Verified via `scripts/diagnostics/host-memory-soak.ts` under a multi-surface wor
 
 ### Memory bounds
 
-- **Collected Heap Ceiling**: Plateaued between 45 MiB and 60 MiB with near-zero retained slope across extended soak runs.
-- **Resident Set Size (RSS)**: Stays bounded under 400 MiB (typically 320–370 MiB under high SQLite WAL write pressure).
-- **Diagnostics Inspection**: The host exposes real-time memory metrics at `GET /__pyric/diagnostics` (`server.memory: { rss, heapUsed, heapTotal, external }`). Passing `?gc=1` forces garbage collection prior to inspection when running Node with `--expose-gc`.
+- **Collected Heap Ceiling**: Plateaued between 45 MiB and 60 MiB (`secondHalfMedianHeapMb <= 60` MiB and `finalHeapMb <= 60` MiB, peak transient `<= 75` MiB) with near-zero retained slope (`<= 5` MiB/hr Theil-Sen median slope over the second half) across extended soak runs.
+- **Resident Set Size (RSS)**: Stays bounded strictly under 400 MiB (`peakRssMb < 400` MiB; typically 320–370 MiB under high SQLite WAL write pressure).
+- **Enforcement & Diagnostics Inspection**: `scripts/diagnostics/host-memory-soak.ts` samples `GET /__pyric/diagnostics` (`server.memory: { rss, heapUsed, heapTotal, external }`) and enforces these bounds fail-closed with a non-zero exit code and structured `SOAK_VERDICT_JSON` report (or validates saved reports via `--check-report`, tested in CI against `scripts/diagnostics/soak-results.json`). Note: `GET /__pyric/diagnostics` is read-only and ignores `?gc=1` to keep diagnostic reads free of GC DoS side effects.
