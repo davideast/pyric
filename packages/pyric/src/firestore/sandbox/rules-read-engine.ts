@@ -303,7 +303,7 @@ export class RulesReadEngine implements ListenerDispatchHost {
     };
     const triggeredBy = this.triggerScope.current();
     const indexCheck = checkExecutionIndex(captured, execution, this.host.indexes !== undefined ? this.host.indexes : this.rules.indexes, this.host.databaseId);
-    const authorization = this.listAuthorizer.authorize({
+    const authorization = this.listAuthorizer.authorizeQuery({
       path: captured.kind === 'collection' ? captured.path : captured.collectionId,
       collectionGroup: captured.kind === 'collection-group',
       auth,
@@ -320,10 +320,15 @@ export class RulesReadEngine implements ListenerDispatchHost {
     const docs = gatherQueryRows(this.state, captured);
     try {
       const executed = execution ? executeQuery(docs, execution) : docs;
-      if (indexCheck.error !== undefined) return { allowed: false, error: indexCheck.error };
+      if (indexCheck.error !== undefined) {
+        authorization.emitAllow(0);
+        return { allowed: false, error: indexCheck.error };
+      }
+      authorization.emitAllow(executed.length);
       indexCheck.warnIfAllowed?.();
       return { allowed: true, docs: executed };
     } catch (error) {
+      authorization.emitAllow(0);
       const simError = error instanceof FirestoreCompatError
         ? error.simError
         : (error as { simError?: FirestoreSimError } | null)?.simError;
@@ -379,7 +384,7 @@ export class RulesReadEngine implements ListenerDispatchHost {
     const candidates = filterRowsForAggregateFields(gatherQueryRows(this.state, scope), aggregateFields);
     const listPath = scope.kind === 'collection' ? scope.path : scope.collectionId;
     const proof = queryConstraintsForProof(execution);
-    const authorization = this.listAuthorizer.authorize({
+    const authorization = this.listAuthorizer.authorizeQuery({
       path: listPath,
       collectionGroup: scope.kind === 'collection-group',
       auth,
@@ -391,8 +396,18 @@ export class RulesReadEngine implements ListenerDispatchHost {
       origin: 'user',
     });
     if (!authorization.allowed) return authorization;
-    const docs = executeQuery(candidates, execution);
-    if (indexCheck.error !== undefined) return { allowed: false, error: indexCheck.error };
+    let docs: ReturnType<typeof executeQuery>;
+    try {
+      docs = executeQuery(candidates, execution);
+    } catch (error) {
+      authorization.emitAllow(0);
+      throw error;
+    }
+    if (indexCheck.error !== undefined) {
+      authorization.emitAllow(0);
+      return { allowed: false, error: indexCheck.error };
+    }
+    authorization.emitAllow(docs.length);
     indexCheck.warnIfAllowed?.();
     return { allowed: true, docs };
   }

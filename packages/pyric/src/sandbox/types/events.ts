@@ -188,15 +188,8 @@ export interface RequestEvent {
   /** Parsed from the simulator's "Rule #N → …" debug line. Absent when no
    *  rule matched (e.g. no allow rules at the path — implicit deny). */
   matchedRule?: { ruleIndex: number; operations: string[] };
-  /** For query-proof failures this is the actual residual evaluation, not the
-   * primary explanation; consult queryProof. Otherwise, the deciding rule's verdict + 1-indexed source line + full sub-expression
-   *  trace, projected from the simulator's structured `RuleEvaluation`
-   *  (additive: present on `result: 'allow' | 'deny'` Firestore events when the
-   *  simulator produced a per-rule trace — the allowing rule on an allow, the
-   *  denying rule on a deny). Studio's rules inspector reads this to mark the
-   *  deciding line and render the evaluation step-through ("show the work").
-   *  Absent on an implicit deny (no rule evaluated), a simulator-error deny,
-   *  and unsupported results. */
+  /** Query-proof failure residual (when present) or deciding rule verdict/trace
+   *  projected from `RuleEvaluation`; absent on implicit/sim-error deny and unsupported. */
   evaluatedRule?: import('@pyric/rules/internal').EvaluatedRuleInfo;
   origin: 'user' | 'listener' | 'transaction' | 'batch';
   /** Shared across ops in one batch or transaction. Opaque to consumers. */
@@ -214,6 +207,8 @@ export interface RequestEvent {
   /** Canonical statement of whether Security Rules evaluated this request.
    * Added by the sandbox event recorder when an older emitter omits it. */
   rulesDisposition?: RulesDisposition;
+  /** Number of documents returned by an allowed `list` / query read. */
+  returnedCount?: number;
 }
 
 /**

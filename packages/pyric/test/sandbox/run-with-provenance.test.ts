@@ -154,6 +154,57 @@ describe('sandbox.runWithProvenance', () => {
     unsub();
   });
 
+  it('preserves a listener’s own provenance across initial fire, write-driven re-evals, suppressions, and detach', async () => {
+    const { sandbox, env } = makeSandbox();
+    const events: SandboxEvent[] = [];
+    sandbox.onEvent((e) => events.push(e));
+
+    const studioDb = getFirestore(sandbox.withAuth({ uid: 'alice' }));
+    const unsub = sandbox.runWithProvenance!(
+      { actor: { kind: 'studio' }, authLens: { mode: 'as', uid: 'alice' }, caller: { kind: 'studio' } },
+      () => onSnapshot(collection(studioDb, 'notes'), () => {}),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // App write wakes the Studio listener off-stack.
+    sandbox.runWithProvenance!(
+      { actor: { kind: 'app' }, caller: { kind: 'page', pageId: 'tab-1' } },
+      () => {
+        env.execute({ method: 'set', path: 'notes/n4', auth: { uid: 'bob' }, data: { body: 'from-app' } });
+      },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // No-op write triggers snapshot_suppressed on the Studio listener.
+    env.execute({ method: 'set', path: 'notes/n4', auth: { uid: 'bob' }, data: { body: 'from-app' } });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    unsub();
+
+    const listenerEvents = events.filter(
+      (e) =>
+        e.kind === 'listener_attach' ||
+        e.kind === 'listener_detach' ||
+        e.kind === 'snapshot_delivery' ||
+        e.kind === 'snapshot_suppressed' ||
+        (e.kind === 'request' && e.origin === 'listener'),
+    );
+    expect(listenerEvents.some((e) => e.kind === 'listener_attach')).toBe(true);
+    expect(listenerEvents.some((e) => e.kind === 'listener_detach')).toBe(true);
+    expect(listenerEvents.some((e) => e.kind === 'snapshot_delivery')).toBe(true);
+    expect(listenerEvents.some((e) => e.kind === 'snapshot_suppressed')).toBe(true);
+    expect(listenerEvents.some((e) => e.kind === 'request' && e.origin === 'listener')).toBe(true);
+
+    for (const e of listenerEvents) {
+      expect(e.actor).toEqual({ kind: 'studio' });
+      expect(e.authLens).toEqual({ mode: 'as', uid: 'alice' });
+      expect(e.caller).toEqual({ kind: 'studio' });
+    }
+  });
+
   it('stamps the caller a host names on the events of its window, and an event keeps its own', () => {
     const { sandbox, env } = makeSandbox();
     const events: SandboxEvent[] = [];

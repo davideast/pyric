@@ -5,7 +5,7 @@
 import type { Sandbox } from 'pyric/sandbox';
 import { SandboxError } from 'pyric/sandbox';
 import { getClock } from '../../sandbox/clock.js';
-import { emitSandboxEvent, getInternalEnv } from '../../sandbox/internal/sandbox-impl.js';
+import { emitSandboxEvent, getInternalEnv, sandboxProvenanceBridge } from '../../sandbox/internal/sandbox-impl.js';
 import { ensureFirestoreBackendRegistered } from './register-backend.js';
 ensureFirestoreBackendRegistered();
 import {
@@ -182,6 +182,8 @@ function attachNamedEnv(
   entry: NamedDatabaseEntry,
 ): void {
   const clock = getClock(sandbox);
+  entry.env.setProvenanceBridge(sandboxProvenanceBridge(sandbox));
+  entry.unsubs.push(() => entry.env.setProvenanceBridge(undefined));
   entry.unsubs.push(
     entry.env.onStateChange((path) => {
       entry.generation += 1;

@@ -114,6 +114,7 @@ describe('bucketBillableMetrics', () => {
     const reads = r.series.find((s) => s.key === 'reads')!;
     const writes = r.series.find((s) => s.key === 'writes')!;
     const deletes = r.series.find((s) => s.key === 'deletes')!;
+    expect(reads.label).toBe('Billable reads');
     expect(reads.values[0]).toBe(2);
     expect(reads.total).toBe(2);
     expect(writes.values[1]).toBe(1);
@@ -121,6 +122,19 @@ describe('bucketBillableMetrics', () => {
     expect(deletes.values[9]).toBe(1);
     expect(deletes.total).toBe(1);
     expect(r.maxValue).toBe(2);
+  });
+
+  it('bills Firestore list events by returnedCount when present, never on deny or missing-index', () => {
+    const events: BillableEvent[] = [
+      evt({ at: 50, method: 'list', result: 'allow', returnedCount: 4 }),
+      evt({ at: 60, method: 'list', result: 'allow', returnedCount: 0 }),
+      evt({ at: 70, method: 'list', result: 'deny', returnedCount: 9 }),
+      { ...evt({ at: 80, method: 'list', result: 'allow', returnedCount: 3 }), detail: { failure: 'missing-index' } } as BillableEvent,
+      evt({ at: 90, service: 'storage', method: 'list', result: 'allow', returnedCount: 7 }),
+    ];
+    const r = bucketBillableMetrics(events, WINDOW, 10);
+    expect(r.series.find((s) => s.key === 'reads')!.total).toBe(4);
+    expect(r.series.find((s) => s.key === 'writes')!.total).toBe(1);
   });
 
   it('drops events outside the window from every series', () => {

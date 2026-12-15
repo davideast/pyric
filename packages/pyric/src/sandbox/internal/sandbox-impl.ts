@@ -214,6 +214,10 @@ export class SandboxImpl implements LocalSandbox {
       emitEvent: (event) => this.emitEvent(event),
       makeEventId: makeSandboxEventId,
       now: () => this.clock.now(),
+      provenanceBridge: {
+        captureProvenance: () => this.ambientProvenance,
+        runWithExactProvenance: (p, fn) => this.runWithExactProvenance(p, fn),
+      },
     });
     if (this.pendingFirestore.hasData()) {
       adapter.loadSnapshot(this.pendingFirestore.takeSlice());
@@ -281,11 +285,7 @@ export class SandboxImpl implements LocalSandbox {
     this.dispatch(stampProvenance(event, merged));
   }
 
-  /**
-   * See `Sandbox.runWithProvenance` (types.ts) for the contract: ambient
-   * provenance defaults for events emitted synchronously during `fn`.
-   * Nested windows merge (innermost wins per field) and restore on exit.
-   */
+  /** Ambient provenance defaults for synchronous emits during `fn` (innermost wins). */
   runWithProvenance<T>(provenance: EventProvenance, fn: () => T): T {
     const prev = this.ambientProvenance;
     this.ambientProvenance = mergeAmbientProvenance(prev, provenance);
@@ -296,13 +296,22 @@ export class SandboxImpl implements LocalSandbox {
     }
   }
 
-  /**
-   * Dispatch a (already-stamped) SandboxEvent to all user subscribers.
-   * Synchronous, with sync-throw + async-rejection isolation so a faulty
-   * subscriber can't destabilize the sandbox or crash the process via
-   * unhandledRejection. All callers go through {@link emitEvent}; this is
-   * the raw fan-out + history append it wraps.
-   */
+  /** Replace ambient provenance without merging outer windows (for deferred listener evals). */
+  runWithExactProvenance<T>(provenance: EventProvenance | undefined, fn: () => T): T {
+    const prev = this.ambientProvenance;
+    this.ambientProvenance = provenance;
+    try {
+      return fn();
+    } finally {
+      this.ambientProvenance = prev;
+    }
+  }
+
+  currentAmbientProvenance(): EventProvenance | undefined {
+    return this.ambientProvenance;
+  }
+
+  /** Dispatch a stamped SandboxEvent to subscribers and history. */
   private dispatch(event: SandboxEvent): void {
     event = { ...event, observedAt: Date.now() };
     // Append to history unconditionally — consumers that call
@@ -360,24 +369,7 @@ export class SandboxImpl implements LocalSandbox {
   }
 
   /**
-   * Prime the event-history log with events from a PRIOR session of the
-   * SAME origin (the served `.pyric/last-session.json` capture), for display
-   * continuity after a SharedWorker death — Traffic / activity / metrics read
-   * `history()` (and history-first `onEvent` batches), so a fresh worker would
-   * otherwise show an empty feed even though the data restored from IDB.
-   *
-   * This is history-priming ONLY:
-   *  - events are APPENDED to `eventHistory` so `history()` and any consumer
-   *    that subscribes AFTER boot (Studio's history-first batch) sees them;
-   *  - they are NOT dispatched to live `onEvent` subscribers (no re-emission);
-   *  - no operation is re-executed — the underlying data is restored
-   *    separately from persistence, these events are the record of it;
-   *  - `dispatchedCount` is untouched (it counts THIS session's live
-   *    dispatches, which drive session_boundary's priorOpCount).
-   *
-   * No-op unless history is empty, so a warm sandbox (live events already
-   * accumulated during boot) is never disturbed and primed events can never
-   * interleave after live ones. Returns the number of events primed.
+   * Prime a sandbox's `history()` log with prior-session events without live dispatch.
    */
   primeEventHistory(events: readonly SandboxEvent[]): number {
     if (this.eventHistory.length > 0 || events.length === 0) return 0;
@@ -821,17 +813,17 @@ export function getInternalEnv(sandbox: Sandbox): LocalEnvironment {
   );
 }
 
-/**
- * Prime a sandbox's `history()` log with events from a prior session of the
- * same origin (the served capture file), WITHOUT dispatching them to live
- * `onEvent` subscribers or re-executing any op. History-priming seam for the
- * served worker's boot-time event hydration — see
- * {@link SandboxImpl.primeEventHistory}. No-op unless history is empty.
- * Returns the number of events primed.
- *
- * Throws if `sandbox` wasn't produced by `initializeSandbox()` (same guard
- * as {@link getInternalEnv}).
- */
+/** Build a ListenerProvenanceBridge for a SandboxImpl (undefined for non-impls). */
+export function sandboxProvenanceBridge(sandbox: Sandbox) {
+  if (!isSandboxImpl(sandbox)) return undefined;
+  return {
+    captureProvenance: () => sandbox.currentAmbientProvenance(),
+    runWithExactProvenance: <T>(p: EventProvenance | undefined, fn: () => T) =>
+      sandbox.runWithExactProvenance(p, fn),
+  };
+}
+
+/** Prime a sandbox's `history()` log without live dispatch (serves worker hydration). */
 export function primeEventHistory(
   sandbox: Sandbox,
   events: readonly SandboxEvent[],

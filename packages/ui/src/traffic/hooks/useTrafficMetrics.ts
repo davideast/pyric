@@ -12,18 +12,14 @@ import type { TrafficEvent } from '../types.js';
  * kernel {@link bucketTraffic} already uses.
  *
  * ── Billable mapping (documented; verified against the sandbox source) ──
- *   reads    = get + list
+ *   reads    = get (1) + list (`returnedCount`, 1 per returned doc, or 1 if unmeasured)
  *   writes   = create + update + set
  *   deletes  = delete + remove
  *
- * A `list` event does NOT carry the number of documents the query
- * returned — `local-environment.ts` emits ONE `allow` event per query
- * before it computes/constrains the doc set, and the returned doc array
- * never rides back onto the event. Real Firestore bills a list as one
- * read PER RETURNED DOCUMENT; this stream can only honestly count list
- * OPERATIONS, not documents. So this series is "read ops", not "billable
- * reads" — an op-count proxy, not a byte-accurate bill. See the gap note
- * in the Traffic feature's tracking issue.
+ * Allowed Firestore `list`/query events attach `returnedCount` after query
+ * execution so real Firestore billing (1 read per returned document) is
+ * reflected directly rather than an op-count proxy. Denied, errored,
+ * missing-index, unsupported, or not-applicable events bill nothing.
  *
  * An op only bills if it actually ran against data: a `deny`/`error`/
  * `unsupported`/`not-applicable` result means nothing was read or
@@ -71,7 +67,7 @@ export type RtdbTransferSeriesKey = 'deliveries' | 'writes' | 'removes';
 export type RulesSeriesKey = 'allows' | 'denies' | 'errors';
 
 export const BILLABLE_SERIES_DEFS: ReadonlyArray<{ key: BillableSeriesKey; label: string }> = [
-  { key: 'reads', label: 'Read ops' },
+  { key: 'reads', label: 'Billable reads' },
   { key: 'writes', label: 'Writes' },
   { key: 'deletes', label: 'Deletes' },
 ];
@@ -109,7 +105,10 @@ export type BillableEvent = TrafficEvent & { production?: BillableProduction };
 /** The billable units one event adds to each series. */
 export type BillableUnits = Partial<Record<BillableSeriesKey, number>>;
 
-type ClassifiedEvent = Pick<BillableEvent, 'method' | 'result' | 'origin' | 'service' | 'production'>;
+type ClassifiedEvent = Pick<
+  BillableEvent,
+  'method' | 'result' | 'origin' | 'service' | 'production' | 'returnedCount'
+> & { detail?: { failure?: unknown } };
 
 const OPERATION_METERED_SERVICES: ReadonlySet<ObservedCallService> = new Set([
   'firestore',
@@ -145,7 +144,9 @@ function normalizeObservedService(raw: string | undefined): ObservedCallService 
  * {@link classifyRtdbTransfer}.
  */
 function requestMethod(event: ClassifiedEvent): { service?: ObservedCallService; method: string } | null {
-  if (event.production === undefined) return { method: event.method };
+  if (event.production === undefined) {
+    return { service: normalizeObservedService(event.service) ?? undefined, method: event.method };
+  }
   const service = normalizeObservedService(event.service);
   if (service === null || !OPERATION_METERED_SERVICES.has(service)) return null;
   const normalized = coverageMethodOf(service, event.method);
@@ -236,7 +237,18 @@ export function billableUnits(
   const servedAndAllowed = production !== undefined && event.result === 'allow';
   const measured = servedAndAllowed ? measuredUnits(production) : null;
   if (measured !== null) return measured;
-  return key === null ? {} : { [key]: 1 };
+  if (key === null) return {};
+  if (event.detail?.failure === 'missing-index') return {};
+  if (
+    key === 'reads' &&
+    event.method === 'list' &&
+    typeof event.returnedCount === 'number' &&
+    Number.isFinite(event.returnedCount) &&
+    event.returnedCount >= 0
+  ) {
+    return { reads: event.returnedCount };
+  }
+  return { [key]: 1 };
 }
 
 /** Classify a rules-engine verdict, or `null` if it isn't one (bypassed,
@@ -385,8 +397,7 @@ export interface UseTrafficMetricsOptions {
   isAdmin?: (event: Pick<TrafficEvent, 'origin'>) => boolean;
 }
 
-/** Reads / writes / deletes, bucketed over `window`. See the module doc
- *  for the billable mapping + the "read ops, not billable reads" caveat. */
+/** Reads / writes / deletes, bucketed over `window`. */
 export function useBillableMetrics({
   events,
   window,

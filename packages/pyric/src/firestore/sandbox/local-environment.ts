@@ -55,6 +55,7 @@ export { SimulatorUnsupportedError } from './rules-evaluation.js';
 import { FirestoreEventBus } from './event-bus.js';
 import { TriggerScope } from './trigger-scope.js';
 import { ListenerDispatch } from './listener-dispatch.js';
+import type { ListenerProvenanceBridge } from './listener-provenance.js';
 import { HistoryControls } from './history-controls.js';
 import { RulesState } from './rules-state.js';
 import { RulesReadEngine } from './rules-read-engine.js';
@@ -296,12 +297,14 @@ export class LocalEnvironment {
   }
 
 
-  /**
-   * Synchronously deliver all pending snapshot fires. Test-only seam —
-   * see {@link ListenerDispatch#flushListeners}.
-   */
+  /** Test-only seam: synchronously deliver all pending snapshot fires. */
   flushListeners(): void {
     this.listeners.flushListeners();
+  }
+
+  /** Internal: connect sandbox ambient provenance capture/restore to listener dispatch. */
+  setProvenanceBridge(bridge: ListenerProvenanceBridge | undefined): void {
+    this.listeners.setProvenanceBridge(bridge);
   }
 
   /**
@@ -572,40 +575,8 @@ export class LocalEnvironment {
   // ═══ Transactions ═══
 
   /**
-   * Run a callback inside a Firestore-style transaction.
-   *
-   * The callback may be synchronous or async — return a `Promise` and
-   * the method returns `Promise<TransactionResult<R>>`; return a value
-   * (or void) and the method returns `TransactionResult<R>` directly.
-   * This mirrors the Admin SDK's `runTransaction(fn)` signature, which
-   * accepts both shapes.
-   *
-   * Lifecycle:
-   *   1. Build a `TransactionContext` with the read callback bound to
-   *      `this.state.get` (admin-mode reads, no rules eval — probe 0.B).
-   *   2. Invoke `fn(tx)`. If it returns a Promise, await before
-   *      continuing — sentinel resolution, rules eval, and applyBatch
-   *      all happen AFTER the callback fully resolves.
-   *      - Throws (including `ReadAfterWriteError` from probe 0.A/0.J,
-   *        `AmbiguousPostDeleteWriteError` from the merge layer, or any
-   *        user error) propagate unchanged after an aborted-tx event is
-   *        logged. Probe 0.G: custom Error properties survive.
-   *   3. Merge same-path queued writes (Item 1.3) into `BatchOperation[]`.
-   *   4. Resolve sentinels against pre-tx state (one `serverTime` for the
-   *      whole tx — mirrors `batch()` semantics). For async callbacks
-   *      `serverTime` is pinned at commit time, AFTER the await — so
-   *      `serverTimestamp()` reflects when the writes are actually
-   *      committed, not when the read happened.
-   *   5. Per-op rules evaluation against PRE-tx state. No inter-write
-   *      visibility (extrapolated from batch parity, probe 0.E). For a
-   *      queued `set`, rules eval under `create` if the doc is missing
-   *      pre-tx, else `update` — `applyBatch` still runs the `set` op.
-   *   6. If every write passes rules, run `applyBatch` atomically.
-   *      Structural failures (create-already-exists, update/delete-
-   *      missing) demote per-op `allowed` and surface typed errors —
-   *      matches single-op + batch behavior.
-   *   7. Append a single `type: 'transaction'` `AgentEvent` carrying
-   *      `reads[]`, `operations[]`, and a pre-tx snapshot for undo.
+   * Execute a callback inside a Firestore-style transaction (sync or async).
+   * Writes resolve sentinels and evaluate rules against pre-tx state on commit.
    */
   // Overloads keep the return type narrow: async-in → Promise-out,
   // sync-in → value-out. Without these, TS would widen to `unknown`.

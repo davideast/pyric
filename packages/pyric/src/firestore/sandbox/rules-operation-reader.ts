@@ -132,12 +132,15 @@ export class RulesOperationReader {
     }
     const isAllowed = result.state === 'PASSED';
     let readData: DocumentData | null | undefined = undefined;
+    let returnedCount: number | undefined = undefined;
     if (isAllowed) {
       const isGet = method === 'get';
       if (isGet) {
         readData = this.state.get(path);
       } else {
-        readData = this.state.list(path) as unknown as DocumentData;
+        const listed = this.state.list(path);
+        readData = listed as unknown as DocumentData;
+        returnedCount = listed.length;
       }
     }
 
@@ -210,6 +213,7 @@ export class RulesOperationReader {
       origin: 'user';
       resourceBefore?: { data: DocumentData | null; exists: boolean };
       detail?: unknown;
+      returnedCount?: number;
     } = {
       at: evalAt, evalMs, method, path, auth,
       result: resultStr,
@@ -224,6 +228,8 @@ export class RulesOperationReader {
       const docData = this.state.get(path);
       const docExists = docData !== null;
       reqEvent.resourceBefore = { data: docData, exists: docExists };
+    } else if (returnedCount !== undefined) {
+      reqEvent.returnedCount = returnedCount;
     }
     const hasDetail = detail !== undefined;
     if (hasDetail) {

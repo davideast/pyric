@@ -73,6 +73,8 @@ export interface TrafficEvent {
   groupKind?: 'batch' | 'transaction' | (string & {});
   /** For listener re-evals — the originating user op. */
   triggeredBy?: { method: string; path?: string };
+  /** Returned document count on allowed `list` / query reads. */
+  returnedCount?: number;
 }
 
 /**
