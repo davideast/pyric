@@ -37,9 +37,57 @@ function databaseListenerOf(method: string, subject: unknown): LiveListener | un
   return place === undefined ? undefined : { service: 'database', method, ...place };
 }
 
+/** This wrapper package's served directory, so creation-frame capture skips `@pyric/live`'s own frames. */
+const WRAPPER_ROOT = wrapperRoot();
+
+function wrapperRoot(): string {
+  try {
+    const url = (import.meta as { url?: unknown }).url;
+    if (typeof url !== 'string') return '';
+    const clean = url.split(/[?#]/)[0] ?? url;
+    const slash = clean.lastIndexOf('/');
+    if (slash === -1) return '';
+    const directory = clean.slice(0, slash);
+    return directory.startsWith('file://') ? directory.slice('file://'.length) : directory;
+  } catch {
+    return '';
+  }
+}
+
+const OBSERVER_METHODS = ['next', 'error', 'complete'] as const;
+
+function isPlainOptionsObject(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) return false;
+  return !OBSERVER_METHODS.some((method) => typeof Reflect.get(value, method) === 'function');
+}
+
+function ownerOption(method: string, args: readonly unknown[]): unknown {
+  try {
+    let options: unknown;
+    if (method === 'onSnapshot') {
+      if (args.length >= 3 && isPlainOptionsObject(args[1])) options = args[1];
+    } else if (method === 'onSnapshotResume') {
+      if (args.length >= 4 && isPlainOptionsObject(args[2])) options = args[2];
+    } else {
+      options = typeof args[2] === 'function' ? args[3] : args[2];
+    }
+    if (typeof options !== 'object' || options === null) return undefined;
+    return Reflect.get(options, 'owner');
+  } catch {
+    return undefined;
+  }
+}
+
 /** The listener an export's arguments name, or undefined for any other subject. */
 function listenerOf(method: string, args: readonly unknown[]): LiveListener | undefined {
-  return firestoreListenerOf(method, args) ?? databaseListenerOf(method, args[0]);
+  const base = firestoreListenerOf(method, args) ?? databaseListenerOf(method, args[0]);
+  if (base === undefined) return undefined;
+  const owner = ownerOption(method, args);
+  return {
+    ...base,
+    ...(WRAPPER_ROOT.length === 0 ? {} : { wrapperRoot: WRAPPER_ROOT }),
+    ...(owner === undefined ? {} : { owner }),
+  };
 }
 
 /**

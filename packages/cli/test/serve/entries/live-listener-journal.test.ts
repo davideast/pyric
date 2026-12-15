@@ -1,5 +1,9 @@
-import { describe, expect, test } from 'bun:test';
-import { createSdkActivityJournal, type SdkActivityEvent } from 'pyric/sandbox/internal';
+import { afterEach, describe, expect, test } from 'bun:test';
+import {
+  configureListenerAttribution,
+  createSdkActivityJournal,
+  type SdkActivityEvent,
+} from 'pyric/sandbox/internal';
 import { journalLiveListener, type LiveListener } from '../../../src/serve/entries/live-listener-journal.js';
 
 const firestore = {};
@@ -92,5 +96,47 @@ describe('a live Realtime Database listener in the page journal', () => {
     journalLiveListener({ firestore: database, method: 'onSnapshot', target: '/items', isQuery: false, key: items.key }, journal);
     const [first, second] = journal.records();
     expect(first?.sourceId).not.toBe(second?.sourceId);
+  });
+});
+
+describe('creation-frame and explicit owner attribution in the live journal', () => {
+  afterEach(() => {
+    configureListenerAttribution('auto');
+  });
+
+  function subscribeFromAppCaller(
+    listener: LiveListener,
+    journal: ReturnType<typeof createSdkActivityJournal>,
+  ): ReturnType<typeof journalLiveListener> {
+    // Not a tail call: JavaScriptCore drops a tail caller's frame.
+    const activities = [journalLiveListener(listener, journal)];
+    return activities[0]!;
+  }
+
+  test('records the creation frame outside live-listener-journal and excludes wrapperRoot frames', () => {
+    const { journal } = journalWithEvents();
+    const wrapperRoot = `${import.meta.dir}/fixtures`;
+    subscribeFromAppCaller({ ...rooms, wrapperRoot }, journal);
+    const owners = journal.records()[0]?.owners ?? [];
+    expect(owners[0]).toMatchObject({
+      kind: 'frame',
+      function: 'subscribeFromAppCaller',
+    });
+    const frame = owners[0] as { kind: 'frame'; file: string };
+    expect(frame.file).toEndWith('/live-listener-journal.test.ts');
+  });
+
+  test('appends an explicit tag owner and omits the creation frame when attribution is off', () => {
+    const { journal } = journalWithEvents();
+    subscribeFromAppCaller({ ...rooms, owner: 'rooms-board' }, journal);
+    expect(journal.records()[0]?.owners).toMatchObject([
+      { kind: 'frame', function: 'subscribeFromAppCaller' },
+      { kind: 'tag', name: 'rooms-board' },
+    ]);
+
+    const { journal: offJournal } = journalWithEvents();
+    configureListenerAttribution('off');
+    subscribeFromAppCaller({ ...rooms, owner: 'rooms-board' }, offJournal);
+    expect(offJournal.records()[0]?.owners).toEqual([{ kind: 'tag', name: 'rooms-board' }]);
   });
 });

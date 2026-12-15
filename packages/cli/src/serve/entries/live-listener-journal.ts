@@ -9,6 +9,15 @@
  */
 import { sdkActivity, type SdkActivitySource, type UsageEvidence } from 'pyric/sandbox/internal';
 import { deliverWithRegions } from '../worker/client/listener-delivery.js';
+import { moduleRootFromUrl, pageListenerOwners } from '../worker/client/listener-owners.js';
+
+const ENTRIES_ROOT = (() => {
+  try {
+    return moduleRootFromUrl((import.meta as { url?: unknown }).url);
+  } catch {
+    return '';
+  }
+})();
 
 /** What both services' listeners name: never a value, only where they listen. */
 interface ListenerPlace {
@@ -20,6 +29,10 @@ interface ListenerPlace {
   readonly isQuery: boolean;
   /** The same for two listeners on the same document, query or database query. */
   readonly key: string;
+  /** Wrapper directory to exclude from creation-frame attribution (e.g. `@pyric/live`). */
+  readonly wrapperRoot?: string;
+  /** Explicit `{ owner }` passed to the listener call, when provided. */
+  readonly owner?: unknown;
 }
 
 /** A Firestore listener. */
@@ -81,7 +94,19 @@ function sourceOf(listener: LiveListener): { app: object; source: SdkActivitySou
  * as a served listener's does, so Overview can outline them.
  */
 export function journalLiveListener(listener: LiveListener, journal: ActivityJournal = sdkActivity): LiveListenerActivity {
-  const activity = journal.begin({ ...sourceOf(listener), method: listener.method, kind: 'subscription' });
+  const extraRoots = listener.wrapperRoot === undefined
+    ? [ENTRIES_ROOT]
+    : [ENTRIES_ROOT, listener.wrapperRoot];
+  const owners = pageListenerOwners(
+    listener.owner === undefined ? undefined : { owner: listener.owner },
+    extraRoots,
+  );
+  const activity = journal.begin({
+    ...sourceOf(listener),
+    method: listener.method,
+    kind: 'subscription',
+    ...(owners === undefined ? {} : { owners }),
+  });
   return {
     deliver(value, billedDocuments, run) {
       activity.delivered(value, billedUsage(listener, billedDocuments));
