@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { writeProjectionOutputs } from '../../packages/conformance/src/generate-projections.ts';
+import { CACHED_DIST_PATHS } from '../build-cached.ts';
 
 const root = resolve(import.meta.dir, '../..');
 const workflow = readFileSync(resolve(root, '.github/workflows/build.yml'), 'utf8');
@@ -55,6 +56,31 @@ describe('CI dist cache', () => {
       expect(gitignore).toContain(path);
       expect(action).toContain(path);
     }
+  });
+
+  test('local build-cached.ts caches the exact packages paths declared in restore-dist', () => {
+    const parsed = Bun.YAML.parse(action) as {
+      runs: {
+        steps: Array<{ id?: string; name?: string; with?: { path?: string } }>;
+      };
+    };
+    const pathList = (stepNameOrId: string): string[] => {
+      const step = parsed.runs.steps.find(
+        (candidate) => candidate.id === stepNameOrId || candidate.name === stepNameOrId,
+      );
+      expect(step?.with?.path).toBeDefined();
+      return step!.with!.path!
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+    };
+
+    expect(CACHED_DIST_PATHS).toEqual(pathList('restore-packages'));
+    expect(CACHED_DIST_PATHS).toEqual(pathList('Save built packages'));
+    expect(CACHED_DIST_PATHS).toEqual(pathList('restore-studio'));
+    expect(CACHED_DIST_PATHS).toEqual(pathList('Save built packages with the embedded Studio site'));
+    expect([...CACHED_DIST_PATHS, 'dist/site']).toEqual(pathList('restore-site'));
+    expect([...CACHED_DIST_PATHS, 'dist/site']).toEqual(pathList('Save built packages and site'));
   });
 
   test('the key covers build inputs and excludes non-inputs', () => {
