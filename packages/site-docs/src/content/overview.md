@@ -11,7 +11,7 @@ description: "Understand what Pyric is and what you get, in one short read."
 
 Pyric is a local Firebase development environment. Your code keeps its ordinary `firebase/*` imports. During development they resolve to a sandbox on your machine. In production they resolve to Firebase. Nothing in your source changes.
 
-A coding agent works that same sandbox: seed data, run queries, simulate a rules verdict, and check its own work. Nothing it does leaves your machine. Everything it does is inspectable, live, in the same event stream you watch.
+A coding agent works that same sandbox: seed data, run queries, simulate a rules verdict, and check its own work. All Firebase and sandbox traffic stays on your machine (Pyric Studio and docs pages still load web fonts from `use.typekit.net` and `fonts.googleapis.com` / `fonts.gstatic.com`). Everything it does is inspectable, live, in the same event stream you watch.
 
 Start with a coding agent:
 
