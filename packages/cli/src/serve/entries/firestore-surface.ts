@@ -24,10 +24,13 @@ import {
   readQueryAs,
   recordImplicitAppFirestoreSettings,
 } from 'pyric/firestore/internal';
+import { resolvePendingFirestoreTargets } from '../firestore-rules-install.js';
 import {
-  hasPendingFirestoreTargets,
-  resolvePendingFirestoreTargets,
-} from '../firestore-rules-install.js';
+  afterInPageBackend,
+  inPageBackendReady,
+  inPageWriteBatch,
+  subscribeAfterInPageBackend,
+} from './in-page-surface-wait.js';
 import { normalizeClientDatabaseId } from '../worker/client/firestore-database.js';
 import { sandbox as pageSandbox } from './app-backend.js';
 import {
@@ -74,18 +77,22 @@ const wc = wcRaw as unknown as typeof ip;
 const D = useWorker ? wc : ip;
 
 // ── Data ops — route to the worker-hosted or in-page sandbox ──────────────
-export const onSnapshot = D.onSnapshot;
+export const onSnapshot = (useWorker ? wc.onSnapshot : subscribeAfterInPageBackend(ip.onSnapshot)) as typeof ip.onSnapshot;
 export const collection = D.collection;
 export const collectionGroup = D.collectionGroup;
 export const doc = D.doc;
-export const getDoc = D.getDoc;
-export const getDocs = D.getDocs;
-export const getCountFromServer = D.getCountFromServer;
-export const getAggregateFromServer = D.getAggregateFromServer;
-export const setDoc = D.setDoc;
-export const addDoc = D.addDoc;
-export const updateDoc = D.updateDoc;
-export const deleteDoc = D.deleteDoc;
+export const getDoc = (useWorker ? wc.getDoc : afterInPageBackend(ip.getDoc)) as typeof ip.getDoc;
+export const getDocs = (useWorker ? wc.getDocs : afterInPageBackend(ip.getDocs)) as typeof ip.getDocs;
+export const getCountFromServer = (
+  useWorker ? wc.getCountFromServer : afterInPageBackend(ip.getCountFromServer)
+) as typeof ip.getCountFromServer;
+export const getAggregateFromServer = (
+  useWorker ? wc.getAggregateFromServer : afterInPageBackend(ip.getAggregateFromServer)
+) as typeof ip.getAggregateFromServer;
+export const setDoc = (useWorker ? wc.setDoc : afterInPageBackend(ip.setDoc)) as typeof ip.setDoc;
+export const addDoc = (useWorker ? wc.addDoc : afterInPageBackend(ip.addDoc)) as typeof ip.addDoc;
+export const updateDoc = (useWorker ? wc.updateDoc : afterInPageBackend(ip.updateDoc)) as typeof ip.updateDoc;
+export const deleteDoc = (useWorker ? wc.deleteDoc : afterInPageBackend(ip.deleteDoc)) as typeof ip.deleteDoc;
 export const query = D.query;
 export const where = D.where;
 export const orderBy = D.orderBy;
@@ -95,8 +102,12 @@ export const startAt = D.startAt;
 export const startAfter = D.startAfter;
 export const endAt = D.endAt;
 export const endBefore = D.endBefore;
-export const runTransaction = D.runTransaction;
-export const writeBatch = D.writeBatch;
+export const runTransaction = (
+  useWorker ? wc.runTransaction : afterInPageBackend(ip.runTransaction)
+) as typeof ip.runTransaction;
+export const writeBatch = (
+  useWorker ? wc.writeBatch : (db: ip.Firestore) => inPageWriteBatch(() => ip.writeBatch(db))
+) as typeof ip.writeBatch;
 export const serverTimestamp = D.serverTimestamp;
 export const increment = D.increment;
 export const maximum = D.maximum;
@@ -152,10 +163,8 @@ export const getFirestore = ((appOrDbId?: FirebaseApp | string, databaseId?: str
   }
   markServiceUsed();
   if (!useWorker) {
-    if (hasPendingFirestoreTargets(pageSandbox)) {
-      for (const notice of resolvePendingFirestoreTargets(pageSandbox, resolved.options?.projectId)) {
-        console.info(`[pyric sandbox] ${notice}`);
-      }
+    for (const notice of resolvePendingFirestoreTargets(pageSandbox, resolved.options?.projectId)) {
+      console.info(`[pyric sandbox] ${notice}`);
     }
     return pyricGetFirestore(resolved, effectiveDbId);
   }
@@ -224,6 +233,10 @@ export function initializeFirestore(
   if (!useWorker) {
     const resolvedInPage = app ?? getApp();
     markServiceUsed();
+    const projectId = 'options' in resolvedInPage ? resolvedInPage.options?.projectId : undefined;
+    for (const notice of resolvePendingFirestoreTargets(pageSandbox, projectId)) {
+      console.info(`[pyric sandbox] ${notice}`);
+    }
     return ip.initializeFirestore(resolvedInPage, settings, databaseId) as ReturnType<typeof getFirestore>;
   }
   const resolved = (app as FirebaseApp | undefined) ?? getApp();
@@ -314,6 +327,8 @@ export async function waitForPendingWrites(db?: unknown): Promise<void> {
     startedSurfaceHandles.add(db);
   }
   if (db !== null && typeof db === 'object' && ip.TARGET_SYMBOL in db) {
+    const ready = inPageBackendReady();
+    if (ready !== null) await ready;
     return ip.waitForPendingWrites(db as ip.Firestore);
   }
 }
@@ -326,6 +341,8 @@ export async function disableNetwork(db?: unknown): Promise<void> {
     startedSurfaceHandles.add(db);
   }
   if (db !== null && typeof db === 'object' && ip.TARGET_SYMBOL in db) {
+    const ready = inPageBackendReady();
+    if (ready !== null) await ready;
     return ip.disableNetwork(db as ip.Firestore);
   }
 }
@@ -338,6 +355,8 @@ export async function enableNetwork(db?: unknown): Promise<void> {
     startedSurfaceHandles.add(db);
   }
   if (db !== null && typeof db === 'object' && ip.TARGET_SYMBOL in db) {
+    const ready = inPageBackendReady();
+    if (ready !== null) await ready;
     return ip.enableNetwork(db as ip.Firestore);
   }
 }
@@ -355,6 +374,8 @@ export async function terminate(db?: unknown): Promise<void> {
   if (db !== null && typeof db === 'object') {
     terminatedSurfaceHandles.add(db);
   }
+  const ready = inPageBackendReady();
+  if (ready !== null) await ready;
   return ip.terminate(db as Parameters<typeof ip.terminate>[0]);
 }
 
@@ -381,7 +402,9 @@ export function executeWrite(
     return workerExecuteWrite(db, mutations as readonly unknown[]);
   }
   if (db !== null && typeof db === 'object' && ip.TARGET_SYMBOL in db) {
-    const writePromise = ip.executeWrite(db as ip.Firestore, mutations as readonly unknown[]);
+    const ready = inPageBackendReady();
+    const run = () => ip.executeWrite(db as ip.Firestore, mutations as readonly unknown[]);
+    const writePromise = ready === null ? run() : ready.then(run);
     startedSurfaceHandles.add(db);
     return writePromise;
   }
@@ -407,8 +430,12 @@ export const setLogLevel = ip.setLogLevel;
 
 // Route server/cache reads through the active backend so per-client cache
 // views and offline unavailable checks apply while preserving each method name.
-const documentRead = useWorker ? workerDocumentRead as unknown as typeof readDocumentAs : readDocumentAs;
-const queryRead = useWorker ? workerQueryRead as unknown as typeof readQueryAs : readQueryAs;
+const documentRead = useWorker
+  ? workerDocumentRead as unknown as typeof readDocumentAs
+  : afterInPageBackend(readDocumentAs);
+const queryRead = useWorker
+  ? workerQueryRead as unknown as typeof readQueryAs
+  : afterInPageBackend(readQueryAs);
 export const getDocFromServer: typeof ip.getDoc = ref => documentRead(ref, 'getDocFromServer');
 export const getDocsFromServer: typeof ip.getDocs = query => queryRead(query, 'getDocsFromServer');
 export const getDocFromCache: typeof ip.getDoc = <T = ip.DocumentData>(
@@ -417,7 +444,8 @@ export const getDocFromCache: typeof ip.getDoc = <T = ip.DocumentData>(
   if (ref !== null && typeof ref === 'object' && 'port' in ref) {
     return workerDocumentRead(ref as unknown as Parameters<typeof workerDocumentRead>[0], 'getDocFromCache') as unknown as Promise<ip.DocumentSnapshot<T>>;
   }
-  return ip.getDocFromCache(ref);
+  const ready = inPageBackendReady();
+  return ready === null ? ip.getDocFromCache(ref) : ready.then(() => ip.getDocFromCache(ref));
 };
 export const getDocsFromCache: typeof ip.getDocs = <T = ip.DocumentData>(
   query: ip.Query<T>,
@@ -425,7 +453,8 @@ export const getDocsFromCache: typeof ip.getDocs = <T = ip.DocumentData>(
   if (query !== null && typeof query === 'object' && 'port' in query) {
     return workerQueryRead(query as unknown as Parameters<typeof workerQueryRead>[0], 'getDocsFromCache') as unknown as Promise<ip.QuerySnapshot<T>>;
   }
-  return ip.getDocsFromCache(query);
+  const ready = inPageBackendReady();
+  return ready === null ? ip.getDocsFromCache(query) : ready.then(() => ip.getDocsFromCache(query));
 };
 
 /**
@@ -506,7 +535,9 @@ let chosenLoadBundle: typeof ip.loadBundle = ip.loadBundle;
 let chosenNamedQuery: typeof ip.namedQuery = ip.namedQuery;
 let chosenDocFromJson: typeof ip.documentSnapshotFromJSON = ip.documentSnapshotFromJSON;
 let chosenQueryFromJson: typeof ip.querySnapshotFromJSON = ip.querySnapshotFromJSON;
-let chosenOnSnapshotResume: typeof ip.onSnapshotResume = ip.onSnapshotResume;
+let chosenOnSnapshotResume: typeof ip.onSnapshotResume = subscribeAfterInPageBackend(
+  ip.onSnapshotResume as (...args: unknown[]) => () => void,
+) as typeof ip.onSnapshotResume;
 if (useWorker) {
   chosenLoadBundle = workerLoadBundle as unknown as typeof ip.loadBundle;
   chosenNamedQuery = workerNamedQuery as unknown as typeof ip.namedQuery;

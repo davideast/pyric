@@ -38,6 +38,7 @@ export function createDatabaseRulesDeployment(sandbox: Sandbox) {
   let defaultPolicy: Policy = 'deny';
   let pendingTargets = createPendingDatabaseTargets();
   const noticed = new Set<string>();
+  let deployedOnce = false;
 
   /** The default instance's name: the config's, else the app's project default once known. */
   function defaultName(): string | undefined {
@@ -93,7 +94,7 @@ export function createDatabaseRulesDeployment(sandbox: Sandbox) {
     // or open in permissive mode, as the default instance is.
     const undeployed = defaultPolicy === 'allow' ? null : LOCKED_DATABASE_RULES;
     controls.setRules(database, deployed ? rulesByInstance.get(name) ?? null : undeployed);
-    if (!deployed && !noticed.has(name)) {
+    if (deployedOnce && !deployed && !noticed.has(name)) {
       noticed.add(name);
       console.warn(undeployedInstanceNotice(name, defaultPolicy));
     }
@@ -163,6 +164,7 @@ export function createDatabaseRulesDeployment(sandbox: Sandbox) {
      * call then throws naming each refused instance.
      */
     deploy(instances: DatabaseInstancesRules | null, policy: Policy = 'deny'): void {
+      deployedOnce = true;
       const next = new Map<string, RtdbRulesJson | null>();
       const refusals: string[] = [];
       for (const [instance, rules] of Object.entries(instances?.rules ?? {})) {

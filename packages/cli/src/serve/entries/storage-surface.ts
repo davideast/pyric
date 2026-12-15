@@ -36,7 +36,15 @@ import {
 } from '../worker/client.js';
 import { useWorker } from './worker-runtime.js';
 import { sandbox as pageSandbox } from './app-backend.js';
-import { hasPendingStorageTargets, resolvePendingStorageTargets } from '../storage-rules-install.js';
+import {
+  hasInstalledServedStorageRules,
+  resolvePendingStorageTargets,
+} from '../storage-rules-install.js';
+import {
+  afterInPageBackend,
+  inPageBackendReady,
+  inPageUploadBytesResumable,
+} from './in-page-surface-wait.js';
 import { getApp, type FirebaseApp } from 'pyric/app';
 import { workerClientForApp } from './app-client.js';
 import { markServiceUsed } from './service-use.js';
@@ -56,18 +64,19 @@ export function getStorage(app?: FirebaseApp, bucketUrl?: string): FirebaseStora
     // Deploy targets no project resolved at server start resolve with the
     // app's project, as RTDB targets do. Only then are the app's options read:
     // a deleted app's options throw, and a cached factory call must not.
-    if (hasPendingStorageTargets(pageSandbox)) {
-      for (const notice of resolvePendingStorageTargets(pageSandbox, resolved.options?.projectId)) {
-        console.info(`[pyric sandbox] ${notice}`);
-      }
+    for (const notice of resolvePendingStorageTargets(pageSandbox, resolved.options?.projectId)) {
+      console.info(`[pyric sandbox] ${notice}`);
     }
     const inPageHandle = pyricGetStorage(resolved, bucketUrl);
     const inPageTarget = targetOf(inPageHandle);
     if (inPageTarget.bucket !== DEFAULT_STORAGE_BUCKET) {
-      noticeUndeployedStorageBucket(
-        pageSandbox,
-        rulesBucketName(inPageTarget.bucket, inPageTarget.bucketName),
-      );
+      const bucketName = rulesBucketName(inPageTarget.bucket, inPageTarget.bucketName);
+      const ready = hasInstalledServedStorageRules(pageSandbox) ? null : inPageBackendReady();
+      if (ready === null) {
+        noticeUndeployedStorageBucket(pageSandbox, bucketName);
+      } else {
+        void ready.then(() => noticeUndeployedStorageBucket(pageSandbox, bucketName));
+      }
     }
     return inPageHandle;
   }
@@ -111,14 +120,20 @@ export function getStorage(app?: FirebaseApp, bucketUrl?: string): FirebaseStora
 }
 
 export const ref = (useWorker ? workerRef : ip.ref) as typeof ip.ref;
-export const list = (useWorker ? observeStorageOperation('list', workerList) : ip.list) as typeof ip.list;
-export const listAll = (useWorker ? observeStorageOperation('listAll', workerListAll) : ip.listAll) as typeof ip.listAll;
+export const list = (
+  useWorker ? observeStorageOperation('list', workerList) : afterInPageBackend(ip.list)
+) as typeof ip.list;
+export const listAll = (
+  useWorker ? observeStorageOperation('listAll', workerListAll) : afterInPageBackend(ip.listAll)
+) as typeof ip.listAll;
 export const getMetadata = (
-  useWorker ? observeStorageOperation('getMetadata', workerGetMetadata) : ip.getMetadata
+  useWorker ? observeStorageOperation('getMetadata', workerGetMetadata) : afterInPageBackend(ip.getMetadata)
 ) as typeof ip.getMetadata;
-export const getBlob = (useWorker ? observeStorageOperation('getBlob', workerGetBlob) : ip.getBlob) as typeof ip.getBlob;
+export const getBlob = (
+  useWorker ? observeStorageOperation('getBlob', workerGetBlob) : afterInPageBackend(ip.getBlob)
+) as typeof ip.getBlob;
 export const getDownloadURL = (
-  useWorker ? observeStorageOperation('getDownloadURL', workerGetDownloadURL) : ip.getDownloadURL
+  useWorker ? observeStorageOperation('getDownloadURL', workerGetDownloadURL) : afterInPageBackend(ip.getDownloadURL)
 ) as typeof ip.getDownloadURL;
 
 export const StorageError = ip.StorageError;
@@ -145,22 +160,40 @@ export function connectStorageEmulator(
 // authenticated session. All app ports reach the same object store and
 // ruleset; only their active Auth sessions differ. Payloads are capped at
 // 8 MiB per op.
-export const uploadBytes = (useWorker ? observeStorageOperation('uploadBytes', workerUploadBytes) : ip.uploadBytes) as typeof ip.uploadBytes;
+export const uploadBytes = (
+  useWorker ? observeStorageOperation('uploadBytes', workerUploadBytes) : afterInPageBackend(ip.uploadBytes)
+) as typeof ip.uploadBytes;
 
-let selectedUploadBytesResumable = ip.uploadBytesResumable;
+let selectedUploadBytesResumable: typeof ip.uploadBytesResumable = ((
+  storageRef: Parameters<typeof ip.uploadBytesResumable>[0],
+  data: Parameters<typeof ip.uploadBytesResumable>[1],
+  metadata?: Parameters<typeof ip.uploadBytesResumable>[2],
+) =>
+  inPageUploadBytesResumable(
+    () => ip.uploadBytesResumable(storageRef, data, metadata),
+    storageRef,
+    data,
+    metadata,
+  )) as typeof ip.uploadBytesResumable;
 const isWorkerMode = useWorker === true;
 if (isWorkerMode) {
   selectedUploadBytesResumable = observeStorageOperation('uploadBytesResumable', workerUploadBytesResumable) as unknown as typeof ip.uploadBytesResumable;
 }
 export const uploadBytesResumable: typeof ip.uploadBytesResumable = selectedUploadBytesResumable;
 
-export const getBytes = (useWorker ? observeStorageOperation('getBytes', workerGetBytes) : ip.getBytes) as typeof ip.getBytes;
-export const deleteObject = (useWorker ? observeStorageOperation('deleteObject', workerDeleteObject) : ip.deleteObject) as typeof ip.deleteObject;
+export const getBytes = (
+  useWorker ? observeStorageOperation('getBytes', workerGetBytes) : afterInPageBackend(ip.getBytes)
+) as typeof ip.getBytes;
+export const deleteObject = (
+  useWorker ? observeStorageOperation('deleteObject', workerDeleteObject) : afterInPageBackend(ip.deleteObject)
+) as typeof ip.deleteObject;
 
-export const uploadString = (useWorker ? observeStorageOperation('uploadString', workerUploadString) : ip.uploadString) as typeof ip.uploadString;
+export const uploadString = (
+  useWorker ? observeStorageOperation('uploadString', workerUploadString) : afterInPageBackend(ip.uploadString)
+) as typeof ip.uploadString;
 export const updateMetadata: typeof ip.updateMetadata = useWorker
   ? observeStorageOperation('updateMetadata', (_ref: Parameters<typeof ip.updateMetadata>[0], ..._args: [Parameters<typeof ip.updateMetadata>[1]]) => unavailableUpdateMetadata())
-  : ip.updateMetadata;
+  : afterInPageBackend(ip.updateMetadata);
 
 export {
   StringFormat,
