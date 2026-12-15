@@ -76,6 +76,7 @@ import {
 } from './core.js';
 import { bindCaller, callerFor, markPortConnection, setPortClientId, setPortTabId } from './caller.js';
 import { claimObservedPageTab, endObservedPort, handleObserve } from './observe.js';
+import { interruptPortObservations } from '../ai-observation.js';
 import { isFirestoreReadOp, handleFirestoreReadOp } from './firestore-reads.js';
 import { isFirestoreWriteOp, handleFirestoreWriteOp } from './firestore-writes.js';
 import { isRulesOp, handleRulesOp, syncFirestoreActiveRules } from './rules.js';
@@ -512,6 +513,7 @@ export function cleanupPort(ctx: HostCtx, port: PortLike): void {
   // A live page or process that closed ends its production listeners without
   // unsubscribing: detach the ones it reported attached (`observe.ts`).
   attempt(() => { endObservedPort(ctx, port); });
+  attempt(() => { interruptPortObservations(ctx, port); });
 
   const portSubs = ctx.subs.get(port);
   const hasPortSubscriptions = portSubs !== undefined;

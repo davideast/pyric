@@ -22,6 +22,7 @@ import { claimNodeClient, closeNodeClient, forgetNodeClient, resumeNodeClient } 
 import { observedDeliverySummaryOf } from './observed-delivery.js';
 import { localVerdict } from './observe-local-verdict.js';
 import { claimPageTab, closePageTab, forgetPageTab, resumePageTab } from './page-tab-restarts.js';
+import { interruptPortObservations } from '../ai-observation.js';
 
 /** A listener's attach or detach, as the reader returns it. */
 type ObservedListener = NonNullable<ObservedCall['listener']>;
@@ -190,6 +191,7 @@ function sweepEarlierRuns(ctx: HostCtx, earlier: readonly PortLike[]): void {
  * process or browser tab whose next run has already connected, its listeners end now.
  */
 export function observedPortInterrupted(ctx: HostCtx, port: PortLike): void {
+  interruptPortObservations(ctx, port);
   sweepEarlierRuns(ctx, closeNodeClient(ctx, port));
   sweepEarlierRuns(ctx, closePageTab(ctx, port));
 }

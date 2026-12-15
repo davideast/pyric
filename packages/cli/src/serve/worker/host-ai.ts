@@ -230,7 +230,15 @@ export async function handleAiOp(ctx: HostCtx, port: PortLike, msg: OpMessage): 
     msg,
     resolveEffectiveAiAppCheck(aiMsg.appCheck, attachedAppCheck),
   );
-  const observation = observeAiRequest(ctx, port, msg, aiMsg.method.slice(3), aiMsg.model);
+  const controller = new AbortController();
+  const observation = observeAiRequest(
+    ctx,
+    port,
+    msg,
+    aiMsg.method.slice(3),
+    aiMsg.model,
+    () => controller.abort(),
+  );
   let identity: AiEvidence | undefined;
   try {
     const broker = ensureAiBroker(ctx, aiMsg.engine);
@@ -238,17 +246,25 @@ export async function handleAiOp(ctx: HostCtx, port: PortLike, msg: OpMessage): 
     observation.identity(identity);
     switch (aiMsg.method) {
       case 'ai.generateContent': {
-        const response = await broker.generateContent(aiMsg.request, aiMsg.model, effectiveAppCheck);
-        observation.response(response);
-        observation.finish('completed');
-        ok(port, aiMsg.id, packAiEvidence(response));
+        const response = await broker.generateContent(aiMsg.request, aiMsg.model, effectiveAppCheck, {
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) {
+          observation.response(response);
+          observation.finish('completed');
+          ok(port, aiMsg.id, packAiEvidence(response));
+        }
         break;
       }
       case 'ai.countTokens': {
-        const response = await broker.countTokens(aiMsg.request, aiMsg.model, effectiveAppCheck);
-        observation.response(response);
-        observation.finish('completed');
-        ok(port, aiMsg.id, packAiEvidence(response));
+        const response = await broker.countTokens(aiMsg.request, aiMsg.model, effectiveAppCheck, {
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) {
+          observation.response(response);
+          observation.finish('completed');
+          ok(port, aiMsg.id, packAiEvidence(response));
+        }
         break;
       }
       default: {
@@ -283,9 +299,19 @@ export function handleAiSub(ctx: HostCtx, port: PortLike, msg: AiStreamSubMessag
   }
   if (portSubs.has(msg.subId)) return; // idempotent
 
-  const observation = observeAiRequest(ctx, port, msg, 'generateContentStream', msg.model);
   const controller = new AbortController();
   let cancelled = false;
+  const observation = observeAiRequest(
+    ctx,
+    port,
+    msg,
+    'generateContentStream',
+    msg.model,
+    () => {
+      cancelled = true;
+      controller.abort();
+    },
+  );
   const cancel = (): void => {
     if (cancelled) return;
     cancelled = true;
