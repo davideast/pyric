@@ -13,6 +13,8 @@ import {
 import {
   compareOutputSnapshots,
   hashAllPackageOutputs,
+  parseMissingPairs,
+  readFlagValue,
   runPerPackageBuildCached,
   type PackageOutputSnapshot,
 } from './per-package-build.ts';
@@ -239,5 +241,16 @@ describe('per-package build graph and keys', () => {
     });
     expect(out).toMatch(/^rules=[a-f0-9]{64}$/m);
     expect(out).toMatch(/^create-pyric=[a-f0-9]{64}$/m);
+  });
+
+  test('CLI flag parsing accepts both --flag=value and space-separated --flag value forms', () => {
+    expect(readFlagValue(['--missing', 'rules:,create-pyric:true'], '--missing')).toBe('rules:,create-pyric:true');
+    expect(readFlagValue(['--missing=rules:,create-pyric:'], '--missing')).toBe('rules:,create-pyric:');
+    expect(readFlagValue(['--packages', 'pyric'], '--packages')).toBe('pyric');
+    expect(readFlagValue(['--packages=pyric,cli'], '--packages')).toBe('pyric,cli');
+    expect(readFlagValue(['--stage', '1'], '--stage')).toBe('1');
+    expect(readFlagValue(['--stage=2'], '--stage')).toBe('2');
+    expect(parseMissingPairs('rules:,create-pyric:true')).toEqual(['rules']);
+    expect(parseMissingPairs('rules:,create-pyric:')).toEqual(['rules', 'create-pyric']);
   });
 });
