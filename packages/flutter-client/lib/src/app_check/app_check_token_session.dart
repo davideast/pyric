@@ -18,12 +18,17 @@ class AppCheckTokenSession {
   bool _hasRequestedMintOnCurrentBridge = false;
   int _forceMintThroughEpoch = 0;
   DecodedAppCheckToken? _cachedToken;
+  int? _cachedTokenReceivedAtMillis;
   String? _lastEmittedToken;
   Future<DecodedAppCheckToken>? _inFlightStandardFetch;
   int _inFlightSequence = 0;
   int _invalidationEpoch = 0;
   int _mintSequence = 0;
   int _committedSequence = 0;
+  int _refreshGeneration = 0;
+  int _nextRetryDelayMillis = minAppCheckAutoRefreshRetryMillis;
+  bool _isRetryTimerPending = false;
+  bool _isAutoRefreshAttemptActive = false;
   Timer? _autoRefreshTimer;
 
   final StreamController<String?> _onTokenChangeController =
@@ -58,9 +63,11 @@ class AppCheckTokenSession {
         hasTokenOrInFlight || _hasRequestedMintOnCurrentBridge;
     _invalidationEpoch++;
     _cachedToken = null;
+    _cachedTokenReceivedAtMillis = null;
     _lastEmittedToken = null;
     _inFlightStandardFetch = null;
     _inFlightSequence = 0;
+    _nextRetryDelayMillis = minAppCheckAutoRefreshRetryMillis;
     if (hadPriorTraffic) {
       _forceMintThroughEpoch = _invalidationEpoch;
     }
@@ -72,21 +79,28 @@ class AppCheckTokenSession {
   void resetForBridgeOrDispose() {
     _invalidationEpoch++;
     _cachedToken = null;
+    _cachedTokenReceivedAtMillis = null;
     _lastEmittedToken = null;
     _inFlightStandardFetch = null;
     _inFlightSequence = 0;
     _hasRequestedMintOnCurrentBridge = false;
     _forceMintThroughEpoch = 0;
+    _nextRetryDelayMillis = minAppCheckAutoRefreshRetryMillis;
     _cancelAutoRefreshTimer();
   }
 
   void setAutoRefreshEnabled(bool enabled) {
+    final wasEnabled = _isTokenAutoRefreshEnabled;
     _isTokenAutoRefreshEnabled = enabled;
     if (!enabled) {
+      _nextRetryDelayMillis = minAppCheckAutoRefreshRetryMillis;
       _cancelAutoRefreshTimer();
-    } else {
-      scheduleAutoRefreshIfNeeded();
+      return;
     }
+    if (!wasEnabled) {
+      _nextRetryDelayMillis = minAppCheckAutoRefreshRetryMillis;
+    }
+    scheduleAutoRefreshIfNeeded();
   }
 
   Future<DecodedAppCheckToken> resolveStandardToken(bool forceRefresh) async {
@@ -181,7 +195,8 @@ class AppCheckTokenSession {
       }
       final raw = await client.op('appCheck.getToken', params);
       _checkNotDisposed();
-      final decoded = decodeWireAppCheckToken(raw, nowMillis: _clockMillis());
+      final decodedAtMillis = _clockMillis();
+      final decoded = decodeWireAppCheckToken(raw, nowMillis: decodedAtMillis);
       if (wireForceRefresh &&
           capturedEpoch == _invalidationEpoch &&
           identical(client, _readBridgeClient()) &&
@@ -192,6 +207,9 @@ class AppCheckTokenSession {
           capturedSeq > _committedSequence) {
         _committedSequence = capturedSeq;
         _cachedToken = decoded;
+        _cachedTokenReceivedAtMillis = decodedAtMillis;
+        _nextRetryDelayMillis = minAppCheckAutoRefreshRetryMillis;
+        _cancelAutoRefreshTimer();
         if (decoded.token != _lastEmittedToken) {
           _lastEmittedToken = decoded.token;
           _onTokenChangeController.add(decoded.token);
@@ -218,28 +236,137 @@ class AppCheckTokenSession {
   }
 
   void scheduleAutoRefreshIfNeeded() {
+    if (_isDisposed() || !_isTokenAutoRefreshEnabled) {
+      _cancelAutoRefreshTimer();
+      return;
+    }
+    if (_isRetryTimerPending || _isAutoRefreshAttemptActive) {
+      return;
+    }
     _cancelAutoRefreshTimer();
-    if (_isDisposed() || !_isTokenAutoRefreshEnabled) return;
     final cached = _cachedToken;
     if (cached == null) return;
-    final delayMillis =
-        computeAppCheckAutoRefreshDelayMillis(cached, _clockMillis());
+    final delayMillis = computeAppCheckAutoRefreshDelayMillis(
+      cached,
+      _clockMillis(),
+      receivedAtMillis: _cachedTokenReceivedAtMillis,
+    );
     if (delayMillis == null) return;
-    _autoRefreshTimer = Timer(Duration(milliseconds: delayMillis), () {
-      if (_isDisposed() || !_isTokenAutoRefreshEnabled) return;
-      if (_inFlightStandardFetch != null) return;
-      unawaited(
-        resolveStandardToken(true).catchError((Object _) {
-          return cached;
-        }),
-      );
-    });
+    _armAutoRefreshTimer(delayMillis, isRetry: false);
+  }
+
+  void _armAutoRefreshTimer(int delayMillis, {required bool isRetry}) {
+    _cancelAutoRefreshTimer();
+    final wasClamped = delayMillis > maxAppCheckAutoRefreshTimerDelayMillis;
+    var effectiveDelayMillis = delayMillis;
+    if (wasClamped) {
+      effectiveDelayMillis = maxAppCheckAutoRefreshTimerDelayMillis;
+    }
+    final capturedEpoch = _invalidationEpoch;
+    final capturedGen = _refreshGeneration;
+    _isRetryTimerPending = isRetry;
+    _autoRefreshTimer = Timer(
+      Duration(milliseconds: effectiveDelayMillis),
+      () => _onAutoRefreshTimerFired(
+        capturedEpoch: capturedEpoch,
+        capturedGen: capturedGen,
+        wasClamped: wasClamped,
+      ),
+    );
+  }
+
+  void _onAutoRefreshTimerFired({
+    required int capturedEpoch,
+    required int capturedGen,
+    required bool wasClamped,
+  }) {
+    if (capturedGen != _refreshGeneration) return;
+    _autoRefreshTimer = null;
+    _isRetryTimerPending = false;
+    if (_isDisposed() ||
+        !_isTokenAutoRefreshEnabled ||
+        capturedEpoch != _invalidationEpoch) {
+      return;
+    }
+    if (wasClamped) {
+      scheduleAutoRefreshIfNeeded();
+      return;
+    }
+    if (_readBridgeClient().isDisposed) return;
+    final active = _inFlightStandardFetch;
+    if (active != null) {
+      _observeAutoRefreshAttempt(active, capturedEpoch, capturedGen);
+      return;
+    }
+    final attempt = resolveStandardToken(true);
+    _observeAutoRefreshAttempt(attempt, capturedEpoch, capturedGen);
+  }
+
+  void _observeAutoRefreshAttempt(
+    Future<DecodedAppCheckToken> attempt,
+    int capturedEpoch,
+    int capturedGen,
+  ) {
+    _isAutoRefreshAttemptActive = true;
+    unawaited(
+      attempt.then<void>(
+        (_) {
+          if (capturedGen == _refreshGeneration) {
+            _isAutoRefreshAttemptActive = false;
+          }
+        },
+        onError: (Object _) {
+          if (capturedGen != _refreshGeneration) return;
+          _isAutoRefreshAttemptActive = false;
+          if (_isDisposed() ||
+              !_isTokenAutoRefreshEnabled ||
+              capturedEpoch != _invalidationEpoch) {
+            return;
+          }
+          final newer = _inFlightStandardFetch;
+          if (newer != null) {
+            _observeAutoRefreshAttempt(newer, capturedEpoch, capturedGen);
+            return;
+          }
+          _scheduleAutoRefreshRetry();
+        },
+      ),
+    );
+  }
+
+  void _scheduleAutoRefreshRetry() {
+    _cancelAutoRefreshTimer();
+    if (_isDisposed() ||
+        !_isTokenAutoRefreshEnabled ||
+        _cachedToken == null ||
+        _readBridgeClient().isDisposed) {
+      return;
+    }
+    final delayMillis = _nextRetryDelayMillis;
+    final doubled = delayMillis * 2;
+    if (doubled < maxAppCheckAutoRefreshRetryMillis) {
+      _nextRetryDelayMillis = doubled;
+    } else {
+      _nextRetryDelayMillis = maxAppCheckAutoRefreshRetryMillis;
+    }
+    _armAutoRefreshTimer(delayMillis, isRetry: true);
   }
 
   void _cancelAutoRefreshTimer() {
     _autoRefreshTimer?.cancel();
     _autoRefreshTimer = null;
+    _isRetryTimerPending = false;
+    _isAutoRefreshAttemptActive = false;
+    _refreshGeneration++;
   }
 
-  Future<void> closeStream() => _onTokenChangeController.close();
+  /// Closes `onTokenChange` without awaiting paused subscribers, because Dart's
+  /// broadcast `StreamController.close()` future waits until every paused
+  /// subscription resumes or cancels before completing.
+  Future<void> closeStream() {
+    if (!_onTokenChangeController.isClosed) {
+      unawaited(_onTokenChangeController.close());
+    }
+    return Future<void>.microtask(() {});
+  }
 }
