@@ -66,9 +66,10 @@ import { join, resolve } from 'node:path';
 import { cleanUpApp, removeTree, summarize } from './cleanup.ts';
 import { AppRun, launchScenarioBrowser, StepFailure, type ExpectedCrash, type Scenario } from './driver.ts';
 import { checkExpectedCrashes, describeVerdict, isFailing } from './crash-watch.ts';
-import { currentPlatform, DependencyStore, readPackedPackages, STORE_FORMAT } from './dependency-store.ts';
+import { currentPlatform, DependencyStore, readPackedPackages, STORE_FORMAT, WARM_ATTEMPT_MS, type PackedPackage, type Platform } from './dependency-store.ts';
+import { provideSoloProject } from './deps-helpers.ts';
 import { pruneDependencyStore, pruneScenarioNpmCache } from './dependency-store-evict.ts';
-import { NESTED_SCENARIO_TIMEOUT_MS, npmInstall, packWorkspace, prepareApp, registryPublishCutoff, runCommand, runTimedCommand, tarballsIn, type CommandResult, type Tarballs } from './install.ts';
+import { NESTED_SCENARIO_TIMEOUT_MS, packWorkspace, prepareApp, registryPublishCutoff, runCommand, runTimedCommand, tarballsIn, type CommandResult, type Tarballs } from './install.ts';
 import { NESTED_PROJECTS } from './nested-projects.ts';
 import { SharedBrowser } from './shared-browser.ts';
 import { SharedInstalls } from './shared-installs.ts';
@@ -292,33 +293,56 @@ function report(result: AppResult, dir: string): string {
   return lines.join('\n');
 }
 
-/** The install of an app that cannot share a set: from the registry, unless the run is offline. */
-function installAlone(npmCache: string, offline: boolean): (cwd: string) => Promise<CommandResult> {
-  if (offline) {
-    const output = '[runner] this app installs alone, outside the dependency store, and PYRIC_APPS_OFFLINE=1 installs nothing from the registry\n';
-    return async () => ({ code: 1, output });
-  }
-  return (cwd) => npmInstall(npmCache, (args) => runCommand('npm', args, { cwd }), undefined, { cwd, before: registryPublishCutoff(), report: (line) => console.log(line) });
+/** The install of an app that cannot share a set, backed by the dependency store (#1514). */
+function installAlone(options: {
+  dir: string;
+  offline: boolean;
+  platform: Platform;
+  packed: readonly PackedPackage[];
+  npmCache: string;
+}): (cwd: string) => Promise<CommandResult> {
+  const pyricNames = new Set(options.packed.map((pack) => pack.name));
+  return (cwd) =>
+    provideSoloProject(cwd, undefined, {
+      dir: options.dir,
+      format: STORE_FORMAT,
+      offline: options.offline,
+      platform: options.platform,
+      pyricNames,
+      npmCache: options.npmCache,
+      before: registryPublishCutoff,
+      warmAttemptMs: WARM_ATTEMPT_MS,
+      runNpm: (args, { cwd: runCwd, timeoutMs }) => runTimedCommand('npm', args, { cwd: runCwd, timeoutMs }),
+      report: (line) => console.log(line),
+    });
 }
 
 /** The dependency store for this run's tarballs, where PYRIC_APPS_DEPS_STORE points. */
-async function openStore(tarballs: Tarballs, npmCache: string, offline: boolean): Promise<DependencyStore> {
+async function openStore(tarballs: Tarballs, npmCache: string, offline: boolean): Promise<{
+  store: DependencyStore;
+  dir: string;
+  packed: PackedPackage[];
+  platform: Platform;
+}> {
   const dir = process.env.PYRIC_APPS_DEPS_STORE ?? join(homedir(), '.cache', 'pyric-app-scenarios', 'deps');
   pruneDependencyStore(dir, STORE_FORMAT);
   const npmVersion = await runCommand('npm', ['--version'], { cwd: root });
   if (npmVersion.code !== 0) throw new Error(`npm --version exited with code ${npmVersion.code}:\n${npmVersion.output}`);
   const offlineSuffix = offline ? ' (offline: a set it does not hold fails)' : '';
   console.log(`${BULLET_TRIANGLE} dependency store ${dir}${offlineSuffix}`);
-  return new DependencyStore({
+  const packed = readPackedPackages(tarballs);
+  const platform = currentPlatform(npmVersion.output);
+  const store = new DependencyStore({
     dir,
     offline,
-    packed: readPackedPackages(tarballs),
-    platform: currentPlatform(npmVersion.output),
+    packed,
+    platform,
     npmCache,
     before: registryPublishCutoff,
     runNpm: (args, { cwd, timeoutMs }) => runTimedCommand('npm', args, { cwd, timeoutMs }),
     report: (line) => console.log(line),
   });
+  return { store, dir, packed, platform };
 }
 
 async function pool<T, R>(items: T[], size: number, work: (item: T) => Promise<R>): Promise<R[]> {
@@ -394,9 +418,9 @@ async function main(): Promise<void> {
   rmSync(resultsDir, { recursive: true, force: true });
   const offline = process.env.PYRIC_APPS_OFFLINE === '1';
   pruneScenarioNpmCache(npmCache, { offline });
-  const store = await openStore(tarballs, npmCache, offline);
+  const { store, dir: storeDir, packed, platform } = await openStore(tarballs, npmCache, offline);
   const installsDir = mkdtempSync(join(tmpdir(), 'pyric-app-installs-'));
-  const installs = new SharedInstalls(installsDir, installAlone(npmCache, offline), {
+  const installs = new SharedInstalls(installsDir, installAlone({ dir: storeDir, offline, platform, packed, npmCache }), {
     installSet: (dir, app) => store.provide(dir, app),
     report: (line) => console.log(line),
   });

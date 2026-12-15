@@ -1,0 +1,132 @@
+name: Restore or warm app dependency store
+description: >
+  Plans, restores, warms on main or miss, and stages the app-scenario
+  dependency store (`~/.cache/pyric-app-scenarios/deps`, #1514, #1571).
+inputs:
+  mode:
+    description: '"prepare" (pack-packages), "restore" (app-scenarios shard), or "standalone"'
+    required: true
+  deps-key:
+    description: 'Combined store key from the prepare step (restore mode)'
+    required: false
+    default: ''
+  deps-warmed:
+    description: 'Whether prepare staged newly warmed entries as an artifact (restore mode)'
+    required: false
+    default: ''
+  apps-args:
+    description: 'Target app selection arguments passed to test/apps/deps.ts (standalone mode)'
+    required: false
+    default: ''
+  key-prefix:
+    description: 'Optional cache key prefix segment, e.g. node24- (standalone mode)'
+    required: false
+    default: ''
+  save-main:
+    description: 'Whether main/schedule saves warmed entries back to the cache (standalone mode)'
+    required: false
+    default: 'false'
+outputs:
+  deps-key:
+    description: 'Combined dependency store plan key'
+    value: ${{ steps.plan.outputs.key }}
+  deps-warmed:
+    description: 'Whether newly warmed entries were uploaded as warmed-app-deps'
+    value: ${{ steps.stage.outputs.warmed }}
+runs:
+  using: composite
+  steps:
+    - name: Plan app dependency store
+      id: plan
+      if: inputs.mode == 'prepare' || inputs.mode == 'standalone'
+      shell: bash
+      run: bun test/apps/deps.ts plan --packages dist/packages ${{ inputs.apps-args }}
+
+    - name: Check main app dependency store cache
+      id: lookup
+      if: inputs.mode == 'prepare' && github.event_name != 'schedule'
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.cache/pyric-app-scenarios/deps
+        key: app-deps-main-${{ runner.os }}-${{ steps.plan.outputs.key }}-
+        restore-keys: app-deps-main-${{ runner.os }}-${{ steps.plan.outputs.key }}-
+        lookup-only: true
+
+    - name: Restore app dependency store from main
+      if: |
+        (inputs.mode == 'prepare' && github.event_name != 'schedule' && !startsWith(steps.lookup.outputs.cache-matched-key, format('app-deps-main-{0}-{1}-', runner.os, steps.plan.outputs.key))) ||
+        inputs.mode == 'restore' ||
+        (inputs.mode == 'standalone' && github.event_name != 'schedule')
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.cache/pyric-app-scenarios/deps
+        key: app-deps-main-${{ runner.os }}-${{ inputs.key-prefix }}${{ inputs.mode == 'restore' && inputs.deps-key || steps.plan.outputs.key }}-
+        restore-keys: |
+          app-deps-main-${{ runner.os }}-${{ inputs.key-prefix }}${{ inputs.mode == 'restore' && inputs.deps-key || steps.plan.outputs.key }}-
+          app-deps-main-${{ runner.os }}-${{ inputs.key-prefix }}
+
+    - name: Check missing standalone store entries
+      id: check
+      if: inputs.mode == 'standalone'
+      shell: bash
+      run: bun test/apps/deps.ts plan --packages dist/packages ${{ inputs.apps-args }}
+
+    - name: Warm missing app dependency store entries
+      id: warm
+      if: |
+        (inputs.mode == 'prepare' && (github.event_name == 'schedule' || !startsWith(steps.lookup.outputs.cache-matched-key, format('app-deps-main-{0}-{1}-', runner.os, steps.plan.outputs.key)))) ||
+        (inputs.mode == 'standalone' && (github.event_name == 'schedule' || steps.check.outputs.missing != '0'))
+      shell: bash
+      run: |
+        if [ "${{ inputs.mode }}" = "standalone" ]; then
+          bun test/apps/deps.ts warm --packages dist/packages ${{ inputs.apps-args }} --no-prune
+        else
+          bun test/apps/deps.ts warm --packages dist/packages
+        fi
+
+    - name: Save main app dependency store
+      if: |
+        (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) &&
+        (
+          (inputs.mode == 'prepare' && (github.event_name == 'schedule' || !startsWith(steps.lookup.outputs.cache-matched-key, format('app-deps-main-{0}-{1}-', runner.os, steps.plan.outputs.key)))) ||
+          (inputs.mode == 'standalone' && inputs.save-main == 'true' && (github.event_name == 'schedule' || steps.check.outputs.missing != '0'))
+        )
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.cache/pyric-app-scenarios/deps
+        key: app-deps-main-${{ runner.os }}-${{ inputs.key-prefix }}${{ steps.plan.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - name: Stage newly warmed app dependency entries for PR shards
+      id: stage
+      if: inputs.mode == 'prepare' && github.event_name != 'push' && github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') && steps.warm.outputs.warmed != '' && steps.warm.outputs.warmed != '0'
+      shell: bash
+      env:
+        WARMED_KEYS: ${{ steps.warm.outputs.warmed-keys }}
+      run: |
+        tar --zstd -cf "$RUNNER_TEMP/warmed-app-deps.tar.zst" -C ~/.cache/pyric-app-scenarios/deps $WARMED_KEYS
+        echo "warmed=true" >> "$GITHUB_OUTPUT"
+
+    - name: Upload newly warmed app dependency entries
+      if: inputs.mode == 'prepare' && steps.stage.outputs.warmed == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: warmed-app-deps
+        path: ${{ runner.temp }}/warmed-app-deps.tar.zst
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 1
+
+    - name: Download newly warmed app dependency entries
+      if: inputs.mode == 'restore' && inputs.deps-warmed == 'true'
+      uses: actions/download-artifact@v4
+      with:
+        name: warmed-app-deps
+        path: ${{ runner.temp }}
+
+    - name: Extract newly warmed app dependency entries
+      if: inputs.mode == 'restore' && inputs.deps-warmed == 'true'
+      shell: bash
+      run: |
+        mkdir -p ~/.cache/pyric-app-scenarios/deps
+        tar --zstd -xf "$RUNNER_TEMP/warmed-app-deps.tar.zst" -C ~/.cache/pyric-app-scenarios/deps
+        rm -f "$RUNNER_TEMP/warmed-app-deps.tar.zst"
