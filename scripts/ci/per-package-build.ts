@@ -343,7 +343,17 @@ export function verifyScratchParity(repoRoot: string, env: NodeJS.ProcessEnv = p
   return compareOutputSnapshots(incremental, scratch, repoRoot);
 }
 
-function parseMissingPairs(raw: string): PackageName[] {
+export function readFlagValue(args: readonly string[], flag: string): string | undefined {
+  const prefix = `${flag}=`;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]!;
+    if (arg.startsWith(prefix)) return arg.slice(prefix.length);
+    if (arg === flag) return args[i + 1];
+  }
+  return undefined;
+}
+
+export function parseMissingPairs(raw: string): PackageName[] {
   const pkgs: PackageName[] = [];
   for (const part of raw.split(',').map((s) => s.trim()).filter(Boolean)) {
     const [name, hit] = part.split(':');
@@ -356,20 +366,22 @@ if (import.meta.main) {
   const repoRoot = resolve(import.meta.dir, '../..');
   const [cmd, ...args] = process.argv.slice(2);
   if (cmd === 'keys') {
-    const stageArg = args.find((a) => a.startsWith('--stage='))?.slice('--stage='.length);
+    const stageArg = readFlagValue(args, '--stage');
     const stage = stageArg === undefined ? undefined : Number(stageArg);
     const specs = stage === undefined ? PACKAGE_GRAPH : PACKAGE_GRAPH.filter((s) => s.stage === stage);
     for (const spec of specs) {
       console.log(`${spec.name}=${computePackageKey({ pkg: spec.name, repoRoot })}`);
     }
   } else if (cmd === 'build') {
-    const pkgsArg = args.find((a) => a.startsWith('--packages='))?.slice('--packages='.length);
-    const missingArg = args.find((a) => a.startsWith('--missing='))?.slice('--missing='.length);
-    const targets = pkgsArg
+    const pkgsArg = readFlagValue(args, '--packages');
+    const missingArg = readFlagValue(args, '--missing');
+    if (pkgsArg === undefined && missingArg === undefined) {
+      console.error('per-package-build: build requires --packages or --missing');
+      process.exit(2);
+    }
+    const targets = pkgsArg !== undefined
       ? (pkgsArg.split(',').filter(Boolean) as PackageName[])
-      : missingArg !== undefined
-        ? parseMissingPairs(missingArg)
-        : [];
+      : parseMissingPairs(missingArg!);
     for (const pkg of targets) buildSinglePackage(repoRoot, pkg);
   } else if (cmd === 'verify-scratch') {
     const report = verifyScratchParity(repoRoot);
