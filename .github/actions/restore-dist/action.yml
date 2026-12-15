@@ -16,8 +16,9 @@ inputs:
     required: true
   fresh:
     description: >
-      "true" skips the restore and always builds; the result is still saved.
-      Only the studio flavor reads it.
+      "true" skips the top-level restore and always runs the build (or
+      per-package restore+build for the packages flavor); the result is still
+      saved.
     required: false
     default: 'false'
 runs:
@@ -29,7 +30,7 @@ runs:
       run: bash scripts/ci/build-input-key.sh >> "$GITHUB_OUTPUT"
 
     - name: Restore built packages
-      if: inputs.flavor == 'packages'
+      if: inputs.flavor == 'packages' && inputs.fresh != 'true'
       id: restore-packages
       uses: actions/cache/restore@v4
       with:
@@ -95,10 +96,196 @@ runs:
         # is exact for this flavor too; the prefix keeps the two apart.
         key: dist-studio-${{ runner.os }}-${{ steps.toolchain.outputs.toolchain }}-${{ steps.key.outputs.site-key }}
 
-    - name: Build packages (site omitted)
+    - name: Compute stage 0 package keys
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: pkg-keys-0
+      shell: bash
+      run: bun scripts/ci/per-package-build.ts keys --stage=0 >> "$GITHUB_OUTPUT"
+
+    - name: Restore rules package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: restore-pkg-rules
+      uses: actions/cache/restore@v4
+      with:
+        path: packages/rules/dist
+        key: dist-pkg-rules-${{ runner.os }}-${{ steps.pkg-keys-0.outputs.rules }}
+
+    - name: Restore create-pyric package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: restore-pkg-create-pyric
+      uses: actions/cache/restore@v4
+      with:
+        path: packages/create-pyric/dist
+        key: dist-pkg-create-pyric-${{ runner.os }}-${{ steps.pkg-keys-0.outputs.create-pyric }}
+
+    - name: Build missed stage 0 packages
       if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
       shell: bash
-      run: bash scripts/build.sh --packages-only
+      run: bun scripts/ci/per-package-build.ts build --missing "rules:${{ steps.restore-pkg-rules.outputs.cache-hit }},create-pyric:${{ steps.restore-pkg-create-pyric.outputs.cache-hit }}"
+
+    - name: Compute stage 1 package keys
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: pkg-keys-1
+      shell: bash
+      run: bun scripts/ci/per-package-build.ts keys --stage=1 >> "$GITHUB_OUTPUT"
+
+    - name: Restore pyric package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: restore-pkg-pyric
+      uses: actions/cache/restore@v4
+      with:
+        path: packages/pyric/dist
+        key: dist-pkg-pyric-${{ runner.os }}-${{ steps.pkg-keys-1.outputs.pyric }}
+
+    - name: Build missed stage 1 packages
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-pyric.outputs.cache-hit != 'true'
+      shell: bash
+      run: bun scripts/ci/per-package-build.ts build --packages pyric
+
+    - name: Compute stage 2 package keys
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: pkg-keys-2
+      shell: bash
+      run: bun scripts/ci/per-package-build.ts keys --stage=2 >> "$GITHUB_OUTPUT"
+
+    - name: Restore pyric-admin package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: restore-pkg-pyric-admin
+      uses: actions/cache/restore@v4
+      with:
+        path: packages/pyric-admin/dist
+        key: dist-pkg-pyric-admin-${{ runner.os }}-${{ steps.pkg-keys-2.outputs.pyric-admin }}
+
+    - name: Build missed stage 2 packages
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-pyric-admin.outputs.cache-hit != 'true'
+      shell: bash
+      run: bun scripts/ci/per-package-build.ts build --packages pyric-admin
+
+    - name: Compute stage 3 package keys
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: pkg-keys-3
+      shell: bash
+      run: bun scripts/ci/per-package-build.ts keys --stage=3 >> "$GITHUB_OUTPUT"
+
+    - name: Restore ui package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: restore-pkg-ui
+      uses: actions/cache/restore@v4
+      with:
+        path: packages/ui/dist
+        key: dist-pkg-ui-${{ runner.os }}-${{ steps.pkg-keys-3.outputs.ui }}
+
+    - name: Restore cli package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: restore-pkg-cli
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          packages/cli/dist
+          packages/cli/src/assurance/.generated
+          packages/cli/src/conformance/.generated
+          packages/cli/src/cli/service-commands.generated.ts
+          packages/cli/src/bridge/tool-families.generated.ts
+          packages/cli/src/bridge/surface/manifest.generated.ts
+          packages/cli/src/bridge/surface/manifest.sandbox.generated.ts
+          packages/cli/src/bridge/surface/descriptions.generated.ts
+        key: dist-pkg-cli-${{ runner.os }}-${{ steps.pkg-keys-3.outputs.cli }}
+
+    - name: Build missed stage 3 packages
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      shell: bash
+      run: bun scripts/ci/per-package-build.ts build --missing "ui:${{ steps.restore-pkg-ui.outputs.cache-hit }},cli:${{ steps.restore-pkg-cli.outputs.cache-hit }}"
+
+    - name: Compute stage 4 package keys
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: pkg-keys-4
+      shell: bash
+      run: bun scripts/ci/per-package-build.ts keys --stage=4 >> "$GITHUB_OUTPUT"
+
+    - name: Restore live package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: restore-pkg-live
+      uses: actions/cache/restore@v4
+      with:
+        path: packages/live/dist
+        key: dist-pkg-live-${{ runner.os }}-${{ steps.pkg-keys-4.outputs.live }}
+
+    - name: Restore studio package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      id: restore-pkg-studio
+      uses: actions/cache/restore@v4
+      with:
+        path: packages/studio/dist
+        key: dist-pkg-studio-${{ runner.os }}-${{ steps.pkg-keys-4.outputs.studio }}
+
+    - name: Build missed stage 4 packages
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true'
+      shell: bash
+      run: bun scripts/ci/per-package-build.ts build --missing "live:${{ steps.restore-pkg-live.outputs.cache-hit }},studio:${{ steps.restore-pkg-studio.outputs.cache-hit }}"
+
+    - name: Save rules package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-rules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: packages/rules/dist
+        key: dist-pkg-rules-${{ runner.os }}-${{ steps.pkg-keys-0.outputs.rules }}
+
+    - name: Save create-pyric package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-create-pyric.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: packages/create-pyric/dist
+        key: dist-pkg-create-pyric-${{ runner.os }}-${{ steps.pkg-keys-0.outputs.create-pyric }}
+
+    - name: Save pyric package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-pyric.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: packages/pyric/dist
+        key: dist-pkg-pyric-${{ runner.os }}-${{ steps.pkg-keys-1.outputs.pyric }}
+
+    - name: Save pyric-admin package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-pyric-admin.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: packages/pyric-admin/dist
+        key: dist-pkg-pyric-admin-${{ runner.os }}-${{ steps.pkg-keys-2.outputs.pyric-admin }}
+
+    - name: Save ui package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-ui.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: packages/ui/dist
+        key: dist-pkg-ui-${{ runner.os }}-${{ steps.pkg-keys-3.outputs.ui }}
+
+    - name: Save cli package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-cli.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          packages/cli/dist
+          packages/cli/src/assurance/.generated
+          packages/cli/src/conformance/.generated
+          packages/cli/src/cli/service-commands.generated.ts
+          packages/cli/src/bridge/tool-families.generated.ts
+          packages/cli/src/bridge/surface/manifest.generated.ts
+          packages/cli/src/bridge/surface/manifest.sandbox.generated.ts
+          packages/cli/src/bridge/surface/descriptions.generated.ts
+        key: dist-pkg-cli-${{ runner.os }}-${{ steps.pkg-keys-3.outputs.cli }}
+
+    - name: Save live package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-live.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: packages/live/dist
+        key: dist-pkg-live-${{ runner.os }}-${{ steps.pkg-keys-4.outputs.live }}
+
+    - name: Save studio package dist
+      if: inputs.flavor == 'packages' && steps.restore-packages.outputs.cache-hit != 'true' && steps.restore-pkg-studio.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: packages/studio/dist
+        key: dist-pkg-studio-${{ runner.os }}-${{ steps.pkg-keys-4.outputs.studio }}
 
     - name: Build packages and the embedded Studio site
       if: inputs.flavor == 'studio' && steps.restore-studio.outputs.cache-hit != 'true'

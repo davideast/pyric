@@ -33,6 +33,7 @@ import { homedir, hostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { takeHeavyRunSlot } from './lib/heavy-run-slots.ts';
+import { runPerPackageBuildCached } from './ci/per-package-build.ts';
 
 /**
  * Single source of truth for the `packages` build outputs cached locally and
@@ -544,11 +545,16 @@ export async function runBuildCached(options: BuildCachedOptions = {}): Promise<
       }
 
       log(`build-cached: cache miss (${keyInfo.key.slice(0, 12)}) — building packages`);
+      const usePerPackage = !options.buildScript && !options.keyScript && existsSync(join(repoRoot, 'packages/rules/package.json'));
       const slot = await takeHeavyRunSlot({ command: 'bash scripts/build.sh --packages-only', env, log });
       cleanups.add(slot.release);
       let builtPaths: string[];
       try {
-        runPackagesBuild(repoRoot, buildScript, env);
+        if (usePerPackage) {
+          runPerPackageBuildCached({ repoRoot, cacheRoot, env, toolchain: keyInfo.toolchain, log });
+        } else {
+          runPackagesBuild(repoRoot, buildScript, env);
+        }
         builtPaths = publishBuild(cacheRoot, repoRoot, keyInfo, cleanups);
       } finally {
         cleanups.delete(slot.release);

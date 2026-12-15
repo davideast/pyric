@@ -22,6 +22,16 @@
 # same posture as scripts/ci/required.ts).
 set -euo pipefail
 
+if [ "${1:-}" = "--per-package" ] || [[ "${1:-}" == --stage=* ]]; then
+  stage_arg=""
+  if [[ "${1:-}" == --stage=* ]]; then
+    stage_arg="$1"
+  elif [ -n "${2:-}" ]; then
+    stage_arg="--stage=$2"
+  fi
+  exec bun "$(dirname "$0")/per-package-build.ts" keys ${stage_arg:+"$stage_arg"}
+fi
+
 hash_inputs() {
   local deleted_bytes
   deleted_bytes=$(git ls-files -z --deleted -- "$@" | wc -c)
