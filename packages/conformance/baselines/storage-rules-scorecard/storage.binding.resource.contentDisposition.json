@@ -1,0 +1,15 @@
+{
+  "productionAcceptance": "unprobeable",
+  "localAcceptance": "unprobeable",
+  "localCapability": "unprobeable",
+  "acceptanceProbeBound": false,
+  "productionEvidence": "verified",
+  "classification": "unprobeable",
+  "verifiedBy": [
+    "h1-resource-unmodeled-fields"
+  ],
+  "verifiedByRows": [
+    "storage-rules#205"
+  ],
+  "divergedByRows": []
+}

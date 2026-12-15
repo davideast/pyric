@@ -11,6 +11,7 @@ import {
   deriveFirestoreRulesScorecard,
   firestoreUniverseHash,
 } from '../../src/firestore-rules-scorecard.ts';
+import { readCommittedScorecardSummary } from '../../src/rules-scorecard-baseline.ts';
 import {
   isUnlinkedStagedObservation,
   loadPendingRowLinkObservations,
@@ -184,25 +185,13 @@ describe('Firestore Rules scorecard', () => {
     expect(firestoreUniverseHash(['a', 'b'])).not.toBe(firestoreUniverseHash(['b', 'a']));
   });
 
-  it('pins the current honest baseline over all 140 constructs', async () => {
+  it('matches the committed per-construct baseline across all constructs', async () => {
+    const committed = readCommittedScorecardSummary('firestore');
     const scorecard = await computeFirestoreRulesScorecard();
-    expect(scorecard.universe.denominator).toBe(140);
-    expect(scorecard.score).toEqual({ numerator: 137, denominator: 140, ratio: 137 / 140, percent: 97.9 });
-    expect(scorecard.counts).toEqual({
-      conformant: 137,
-      diverged: 0,
-      unknown: 0,
-      'acceptance-mismatch': 0,
-      'local-unsupported': 0,
-      'local-error': 0,
-      unprobeable: 3,
-    });
-    expect(scorecard.axes).toEqual({
-      productionAcceptance: { unprobed: 0, accepted: 128, rejected: 9, unprobeable: 3 },
-      localAcceptance: { accepted: 128, rejected: 9, unsupported: 0, unprobeable: 3 },
-      localCapability: { implemented: 128, unsupported: 0, error: 9, unprobeable: 3 },
-      productionEvidence: { verified: 138, diverged: 0, unverified: 2 },
-    });
+    expect(scorecard.universe.denominator).toBe(committed.universe.denominator);
+    expect(scorecard.score).toEqual(committed.score);
+    expect(scorecard.counts).toEqual(committed.counts);
+    expect(scorecard.axes).toEqual(committed.axes);
   }, FULL_GRAPH_TIMEOUT_MS);
 });
 

@@ -1,0 +1,17 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "5f3d66c8789f7d98bf76e64700660bced8cb8b6a18e9728b6bb30e1d973870a3",
+  "currentProbeDigest": "5f3d66c8789f7d98bf76e64700660bced8cb8b6a18e9728b6bb30e1d973870a3",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "set-algebra-difference-union-intersection"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

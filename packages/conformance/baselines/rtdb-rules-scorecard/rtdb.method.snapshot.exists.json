@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r14-root-lookup",
+    "r18-child-dot-segments",
+    "r23-validate-sibling-scope",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r3-data-exists",
+    "r32-method-argument-types",
+    "r34-stdlib-auth-membership-quota",
+    "r39-root-parent-runtime",
+    "r49-value-edges",
+    "r63-ancestor-write-data-newdata"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

@@ -1,0 +1,20 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "37bd4569397f346bb3d2534f6becfdbd03106a1f0560621bc4092860e22df98a",
+  "currentProbeDigest": "37bd4569397f346bb3d2534f6becfdbd03106a1f0560621bc4092860e22df98a",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "bytes-toutf8-and-hashing",
+    "unsupported-feature-witness"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#161"
+  ],
+  "divergedByRows": []
+}

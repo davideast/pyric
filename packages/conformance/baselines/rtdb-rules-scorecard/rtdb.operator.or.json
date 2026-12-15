@@ -1,0 +1,28 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r26-rule-runtime-error",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r33-null-operands",
+    "r34-stdlib-auth-membership-quota",
+    "r35-operator-precedence",
+    "r36-runtime-arithmetic-types",
+    "r37-runtime-comparison-and-length-types",
+    "r38-div-mod-by-zero",
+    "r39-root-parent-runtime",
+    "r40-auth-token-dynamic-index",
+    "r41-error-and-false-short-circuit",
+    "r48-object-equality",
+    "r9-quota-arithmetic",
+    "r51-deploy-anchor-index-and-length-probes"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#39"
+  ],
+  "divergedByRows": []
+}

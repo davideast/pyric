@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "fdf6a58bf062456a0cacb3ce2e87fa556d740bd4540b54d121b45e427d692c7f",
+  "currentProbeDigest": "fdf6a58bf062456a0cacb3ce2e87fa556d740bd4540b54d121b45e427d692c7f",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "int64-and-duration-range",
+    "int64-conversions-and-mixed-equality",
+    "simulator-language-semantics",
+    "time-math-and-casts"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#180",
+    "firestore-rules#198"
+  ],
+  "divergedByRows": []
+}

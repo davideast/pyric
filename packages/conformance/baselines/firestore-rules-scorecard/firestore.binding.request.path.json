@@ -1,0 +1,21 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "776c254f52a24c74099e95b1e85fe70b0f5026b5c1a6d4dbe15c1b5e7015ec2c",
+  "currentProbeDigest": "776c254f52a24c74099e95b1e85fe70b0f5026b5c1a6d4dbe15c1b5e7015ec2c",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "get-after-and-exists-after",
+    "globals-request-path-and-resource-id",
+    "prototype-chain-keys",
+    "resource-document-identity",
+    "undefined-field-access"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

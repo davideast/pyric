@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "0a01525823dc02c4299770843c88d91dd7c459181e118653b50fcca151470963",
+  "currentProbeDigest": "0a01525823dc02c4299770843c88d91dd7c459181e118653b50fcca151470963",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "atomic-batch-sibling-merge",
+    "functions-verbs-and-recursive",
+    "int-float-and-division",
+    "required-fields-and-mapdiff",
+    "resource-document-identity",
+    "resource-missing-document",
+    "set-algebra-difference-union-intersection"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

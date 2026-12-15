@@ -1,0 +1,16 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r35-operator-precedence",
+    "r39-root-parent-runtime",
+    "r41-error-and-false-short-circuit",
+    "r63-ancestor-write-data-newdata",
+    "r9-quota-arithmetic"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

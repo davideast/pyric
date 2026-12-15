@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "3758042582d06434f7c5b5a3fdc544f356038c1617f9b28b2e1a3821477574d3",
+  "currentProbeDigest": "3758042582d06434f7c5b5a3fdc544f356038c1617f9b28b2e1a3821477574d3",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "common-auth-membership",
+    "h1-auth-token-default",
+    "metadata-verbs-and-arithmetic"
+  ],
+  "verifiedByRows": [
+    "storage-rules#125",
+    "storage-rules#210"
+  ],
+  "divergedByRows": []
+}

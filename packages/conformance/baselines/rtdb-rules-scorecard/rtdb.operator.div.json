@@ -1,0 +1,20 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r33-null-operands",
+    "r35-operator-precedence",
+    "r36-runtime-arithmetic-types",
+    "r38-div-mod-by-zero",
+    "r9-quota-arithmetic"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#22",
+    "rtdb-rules#28",
+    "rtdb-rules#29"
+  ],
+  "divergedByRows": []
+}

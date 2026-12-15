@@ -1,0 +1,17 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "9906736e7b797e1ee97234b4be794684675eb6365edc3bec9e9ad7f91b59c596",
+  "currentProbeDigest": "9906736e7b797e1ee97234b4be794684675eb6365edc3bec9e9ad7f91b59c596",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "stdlib-sets-and-mapdiff"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

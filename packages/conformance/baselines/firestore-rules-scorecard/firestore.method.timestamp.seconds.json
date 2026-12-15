@@ -1,0 +1,20 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "1f2ecb6ea3116ca8d1e46a8ca58259931a4c74ced8c4ab79e5c2f195387749cc",
+  "currentProbeDigest": "1f2ecb6ea3116ca8d1e46a8ca58259931a4c74ced8c4ab79e5c2f195387749cc",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "time-math-and-casts",
+    "timestamp-component-accessors"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#192"
+  ],
+  "divergedByRows": []
+}

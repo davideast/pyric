@@ -1,0 +1,18 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "15d586b0c118578855ba9c15554d96651c34e703894c93b7fe83a3206fddad0b",
+  "currentProbeDigest": "15d586b0c118578855ba9c15554d96651c34e703894c93b7fe83a3206fddad0b",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "bytes-literal",
+    "stdlib-string-bytes-hashing"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

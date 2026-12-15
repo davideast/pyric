@@ -1,0 +1,18 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "19e649bd199d440dbc5e4bd203a46b51221e2b32385e18947319dcfb3863c098",
+  "currentProbeDigest": "19e649bd199d440dbc5e4bd203a46b51221e2b32385e18947319dcfb3863c098",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "simulator-language-semantics",
+    "time-math-and-casts"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

@@ -1,0 +1,18 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r15-validate-ancestor-scope",
+    "r21-validate-on-delete",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r32-method-argument-types",
+    "r4-validate-structure",
+    "r8-combined-check"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "4b596c84278f165e703d95671108a8b6fed2f29a3ad2b36ceb858e7e816ecb3c",
+  "currentProbeDigest": "4b596c84278f165e703d95671108a8b6fed2f29a3ad2b36ceb858e7e816ecb3c",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "resource-object-identity",
+    "storage-named-bucket-binding",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [
+    "storage-rules#116",
+    "storage-rules#126"
+  ],
+  "divergedByRows": []
+}

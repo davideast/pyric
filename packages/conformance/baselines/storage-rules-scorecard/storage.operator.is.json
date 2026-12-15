@@ -1,0 +1,35 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "1cc7b960d2be75c91f67951fa192ec08ccb5c0701c388cf6eb14843e0cd121c4",
+  "currentProbeDigest": "1cc7b960d2be75c91f67951fa192ec08ccb5c0701c388cf6eb14843e0cd121c4",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "bool-function",
+    "bytes-literal",
+    "conversion-functions",
+    "h1-auth-token-default",
+    "h1-in-is-precedence-deploy",
+    "h1-v1-recursive-wildcard",
+    "math-namespace",
+    "st3-case-mapping",
+    "stdlib-storage-modules",
+    "stdlib-timestamp-duration",
+    "type-checks-is",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [
+    "storage-rules#121",
+    "storage-rules#126",
+    "storage-rules#132",
+    "storage-rules#storage.stdlib.timestamp-duration",
+    "storage-rules#208"
+  ],
+  "divergedByRows": []
+}

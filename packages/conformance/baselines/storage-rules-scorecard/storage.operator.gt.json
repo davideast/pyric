@@ -1,0 +1,28 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "019e0989be2bacf76327ce3c65727d1936399bb178ff61c0dc1e4348bc252d34",
+  "currentProbeDigest": "019e0989be2bacf76327ce3c65727d1936399bb178ff61c0dc1e4348bc252d34",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "bytes-literal",
+    "conversion-functions",
+    "functions-let-scope",
+    "h1-int64-precision",
+    "h1-string-ordering",
+    "in-membership-and-proto-keys",
+    "math-namespace",
+    "ordering-operand-types",
+    "request-time-timestamp",
+    "stdlib-timestamp-duration"
+  ],
+  "verifiedByRows": [
+    "storage-rules#123"
+  ],
+  "divergedByRows": []
+}

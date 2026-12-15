@@ -1,0 +1,20 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r11-string-validation",
+    "r17-validate-runtime-error",
+    "r27-stdlib-core-patterns",
+    "r37-runtime-comparison-and-length-types",
+    "r39-root-parent-runtime",
+    "r49-value-edges"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#28",
+    "rtdb-rules#41"
+  ],
+  "divergedByRows": []
+}

@@ -1,0 +1,21 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "9cee3264723ef8db803135e1c6a94b6c32de7eaa756cf0b19b858a1a37e9db79",
+  "currentProbeDigest": "9cee3264723ef8db803135e1c6a94b6c32de7eaa756cf0b19b858a1a37e9db79",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "ast-strictness-and-unsupported-casts",
+    "get-after-and-exists-after",
+    "resource-document-identity",
+    "resource-missing-document",
+    "simulator-language-semantics"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

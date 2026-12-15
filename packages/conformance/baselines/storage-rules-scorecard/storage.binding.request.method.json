@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "99a97a9f83498219fa7f1cc59873a017f46215ff8d2c875ea544748d8c4200e9",
+  "currentProbeDigest": "99a97a9f83498219fa7f1cc59873a017f46215ff8d2c875ea544748d8c4200e9",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "metadata-verbs-and-arithmetic",
+    "parse-compound-storage-ruleset",
+    "st3-wildcard-shadows-global",
+    "stdlib-storage-modules"
+  ],
+  "verifiedByRows": [
+    "storage-rules#132",
+    "storage-rules#222"
+  ],
+  "divergedByRows": []
+}

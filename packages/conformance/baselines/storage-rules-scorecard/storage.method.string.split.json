@@ -1,0 +1,25 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "b3d668a41a5859ee8d3cf5f4c993a380afab74482443d74362504dd8f28a4307",
+  "currentProbeDigest": "b3d668a41a5859ee8d3cf5f4c993a380afab74482443d74362504dd8f28a4307",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "list-map-literals-and-slice",
+    "ordering-operand-types",
+    "resource-object-identity",
+    "type-checks-is",
+    "xref-shared-language-semantics"
+  ],
+  "verifiedByRows": [
+    "storage-rules#122",
+    "storage-rules#219"
+  ],
+  "divergedByRows": []
+}

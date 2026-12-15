@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "eaf2f48c4fc301ca6c65816b30f5fa053bba0e56aa1f2d923344d84ab94c920c",
+  "currentProbeDigest": "eaf2f48c4fc301ca6c65816b30f5fa053bba0e56aa1f2d923344d84ab94c920c",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "ast-strictness-and-unsupported-casts",
+    "functions-verbs-and-recursive",
+    "int64-conversions-and-mixed-equality",
+    "list-and-string-methods",
+    "list-methods-concat-removeall-toset",
+    "mixed-number-collections",
+    "required-fields-and-mapdiff"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

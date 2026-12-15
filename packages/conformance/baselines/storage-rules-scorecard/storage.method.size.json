@@ -1,0 +1,31 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "b2c26c7f51d8687afa9c3273f40320f4a3c4c688790952332955b0ca278e6639",
+  "currentProbeDigest": "b2c26c7f51d8687afa9c3273f40320f4a3c4c688790952332955b0ca278e6639",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "bytes-literal",
+    "h1-auth-token-default",
+    "list-map-literals-and-slice",
+    "st3-case-mapping",
+    "stdlib-sets-and-mapdiff",
+    "stdlib-storage-modules",
+    "stdlib-string-bytes-hashing",
+    "upload-primitives-boundaries",
+    "xref-shared-language-semantics"
+  ],
+  "verifiedByRows": [
+    "storage-rules#122",
+    "storage-rules#127",
+    "storage-rules#storage.stdlib.string-methods",
+    "storage-rules#storage.stdlib.bytes-hashing",
+    "storage-rules#storage.stdlib.sets"
+  ],
+  "divergedByRows": []
+}

@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r10-snapshot-type-guards",
+    "r23-validate-sibling-scope",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r34-stdlib-auth-membership-quota",
+    "r39-root-parent-runtime",
+    "r63-ancestor-write-data-newdata",
+    "r43-deploy-expression-and-structure-probes",
+    "r62-deploy-ternary-snapshot-member"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#30",
+    "rtdb-rules#196"
+  ],
+  "divergedByRows": []
+}

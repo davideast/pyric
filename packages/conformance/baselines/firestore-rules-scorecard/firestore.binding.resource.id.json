@@ -1,0 +1,21 @@
+{
+  "productionAcceptance": "rejected",
+  "localAcceptance": "rejected",
+  "productionRejectionSignature": "undefined-field:id",
+  "localRejectionSignature": "undefined-field:id",
+  "localCapability": "error",
+  "productionProbeDigest": "8d3b216cd7737c149f70f1f002b8d7b9adcc73cf3ee6a02c0d378fef8c04c55f",
+  "currentProbeDigest": "8d3b216cd7737c149f70f1f002b8d7b9adcc73cf3ee6a02c0d378fef8c04c55f",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": false,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "globals-request-path-and-resource-id",
+    "resource-document-identity"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#183"
+  ],
+  "divergedByRows": []
+}

@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "7a17361868a1fb79e11c417d2c2009e8e4ef211cc281904349911966d7b136ad",
+  "currentProbeDigest": "7a17361868a1fb79e11c417d2c2009e8e4ef211cc281904349911966d7b136ad",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "functions-verbs-and-recursive",
+    "list-and-string-methods",
+    "list-methods-concat-removeall-toset",
+    "prototype-chain-keys",
+    "re2-pattern-semantics",
+    "required-fields-and-mapdiff"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

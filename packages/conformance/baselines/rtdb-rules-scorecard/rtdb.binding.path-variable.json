@@ -1,0 +1,17 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r2-own-uid",
+    "r22-strict-equality-types",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r34-stdlib-auth-membership-quota",
+    "r7-pathvar-binding"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

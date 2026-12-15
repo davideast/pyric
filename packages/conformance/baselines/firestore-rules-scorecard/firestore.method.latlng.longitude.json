@@ -1,0 +1,17 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "ae0930b4eb57e868ada65ed8856db7dd3f6ce5091b45eeef3d37d0610d80d722",
+  "currentProbeDigest": "ae0930b4eb57e868ada65ed8856db7dd3f6ce5091b45eeef3d37d0610d80d722",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "duration-and-latlng"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

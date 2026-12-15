@@ -1,0 +1,12 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r11-string-validation"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

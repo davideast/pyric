@@ -156,9 +156,10 @@ describe('rules-only shadow selection', () => {
     ]],
     ['Storage rules exception and scorecard baselines', [
       changed('packages/conformance/storage-rules-exceptions/x.json'),
-      changed('packages/conformance/baselines/firestore-rules-scorecard.json'),
-      changed('packages/conformance/baselines/storage-rules-scorecard.json'),
-      changed('packages/conformance/baselines/rtdb-rules-scorecard.json'),
+      changed('packages/conformance/baselines/firestore-rules-scorecard/_universe.json'),
+      changed('packages/conformance/baselines/firestore-rules-scorecard/firestore.operator.add.json'),
+      changed('packages/conformance/baselines/storage-rules-scorecard/storage.operator.add.json'),
+      changed('packages/conformance/baselines/rtdb-rules-scorecard/rtdb.operator.add.json'),
     ]],
     ['rename inside the rules package', [changed('packages/rules/src/new.ts', 'packages/rules/src/old.ts')]],
   ];
@@ -248,7 +249,7 @@ describe('rules-only shadow selection', () => {
     const root = resolve(import.meta.dir, '../..');
     // An import or path literal naming the rules corpus or language data, or
     // a path joined from 'observations' and a '<service>-rules' segment.
-    const namesRulesData = /['"`][^'"`]*(rules-corpus|rules-language|storage-rules-exceptions|rules-scorecard\.json)[^'"`]*['"`]/;
+    const namesRulesData = /['"`][^'"`]*(rules-corpus|rules-language|storage-rules-exceptions|rules-scorecard\/)[^'"`]*['"`]/;
     const joinsRulesObservations = /'observations',\s*'(firestore|storage|rtdb)-rules'/;
     const isComment = (line: string) => /^\s*(\/\/|\*|\/\*)/.test(line);
     const readers = [...new Bun.Glob('packages/*/test/**/*.test.ts').scanSync({ cwd: root })]

@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r12-server-time-and-token",
+    "r16-auth-provider-and-tenant",
+    "r31-token-claims",
+    "r34-stdlib-auth-membership-quota",
+    "r40-auth-token-dynamic-index",
+    "r42-custom-token-standard-claims",
+    "r49-value-edges"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#25",
+    "rtdb-rules#31",
+    "rtdb-rules#32",
+    "rtdb-rules#41"
+  ],
+  "divergedByRows": []
+}

@@ -1,0 +1,20 @@
+{
+  "productionAcceptance": "rejected",
+  "localAcceptance": "rejected",
+  "productionRejectionSignature": "function-not-found:hasAny",
+  "localRejectionSignature": "function-not-found:hasAny",
+  "localCapability": "error",
+  "productionProbeDigest": "7163c07a13c741b781c21cf54a867812fdc4d10ccfb5c241b7135b6f28de6f64",
+  "currentProbeDigest": "7163c07a13c741b781c21cf54a867812fdc4d10ccfb5c241b7135b6f28de6f64",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": false,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "unknown-function-names-runtime-error"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#203"
+  ],
+  "divergedByRows": []
+}

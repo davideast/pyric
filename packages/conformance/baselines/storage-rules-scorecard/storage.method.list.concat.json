@@ -1,0 +1,19 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "622db83e47d5d13b8dfbde6502a53322625dd9e45f5b5917910c5eef0810e494",
+  "currentProbeDigest": "622db83e47d5d13b8dfbde6502a53322625dd9e45f5b5917910c5eef0810e494",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [
+    "storage-rules#127"
+  ],
+  "divergedByRows": []
+}

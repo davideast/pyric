@@ -1,0 +1,43 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "29c828bffd9670865340a6e6044f2707543866770d100cfc9ccece0a58563f45",
+  "currentProbeDigest": "29c828bffd9670865340a6e6044f2707543866770d100cfc9ccece0a58563f45",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "atomic-batch-sibling-merge",
+    "builtins-time-and-math",
+    "bytes-toutf8-and-hashing",
+    "common-auth-membership-firestore",
+    "cross-type-operator-overloads",
+    "duration-and-latlng",
+    "functions-verbs-and-recursive",
+    "get-after-and-exists-after",
+    "global-and-service-scope-functions",
+    "globals-request-path-and-resource-id",
+    "hierarchical-match-cascade",
+    "list-and-string-methods",
+    "list-methods-concat-removeall-toset",
+    "map-get-string-and-list-form",
+    "matches-full-string-regex",
+    "optional-rules-version",
+    "path-constructor-and-bind",
+    "range-slice-list-and-string",
+    "required-fields-and-mapdiff",
+    "root-recursive-own-allow-write",
+    "set-algebra-difference-union-intersection",
+    "string-literals-and-regex",
+    "time-math-and-casts",
+    "undefined-field-access",
+    "unsupported-feature-witness"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#189"
+  ],
+  "divergedByRows": []
+}

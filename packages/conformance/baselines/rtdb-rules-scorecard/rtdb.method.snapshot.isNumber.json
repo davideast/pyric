@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r10-snapshot-type-guards",
+    "r12-server-time-and-token",
+    "r21-validate-on-delete",
+    "r23-validate-sibling-scope",
+    "r24-deny-without-rule",
+    "r26-rule-runtime-error",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r34-stdlib-auth-membership-quota",
+    "r52-prototype-named-keys",
+    "r9-quota-arithmetic"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

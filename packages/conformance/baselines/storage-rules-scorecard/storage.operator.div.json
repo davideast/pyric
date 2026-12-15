@@ -1,0 +1,28 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "910f572551715c7a3825d72625a2f7fd51983ff3988a01a8ddad084273e78734",
+  "currentProbeDigest": "910f572551715c7a3825d72625a2f7fd51983ff3988a01a8ddad084273e78734",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "conversion-functions",
+    "error-absorption-and-direction",
+    "float-modulo-unary-minus",
+    "functions-let-scope",
+    "metadata-verbs-and-arithmetic",
+    "ternary-and-error-absorption",
+    "xref-shared-language-semantics"
+  ],
+  "verifiedByRows": [
+    "storage-rules#119",
+    "storage-rules#123",
+    "storage-rules#219"
+  ],
+  "divergedByRows": []
+}

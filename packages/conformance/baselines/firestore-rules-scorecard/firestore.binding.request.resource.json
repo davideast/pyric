@@ -1,0 +1,43 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "8b89972f46a8b8c3464639dce085bd7b8894edd0b0f5fc6c5bc9841aecee5768",
+  "currentProbeDigest": "8b89972f46a8b8c3464639dce085bd7b8894edd0b0f5fc6c5bc9841aecee5768",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "ast-strictness-and-unsupported-casts",
+    "builtins-time-and-math",
+    "cross-type-operator-overloads",
+    "duration-and-latlng",
+    "error-absorption-and-or",
+    "functions-verbs-and-recursive",
+    "get-after-and-exists-after",
+    "int-float-and-division",
+    "interpolated-lookup-path-segments",
+    "list-and-string-methods",
+    "list-methods-concat-removeall-toset",
+    "map-get-string-and-list-form",
+    "prototype-chain-keys",
+    "range-slice-list-and-string",
+    "re2-pattern-semantics",
+    "required-fields-and-mapdiff",
+    "resource-document-identity",
+    "script-classes-and-nested-repeats",
+    "set-algebra-difference-union-intersection",
+    "simulator-language-semantics",
+    "strict-boolean-control-flow",
+    "string-case-mapping",
+    "time-math-and-casts",
+    "undefined-field-access"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#188",
+    "firestore-rules#196"
+  ],
+  "divergedByRows": []
+}

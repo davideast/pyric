@@ -1,0 +1,28 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "66fee008fd7aebbf3353bb29f8e505d1e57252c584354935a8617587096d5bfa",
+  "currentProbeDigest": "66fee008fd7aebbf3353bb29f8e505d1e57252c584354935a8617587096d5bfa",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "arithmetic-operand-types",
+    "common-auth-membership",
+    "firestore-lookup",
+    "functions-let-scope",
+    "metadata-access",
+    "metadata-verbs-and-arithmetic",
+    "path-param-binding-in-condition",
+    "stdlib-storage-modules",
+    "stdlib-string-bytes-hashing",
+    "strict-boolean-allow-and-ternary"
+  ],
+  "verifiedByRows": [
+    "storage-rules#125"
+  ],
+  "divergedByRows": []
+}

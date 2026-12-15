@@ -1,0 +1,22 @@
+{
+  "productionAcceptance": "rejected",
+  "localAcceptance": "rejected",
+  "productionRejectionSignature": "function-not-found:math.isInfinite",
+  "localRejectionSignature": "function-not-found:math.isInfinite",
+  "localCapability": "error",
+  "productionProbeDigest": "607eee122ba3df6b35ec7ea31ef54d1a14012a250d841fabacd90b2304c68a98",
+  "currentProbeDigest": "607eee122ba3df6b35ec7ea31ef54d1a14012a250d841fabacd90b2304c68a98",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": false,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "ast-strictness-and-unsupported-casts",
+    "int64-conversions-and-mixed-equality",
+    "time-math-and-casts"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#191"
+  ],
+  "divergedByRows": []
+}

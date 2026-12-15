@@ -1,0 +1,21 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "c61700176fe888af88c4464338394b74f3ba6607bde548ca6691c784040002c9",
+  "currentProbeDigest": "c61700176fe888af88c4464338394b74f3ba6607bde548ca6691c784040002c9",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "st3-case-mapping",
+    "st3-case-mapping-ascii",
+    "stdlib-string-bytes-hashing"
+  ],
+  "verifiedByRows": [
+    "storage-rules#220"
+  ],
+  "divergedByRows": []
+}

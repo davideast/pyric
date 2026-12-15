@@ -1,0 +1,17 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "805eb449bd14c4fca925208ff64408576d3fef8fe8a5d505b0886ca3fc59d48a",
+  "currentProbeDigest": "805eb449bd14c4fca925208ff64408576d3fef8fe8a5d505b0886ca3fc59d48a",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "functions-let-scope"
+  ],
+  "verifiedByRows": [],
+  "divergedByRows": []
+}

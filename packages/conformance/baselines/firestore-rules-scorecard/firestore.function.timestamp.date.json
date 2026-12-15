@@ -1,0 +1,21 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "f1862b13b9eb481476689ce0de631a57792a70a6136d7c1de4dc7f53038455be",
+  "currentProbeDigest": "f1862b13b9eb481476689ce0de631a57792a70a6136d7c1de4dc7f53038455be",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "builtins-time-and-math",
+    "cross-type-operator-overloads",
+    "simulator-language-semantics"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#196"
+  ],
+  "divergedByRows": []
+}

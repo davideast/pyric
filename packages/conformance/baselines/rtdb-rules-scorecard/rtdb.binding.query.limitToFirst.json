@@ -1,0 +1,15 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r30-query-rules",
+    "r49-value-edges"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#24"
+  ],
+  "divergedByRows": []
+}

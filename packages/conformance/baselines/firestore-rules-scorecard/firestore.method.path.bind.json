@@ -1,0 +1,27 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "5cd74e8a0a152ce63265a16e3cb9657a5c5f4fabb49dbe9dae39231de039de70",
+  "currentProbeDigest": "5cd74e8a0a152ce63265a16e3cb9657a5c5f4fabb49dbe9dae39231de039de70",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "path-bind-forms",
+    "path-constructor-and-bind",
+    "path-literal-brace-bind",
+    "path-literal-dollar-bound-bind",
+    "path-literal-dollar-unbound-bind"
+  ],
+  "verifiedByRows": [
+    "firestore-rules#171",
+    "firestore-rules#233",
+    "firestore-rules#234",
+    "firestore-rules#235",
+    "firestore-rules#236"
+  ],
+  "divergedByRows": []
+}

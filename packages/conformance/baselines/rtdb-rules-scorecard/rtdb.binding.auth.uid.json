@@ -1,0 +1,25 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r2-own-uid",
+    "r22-strict-equality-types",
+    "r27-stdlib-core-patterns",
+    "r28-stdlib-presence-timing",
+    "r30-query-rules",
+    "r32-method-argument-types",
+    "r34-stdlib-auth-membership-quota",
+    "r42-custom-token-standard-claims",
+    "r49-value-edges",
+    "r63-ancestor-write-data-newdata",
+    "r7-pathvar-binding",
+    "r8-combined-check"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#41"
+  ],
+  "divergedByRows": []
+}

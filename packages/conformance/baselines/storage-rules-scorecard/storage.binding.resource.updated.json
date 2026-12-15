@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "fdfc5a906d2995f31941a7395e91ab6ea39de419380147bbcbbab870d2353894",
+  "currentProbeDigest": "fdfc5a906d2995f31941a7395e91ab6ea39de419380147bbcbbab870d2353894",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "resource-object-identity",
+    "stdlib-storage-modules",
+    "stdlib-timestamp-duration"
+  ],
+  "verifiedByRows": [
+    "storage-rules#116",
+    "storage-rules#132",
+    "storage-rules#storage.stdlib.timestamp-duration"
+  ],
+  "divergedByRows": []
+}

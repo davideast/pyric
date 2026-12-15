@@ -1,0 +1,20 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "a58f953035d51bb5a2acc58745ffed1bb17f081e50578c6aae90f234c665dc7e",
+  "currentProbeDigest": "a58f953035d51bb5a2acc58745ffed1bb17f081e50578c6aae90f234c665dc7e",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "stdlib-sets-and-mapdiff",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [
+    "storage-rules#127"
+  ],
+  "divergedByRows": []
+}

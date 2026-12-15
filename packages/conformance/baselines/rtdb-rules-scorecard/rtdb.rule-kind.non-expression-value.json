@@ -1,0 +1,16 @@
+{
+  "productionAcceptance": "rejected",
+  "localAcceptance": "rejected",
+  "localCapability": "error",
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "r29-deploy-rejections",
+    "r43-deploy-expression-and-structure-probes"
+  ],
+  "verifiedByRows": [
+    "rtdb-rules#27",
+    "rtdb-rules#33"
+  ],
+  "divergedByRows": []
+}

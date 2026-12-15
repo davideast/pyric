@@ -1,0 +1,23 @@
+{
+  "productionAcceptance": "accepted",
+  "localAcceptance": "accepted",
+  "localCapability": "implemented",
+  "productionProbeDigest": "2fb16e5efdd2b812e7da0864005f525841fe6b7c65b6fa807666f534bca4f34b",
+  "currentProbeDigest": "2fb16e5efdd2b812e7da0864005f525841fe6b7c65b6fa807666f534bca4f34b",
+  "acceptanceProbeBound": true,
+  "productionEvaluationAgreement": true,
+  "localEvaluationAgreement": true,
+  "productionEvidence": "verified",
+  "classification": "conformant",
+  "verifiedBy": [
+    "error-absorption-and-direction",
+    "h1-auth-token-default",
+    "in-membership-and-proto-keys",
+    "stdlib-sets-and-mapdiff",
+    "upload-primitives-boundaries"
+  ],
+  "verifiedByRows": [
+    "storage-rules#127"
+  ],
+  "divergedByRows": []
+}
