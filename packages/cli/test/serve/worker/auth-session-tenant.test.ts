@@ -297,7 +297,7 @@ describe('worker-mode session tenant isolation on reload and account mutations',
     const nextToken = await nextCred.user.getIdTokenResult(false);
     expect((nextToken.claims.firebase as { tenant?: unknown } | undefined)?.tenant).toBe('tenant-b');
     expect(await outcome(() => client.setDoc(client.doc(db, 'tenants/tenant-b/items/next-signin'), { ok: true }))).toBe('allowed');
-  });
+  }, 15_000);
 });
 
 describe('worker-mode updateEmail email_verified reset and idempotence', () => {

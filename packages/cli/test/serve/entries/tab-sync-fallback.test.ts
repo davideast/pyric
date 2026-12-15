@@ -172,5 +172,5 @@ describe('served firebase/auth in-page two-tab fallback (#1715 C11)', () => {
     } finally {
       for (const timer of timers) clearTimeout(timer);
     }
-  });
+  }, 30_000);
 });

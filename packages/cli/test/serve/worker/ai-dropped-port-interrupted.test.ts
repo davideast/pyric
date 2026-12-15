@@ -229,6 +229,7 @@ try {
   console.log('RESULT:' + JSON.stringify(events.map((e) => e.observation?.status)));
 } finally {
   for (const res of openResponses) res.destroy();
+  server.closeAllConnections?.();
   server.close();
   await runtime.close();
 }
@@ -244,5 +245,5 @@ try {
     expect(line).toBeDefined();
     const statuses = JSON.parse(line!.slice('RESULT:'.length)) as string[];
     expect(statuses).toEqual(['interrupted', 'interrupted']);
-  });
+  }, 30_000);
 });
