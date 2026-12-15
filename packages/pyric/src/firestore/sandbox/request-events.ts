@@ -4,7 +4,7 @@
  * `local-environment.ts`).
  */
 import type { QueryProofDiagnostic } from '../../sandbox/types/query-proof.js';
-import type { EvaluatedRuleInfo } from '@pyric/rules/internal/firestore-runtime';
+import type { EvaluatedRuleInfo, WriteMode } from '@pyric/rules/internal/firestore-runtime';
 import type { DocumentData } from './local-state.js';
 import type { EventProvenance, RulesDisposition } from '../../sandbox/types/events.js';
 import { collectUnescapedUserMapPaths, stripUnescapedUserMapTag } from './unescaped-map.js';
@@ -37,6 +37,10 @@ export interface EmitRequestInput {
   updateMask?: string[][];
   /** Set/merge write-mode metadata when the originating write was a set or merge. */
   merge?: boolean | { mergeFields: string[] };
+  /** Rules-evaluated `request.time` as an ISO-8601 instant. */
+  requestTime?: string;
+  /** Explicit write semantics (`create`, `set`, `update`, `delete`) for write ops. */
+  writeMode?: WriteMode;
   resourceBefore?: { data: DocumentData | null; exists: boolean };
   resourceAfter?: { data: DocumentData | null; exists: boolean };
   origin: 'user' | 'listener' | 'transaction' | 'batch';
@@ -84,6 +88,22 @@ function parseMatchedRule(
   return last;
 }
 
+export function writeModeForOperation(
+  method: 'create' | 'update' | 'set' | 'delete',
+  ruleMethod: 'create' | 'update' | 'delete',
+  merge: boolean | { mergeFields: readonly string[] } | undefined,
+): WriteMode {
+  if (ruleMethod === 'delete' || method === 'delete') return { kind: 'delete' };
+  if (ruleMethod === 'create') return { kind: 'create' };
+  if (merge === true || (merge !== undefined && merge !== false)) {
+    return { kind: 'set', merge: true };
+  }
+  if (method === 'set' || merge === false) {
+    return { kind: 'set', merge: false };
+  }
+  return { kind: 'update' };
+}
+
 export function buildRequestEvent(input: EmitRequestInput): import('../../sandbox/types/events.js').RequestEvent {
   const out: import('../../sandbox/types/events.js').RequestEvent = {
     kind: 'request',
@@ -97,12 +117,24 @@ export function buildRequestEvent(input: EmitRequestInput): import('../../sandbo
     reasons: input.debugMessages,
     origin: input.origin,
   };
-  if (input.resourceData !== undefined) {
-    const reqUnescaped = collectUnescapedUserMapPaths(input.resourceData);
-    out.request = { resourceData: stripUnescapedUserMapTag(input.resourceData) as DocumentData };
-    if (input.updateMask !== undefined) out.request.updateMask = input.updateMask;
-    if (input.merge !== undefined) out.request.merge = input.merge;
-    if (reqUnescaped.length > 0) out.request.unescapedPaths = reqUnescaped;
+  if (
+    input.resourceData !== undefined ||
+    input.updateMask !== undefined ||
+    input.merge !== undefined ||
+    input.requestTime !== undefined ||
+    input.writeMode !== undefined
+  ) {
+    const req: NonNullable<import('../../sandbox/types/events.js').RequestEvent['request']> = {};
+    if (input.resourceData !== undefined) {
+      const reqUnescaped = collectUnescapedUserMapPaths(input.resourceData);
+      req.resourceData = stripUnescapedUserMapTag(input.resourceData) as DocumentData;
+      if (reqUnescaped.length > 0) req.unescapedPaths = reqUnescaped;
+    }
+    if (input.updateMask !== undefined) req.updateMask = input.updateMask;
+    if (input.merge !== undefined) req.merge = input.merge;
+    if (input.requestTime !== undefined) req.requestTime = input.requestTime;
+    if (input.writeMode !== undefined) req.writeMode = input.writeMode;
+    out.request = req;
   }
   if (input.resourceBefore !== undefined) {
     const beforeData = input.resourceBefore.data;

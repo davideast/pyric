@@ -122,6 +122,9 @@ function formatResults(results: FixtureResult[]): string {
           lines.push(`    [${service.service}${instance}${group.label}] ${formatDivergence(divergence)}`);
         }
       }
+      for (const note of service.notes ?? []) {
+        lines.push(`    [${service.service}] note: ${note}`);
+      }
     }
   }
   return lines.join('\n');

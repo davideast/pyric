@@ -18,7 +18,11 @@ import {
   evaluateFirestoreCall,
   type FirestoreSimulate,
 } from '../serve/worker/host/observe-local-firestore.js';
-import { deriveRulesTestCases, type VerifyUnsupportedEvent } from './cases.js';
+import {
+  deriveRulesTestCases,
+  LEGACY_FIRESTORE_RECORDING_NOTE,
+  type VerifyUnsupportedEvent,
+} from './cases.js';
 import type { PyricVerifyFixture, VerifyObservedCallValues } from './fixture.js';
 import { executeHostedRulesTest } from './hosted-rules-test.js';
 import {
@@ -141,6 +145,9 @@ export async function verifyFirestoreRulesTestApi(
     includeListenerReads: false,
     ...opts.caseDerivation,
   });
+  const legacyNotes = derivation.derived.some((item) => item.legacyFallback === true)
+    ? [LEGACY_FIRESTORE_RECORDING_NOTE]
+    : undefined;
   const divergences = derivation.unsupportedEvents.map(mapUnsupportedEvent);
   if (derivation.testCases.length === 0) {
     return {
@@ -153,6 +160,7 @@ export async function verifyFirestoreRulesTestApi(
       unsupported: divergences.length,
       derivation,
       divergences,
+      ...(legacyNotes ? { notes: legacyNotes } : {}),
     };
   }
 
@@ -175,6 +183,7 @@ export async function verifyFirestoreRulesTestApi(
       unsupported: divergences.length,
       derivation,
       divergences,
+      ...(legacyNotes ? { notes: legacyNotes } : {}),
     };
   }
 
@@ -195,6 +204,7 @@ export async function verifyFirestoreRulesTestApi(
     derivation,
     results: result.data.results,
     divergences,
+    ...(legacyNotes ? { notes: legacyNotes } : {}),
   };
 }
 

@@ -159,22 +159,19 @@ export interface RequestEvent {
   /** Simulator debug messages — the per-rule trace (`Rule #0 (read) → ALLOW`).
    *  Same shape as `DenialEvent.reasons` so consumer code can share rendering. */
   reasons: string[];
-  /** Proposed write payload, for create/update/set. Absent on reads + delete.
-   *  Pre-resolution: `FieldValue.*` sentinels are preserved as their marker
-   *  shapes (`{ __type: 'serverTimestamp' }`, etc.) so the replay engine
-   *  can re-resolve them. The rule engine evaluated against the resolved
-   *  form internally; that resolved form lives on
-   *  {@link WriteSandboxEvent.nextState}, not here.
-   *
-   *  For an update, `resourceData` holds the fields the update writes as
-   *  nested maps (`{'board.c1r1': 'x'}` reads `{ board: { c1r1: 'x' } }`),
-   *  and `updateMask` lists the update's field paths as segment vectors. A
-   *  segment may contain `.`: `new FieldPath('a.b')` is `[['a.b']]`. */
+  /** Proposed write payload and rules-evaluated request metadata (`requestTime`,
+   *  `writeMode`). Pre-resolution sentinels stay as marker shapes in `resourceData`
+   *  so replay can re-resolve them from `requestTime`; for updates, `resourceData`
+   *  is the nested map and `updateMask` holds field-path segment vectors. */
   request?: {
     resourceData?: Record<string, unknown>;
     updateMask?: string[][];
     merge?: boolean | { mergeFields: string[] };
     unescapedPaths?: (string | number)[][];
+    /** Rules-evaluated `request.time` as an ISO-8601 instant. */
+    requestTime?: string;
+    /** Explicit write semantics (`create`, `set`, `update`, `delete`) for write ops. */
+    writeMode?: import('@pyric/rules/internal/firestore-runtime').WriteMode;
   };
   /** Existing document state before the write (or read target for get). */
   resourceBefore?: {

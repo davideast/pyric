@@ -11,6 +11,7 @@ import type { FirestoreEventBus } from './event-bus.js';
 import type { RulesState } from './rules-state.js';
 import { buildRequestEvent, type EmitRequestInput } from './request-events.js';
 import {
+  isoFromTimestamp,
   SimulatorUnsupportedError,
   unsupportedMessage,
 } from './rules-evaluation.js';
@@ -61,6 +62,7 @@ export class RulesOperationReader {
     // handler's `request.time` is deterministic relative to anything
     // observed by debug messages (Item 1).
     const readServerTime = Timestamp.fromMillis(this.clock.now());
+    const requestTime = isBypass ? undefined : isoFromTimestamp(readServerTime);
     const testCase = buildRulesTestCase(this.state, operation, readServerTime);
     // Time the simulate call for RequestEvent.evalMs.
     const evalAt = this.clock.now();
@@ -95,6 +97,7 @@ export class RulesOperationReader {
       const failReqEvent: any = {
         at: evalAt, evalMs, method, path, auth, result: 'deny',
         debugMessages: [`Simulation error: ${simResult.error.message}`],
+        ...(requestTime !== undefined ? { requestTime } : {}),
         origin: 'user',
       };
       const hasDetail = detail !== undefined;
@@ -113,7 +116,9 @@ export class RulesOperationReader {
       // subscribers see the unsupported request alongside everything else.
       const unsupReqEvent: any = {
         at: evalAt, evalMs, method, path, auth, result: 'unsupported',
-        rulesEvidence, debugMessages: renderLegacyDebugMessages(result), origin: 'user',
+        rulesEvidence, debugMessages: renderLegacyDebugMessages(result),
+        ...(requestTime !== undefined ? { requestTime } : {}),
+        origin: 'user',
       };
       const hasDetail = detail !== undefined;
       if (hasDetail) {
@@ -201,6 +206,7 @@ export class RulesOperationReader {
       debugMessages: string[];
       evaluatedRule?: unknown;
       rulesEvidence: import('../../sandbox/types/rules-evidence.js').RulesEvidence;
+      requestTime?: string;
       origin: 'user';
       resourceBefore?: { data: DocumentData | null; exists: boolean };
       detail?: unknown;
@@ -210,6 +216,7 @@ export class RulesOperationReader {
       debugMessages: renderLegacyDebugMessages(result),
       evaluatedRule: evalRule,
       rulesEvidence,
+      ...(requestTime !== undefined ? { requestTime } : {}),
       origin: 'user',
     };
     const isEventGet = method === 'get';
