@@ -465,6 +465,8 @@ class PyricQuery extends QueryPlatform {
         lastEvent,
         previousDocs: previousDocs,
         isFromCache: true,
+        hasPendingWrites:
+            lastEvent is Map && lastEvent['hasPendingWrites'] == true,
       ),
     );
   }

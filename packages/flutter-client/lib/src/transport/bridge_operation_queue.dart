@@ -6,23 +6,43 @@ import 'bridge_reconnect_policy.dart';
 import 'exceptions.dart';
 
 class _PendingOp {
+  final String method;
+  final Map<String, dynamic> params;
+  final Map<String, dynamic>? actAs;
+  final Duration? timeout;
   final Completer<dynamic> completer;
   final Timer timer;
 
-  _PendingOp(this.completer, this.timer);
+  _PendingOp(
+    this.method,
+    this.params,
+    this.actAs,
+    this.timeout,
+    this.completer,
+    this.timer,
+  );
 }
 
-/// An operation issued while the client is not attached, or whose frame was
-/// positively refused by the transport before leaving the device.
+/// An operation issued while the client is not attached, whose frame was
+/// positively refused by the transport before leaving the device, or an RTDB
+/// write/get re-held across a socket drop.
 class _HeldOp {
   final String method;
   final Map<String, dynamic> params;
   final Map<String, dynamic>? actAs;
   final Duration? timeout;
-  final Completer<dynamic> completer = Completer<dynamic>();
-  late final Timer deadline;
+  final bool hasDeadline;
+  final Completer<dynamic> completer;
+  Timer? deadline;
 
-  _HeldOp(this.method, this.params, this.actAs, this.timeout);
+  _HeldOp(
+    this.method,
+    this.params,
+    this.actAs,
+    this.timeout, {
+    this.hasDeadline = true,
+    Completer<dynamic>? completer,
+  }) : completer = completer ?? Completer<dynamic>();
 }
 
 /// Manages in-flight (`_pendingOps`) and held (`_heldOps`) worker operations
@@ -113,7 +133,14 @@ class BridgeOperationQueue {
       }
     });
 
-    _pendingOps[id] = _PendingOp(completer, timer);
+    _pendingOps[id] = _PendingOp(
+      method,
+      params,
+      actAs,
+      timeout,
+      completer,
+      timer,
+    );
     final accepted = trySendEncoded(encoded);
     if (accepted) {
       return completer.future;
@@ -146,7 +173,7 @@ class BridgeOperationQueue {
         try {
           encoded = _encodeOp(id, held.method, held.params, actAs: held.actAs);
         } catch (e) {
-          held.deadline.cancel();
+          held.deadline?.cancel();
           if (!held.completer.isCompleted) {
             held.completer.completeError(
               PyricBridgeException(
@@ -172,7 +199,14 @@ class BridgeOperationQueue {
           }
         });
 
-        _pendingOps[id] = _PendingOp(completer, timer);
+        _pendingOps[id] = _PendingOp(
+          held.method,
+          held.params,
+          held.actAs,
+          held.timeout,
+          completer,
+          timer,
+        );
         final accepted = trySendEncoded(encoded);
         if (!accepted) {
           timer.cancel();
@@ -181,7 +215,7 @@ class BridgeOperationQueue {
             // Keep the refused operation at the front with its original deadline.
             _heldOps.insert(0, held);
           } else {
-            held.deadline.cancel();
+            held.deadline?.cancel();
             if (!held.completer.isCompleted) {
               if (completer.isCompleted) {
                 held.completer.complete(completer.future);
@@ -198,7 +232,7 @@ class BridgeOperationQueue {
           break;
         }
 
-        held.deadline.cancel();
+        held.deadline?.cancel();
         if (!held.completer.isCompleted) {
           held.completer.complete(completer.future);
         }
@@ -235,6 +269,49 @@ class BridgeOperationQueue {
     pending.completer.completeError(parsed.exception);
   }
 
+  /// Handles operations in flight when a retryable socket drop occurs:
+  /// RTDB writes and gets are re-held without a hold deadline ahead of newly
+  /// held operations; sent `onDisconnect` calls never settle; sent
+  /// `rtdb.transactionCommit` calls reject with `Exception('disconnect')`;
+  /// all other calls fail once with [error].
+  void handleConnectionDrop(PyricBridgeException error) {
+    final pending = _pendingOps.values.toList();
+    _pendingOps.clear();
+    final reheld = <_HeldOp>[];
+    for (final op in pending) {
+      op.timer.cancel();
+      switch (rtdbFateAtDrop(op.method)) {
+        case RtdbDropFate.resend:
+          reheld.add(
+            _HeldOp(
+              op.method,
+              op.params,
+              op.actAs,
+              op.timeout,
+              hasDeadline: false,
+              completer: op.completer,
+            ),
+          );
+          break;
+        case RtdbDropFate.forget:
+          break;
+        case RtdbDropFate.disconnect:
+          if (!op.completer.isCompleted) {
+            op.completer.completeError(Exception('disconnect'));
+          }
+          break;
+        case RtdbDropFate.fail:
+          if (!op.completer.isCompleted) {
+            op.completer.completeError(error);
+          }
+          break;
+      }
+    }
+    if (reheld.isNotEmpty) {
+      _heldOps.insertAll(0, reheld);
+    }
+  }
+
   void failPending(PyricBridgeException error) {
     final pending = _pendingOps.values.toList();
     _pendingOps.clear();
@@ -248,7 +325,7 @@ class BridgeOperationQueue {
     final taken = List<_HeldOp>.of(_heldOps);
     _heldOps.clear();
     for (final held in taken) {
-      held.deadline.cancel();
+      held.deadline?.cancel();
       if (!held.completer.isCompleted) {
         held.completer.completeError(error);
       }
@@ -256,16 +333,18 @@ class BridgeOperationQueue {
   }
 
   Future<dynamic> _hold(_HeldOp held) {
-    held.deadline = Timer(holdDeadline(), () {
-      final wasSent = !_heldOps.remove(held);
-      if (wasSent) return;
-      if (!held.completer.isCompleted) {
-        held.completer.completeError(const PyricBridgeException(
-          code: 'unavailable',
-          message: bridgeHoldExpiredMessage,
-        ));
-      }
-    });
+    if (held.hasDeadline) {
+      held.deadline = Timer(holdDeadline(), () {
+        final wasSent = !_heldOps.remove(held);
+        if (wasSent) return;
+        if (!held.completer.isCompleted) {
+          held.completer.completeError(const PyricBridgeException(
+            code: 'unavailable',
+            message: bridgeHoldExpiredMessage,
+          ));
+        }
+      });
+    }
     _heldOps.add(held);
     if (!hasEverAttached()) {
       ensureInitialAttempt();
