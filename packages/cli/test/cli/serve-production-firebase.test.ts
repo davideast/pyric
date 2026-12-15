@@ -30,13 +30,17 @@ function projectWithFakeFirebase(): string {
 }
 
 async function withProductionMode<T>(run: () => Promise<T>): Promise<T> {
-  const saved = process.env.PYRIC_AI_MODE;
+  const savedMode = process.env.PYRIC_AI_MODE;
+  const savedPassthrough = process.env.PYRIC_AI_PASSTHROUGH;
   process.env.PYRIC_AI_MODE = 'production';
+  delete process.env.PYRIC_AI_PASSTHROUGH;
   try {
     return await run();
   } finally {
-    if (saved === undefined) delete process.env.PYRIC_AI_MODE;
-    else process.env.PYRIC_AI_MODE = saved;
+    if (savedMode === undefined) delete process.env.PYRIC_AI_MODE;
+    else process.env.PYRIC_AI_MODE = savedMode;
+    if (savedPassthrough === undefined) delete process.env.PYRIC_AI_PASSTHROUGH;
+    else process.env.PYRIC_AI_PASSTHROUGH = savedPassthrough;
   }
 }
 
@@ -91,9 +95,26 @@ describe('startServe in production AI mode without a resolvable firebase', () =>
     const cwd = projectWithoutFirebase();
     const quiet = { note() {}, info() {} };
     await withProductionMode(async () => {
-      await expect(startServe({ cwd, port: 0, watch: false, logger: quiet })).rejects.toThrow(
-        /npm install firebase/,
-      );
+      await expect(
+        startServe({ cwd, port: 0, watch: false, logger: quiet, firebaseResolveStopDir: cwd }),
+      ).rejects.toThrow(/npm install firebase/);
+    });
+  }, testTimeoutMs);
+
+  it('isolates the temp project from any ancestor node_modules/firebase under os.tmpdir()', async () => {
+    const outer = makeTempDir('pyric-serve-ancestor-fb-');
+    const ancestorFb = join(outer, 'node_modules', 'firebase');
+    mkdirSync(ancestorFb, { recursive: true });
+    writeFileSync(join(ancestorFb, 'package.json'), JSON.stringify({ name: 'firebase', version: '13.5.0' }));
+    const cwd = join(outer, 'project');
+    mkdirSync(cwd, { recursive: true });
+    writeFileSync(join(cwd, 'firebase.json'), JSON.stringify({ hosting: { public: '.' } }));
+
+    const quiet = { note() {}, info() {} };
+    await withProductionMode(async () => {
+      await expect(
+        startServe({ cwd, port: 0, watch: false, logger: quiet, firebaseResolveStopDir: cwd }),
+      ).rejects.toThrow(/npm install firebase/);
     });
   }, testTimeoutMs);
 
@@ -109,6 +130,7 @@ describe('startServe in production AI mode without a resolvable firebase', () =>
         port: 0,
         watch: false,
         hasChildCommand: true,
+        firebaseResolveStopDir: cwd,
         logger: { note: record, info: record },
       });
       try {

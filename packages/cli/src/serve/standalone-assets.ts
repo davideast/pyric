@@ -23,6 +23,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { touchBundleCacheDir } from './bundle-cache-evict.js';
 import type { AiMode } from './firebase-module-swap.js';
+import { productionModeSetting, productionModeUnsetHint } from './project-firebase-plan.js';
 import {
   STANDALONE_SERVE_MARKER,
   evictStandaloneServeCache,
@@ -185,13 +186,6 @@ function materialize(root: string, files: Record<string, string>, version: strin
 
 let sdkMemo: { entryRoot: string; outDir: string } | null = null;
 
-function standaloneProductionModeSetting(env: NodeJS.ProcessEnv): string {
-  if (env.PYRIC_AI_MODE === 'production') {
-    return 'PYRIC_AI_MODE=production';
-  }
-  return 'PYRIC_AI_PASSTHROUGH=1';
-}
-
 /**
  * Refuse production AI mode on a standalone `pyric` binary (`#1531`).
  *
@@ -206,8 +200,8 @@ export function assertStandaloneSupportsAiMode(
   if (!isStandalone() || aiMode !== 'production') {
     return;
   }
-  const setting = standaloneProductionModeSetting(env);
-  const variable = setting.split('=', 1)[0] ?? 'PYRIC_AI_MODE';
+  const setting = productionModeSetting(env);
+  const variable = productionModeUnsetHint(env);
   throw new Error(
     `pyric sandbox: production AI mode (${setting}) is not supported on the standalone pyric binary ` +
       `because its SDK bundles are prebuilt without runtime bundling for this project's firebase package. ` +

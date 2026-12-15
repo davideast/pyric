@@ -11,7 +11,6 @@ import {
   pyricVersion,
   resolveProjectFirebase,
   planProjectFirebase,
-  resolveSiteUiDir,
   sourceTreeHash,
   workerEntryPath,
   workerSourceHash,
@@ -32,19 +31,6 @@ describe('pyric dist discovery', () => {
     const root = pyricPackageRoot();
     expect(root.endsWith('/pyric') || root.includes('/pyric')).toBe(true);
     expect(pyricVersion(root)).toMatch(/^\d+\.\d+\.\d+/);
-  });
-});
-
-describe('resolveSiteUiDir (embed fallback)', () => {
-  it('selects the first existing unified site tree without requiring a prior site build', () => {
-    const root = makeTempDir('pyric-site-ui-');
-    const missing = join(root, 'missing');
-    const site = join(root, 'site');
-    mkdirSync(join(site, 'assets'), { recursive: true });
-    writeFileSync(join(site, 'studio-routes.json'), '[]');
-
-    expect(resolveSiteUiDir([missing, site])).toBe(site);
-    expect(resolveSiteUiDir([missing])).toBeNull();
   });
 });
 
@@ -421,32 +407,39 @@ describe('the real wrapper entries (plan step 1.2)', () => {
     expect(() => resolveProjectFirebase(project)).toThrow(/npm install firebase/);
   });
 
-  it('the install message names the setting that turned production mode on', () => {
+  it('the install message names the setting(s) that turned production mode on', () => {
     const project = makeTempDir('pyric-serve-no-firebase-');
-    const saved = { mode: process.env.PYRIC_AI_MODE, passthrough: process.env.PYRIC_AI_PASSTHROUGH };
+    expect(() => resolveProjectFirebase(project, { env: { PYRIC_AI_MODE: 'production' }, stopDir: project }))
+      .toThrow(/PYRIC_AI_MODE=production.*unset PYRIC_AI_MODE /);
+    let passthroughMsg = '';
+    try { resolveProjectFirebase(project, { env: { PYRIC_AI_PASSTHROUGH: '1' }, stopDir: project }); } catch (e) { passthroughMsg = (e as Error).message; }
+    expect(passthroughMsg).toContain('PYRIC_AI_PASSTHROUGH=1');
+    expect(passthroughMsg).not.toContain('PYRIC_AI_MODE');
+    let bothMsg = '';
     try {
-      process.env.PYRIC_AI_MODE = 'production';
-      expect(() => resolveProjectFirebase(project)).toThrow(/PYRIC_AI_MODE=production/);
-      delete process.env.PYRIC_AI_MODE;
-      process.env.PYRIC_AI_PASSTHROUGH = '1';
-      let message = '';
-      try { resolveProjectFirebase(project); } catch (error) { message = (error as Error).message; }
-      expect(message).toContain('PYRIC_AI_PASSTHROUGH=1');
-      expect(message).not.toContain('PYRIC_AI_MODE');
-    } finally {
-      for (const [key, value] of [['PYRIC_AI_MODE', saved.mode], ['PYRIC_AI_PASSTHROUGH', saved.passthrough]] as const) {
-        if (value === undefined) delete process.env[key]; else process.env[key] = value;
-      }
-    }
+      resolveProjectFirebase(project, {
+        env: { PYRIC_AI_MODE: 'production', PYRIC_AI_PASSTHROUGH: '1' },
+        stopDir: project,
+      });
+    } catch (e) { bothMsg = (e as Error).message; }
+    expect(bothMsg).toContain('PYRIC_AI_MODE=production and PYRIC_AI_PASSTHROUGH=1');
+    expect(bothMsg).toContain('unset PYRIC_AI_MODE and PYRIC_AI_PASSTHROUGH');
   });
 
-  it('plans no build and a warning for a child command when firebase does not resolve', () => {
-    const project = makeTempDir('pyric-serve-no-firebase-');
-    const plan = planProjectFirebase(project, true, { PYRIC_AI_PASSTHROUGH: '1' });
-    expect(plan.projectFirebase).toBeUndefined();
-    expect(plan.warning).toContain('PYRIC_AI_PASSTHROUGH=1');
-    expect(plan.warning).toContain('firebase installed where pyric starts');
-    expect(() => planProjectFirebase(project, false)).toThrow(/npm install firebase/);
+  it('plans a Firebase SDK build when firebase resolves and warns or throws when absent', () => {
+    const missing = makeTempDir('pyric-serve-no-firebase-');
+    const bothEnv = { PYRIC_AI_MODE: 'production', PYRIC_AI_PASSTHROUGH: '1' };
+    const skipped = planProjectFirebase(missing, true, bothEnv, { stopDir: missing });
+    expect(skipped.projectFirebase).toBeUndefined();
+    expect(skipped.warning).toContain('PYRIC_AI_MODE=production and PYRIC_AI_PASSTHROUGH=1');
+    expect(skipped.warning).toContain('firebase installed where pyric starts');
+    expect(() => planProjectFirebase(missing, false, bothEnv, { stopDir: missing })).toThrow(/npm install firebase/);
+
+    const installed = makeTempDir('pyric-serve-with-firebase-');
+    mkdirSync(join(installed, 'node_modules', 'firebase'), { recursive: true });
+    writeFileSync(join(installed, 'node_modules', 'firebase', 'package.json'), JSON.stringify({ name: 'firebase', version: '13.5.0' }));
+    expect(planProjectFirebase(installed, false, bothEnv, { stopDir: installed })).toEqual({ projectFirebase: { projectDir: installed } });
+    expect(planProjectFirebase(installed, true, bothEnv, { stopDir: installed })).toEqual({ projectFirebase: { projectDir: installed } });
   });
 
   it('built bundles export the section 3c tier-2 surface (import-time failure class)', async () => {
