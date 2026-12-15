@@ -61,20 +61,21 @@ export function matchesPlatformConstraint(constraints: unknown, current: string 
   return positive.length === 0 || positive.includes(current);
 }
 
-function currentLibc(os: string): string | undefined {
+export function currentLibc(os: string, mapsPath = '/proc/self/maps'): string | undefined {
   if (os !== 'linux') return undefined;
   const report = process.report?.getReport?.() as { header?: { glibcVersionRuntime?: string } } | undefined;
   if (report?.header?.glibcVersionRuntime) return 'glibc';
-  // Older Bun runtimes omit header.glibcVersionRuntime; inspect dynamic linker
-  // markers so glibc runners do not masquerade as musl in optional checks.
+  // Older Bun runtimes omit header.glibcVersionRuntime; inspect this process's
+  // own dynamic linker mappings rather than scanning /lib (glibc hosts with
+  // musl-tools installed carry /lib/ld-musl-* while still running glibc).
   try {
-    if (existsSync('/etc/alpine-release') || readdirSync('/lib').some((entry) => entry.startsWith('ld-musl-'))) {
-      return 'musl';
-    }
+    const maps = readFileSync(mapsPath, 'utf8');
+    if (/ld-musl-/.test(maps)) return 'musl';
+    if (/libc\.so\.6|ld-linux-/.test(maps)) return 'glibc';
   } catch {
-    // Ignore missing /lib and fall back to standard GNU/Linux libc.
+    // Ignore missing /proc/self/maps and fall back to distro marker.
   }
-  return 'glibc';
+  return existsSync('/etc/alpine-release') ? 'musl' : 'glibc';
 }
 
 function parentLockPath(pkgPath: string): string {

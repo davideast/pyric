@@ -31,6 +31,7 @@ import {
 import {
   cleanLeftoverWarmDirs,
   copyRelativeOverrideDirs,
+  currentLibc,
   failedOptionalPackages,
   hardlinkStoreEntries,
   matchesPlatformConstraint,
@@ -217,6 +218,13 @@ describe('optional dependency validation during warm (#1514)', () => {
         'node_modules/failed-script-opt',
         'node_modules/versionless-opt',
       ]);
+      const glibcMaps = join(dir, 'maps-glibc');
+      const muslMaps = join(dir, 'maps-musl');
+      writeFileSync(glibcMaps, '7f000000-7f001000 r-xp 00000000 08:01 1 /lib/x86_64-linux-gnu/libc.so.6\n');
+      writeFileSync(muslMaps, '7f000000-7f001000 r-xp 00000000 08:01 1 /lib/ld-musl-x86_64.so.1\n');
+      expect(currentLibc('linux', glibcMaps)).toBe('glibc');
+      expect(currentLibc('linux', muslMaps)).toBe('musl');
+      expect(currentLibc('darwin', muslMaps)).toBeUndefined();
     } finally {
       if (process.report && originalGetReport) process.report.getReport = originalGetReport;
     }
