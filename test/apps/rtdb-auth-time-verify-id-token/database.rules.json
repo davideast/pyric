@@ -1,0 +1,10 @@
+{
+  "rules": {
+    "recent": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid && auth.token.auth_time * 1000 > now - 300000"
+      }
+    }
+  }
+}
