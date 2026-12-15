@@ -90,8 +90,8 @@ function inferredLibcConstraint(pkgPath: string, rawLibc: unknown): unknown {
   // into package-lock.json (npm 11 serializes `libc`). Infer from the standard
   // prebuild suffix when lockfile `libc` is omitted.
   const leaf = pkgPath.slice(pkgPath.lastIndexOf('node_modules/') + 'node_modules/'.length);
-  if (/(?:^|[-/])musl(?:eabi(?:hf)?)?$/.test(leaf)) return ['musl'];
-  if (/(?:^|[-/])gnu(?:eabi(?:hf)?)?$/.test(leaf)) return ['glibc'];
+  if (/(?:^|[-/])(?:linux)?musl(?:[-/]|eabi|$)/.test(leaf)) return ['musl'];
+  if (/(?:^|[-/])(?:linux)?(?:gnu|glibc)(?:[-/]|eabi|$)/.test(leaf)) return ['glibc'];
   return rawLibc;
 }
 
