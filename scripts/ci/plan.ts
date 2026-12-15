@@ -5,6 +5,12 @@ import { dirname, resolve } from 'node:path';
 import { NESTED_PROJECTS } from '../../test/apps/nested-projects.ts';
 import { discoverScenarios, type Scenario } from '../../test/apps/shard-plan.ts';
 import {
+  isEveryAppPipelineInput,
+  matchesFirestoreDifferentialGraph,
+  matchesRtdbDifferentialGraph,
+  selectGraphAppSignals,
+} from './graph-plan.ts';
+import {
   requiresPackagingProof,
   RULES_ONLY_PROOF,
   selectPrCheckSet,
@@ -94,87 +100,24 @@ export function determineReleaseProof(input: {
     || input.labels.includes('ci-packaging');
 }
 
-/** The code the RTDB differential gate compares: the served hosts, the RTDB
- *  and rules engines, and the gate itself. */
-const RTDB_DIFFERENTIAL_INPUTS = [
-  /^packages\/cli\/src\/serve\//,
-  /^packages\/cli\/src\/rtdb\//,
-  /^packages\/pyric\/src\/database\//,
-  /^packages\/pyric\/src\/rules\//,
-  /^packages\/rules\/src\//,
-  /^packages\/cli\/test\/serve\/rtdb-differential\//,
-  /^\.github\/workflows\/build\.yml$/,
-];
-
 export function determineRtdbDifferential(input: {
   event: CheckSetInput['event'];
   paths: ChangedPath[];
 }): boolean {
   if (input.event !== 'pull_request') return true;
-  const touches = (path: string): boolean => RTDB_DIFFERENTIAL_INPUTS.some((pattern) => pattern.test(path));
-  return input.paths.some(({ path, previousPath }) =>
-    touches(path) || (previousPath !== undefined && touches(previousPath)));
+  return matchesRtdbDifferentialGraph(input.paths);
 }
-
-/** The code the Firestore differential gate compares: the served hosts and
- *  remote bridge, the Firestore and sandbox engines, the rules engines, and
- *  the gate itself. */
-const FIRESTORE_DIFFERENTIAL_INPUTS = [
-  /^packages\/cli\/src\/serve\//,
-  /^packages\/cli\/src\/remote\//,
-  /^packages\/cli\/src\/bridge\//,
-  /^packages\/cli\/src\/register\//,
-  /^packages\/pyric\/src\/firestore\//,
-  /^packages\/pyric\/src\/sandbox\//,
-  /^packages\/pyric\/src\/rules\//,
-  /^packages\/rules\/src\//,
-  /^packages\/cli\/test\/serve\/firestore-differential\//,
-  /^\.github\/workflows\/build\.yml$/,
-];
 
 export function determineFirestoreDifferential(input: {
   event: CheckSetInput['event'];
   paths: ChangedPath[];
 }): boolean {
   if (input.event !== 'pull_request') return true;
-  const touches = (path: string): boolean =>
-    FIRESTORE_DIFFERENTIAL_INPUTS.some((pattern) => pattern.test(path));
-  return input.paths.some(({ path, previousPath }) =>
-    touches(path) || (previousPath !== undefined && touches(previousPath)));
+  return matchesFirestoreDifferentialGraph(input.paths);
 }
 
 /** The labels that run every app scenario on a pull request. */
 const EVERY_APP_LABELS = ['ci-full', 'ci-slow-scenarios'];
-
-/**
- * The paths that build, pack and install what every scenario runs, and the
- * workflow that runs them: a change to any of them runs every app, whatever
- * the body says.
- */
-const EVERY_APP_INPUTS = [
-  /^\.github\/workflows\/build\.yml$/,
-  /^\.github\/actions\/restore-dist\//,
-  /^scripts\/ci\/build-input-key\.sh$/,
-  /^scripts\/pack-packages\.sh$/,
-  /^scripts\/lib\/rewrite-workspace-deps\.mjs$/,
-  /^scripts\/build\.sh$/,
-  /^bun\.lock$/,
-  /^packages\/[^/]+\/package\.json$/,
-];
-
-/**
- * The code the scenarios run as an installed user project: the Vite plugin
- * and served hosts, the Next.js wrapper and bundler stop, the register hook
- * and remote sandbox client, the Functions runtime, the `pyric` bin and its
- * commands, `@pyric/live`, pyric-admin and the AI broker. A change to it runs
- * SMOKE_SCENARIOS, plus the scenarios the pull request changes or names.
- */
-const SMOKE_INPUTS = [
-  /^packages\/cli\/src\/(serve|register|remote|cli|next|bundler|functions)\//,
-  /^packages\/live\/src\//,
-  /^packages\/pyric-admin\/src\//,
-  /^packages\/pyric\/src\/ai\//,
-];
 
 /**
  * A fixed, fast set of scenarios that together drive each real entry point,
@@ -214,37 +157,9 @@ export const CREATE_PYRIC_TEMPLATE_SCENARIOS: readonly string[] = [
   ]),
 ].sort();
 
-/** Extra scenarios tied to specific subsystems beyond the general smoke set.
- *  - `CREATE_PYRIC_TEMPLATE_SCENARIOS` exercises every scenario that scaffolds
- *    a `create-pyric` template (and turns on `app-scenarios`, including the
- *    harness unit tests in `test/apps/dependency-store.test.ts`).
- *  - `remote-sandbox-discovery` exercises `pyric` CLI subcommand dispatch/guards
- *    and `PYRIC_SANDBOX=remote` discovery/fallback paths directly.
- *  - `storage-per-bucket-rules` and `rtdb-verify-reads-and-denials` exercise
- *    multi-service session capture, rules preservation, reset/restore, and
- *    `pyric verify` replay across Storage and RTDB. */
-const TARGETED_SCENARIO_INPUTS: ReadonlyArray<{ patterns: readonly RegExp[]; apps: readonly string[] }> = [
-  {
-    patterns: [/^packages\/create-pyric\//],
-    apps: CREATE_PYRIC_TEMPLATE_SCENARIOS,
-  },
-  {
-    patterns: [/^packages\/cli\/src\/(cli|remote)\//],
-    apps: ['remote-sandbox-discovery'],
-  },
-  {
-    patterns: [
-      /^packages\/cli\/src\/verify\//,
-      /^packages\/cli\/src\/serve\/(session-capture-fixture|capture-store|state-capture-route|storage-rules-install|database-instance-rules-host)\.ts$/,
-      /^packages\/cli\/src\/serve\/hosted\/(capture-preservation|runtime)\.ts$/,
-      /^packages\/cli\/src\/serve\/worker\/(serve-init|worker-boot|entry)\.ts$/,
-      /^packages\/cli\/src\/serve\/worker\/host\/rules\.ts$/,
-      /^packages\/cli\/src\/serve\/entries\/runtime\.ts$/,
-      /^packages\/cli\/src\/bridge\/surface\/(fixture|seed-apply)\.ts$/,
-      /^packages\/cli\/src\/bridge\/surface\/methods\/sandbox\/(reset|restore|saveCapture|openCapture|exportFixture|seedFromFixture)\.ts$/,
-    ],
-    apps: ['storage-per-bucket-rules', 'rtdb-verify-reads-and-denials'],
-  },
+const VERIFY_SCENARIOS: readonly string[] = [
+  'storage-per-bucket-rules',
+  'rtdb-verify-reads-and-denials',
 ];
 
 /** What the app scenario jobs run: every app that is not slow, some of them, or none. */
@@ -302,13 +217,18 @@ export function selectAppScenarios(input: {
   const names = new Set(input.scenarios.map((scenario) => scenario.name));
   const slow = new Set(input.scenarios.filter((scenario) => scenario.slow).map((scenario) => scenario.name));
   const touched = input.paths.flatMap(({ path, previousPath }) => (previousPath === undefined ? [path] : [path, previousPath]));
-  const matchesAny = (patterns: readonly RegExp[]) => touched.some((path) => patterns.some((pattern) => pattern.test(path)));
-  if (matchesAny(EVERY_APP_INPUTS)) return { kind: 'all' };
+  if (touched.some((path) => isEveryAppPipelineInput(path))) return { kind: 'all' };
   const owners = touched.map((path) => appOfPath(path, names)).filter((owner) => owner !== undefined);
   if (owners.includes(SHARED)) return { kind: 'all' };
   const named = scenariosNamedIn(input.body).filter((name) => names.has(name));
-  const smoke = matchesAny(SMOKE_INPUTS) ? SMOKE_SCENARIOS : [];
-  const targeted = TARGETED_SCENARIO_INPUTS.flatMap((entry) => (matchesAny(entry.patterns) ? entry.apps : []));
+  const signals = selectGraphAppSignals(touched);
+  if (signals.everyApp) return { kind: 'all' };
+  const smoke = signals.smoke ? SMOKE_SCENARIOS : [];
+  const targeted = [
+    ...(signals.createPyric ? CREATE_PYRIC_TEMPLATE_SCENARIOS : []),
+    ...(signals.remoteCli ? ['remote-sandbox-discovery'] : []),
+    ...(signals.verify ? VERIFY_SCENARIOS : []),
+  ];
   const apps = [...new Set([...smoke, ...targeted, ...owners, ...named])].filter((name) => !slow.has(name)).sort();
   return apps.length === 0 ? { kind: 'none' } : { kind: 'some', apps };
 }
