@@ -35,6 +35,7 @@ import type { DatabaseInstanceRulesHost, DatabaseTargetDeploy } from '../../data
 import { type ActiveRulesState, type HostCtx, type PortLike, ok, fail, bestEffortFlush } from '../host-context.js';
 import { firestoreDatabaseEntry } from './firestore-databases.js';
 import { rtdbInstance, rtdbInstanceKey, rtdbInstances } from './rtdb-instances.js';
+import { storageActiveRulesState } from './storage-rules-status.js';
 import {
   assertValidFirestoreDatabaseDeclaration,
   DEFAULT_FIRESTORE_DATABASE,
@@ -192,14 +193,16 @@ export function databaseInstanceRulesHost(ctx: HostCtx): DatabaseInstanceRulesHo
 
 /**
  * The active rules the `getActiveRules` and `getRulesStatus` ops report:
- * one service's state, or both services' with the default RTDB instance's
- * state under `database`. `instance` selects the RTDB instance.
+ * one service's state, or all deployed services' states. `instance` selects
+ * the RTDB instance, `databaseId` the Firestore database, and `bucket` the
+ * Cloud Storage bucket.
  */
 function activeRulesView(
   ctx: HostCtx,
-  service: 'firestore' | 'database' | undefined,
+  service: 'firestore' | 'database' | 'storage' | undefined,
   instance: string | undefined,
   databaseId?: string,
+  bucket?: string,
 ): unknown {
   const normalizedDb = normalizeFirestoreDatabaseId(databaseId);
   let firestoreState: ActiveRulesState | undefined;
@@ -211,9 +214,12 @@ function activeRulesView(
   if (service === 'firestore') return firestoreState ?? null;
   const databaseRules = rtdbInstances(ctx).get(rtdbInstanceKey(ctx, instance))?.rules;
   if (service === 'database') return databaseRules ?? null;
+  const storageRules = storageActiveRulesState(ctx, bucket);
+  if (service === 'storage') return storageRules ?? null;
   const combined: Record<string, unknown> = {};
   if (firestoreState !== undefined) combined.firestore = firestoreState;
   if (databaseRules !== undefined) combined.database = databaseRules;
+  if (storageRules !== undefined) combined.storage = storageRules;
   return combined;
 }
 
@@ -544,7 +550,7 @@ export async function handleRulesOp(
     case 'getActiveRules':
     case 'getRulesStatus': {
       try {
-        ok(port, msg.id, activeRulesView(ctx, msg.service, msg.instance, requestDatabaseId(msg)));
+        ok(port, msg.id, activeRulesView(ctx, msg.service, msg.instance, requestDatabaseId(msg), msg.bucket));
       } catch (e) { fail(port, msg.id, e); }
       break;
     }

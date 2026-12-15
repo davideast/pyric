@@ -99,6 +99,25 @@ for (const { method, valid, malformed } of storageArgumentShapes) {
   });
 }
 
+for (const method of ['getActiveRules', 'getRulesStatus'] as const) {
+  test(`${method} accepts service storage with optional bucket and refuses mismatched selectors`, () => {
+    expect(() => assertOperationArguments(op(method, { service: 'storage' }))).not.toThrow();
+    expect(() => assertOperationArguments(op(method, { service: 'storage', bucket: 'media-bucket' }))).not.toThrow();
+    expect(() => assertOperationArguments(op(method, { service: 'storage', bucket: 'gs://media-bucket' }))).not.toThrow();
+    expect(() => assertOperationArguments(op(method, { bucket: 'media-bucket' }))).not.toThrow();
+
+    for (const bad of [
+      { service: 'storage', bucket: 42 },
+      { service: 'storage', databaseId: 'named-db' },
+      { service: 'firestore', bucket: 'media-bucket' },
+      { service: 'database', bucket: 'media-bucket' },
+      { service: 'invalid-service' },
+    ]) {
+      expect(() => assertOperationArguments(op(method, bad))).toThrow();
+    }
+  });
+}
+
 test('a listener frame owner may carry the application frames around it', () => {
   const frame = { file: '/src/db.js', line: 5, column: 10, function: 'watch' };
   const owner = { kind: 'frame', ...frame, stack: [frame, { file: '/src/room-list.js', line: 5 }] };

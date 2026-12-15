@@ -175,11 +175,15 @@ export interface HostCtx {
   anonDb?: Firestore;
   /** Cached unauthenticated Storage handle for the `{ mode: 'anon' }` lens. */
   anonStorage?: FirebaseStorage;
-  /** Current active Firestore rules metadata for shared-runtime diagnostics
-   *  and revert. Each RTDB instance holds its own in {@link HostRtdbInstance}. */
+  /** Current active Firestore and default-bucket Storage rules metadata for
+   *  shared-runtime diagnostics and revert. Each RTDB instance holds its own in
+   *  {@link HostRtdbInstance}; per-bucket Storage rules live in {@link storageBucketRules}. */
   activeRules?: {
     firestore?: ActiveRulesState;
+    storage?: ActiveRulesState;
   };
+  /** Per-bucket Storage rules status metadata, keyed by normalized bucket name. */
+  storageBucketRules?: Map<string, ActiveRulesState>;
   /** Live Mode's host-memory observed session store, used as pre-operation state for local rules evaluation. */
   observedSession?: ObservedSessionDataStore;
   /** Per-port subscription registry. Map<port, Map<subId, unsub>>. */

@@ -7,6 +7,7 @@
  */
 import type { Sandbox } from 'pyric/sandbox';
 import { rulesBucketName, type StorageRulesResolution } from '@pyric/rules/internal/storage';
+import { DEFAULT_STORAGE_BUCKET } from './sandbox/service-caches.js';
 
 const SERVICE_CACHES_KEY = Symbol.for('pyric.storage.service-caches');
 
@@ -48,4 +49,49 @@ export function getActiveStorageRulesResolution(
     if (deployed !== undefined) return deployed.resolution;
   }
   return caches.openServices?.get(sandbox)?.rulesResolution ?? null;
+}
+
+/**
+ * Side-effect-free read of the active Storage rules resolution for `bucket`
+ * (or the default bucket when `bucket` is omitted).
+ *
+ * When per-bucket rules have been deployed (`bucketRules` exists for
+ * `sandbox`), a non-default bucket without its own deployed entry returns
+ * `null` rather than falling back to the unnamed default ruleset.
+ */
+export function getBucketStorageRulesResolution(
+  sandbox: Sandbox,
+  bucket?: string,
+  defaultBuckets: readonly string[] = [],
+): StorageRulesResolution | null {
+  const caches = readStorageRulesCaches();
+  if (caches === undefined) return null;
+  const normalizedDefaults = new Set<string>();
+  for (const candidate of defaultBuckets) {
+    if (candidate.length > 0) {
+      normalizedDefaults.add(rulesBucketName(candidate, candidate));
+    }
+  }
+  const pinnedDefault = caches.defaultStoreNames?.get(sandbox);
+  if (pinnedDefault !== undefined && pinnedDefault.length > 0) {
+    normalizedDefaults.add(rulesBucketName(pinnedDefault, pinnedDefault));
+  }
+  const byBucket = caches.bucketRules?.get(sandbox);
+  const hasExplicitBucket = typeof bucket === 'string' && bucket.length > 0;
+  if (!hasExplicitBucket) {
+    for (const candidate of normalizedDefaults) {
+      const deployed = byBucket?.get(candidate);
+      if (deployed !== undefined) return deployed.resolution;
+    }
+    return caches.openServices?.get(sandbox)?.rulesResolution ?? null;
+  }
+  const normalized = rulesBucketName(bucket, bucket);
+  const deployed = byBucket?.get(normalized);
+  if (deployed !== undefined) return deployed.resolution;
+  const isDefault =
+    normalized === DEFAULT_STORAGE_BUCKET || normalizedDefaults.has(normalized);
+  if (isDefault || byBucket === undefined) {
+    return caches.openServices?.get(sandbox)?.rulesResolution ?? null;
+  }
+  return null;
 }

@@ -20,6 +20,7 @@ import { describeCompileLimitViolations, sourceCompileLimitViolations } from 'py
 import { operationFailure } from '../context.js';
 import { requestInstant } from '../request-instant.js';
 import { storageFor } from '../service-handles.js';
+import { onBucket, parseStorageBucket, selectedStorageBucket } from '../storage-bucket.js';
 import { activeStorageRules, storageForBucket } from '../storage-rules.js';
 import type { OperationResult, SurfaceContext } from '../types.js';
 import { markLintFindings } from '../rules-verdict.js';
@@ -142,10 +143,18 @@ export const STORAGE_RULES: RulesEngine = {
     }
   },
 
-  async lint(ctx, rules) {
-    const source = rules ?? activeStorageRules(ctx);
+  async lint(ctx, rules, bucket) {
+    let selector: string | undefined;
+    if (bucket !== undefined) {
+      try {
+        selector = selectedStorageBucket(ctx, bucket);
+      } catch (error) {
+        return operationFailure(error instanceof Error ? error.message : String(error));
+      }
+    }
+    const source = rules ?? activeStorageRules(ctx, bucket);
     if (source === null) {
-      return operationFailure(NO_RULES_LOADED);
+      return operationFailure(selector === undefined ? NO_RULES_LOADED : noBucketRules(selector));
     }
     // The shared linter is what `lint()` from `pyric/rules` runs, so both
     // report the same findings for one source.
@@ -156,17 +165,26 @@ export const STORAGE_RULES: RulesEngine = {
       const message = error instanceof Error ? error.message : String(error);
       return markLintFindings({
         ok: false,
-        summary: `${message} ${sourceProblem(source, error).fix}`,
+        summary: onBucket(`${message} ${sourceProblem(source, error).fix}`, selector),
         data: { errors: [message], issues },
       });
     }
-    return lintResult(issues);
+    const result = lintResult(issues);
+    return { ...result, summary: onBucket(result.summary, selector) };
   },
 
   async simulate(ctx, request) {
+    let selector: string | undefined;
+    if (request.bucket !== undefined) {
+      try {
+        selector = selectedStorageBucket(ctx, request.bucket);
+      } catch (error) {
+        return operationFailure(error instanceof Error ? error.message : String(error));
+      }
+    }
     const source = request.rules ?? activeStorageRules(ctx, request.bucket);
     if (source === null) {
-      return operationFailure(request.bucket === undefined ? NO_RULES_LOADED : noBucketRules(request.bucket));
+      return operationFailure(selector === undefined ? NO_RULES_LOADED : noBucketRules(selector));
     }
 
     let parsed;
@@ -221,8 +239,22 @@ export const STORAGE_RULES: RulesEngine = {
     };
   },
 
-  async install(ctx, rules) {
-    const deploy = defaultBucketDeploy(ctx);
+  async install(ctx, rules, bucket) {
+    let parsedBucket: string | undefined;
+    if (bucket !== undefined) {
+      try {
+        parsedBucket = parseStorageBucket(bucket);
+      } catch (error) {
+        return operationFailure(error instanceof Error ? error.message : String(error));
+      }
+    }
+    const defaultName = ctx.storageBucketName?.();
+    const normalizedDefault =
+      defaultName !== undefined && defaultName !== '' ? rulesBucketName('', defaultName) : undefined;
+    const isDefaultTarget =
+      parsedBucket === undefined ||
+      (normalizedDefault !== undefined && parsedBucket === normalizedDefault);
+    const deploy = isDefaultTarget ? defaultBucketDeploy(ctx) : { bucket: parsedBucket };
     if (deploy === null) {
       return operationFailure(DEFAULT_BUCKET_NAME_UNKNOWN.summary, { code: DEFAULT_BUCKET_NAME_UNKNOWN.code });
     }
@@ -232,6 +264,6 @@ export const STORAGE_RULES: RulesEngine = {
       const problem = sourceProblem(rules, error);
       return operationFailure(`Storage ${problem.body} ${problem.fix}`);
     }
-    return { ok: true, summary: 'Storage rules installed.' };
+    return { ok: true, summary: onBucket('Storage rules installed.', isDefaultTarget ? undefined : parsedBucket) };
   },
 };

@@ -60,6 +60,7 @@ export {
 export { undeployedBucketNotice } from '../sandbox/internal/instances.js';
 export {
   getActiveStorageRulesResolution,
+  getBucketStorageRulesResolution,
   getDefaultStorageRulesResolution,
 } from './rules-inspection.js';
 export {

@@ -68,22 +68,45 @@ export async function setDatabaseRules(
   return result as { ok: boolean; messages: unknown[] };
 }
 
+export interface RulesQueryOptions {
+  instance?: string;
+  bucket?: string;
+}
+
 export async function getActiveRules(
   db: ClientDb | ClientRtdb,
-  service?: 'firestore' | 'database',
+  service?: 'firestore' | 'database' | 'storage',
+  options?: RulesQueryOptions,
 ): Promise<unknown> {
-  if (service !== 'database' && db.__kind === 'client-db' && db.databaseId !== undefined) {
-    return firestoreControlRpc(db, { t: 'op', id: nextId(), method: 'getActiveRules', service });
+  const op = {
+    t: 'op' as const,
+    id: nextId(),
+    method: 'getActiveRules' as const,
+    service,
+    ...(options?.instance !== undefined ? { instance: options.instance } : {}),
+    ...(options?.bucket !== undefined ? { bucket: options.bucket } : {}),
+  };
+  if (service !== 'database' && service !== 'storage' && db.__kind === 'client-db' && db.databaseId !== undefined) {
+    return firestoreControlRpc(db, op);
   }
-  return rpc(db.port, { t: 'op', id: nextId(), method: 'getActiveRules', service });
+  return rpc(db.port, op);
 }
 
 export async function getRulesStatus(
   db: ClientDb | ClientRtdb,
-  service?: 'firestore' | 'database',
+  service?: 'firestore' | 'database' | 'storage',
+  options?: RulesQueryOptions,
 ): Promise<unknown> {
-  if (service !== 'database' && db.__kind === 'client-db' && db.databaseId !== undefined) {
-    return firestoreControlRpc(db, { t: 'op', id: nextId(), method: 'getRulesStatus', service });
+  const op = {
+    t: 'op' as const,
+    id: nextId(),
+    method: 'getRulesStatus' as const,
+    service,
+    ...(options?.instance !== undefined ? { instance: options.instance } : {}),
+    ...(options?.bucket !== undefined ? { bucket: options.bucket } : {}),
+  };
+  if (service !== 'database' && service !== 'storage' && db.__kind === 'client-db' && db.databaseId !== undefined) {
+    return firestoreControlRpc(db, op);
   }
-  return rpc(db.port, { t: 'op', id: nextId(), method: 'getRulesStatus', service });
+  return rpc(db.port, op);
 }

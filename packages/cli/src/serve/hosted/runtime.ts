@@ -29,7 +29,8 @@ import { sandbox as authSandbox } from 'pyric/auth';
 import { FirebaseError } from 'pyric/app';
 import { DEFAULT_BUCKET, installStorageBackend } from 'pyric/storage/internal';
 import { applyHostedFirestoreIndexes, deployHostedFirestoreDestination } from '../firestore-rules-install.js';
-import { applyStorageRulesUpdate, storageRulesUpdateFor } from '../storage-rules-install.js';
+import { storageRulesUpdateFor } from '../storage-rules-install.js';
+import { applyHostStorageRulesUpdate } from '../worker/host/storage-rules-status.js';
 import {
   assertJsonSafeRelayValue,
   FUNCTIONS_RTDB_CHILD_DEVICE_LABEL,
@@ -718,10 +719,9 @@ export async function createHostedRuntime(
       if (closed) throw new Error('The hosted sandbox is closed.');
       if (service === 'firestore-indexes') { applyHostedFirestoreIndexes(ctx, source, instance); return; }
       if (service === 'storage') {
-        // A bucket by name gets its own rules, a pending deploy target its
-        // buckets' once resolved, and without either the default bucket (#1313).
+        // Per-bucket, pending target, or default-bucket deploy (#1313).
         const update = storageRulesUpdateFor(source, instance);
-        await applyStorageRulesUpdate(ctx.sandbox, update);
+        await applyHostStorageRulesUpdate(ctx, update);
         if (update.bucket === undefined && update.target === undefined) recorder?.note({ kind: 'rules', at: Date.now(), service, source });
         return;
       }

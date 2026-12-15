@@ -146,17 +146,19 @@ function assertServerOutput(output: string): void {
   assert.deepEqual(parsed, expectedContract('public/server-contract.txt'));
 }
 
+function parsePrintedJson<T>(output: string): T {
+  const printed = /^\{\n[\s\S]*?\n\}$/m.exec(output);
+  assert.ok(printed, output);
+  return JSON.parse(printed[0]) as T;
+}
+
 export default scenario(async (app) => {
   await app.step('with no dev server, the in-process sandbox enforces the default bucket\'s own rules', async () => {
     // .firebaserc names demo-app, so demo-app.appspot.com is the default
     // bucket, and storage.rules, not the first entry's media.rules, governs it.
     const args = ['rules', 'simulate', '--in-process', '--json', '--service', 'storage', '--operation', 'create', '--path', 'uploads/a.txt'];
     const result = await app.pyric(args);
-    // Output interleaves stderr (the status line, Node's SQLite warning) around
-    // the printed JSON, so read only the block from `{` to its closing `}` line.
-    const printed = /^\{\n[\s\S]*?\n\}$/m.exec(result.output);
-    assert.ok(printed, result.output);
-    const simulated = JSON.parse(printed[0]) as { ok: boolean; data?: { allowed?: boolean } };
+    const simulated = parsePrintedJson<{ ok: boolean; data?: { allowed?: boolean } }>(result.output);
     assert.equal(simulated.ok, true, result.output);
     assert.equal(simulated.data?.allowed, false, result.output);
   });
@@ -204,6 +206,37 @@ export default scenario(async (app) => {
     assert.deepEqual(await verifyStorage(app), { code: 0, divergences: [] });
   });
 
+  await app.step('pyric rules simulate --bucket and lint --bucket target each bucket\'s own rules on the Node host', async () => {
+    const mediaSim = await app.pyric(
+      ['rules', 'simulate', '--json', '--service', 'storage', '--bucket', 'media-bucket', '--operation', 'create', '--path', 'uploads/a.txt'],
+      { env: attached },
+    );
+    assert.equal(mediaSim.code, 0, mediaSim.output);
+    assert.equal(parsePrintedJson<{ ok: boolean; data?: { allowed?: boolean } }>(mediaSim.output).data?.allowed, true, mediaSim.output);
+
+    const mediaGsSim = await app.pyric(
+      ['rules', 'simulate', '--json', '--service', 'storage', '--bucket', 'gs://media-bucket', '--operation', 'create', '--path', 'uploads/a.txt'],
+      { env: attached },
+    );
+    assert.equal(mediaGsSim.code, 0, mediaGsSim.output);
+    assert.equal(parsePrintedJson<{ ok: boolean; data?: { allowed?: boolean } }>(mediaGsSim.output).data?.allowed, true, mediaGsSim.output);
+
+    const defaultSim = await app.pyric(
+      ['rules', 'simulate', '--json', '--service', 'storage', '--bucket', 'demo-app.appspot.com', '--operation', 'create', '--path', 'uploads/a.txt'],
+      { env: attached },
+    );
+    assert.equal(defaultSim.code, 0, defaultSim.output);
+    assert.equal(parsePrintedJson<{ ok: boolean; data?: { allowed?: boolean } }>(defaultSim.output).data?.allowed, false, defaultSim.output);
+
+    const mediaLint = await app.pyric(
+      ['rules', 'lint', '--json', '--service', 'storage', '--bucket', 'media-bucket'],
+      { env: attached },
+    );
+    const lintData = parsePrintedJson<{ ok: boolean; data?: { issues?: Array<{ code: string }> } }>(mediaLint.output);
+    assert.equal(lintData.ok, false, mediaLint.output);
+    assert.ok(lintData.data?.issues?.some((issue) => issue.code === 'SEC-1'), mediaLint.output);
+  });
+
   await app.step('pyric rules set replaces the default bucket\'s rules on the Node host, and an upload obeys them', async () => {
     // media.rules allows everything; it now governs the default bucket too.
     const result = await app.pyric(['rules', 'set', '--service', 'storage', '--rules-file', 'media.rules'], { env: attached });
@@ -229,6 +262,28 @@ export default scenario(async (app) => {
     ]);
     assert.equal(defaultList.code, 0, defaultList.output);
     assert.match(defaultList.output, /"items": \[\]/, defaultList.output);
+  });
+
+  await app.step('pyric rules set --bucket replaces only the named bucket\'s rules on the Node host', async () => {
+    const tightened = await app.pyric(
+      ['rules', 'set', '--service', 'storage', '--bucket', 'media-bucket', '--rules-file', 'media-strict.rules'],
+      { env: attached },
+    );
+    assert.equal(tightened.code, 0, tightened.output);
+
+    const mediaAfter = await app.pyric(
+      ['rules', 'simulate', '--json', '--service', 'storage', '--bucket', 'media-bucket', '--operation', 'create', '--path', 'uploads/a.txt'],
+      { env: attached },
+    );
+    assert.equal(mediaAfter.code, 0, mediaAfter.output);
+    assert.equal(parsePrintedJson<{ ok: boolean; data?: { allowed?: boolean } }>(mediaAfter.output).data?.allowed, false, mediaAfter.output);
+
+    const defaultAfter = await app.pyric(
+      ['rules', 'simulate', '--json', '--service', 'storage', '--operation', 'create', '--path', 'uploads/a.txt'],
+      { env: attached },
+    );
+    assert.equal(defaultAfter.code, 0, defaultAfter.output);
+    assert.equal(parsePrintedJson<{ ok: boolean; data?: { allowed?: boolean } }>(defaultAfter.output).data?.allowed, true, defaultAfter.output);
   });
 
   const workerHost = await app.step('start a SharedWorker dev server', () =>
