@@ -131,6 +131,7 @@ public final class Database: NSObject, @unchecked Sendable {
             _credentialProvider = newValue
             stateLock.unlock()
             startAuthLensSync()
+            notifyLensChanged()
         }
     }
 
@@ -331,42 +332,39 @@ public final class Database: NSObject, @unchecked Sendable {
         }
     }
 
-    private func resolveEffectiveAuthLens() -> AuthLens {
-        stateLock.lock()
-        let overrideLens = _impersonatedLens
-        let explicitProvider = _credentialProvider
-        stateLock.unlock()
-        if let overrideLens {
+    private func resolveEffectiveAuthLensLocked() -> AuthLens {
+        if let overrideLens = _impersonatedLens {
             return overrideLens
         }
-        if let provider = explicitProvider ?? AuthCredentialProviderRegistry.resolve(app: app) {
+        if let provider = _credentialProvider ?? AuthCredentialProviderRegistry.resolve(app: app) {
             return provider.currentAuthLens()
         }
         return .anon
     }
 
-    private func yieldCurrentLens() {
-        let current = resolveEffectiveAuthLens()
+    private func resolveEffectiveAuthLens() -> AuthLens {
         stateLock.lock()
-        let continuations = Array(lensContinuations.values)
-        stateLock.unlock()
-        for cont in continuations {
+        defer { stateLock.unlock() }
+        return resolveEffectiveAuthLensLocked()
+    }
+
+    private func yieldCurrentLens() {
+        stateLock.lock()
+        let current = resolveEffectiveAuthLensLocked()
+        for cont in lensContinuations.values {
             cont.yield(current)
         }
+        stateLock.unlock()
     }
 
     public func switchLens(_ lens: AuthLens?) {
         stateLock.lock()
         _impersonatedLens = lens
-        if let lens {
-            for cont in lensContinuations.values {
-                cont.yield(lens)
-            }
-            stateLock.unlock()
-            return
+        let current = lens ?? resolveEffectiveAuthLensLocked()
+        for cont in lensContinuations.values {
+            cont.yield(current)
         }
         stateLock.unlock()
-        yieldCurrentLens()
     }
 
     private func notifyLensChanged() {
@@ -388,10 +386,9 @@ public final class Database: NSObject, @unchecked Sendable {
         }
         return AsyncStream { continuation in
             let id = UUID()
-            let resolvedOutsideLock = resolveEffectiveAuthLens()
             stateLock.lock()
             lensContinuations[id] = continuation
-            let initialLens = _impersonatedLens ?? resolvedOutsideLock
+            let initialLens = resolveEffectiveAuthLensLocked()
             continuation.yield(initialLens)
             stateLock.unlock()
 
