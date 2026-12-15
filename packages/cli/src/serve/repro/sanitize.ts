@@ -8,7 +8,11 @@
  */
 import type { ObservedCall } from 'pyric/sandbox';
 import { isCheckpointEnvelope, type Checkpoint } from 'pyric/sandbox/checkpoints';
-import { consumedTokenDiffKey, SANDBOX_JWT_KID } from 'pyric/sandbox/internal';
+import {
+  consumedTokenDiffKey,
+  normalizeAppCheckSnapshot,
+  SANDBOX_JWT_KID,
+} from 'pyric/sandbox/internal';
 import { redactUrl } from 'pyric/ai/internal';
 import { sanitizeFunctionsTaskHeaders } from 'pyric/functions/internal';
 import type {
@@ -219,12 +223,16 @@ export function sanitizeCheckpointForRepro(checkpoint: Checkpoint): Checkpoint {
       }
     }
     if (changed) {
+      const sanitized = { ...appCheck, consumedTokens };
+      // Re-normalize after redaction so `redacted-jwt:...` keys keep the
+      // sorted order `captureCheckpoint` and `exportState` emit on replay.
+      const normalized = normalizeAppCheckSnapshot(sanitized) ?? {
+        ...sanitized,
+        consumedTokens: [...consumedTokens].sort(),
+      };
       nextState = {
         ...(nextState ?? rawState),
-        'app-check': {
-          ...appCheck,
-          consumedTokens,
-        },
+        'app-check': normalized,
       };
     }
   }

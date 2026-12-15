@@ -4,6 +4,7 @@ import { initializeSandbox } from 'pyric/sandbox';
 import { captureCheckpoint } from 'pyric/sandbox/checkpoints';
 import {
   consumeAppCheckToken,
+  consumedTokenDiffKey,
   mintAppCheckToken,
   signAppCheckToken,
 } from 'pyric/sandbox/internal';
@@ -12,7 +13,11 @@ import { buildReproFile } from '../../../src/serve/repro/capture.js';
 import { createReproRecorder } from '../../../src/serve/repro/recorder.js';
 import { parseRepro, REPRO_SCHEMA, type ReproBase, type ReproFile } from '../../../src/serve/repro/format.js';
 import { replayRepro } from '../../../src/serve/repro/replay.js';
-import { REDACTED_NON_SANDBOX_APP_CHECK_TOKEN } from '../../../src/serve/repro/sanitize.js';
+import {
+  REDACTED_NON_SANDBOX_APP_CHECK_TOKEN,
+  sanitizeInboundFrame,
+  sanitizeOutboundFrame,
+} from '../../../src/serve/repro/sanitize.js';
 import type { InboundMessage } from '../../../src/serve/worker/protocol.js';
 
 const encodePart = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url');
@@ -129,6 +134,118 @@ describe('repro sibling-service redaction, finite AI stream cleanup, and legacy 
       frame: { tokenId: string };
     }).frame.tokenId;
     expect(sanitizedFile.base.checkpoint.state['app-check']?.consumedTokens).toEqual([sanitizedConsumeId]);
+  });
+
+  test('re-sorts consumedTokens after redacting non-sandbox App Check JWTs for deterministic replay', async () => {
+    const makeUpstreamJwt = (jti: string) => [
+      encodePart({ alg: 'RS256', kid: 'upstream-prod-key-99', typ: 'JWT' }),
+      encodePart({
+        iss: 'https://firebaseappcheck.googleapis.com/123456789012',
+        sub: '1:123456789012:web:demoapp',
+        aud: ['projects/123456789012', 'projects/demo-proj'],
+        iat: 1_790_000_000,
+        exp: 1_990_000_000,
+        jti,
+      }),
+      'dXBzdHJlYW0tc2lnbmF0dXJlLWJ5dGVz',
+    ].join('.');
+
+    // Pick a second non-sandbox JWT whose raw order is opposite its redacted digest order.
+    const firstJwt = FAKE_UPSTREAM_APP_CHECK_JWT;
+    const firstKey = consumedTokenDiffKey(firstJwt);
+    let secondJwt = '';
+    let secondKey = '';
+    for (let i = 0; i < 64; i += 1) {
+      const candidate = makeUpstreamJwt(`upstream-secret-jti-${i}`);
+      const candidateKey = consumedTokenDiffKey(candidate);
+      if ((firstJwt < candidate) !== (firstKey < candidateKey)) {
+        secondJwt = candidate;
+        secondKey = candidateKey;
+        break;
+      }
+    }
+    expect(secondJwt).not.toBe('');
+
+    const lowId = '00000000-0000-4000-8000-000000000001';
+    // Sorts after raw `eyJ...` JWTs and before `redacted-jwt:...`.
+    const fPrefixedId = 'f0000000-0000-4000-8000-000000000001';
+    const highId = 'z-token-1';
+
+    const sb = initializeSandbox();
+    consumeAppCheckToken(sb, lowId);
+    consumeAppCheckToken(sb, fPrefixedId);
+    consumeAppCheckToken(sb, highId);
+    consumeAppCheckToken(sb, firstJwt);
+    consumeAppCheckToken(sb, secondJwt);
+    consumeAppCheckToken(sb, firstKey);
+    const rawCheckpoint = await captureCheckpoint(sb);
+    sb.dispose();
+
+    // Sanity check: before redaction, the raw JWTs precede the `f`-prefixed UUID.
+    const rawConsumed = rawCheckpoint.state['app-check']?.consumedTokens ?? [];
+    expect(rawConsumed.indexOf(firstJwt)).toBeLessThan(rawConsumed.indexOf(fPrefixedId));
+
+    const expectedOrder = [lowId, fPrefixedId, firstKey, secondKey, highId].sort();
+    const rawBundle = JSON.stringify(rawCheckpoint);
+
+    const sanitizedImport = sanitizeInboundFrame({
+      t: 'op',
+      id: 'imp-1',
+      method: 'importState',
+      bundle: rawBundle,
+    } as InboundMessage) as Extract<InboundMessage, { t: 'op'; method: 'importState' }>;
+    expect(JSON.parse(sanitizedImport.bundle).state['app-check'].consumedTokens).toEqual(expectedOrder);
+
+    const sanitizedExport = sanitizeOutboundFrame({
+      t: 'res',
+      id: 'exp-1',
+      ok: true,
+      value: { bundle: rawBundle },
+    });
+    const exportedBundle = (sanitizedExport as { value: { bundle: string } }).value.bundle;
+    expect(JSON.parse(exportedBundle).state['app-check'].consumedTokens).toEqual(expectedOrder);
+
+    // Malformed importState snapshots still redact and sort without dropping the invalid entry.
+    const malformedBundle = JSON.stringify({
+      ...rawCheckpoint,
+      state: {
+        ...rawCheckpoint.state,
+        'app-check': { consumedTokens: [firstJwt, fPrefixedId, ''] },
+      },
+    });
+    const sanitizedMalformed = sanitizeInboundFrame({
+      t: 'op',
+      id: 'imp-bad',
+      method: 'importState',
+      bundle: malformedBundle,
+    } as InboundMessage) as Extract<InboundMessage, { t: 'op'; method: 'importState' }>;
+    expect(JSON.parse(sanitizedMalformed.bundle).state['app-check'].consumedTokens).toEqual([
+      '',
+      fPrefixedId,
+      firstKey,
+    ]);
+
+    // Replay from a sanitized base checkpoint (rollover path) and exportState matches cleanly.
+    const recorder = createReproRecorder({
+      capture: async () => ({
+        at: 1000,
+        checkpoint: rawCheckpoint,
+        databaseInstances: {},
+        rules: { firestore: null, database: {}, storage: null },
+        defaultInstance: '(default)',
+        permissive: true,
+        appOptions: { projectId: 'demo-proj' },
+        sessions: {},
+      }),
+    });
+    await recorder.inbound('s1', { t: 'op', id: 'exp-1', method: 'exportState' } as InboundMessage);
+    recorder.outbound('s1', { t: 'res', id: 'exp-1', ok: true, value: { bundle: rawBundle } });
+    const file = await buildReproFile(await recorder.log(), () => undefined);
+    expect(file.base.checkpoint.state['app-check']?.consumedTokens).toEqual(expectedOrder);
+
+    const report = await replayRepro(file, { planes: ['worker'] });
+    expect(report.ok).toBe(true);
+    expect(report.planes.worker?.divergences).toEqual([]);
   });
 
   test('drops completed finite AI stream subscriptions from base.subscriptions on window rollover', async () => {

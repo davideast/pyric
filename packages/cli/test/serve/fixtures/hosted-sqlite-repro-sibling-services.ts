@@ -349,6 +349,16 @@ try {
   })).ok, true);
   assert.equal((await bridgeDriver.sendRelayOp('relay-tab', { method: 'appCheck.getToken', projectId: 'demo-proj' })).ok, true);
   assert.equal((await bridgeDriver.sendRelayOp('relay-tab', { method: 'messaging.getToken', registrationId: 'ios-reg' })).ok, true);
+  // Deterministic `f`-prefixed UUID sorts after raw `eyJ...` JWTs and before `redacted-jwt:...` (#3630).
+  assert.equal((await bridgeDriver.sendOp('bridge-tab', {
+    method: 'appCheck.consumeToken',
+    tokenId: 'f0000000-0000-4000-8000-000000000001',
+  })).ok, true);
+  assert.equal((await bridgeDriver.sendOp('bridge-tab', {
+    method: 'appCheck.consumeToken',
+    tokenId: FAKE_UPSTREAM_APP_CHECK_JWT,
+  })).ok, true);
+  assert.equal((await bridgeDriver.sendOp('bridge-tab', { method: 'exportState' })).ok, true);
   assert.equal((await bridgeDriver.sendMcpTool('messaging_deliveries', {})).ok, true);
 
   const outPath = join(bridgeDir, 'captured-repro.json');
@@ -372,7 +382,9 @@ try {
   assert.equal(captureExit, 0, captureErr);
   assert.equal(captureErr, '');
   assert.equal(captureOut.includes('Wrote'), true);
-  assert.equal(parseRepro(JSON.parse(readFileSync(outPath, 'utf8'))).schema, REPRO_SCHEMA);
+  const capturedText = readFileSync(outPath, 'utf8');
+  assert.equal(capturedText.includes(FAKE_UPSTREAM_APP_CHECK_JWT), false);
+  assert.equal(parseRepro(JSON.parse(capturedText)).schema, REPRO_SCHEMA);
 
   let replayOut = '';
   let replayErr = '';
