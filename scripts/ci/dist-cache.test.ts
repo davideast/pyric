@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { writeProjectionOutputs } from '../../packages/conformance/src/generate-projections.ts';
 import { CACHED_DIST_PATHS } from '../build-cached.ts';
+import { PACKAGE_GRAPH } from './per-package-graph.ts';
 
 const root = resolve(import.meta.dir, '../..');
 const workflow = readFileSync(resolve(root, '.github/workflows/build.yml'), 'utf8');
@@ -81,6 +82,18 @@ describe('CI dist cache', () => {
     expect(CACHED_DIST_PATHS).toEqual(pathList('Save built packages with the embedded Studio site'));
     expect([...CACHED_DIST_PATHS, 'dist/site']).toEqual(pathList('restore-site'));
     expect([...CACHED_DIST_PATHS, 'dist/site']).toEqual(pathList('Save built packages and site'));
+
+    for (const spec of PACKAGE_GRAPH) {
+      expect([...spec.outputs]).toEqual(pathList(`restore-pkg-${spec.name}`));
+      expect([...spec.outputs]).toEqual(pathList(`Save ${spec.name} package dist`));
+    }
+  });
+
+  test('main and nightly verify per-package build parity against scratch build', () => {
+    const buildPackages = jobBlock('build-packages');
+    expect(buildPackages).toContain("fresh: ${{ github.event_name == 'schedule' }}");
+    expect(buildPackages).toContain("if: github.event_name == 'push' || github.event_name == 'schedule'");
+    expect(buildPackages).toContain('bun scripts/ci/per-package-build.ts verify-scratch');
   });
 
   test('the key covers build inputs and excludes non-inputs', () => {

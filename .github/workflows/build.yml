@@ -124,7 +124,7 @@ jobs:
             bun scripts/ci/quarantine-base.ts "$(git rev-parse HEAD^1)"
           fi
       - name: Test fail-closed selection policy
-        run: bun test scripts/ci/check-set.test.ts scripts/ci/plan.test.ts scripts/ci/required.test.ts scripts/ci/merge-group.test.ts scripts/ci/merge-queue.test.ts scripts/ci/merge-queue-github.test.ts scripts/ci/campaign-verdict-markers.test.ts scripts/ci/campaign-verdict.test.ts scripts/ci/campaign-verdicts.test.ts scripts/ci/advisor-campaign-skill.test.ts scripts/ci/nightly-differential-sweep.test.ts scripts/ci/workflow-paths.test.ts scripts/ci/test-shard.test.ts scripts/ci/build-input-key.test.ts scripts/ci/oracle-capture-reconcile-diverted.test.ts scripts/ci/release-plan.test.ts test/apps/shard-plan.test.ts
+        run: bun test scripts/ci/check-set.test.ts scripts/ci/plan.test.ts scripts/ci/required.test.ts scripts/ci/merge-group.test.ts scripts/ci/merge-queue.test.ts scripts/ci/merge-queue-github.test.ts scripts/ci/campaign-verdict-markers.test.ts scripts/ci/campaign-verdict.test.ts scripts/ci/campaign-verdicts.test.ts scripts/ci/advisor-campaign-skill.test.ts scripts/ci/nightly-differential-sweep.test.ts scripts/ci/workflow-paths.test.ts scripts/ci/test-shard.test.ts scripts/ci/build-input-key.test.ts scripts/ci/per-package-build.test.ts scripts/ci/oracle-capture-reconcile-diverted.test.ts scripts/ci/release-plan.test.ts test/apps/shard-plan.test.ts
       - name: Select proof
         # On a pull request, the app scenarios are the ones under
         # test/apps/<name>/ the diff changes and the test/apps/<name> paths
@@ -341,52 +341,36 @@ jobs:
     if: needs.plan.outputs.check-set == 'full'
     steps:
       - uses: actions/checkout@v4
-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - name: Cache Bun dependencies
         uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: ${{ runner.os }}-bun-
-
       - name: Install
-        # Playground carries Firebase deployment tooling for local demos. None
-        # of this job's build, conformance, or test commands enter that workspace.
         run: bun install --frozen-lockfile --filter '!@pyric/playground'
-
       - name: Build packages (site omitted)
-        # Content-keyed: restores the previous build when no build input
-        # changed (scripts/ci/build-input-key.sh), otherwise runs
-        # scripts/build.sh --packages-only — the same script `npm run build`
-        # runs locally, so CI and local can't drift.
+        # Per-package content-keyed build with early cutoff; nightly skips the
+        # whole-workspace restore so it exercises per-package restores too.
         uses: ./.github/actions/restore-dist
         with:
           flavor: packages
-
+          fresh: ${{ github.event_name == 'schedule' }}
+      - name: Verify per-package build parity against scratch build
+        if: github.event_name == 'push' || github.event_name == 'schedule'
+        run: bun scripts/ci/per-package-build.ts verify-scratch
       - name: Oracle observation version guard
-        # Fails if any packages/conformance/observations/*.json was captured against
-        # a firebase version other than the one bun.lock currently resolves —
-        # i.e. a `firebase` bump without re-capturing the prod-behavior record
-        # the COMPAT matrices cite (INF-3/INF-4). Cheap, deterministic. It runs
-        # after the build because pyric's sources import @pyric/rules, which
-        # resolves to the engine's built dist (#1521).
+        # Fails if any packages/conformance/observations/*.json matches a different firebase version.
         run: bun run packages/conformance/src/check-observation-versions.ts
-
       - name: Agent tool exposure contract
-        # Every tool visible through the default MCP bridge, Playground agent,
-        # or composed CLI registry must have an explicit exposure decision.
-        # Additions cannot silently appear on one surface, and removals make
-        # their annotations stale until the contract is updated deliberately.
         run: bun run tool:parity:check
-
       - name: Docs site typecheck
-        # The docs site is excluded from the packages build key and from the
-        # package builds, so nothing else type-checks its Astro pages and
-        # components. The check reads the built package dist restored above.
         run: bun run --cwd packages/site-docs typecheck
 
   pack-packages:
