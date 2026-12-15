@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -101,5 +102,92 @@ describe('build input key', () => {
     const after = keys();
     expect(after.packages).not.toBe(before.packages);
     expect(after.site).not.toBe(before.site);
+  });
+
+  test('on a clean tree with no untracked files, both keys match the tracked-only sha256sum pipeline', () => {
+    const trackedOnlyKey = (pathspecs: string[]): string => {
+      const listed = Bun.spawnSync(['git', 'ls-files', '-z', '--', ...pathspecs], { cwd: repo });
+      if (listed.exitCode !== 0) throw new Error(listed.stderr.toString());
+      const files = listed.stdout
+        .toString()
+        .split('\0')
+        .filter((entry) => entry.length > 0)
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      const hashed = Bun.spawnSync(['sha256sum', ...files], { cwd: repo });
+      if (hashed.exitCode !== 0) throw new Error(hashed.stderr.toString());
+      const treeHash = createHash('sha256').update(hashed.stdout).digest('hex');
+      const anchorsRun = Bun.spawnSync(['bun', 'packages/conformance/src/test-line-anchors.ts'], { cwd: repo });
+      if (anchorsRun.exitCode !== 0) throw new Error(anchorsRun.stderr.toString());
+      const anchorsHash = createHash('sha256').update(anchorsRun.stdout).digest('hex');
+      return createHash('sha256').update(`${treeHash} ${anchorsHash}`).digest('hex');
+    };
+
+    const actual = keys();
+    expect(actual.packages).toBe(
+      trackedOnlyKey([
+        'packages/',
+        ':(glob,exclude)packages/*/test/**',
+        ':!packages/playground',
+        ':!packages/site-docs',
+        'scripts/build.sh',
+        'bun.lock',
+      ]),
+    );
+    expect(actual.site).toBe(
+      trackedOnlyKey([
+        'packages/',
+        ':(glob,exclude)packages/*/test/**',
+        ':!packages/playground',
+        'scripts/build.sh',
+        'scripts/build-site.sh',
+        'scripts/site/',
+        'bun.lock',
+      ]),
+    );
+  });
+
+  test('an untracked non-ignored file under packages/ changes both keys, while an ignored or test file does not', () => {
+    write('.gitignore', '*.ignored\npackages/lib/dist/\n');
+    git('add', '.gitignore');
+    const before = keys();
+
+    // Ignored files under packages/ must not change either key.
+    write('packages/lib/src/local.ignored', 'ignore me\n');
+    write('packages/lib/dist/index.js', 'compiled\n');
+    expect(keys()).toEqual(before);
+
+    // Untracked test files under packages/*/test/** remain excluded.
+    write('packages/lib/test/untracked.test.ts', 'test\n');
+    expect(keys()).toEqual(before);
+
+    // Untracked non-ignored source file under packages/ changes both keys.
+    write('packages/lib/src/untracked.ts', 'export const b = 1;\n');
+    try {
+      const after = keys();
+      expect(after.packages).not.toBe(before.packages);
+      expect(after.site).not.toBe(before.site);
+    } finally {
+      rmSync(join(repo, 'packages/lib/src/untracked.ts'), { force: true });
+      rmSync(join(repo, 'packages/lib/src/local.ignored'), { force: true });
+      rmSync(join(repo, 'packages/lib/dist'), { recursive: true, force: true });
+      rmSync(join(repo, 'packages/lib/test/untracked.test.ts'), { force: true });
+    }
+    expect(keys()).toEqual(before);
+  });
+
+  test('a tracked file deleted in the worktree is hashed cleanly without crashing and changes both keys', () => {
+    const target = join(repo, 'packages/lib/src/index.ts');
+    const original = readFileSync(target, 'utf8');
+    const before = keys();
+
+    rmSync(target);
+    try {
+      const after = keys();
+      expect(after.packages).not.toBe(before.packages);
+      expect(after.site).not.toBe(before.site);
+    } finally {
+      writeFileSync(target, original);
+    }
+    expect(keys()).toEqual(before);
   });
 });

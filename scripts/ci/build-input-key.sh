@@ -4,11 +4,12 @@
 #   packages-key=<sha256>   inputs of `scripts/build.sh --packages-only`
 #   site-key=<sha256>       inputs of the full build + composed public site
 #
-# The keys hash the tracked files the builds read — package sources,
-# manifests, the conformance model that feeds @pyric/cli's generated
-# projections, and the build scripts themselves. Test suites and the private
-# playground are excluded, so a test-only change reuses the cached dist while
-# any source change misses.
+# The keys hash the tracked and untracked non-ignored files the builds read —
+# package sources, manifests, the conformance model that feeds @pyric/cli's
+# generated projections, and the build scripts themselves. Test suites and the
+# private playground are excluded, so a test-only change reuses the cached dist
+# while any source change misses. Tracked files deleted in the worktree hash
+# as deleted markers rather than failing sha256sum.
 #
 # One thing in the test suites is a build input: the generated conformance
 # projection links each registry row's cited test files at a line number. So
@@ -21,12 +22,37 @@
 # same posture as scripts/ci/required.ts).
 set -euo pipefail
 
-hash_tracked() {
-  git ls-files -z -- "$@" | LC_ALL=C sort -z \
-    | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
+hash_inputs() {
+  local deleted_bytes
+  deleted_bytes=$(git ls-files -z --deleted -- "$@" | wc -c)
+  if [ "$deleted_bytes" -eq 0 ]; then
+    git ls-files -z --cached --others --exclude-standard -- "$@" | LC_ALL=C sort -zu \
+      | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
+    return
+  fi
+
+  local existing=()
+  local missing=()
+  local path
+  while IFS= read -r -d '' path; do
+    if [ -e "$path" ]; then
+      existing+=("$path")
+    else
+      missing+=("$path")
+    fi
+  done < <(git ls-files -z --cached --others --exclude-standard -- "$@" | LC_ALL=C sort -zu)
+
+  {
+    if [ "${#existing[@]}" -gt 0 ]; then
+      printf '%s\0' "${existing[@]}" | xargs -0 sha256sum
+    fi
+    for path in "${missing[@]}"; do
+      printf 'deleted  %s\n' "$path"
+    done
+  } | sha256sum | cut -d' ' -f1
 }
 
-packages_key=$(hash_tracked \
+packages_key=$(hash_inputs \
   'packages/' \
   ':(glob,exclude)packages/*/test/**' \
   ':!packages/playground' \
@@ -34,7 +60,7 @@ packages_key=$(hash_tracked \
   'scripts/build.sh' \
   'bun.lock')
 
-site_key=$(hash_tracked \
+site_key=$(hash_inputs \
   'packages/' \
   ':(glob,exclude)packages/*/test/**' \
   ':!packages/playground' \
