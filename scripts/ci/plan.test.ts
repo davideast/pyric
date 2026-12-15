@@ -317,6 +317,12 @@ describe('app scenario selection', () => {
   test('names come from every test/apps/<name> mention, punctuation left off', () => {
     expect(scenariosNamedIn('`test/apps/foo`, test/apps/bar. (test/apps/baz-2)')).toEqual(['foo', 'bar', 'baz-2']);
   });
+
+  test('graph selection catches transitive published runtime changes in pyric auth and rules engine', () => {
+    const smoke = [...SMOKE_SCENARIOS].sort();
+    expect(pullRequest({ paths: ['packages/pyric/src/auth/providers.ts'] })).toEqual({ kind: 'some', apps: smoke });
+    expect(pullRequest({ paths: ['packages/rules/src/simulator/handler.ts'] })).toEqual({ kind: 'some', apps: smoke });
+  });
 });
 
 describe('RTDB differential selection', () => {
