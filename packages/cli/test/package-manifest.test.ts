@@ -23,7 +23,7 @@ describe('@pyric/cli package manifest', () => {
   });
 
   it('generates ignored conformance modules locally while CI reuses its existing build', () => {
-    expect(rootManifest.scripts.pretest).toContain('build.sh --packages-only');
+    expect(rootManifest.scripts.pretest).toBe('bun scripts/build-cached.ts');
     expect(rootManifest.scripts['pretest:ci:cli']).toBeUndefined();
     expect(rootManifest.scripts['test:ci:cli']).toBe('bun test --cwd packages/cli');
     expect(manifestWithScripts.scripts.pretest).toContain('build.sh --packages-only');
