@@ -108,4 +108,4 @@ Ask a connected agent to inventory the Firestore queries in the application, der
 
 ## Where to go next
 
-Now [prove your Rules protect the application](../secure/secure-it-with-rules.md).
+Now [prove your Rules protect the application](../secure/secure-it-with-rules.md). Per-feature support is tracked on the [Cloud Firestore conformance page](firestore-compat.md).

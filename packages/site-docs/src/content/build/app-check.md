@@ -73,3 +73,5 @@ In Pyric Studio, open the **App Check** tab (`/__pyric/ui/app-check`) to inspect
 ## Live Mode
 
 Under `@pyric/live`, `firebase/app-check` is served directly from your installed Firebase SDK so real attestation tokens reach your project; `firebase-admin/app-check` calls are checked against the host project gate and never leak cross-project requests.
+
+Per-feature support is tracked on the [App Check conformance page](app-check-compat.md).

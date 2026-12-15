@@ -140,4 +140,4 @@ Ask a connected agent to list your project's discovered and unsupported triggers
 
 ## Where to go next
 
-Wire Functions with [Next.js development setup](../get-started/nextjs.md) or [Vite development setup](../get-started/vite.md), or review deployment checks in [Ship to production](../ship/ship-to-production.md).
+Wire Functions with [Next.js development setup](../get-started/nextjs.md) or [Vite development setup](../get-started/vite.md), or review deployment checks in [Ship to production](../ship/ship-to-production.md). Per-feature support is tracked on the [Functions and RTDB](functions-rtdb-compat.md), [HTTP Functions](functions-http-compat.md), and [Callable Functions](functions-callable-compat.md) conformance pages.
