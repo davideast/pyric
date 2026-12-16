@@ -26,6 +26,8 @@
 import { makeAuthError } from './auth-errors.js';
 import { requireSandboxUser, userInternal } from './action-codes.js';
 import { AuthCredential, EmailAuthCredential } from './credentials.js';
+import { OperationType } from './enums.js';
+import { assertNoPendingMfaChallengeForTarget } from './mfa-store.js';
 import type { AuthProvider } from './providers.js';
 import { SandboxBackend } from './sandbox-backend.js';
 import type { AuthFlowRequest, AuthFlowResolver, User, UserCredential } from './types.js';
@@ -181,6 +183,15 @@ function completeReauth(
   providerId: string | null,
   signInProvider: string | null = providerId,
 ): UserCredential {
+  assertNoPendingMfaChallengeForTarget({
+    target,
+    uid: user.uid,
+    tenantId: user.tenantId ?? target.backend.getTenantId(),
+    operationType: OperationType.REAUTHENTICATE,
+    signInProvider: signInProvider ?? 'password',
+    providerId,
+    user,
+  });
   const stored = target.backend.findByUid(user.uid);
   // A successful re-auth is a fresh authentication: it restarts the
   // recent-login window and the next token carries the new authTime.

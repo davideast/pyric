@@ -1,8 +1,9 @@
 /** Firebase-shaped Auth sign-in, redirect, persistence, and sign-out operations. */
 import { AuthCredential, EmailAuthCredential, PhoneAuthCredential, readPhoneCredentialData } from './credentials.js';
-import { ProviderId } from './enums.js';
+import { OperationType, ProviderId } from './enums.js';
 import { signInWithEmailLink } from './email-link.js';
 import { verifyPhoneCodeAndResolveUser } from './sandbox/phone-verification.js';
+import { assertNoPendingMfaChallenge } from './mfa-store.js';
 import { hasBeforeCreateHook, hasBeforeSignInHook } from './sandbox/blocking-hooks.js';
 import {
   extractBlockingCredentialContext,
@@ -80,6 +81,14 @@ export async function signInWithEmailAndPassword(
   } else {
     user = backend.buildUserFromStored(backend.validatePassword(email, password));
   }
+  assertNoPendingMfaChallenge({
+    auth,
+    uid: user.uid,
+    tenantId: user.tenantId ?? backend.getTenantId(),
+    operationType: OperationType.SIGN_IN,
+    signInProvider: 'password',
+    providerId: null,
+  });
   await backend.transitionCurrentUser(user, 'password');
   return {
     user,
@@ -249,6 +258,14 @@ async function commitProviderSignIn(
       tenantId: backend.getTenantId(),
       stageForCurrentUser: true,
     });
+    assertNoPendingMfaChallenge({
+      auth,
+      uid: resolved.user.uid,
+      tenantId: resolved.user.tenantId ?? backend.getTenantId(),
+      operationType: OperationType.SIGN_IN,
+      signInProvider: providerId,
+      providerId,
+    });
     await backend.transitionCurrentUser(resolved.user, providerId);
     return { ...credential, user: resolved.user };
   }
@@ -256,6 +273,14 @@ async function commitProviderSignIn(
   backend.recordProviderSignIn(credential.user, providerId);
   const overwritten = applyTrustedGmailOverwriteIfNeeded(backend, credential.user, providerId);
   const user = ensureProviderUser(backend, credential.user, providerId, overwritten);
+  assertNoPendingMfaChallenge({
+    auth,
+    uid: user.uid,
+    tenantId: user.tenantId ?? backend.getTenantId(),
+    operationType: OperationType.SIGN_IN,
+    signInProvider: providerId,
+    providerId,
+  });
   await backend.transitionCurrentUser(user, providerId);
   if (user === credential.user) {
     return credential;
@@ -347,6 +372,14 @@ export async function signInWithCredential(
           backend.validatePassword(credential.email, credential.password),
         );
       }
+      assertNoPendingMfaChallenge({
+        auth,
+        uid: user.uid,
+        tenantId: user.tenantId ?? backend.getTenantId(),
+        operationType: OperationType.SIGN_IN,
+        signInProvider: 'password',
+        providerId: null,
+      });
       await backend.transitionCurrentUser(user, 'password');
       return {
         user,
@@ -407,6 +440,14 @@ export async function signInWithCredential(
         resolved = resolveOidcJwtIdentity(auth, { providerId, idToken });
       }
       if (resolved !== null) {
+        assertNoPendingMfaChallenge({
+          auth,
+          uid: resolved.user.uid,
+          tenantId: resolved.user.tenantId ?? backend.getTenantId(),
+          operationType: OperationType.SIGN_IN,
+          signInProvider: providerId,
+          providerId,
+        });
         await backend.transitionCurrentUser(resolved.user, providerId);
         return {
           user: resolved.user,
@@ -443,6 +484,14 @@ export async function signInWithCredential(
       },
       extracted !== undefined ? { credential: extracted } : undefined,
     );
+    assertNoPendingMfaChallenge({
+      auth,
+      uid: resolved.user.uid,
+      tenantId: resolved.user.tenantId ?? backend.getTenantId(),
+      operationType: OperationType.SIGN_IN,
+      signInProvider: credentialProviderId,
+      providerId: credentialProviderId,
+    });
     await backend.transitionCurrentUser(resolved.user, credentialProviderId);
     return { ...mock, user: resolved.user };
   }
@@ -450,6 +499,14 @@ export async function signInWithCredential(
   backend.recordProviderSignIn(mock.user, credentialProviderId);
   const overwritten = applyTrustedGmailOverwriteIfNeeded(backend, mock.user, credentialProviderId);
   const user = ensureProviderUser(backend, mock.user, credentialProviderId, overwritten);
+  assertNoPendingMfaChallenge({
+    auth,
+    uid: user.uid,
+    tenantId: user.tenantId ?? backend.getTenantId(),
+    operationType: OperationType.SIGN_IN,
+    signInProvider: credentialProviderId,
+    providerId: credentialProviderId,
+  });
   await backend.transitionCurrentUser(user, credentialProviderId);
   if (user === mock.user) {
     return mock;

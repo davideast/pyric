@@ -13,6 +13,7 @@ import type { ActionCodeSettings } from 'pyric/auth';
 
 export * from './protocol/firestore.js';
 export * from './protocol/auth.js';
+export * from './protocol/auth-mfa.js';
 export * from './protocol/storage.js';
 export * from './protocol/app-check.js';
 export * from './protocol/crashlytics.js';
@@ -37,6 +38,7 @@ import type {
   SerializedAuthCredential,
   ResolvedIdentity,
 } from './protocol/auth.js';
+import type { AuthMfaOpMessage } from './protocol/auth-mfa.js';
 import type { AppCheckOpMessage } from './protocol/app-check.js';
 import type { CrashlyticsOpMessage } from './protocol/crashlytics.js';
 import type { AiAppCheckWire, AiEngineConfigWire } from './protocol/ai.js';
@@ -366,6 +368,7 @@ export type OpMessage = (
     }
   | { t: 'op'; id: string; method: 'presence.disconnect'; clientId: string }
   | CrashlyticsOpMessage
+  | AuthMfaOpMessage
 ) & {
   actAs?: AuthLens;
   issuer?: 'studio'; relaySource?: 'remote'; docValueEncoding?: ResponseDocValueEncoding;

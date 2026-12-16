@@ -111,3 +111,31 @@ export {
   verifyPhoneCodeAndResolveUser,
   type MockPhoneVerificationSpec,
 } from './sandbox/phone-verification.js';
+export { generateTotpCode, verifyTotpCode } from './totp-crypto.js';
+export {
+  buildMfaRequiredError,
+  createPendingMfaChallenge,
+  createPendingMfaChallengeForTarget,
+  getPublicEnrolledFactorsForUid,
+  setSessionSecondFactor,
+} from './mfa-store.js';
+export {
+  createTotpSecretFromInit,
+  readMfaSessionState,
+  readTotpAssertionPayload,
+  readTotpSecretSessionInfo,
+  startTotpEnrollmentOnBackend,
+  type TotpSecretInit,
+} from './totp.js';
+export { targetOf } from './target.js';
+export {
+  assertSignInAllowedForUid,
+  enrolledFactorsForUser,
+  finalizeTotpEnrollmentOnBackend,
+  findUserByEmailForAuth,
+  findUserByUidForAuth,
+  mfaInfoForUser,
+  resolveTotpMfaChallengeOnBackend,
+  unenrollMfaFactorOnBackend,
+  verifyPasswordIdentity,
+} from './mfa.js';

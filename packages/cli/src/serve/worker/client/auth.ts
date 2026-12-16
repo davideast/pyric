@@ -133,7 +133,7 @@ function makeClientUser(port: ClientPort, raw: SerializedUser): ClientUser {
       }))) as SerializedIdTokenResult);
     },
   };
-  stampClientUserMetadata(user, port, raw.sessionKey);
+  stampClientUserMetadata(user, port, raw.sessionKey, raw.mfaInfo);
   return user;
 }
 

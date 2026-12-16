@@ -4,7 +4,7 @@
  */
 
 import { absolutePhotoUrl, realmOrigin } from 'pyric/sandbox/internal';
-import type { OpMessage, SerializedUser } from '../protocol.js';
+import type { OpMessage, SerializedMfaInfo, SerializedUser } from '../protocol.js';
 import type { ClientAuth, ClientUser } from './auth.js';
 import type { ClientPort } from './handles.js';
 
@@ -15,6 +15,7 @@ const CLIENT_USER_PORT: unique symbol = Symbol('pyric.clientUser.port');
 /** Hidden per-`ClientUser` worker session key (`SerializedUser.sessionKey`).
  *  Non-enumerable, like the port. */
 const CLIENT_USER_SESSION_KEY: unique symbol = Symbol('pyric.clientUser.sessionKey');
+const CLIENT_USER_MFA_INFO: unique symbol = Symbol('pyric.clientUser.mfaInfo');
 
 const authHandlesByPort = new WeakMap<ClientPort, Set<ClientAuth>>();
 
@@ -32,7 +33,11 @@ export type HeldUserOp = Extract<
       | 'auth.reauthenticateWithCredential'
       | 'auth.reauthenticateWithProvider'
       | 'auth.sendEmailVerification'
-      | 'auth.verifyBeforeUpdateEmail';
+      | 'auth.verifyBeforeUpdateEmail'
+      | 'auth.mfaGetSession'
+      | 'auth.mfaStartTotpEnrollment'
+      | 'auth.mfaEnrollTotp'
+      | 'auth.mfaUnenroll';
   }
 >;
 
@@ -51,6 +56,7 @@ export function stampClientUserMetadata(
   user: ClientUser,
   port: ClientPort,
   sessionKey: string | undefined,
+  mfaInfo?: ReadonlyArray<SerializedMfaInfo>,
 ): void {
   Object.defineProperty(user, CLIENT_USER_PORT, { value: port, enumerable: false });
   Object.defineProperty(user, CLIENT_USER_SESSION_KEY, {
@@ -58,6 +64,15 @@ export function stampClientUserMetadata(
     enumerable: false,
     configurable: true,
   });
+  Object.defineProperty(user, CLIENT_USER_MFA_INFO, {
+    value: mfaInfo ?? [],
+    enumerable: false,
+    configurable: true,
+  });
+}
+
+export function readClientUserMfaInfo(user: ClientUser): ReadonlyArray<SerializedMfaInfo> {
+  return (user as { [CLIENT_USER_MFA_INFO]?: ReadonlyArray<SerializedMfaInfo> })[CLIENT_USER_MFA_INFO] ?? [];
 }
 
 /** Update a `ClientUser`'s worker session key when present on a wire reply. */
@@ -102,6 +117,11 @@ export function applySerializedUserFields(target: ClientUser, raw: SerializedUse
   mutable.providerId = raw.providerId;
   mutable.providerData = resolveClientProviderData(raw.providerData);
   applyClientUserSessionKey(target, raw.sessionKey);
+  Object.defineProperty(target, CLIENT_USER_MFA_INFO, {
+    value: raw.mfaInfo ?? [],
+    enumerable: false,
+    configurable: true,
+  });
   return target;
 }
 
