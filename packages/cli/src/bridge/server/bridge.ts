@@ -18,6 +18,7 @@ import type { ToolResult } from 'pyric/sandbox/internal';
 import type {
   BridgeMessage,
   HealthReport,
+  IdentityInput,
   RemoteSetLensAckFrame,
   ToolCallRequest,
   WorkerOpPayload,
@@ -32,7 +33,7 @@ import {
 } from '../protocol.js';
 import { createConsoleLogger, type BridgeLogger } from './logger.js';
 import { createOperationBudget } from '../operation-budget.js';
-import { hasValidToolReply } from './reply-envelope.js';
+import { createPeerCallRegistry } from './peer-call.js';
 import { hasValidReplyOutcome, snapshotError } from '../../serve/worker/outbound-validation.js';
 import { createConsumerRegistry, type ConsumerRegistry } from './consumer-registry.js';
 import { createWorkerSessions } from './worker-sessions.js';
@@ -125,6 +126,16 @@ export interface BridgeToolEvent {
   run?: BridgeToolEventRun;
 }
 
+/** Arguments for dispatching a `runsIn: 'sandbox'` surface method frame to the connected peer. */
+export interface BridgeMethodCallInput {
+  key: string;
+  args: Record<string, unknown>;
+  allowProduction: boolean;
+  identity?: IdentityInput;
+  callerId?: string;
+  signal?: AbortSignal;
+}
+
 export interface Bridge {
   readonly project: string;
   readonly projectKey?: string;
@@ -198,6 +209,9 @@ export interface Bridge {
   /** Dispatch a tool call to the connected sandbox peer. */
   dispatch(name: string, args: Record<string, unknown>, signal?: AbortSignal, callerId?: string): Promise<BridgeToolResult>;
 
+  /** Dispatch a `runsIn: 'sandbox'` surface method call to the connected sandbox peer. */
+  dispatchMethod(input: BridgeMethodCallInput): Promise<BridgeToolResult>;
+
   /**
    * Relay a generic worker op to the peer's SharedWorker. Resolves with the
    * worker's `res.value`; rejects with an Error carrying `.code`.
@@ -242,13 +256,6 @@ export interface Bridge {
 
   /** /health endpoint payload. */
   health(): HealthReport;
-}
-
-interface PendingCall {
-  id: string;
-  resolve: (result: BridgeToolResult) => void;
-  timer: ReturnType<typeof setTimeout>;
-  tool: string;
 }
 
 interface ActivePeer {
@@ -313,7 +320,7 @@ export function createBridge(opts: BridgeOptions): Bridge {
   const logger = opts.logger ?? createConsoleLogger();
 
   let peer: ActivePeer | null = null;
-  const pending = new Map<string, PendingCall>();
+  const peerCalls = createPeerCallRegistry(callTimeoutMs);
   let generation = 0;
   const workerPending = new Map<string, PendingWorkerOp>();
   const workerSubs = new Map<string, WorkerSubEntry>();
@@ -330,11 +337,7 @@ export function createBridge(opts: BridgeOptions): Bridge {
   }
 
   function failAllPending(reason: string) {
-    for (const call of pending.values()) {
-      clearTimeout(call.timer);
-      call.resolve({ ok: false, summary: reason });
-    }
-    pending.clear();
+    peerCalls.failAll(reason);
     for (const op of workerPending.values()) {
       clearTimeout(op.timer);
       op.reject(workerOpError('unavailable', reason));
@@ -475,58 +478,43 @@ export function createBridge(opts: BridgeOptions): Bridge {
     callerId?: string,
   ): Promise<BridgeToolResult> {
     const currentPeer = peer;
-    const hasNoPeer = currentPeer === null;
-    if (hasNoPeer) return Promise.resolve({ ok: false, summary: NO_SANDBOX_ERROR_MESSAGE });
-    const isUnregisteredTool = !currentPeer.tools.has(name);
-    if (isUnregisteredTool) {
+    if (currentPeer === null) return Promise.resolve({ ok: false, summary: NO_SANDBOX_ERROR_MESSAGE });
+    if (!currentPeer.tools.has(name)) {
       return Promise.resolve({ ok: false, summary: `tool '${name}' is not registered with the connected sandbox peer` });
     }
-    const cancellationResult = { ok: false, summary: 'Tool call canceled; any dispatched mutation may already have committed.' };
-    const isCanceled = signal?.aborted === true;
-    if (isCanceled) return Promise.resolve(cancellationResult);
-    const id = randomUUID();
-    const cancelPendingCall = (): void => {
-      const call = pending.get(id);
-      const hasSettled = call === undefined;
-      if (hasSettled) return;
-      clearTimeout(call.timer);
-      pending.delete(id);
-      call.resolve(cancellationResult);
-    };
-    return new Promise<BridgeToolResult>((resolve) => {
-      const timer = setTimeout(() => {
-        const wasPending = pending.delete(id);
-        if (wasPending) {
-          resolve({ ok: false, summary: `sandbox call timed out after ${callTimeoutMs}ms (tool: ${name})` });
-        }
-      }, callTimeoutMs);
-      pending.set(id, { id, resolve, timer, tool: name });
-      signal?.addEventListener('abort', cancelPendingCall, { once: true });
-      try {
-        // The caller's identity governs the tools it forwards. `app-session`
-        // is the default every caller holds until it impersonates, and it is
-        // sent as an ABSENT field so an un-impersonated call stays exactly the
-        // frame the bridge has always sent.
+    return peerCalls.dispatch({
+      send: currentPeer.send,
+      label: `tool: ${name}`,
+      sendErrorLabel: 'failed to send tool call to sandbox',
+      signal,
+      buildRequest: (id) => {
         const identity = callerIdentity.get();
-        const request: ToolCallRequest = {
-          type: 'tool-call',
-          id,
-          name,
-          args,
-        };
-        const hasCaller = callerId !== undefined;
-        if (hasCaller) request.callerId = callerId;
-        const hasIdentityOverride = identity.mode !== 'app-session';
-        if (hasIdentityOverride) request.actAs = identity;
-        currentPeer.send(request);
-      } catch (err) {
-        clearTimeout(timer);
-        pending.delete(id);
-        const isError = err instanceof Error;
-        const detail = isError ? err.message : String(err);
-        resolve({ ok: false, summary: `failed to send tool call to sandbox: ${detail}` });
-      }
-    }).finally(() => signal?.removeEventListener('abort', cancelPendingCall));
+        const request: ToolCallRequest = { type: 'tool-call', id, name, args };
+        if (callerId !== undefined) request.callerId = callerId;
+        if (identity.mode !== 'app-session') request.actAs = identity;
+        return request;
+      },
+    });
+  }
+
+  function dispatchMethod(input: BridgeMethodCallInput): Promise<BridgeToolResult> {
+    const currentPeer = peer;
+    if (currentPeer === null) return Promise.resolve({ ok: false, summary: NO_SANDBOX_ERROR_MESSAGE });
+    return peerCalls.dispatch({
+      send: currentPeer.send,
+      label: `method: ${input.key}`,
+      sendErrorLabel: 'failed to send method call to sandbox',
+      signal: input.signal,
+      buildRequest: (id) => ({
+        type: 'method-call',
+        id,
+        key: input.key,
+        args: input.args,
+        allowProduction: input.allowProduction,
+        ...(input.callerId === undefined ? {} : { callerId: input.callerId }),
+        ...(input.identity === undefined ? {} : { identity: input.identity }),
+      }),
+    });
   }
 
   function workerOperationBudget(clientSessionId?: string): ReturnType<typeof createOperationBudget> {
@@ -651,7 +639,7 @@ export function createBridge(opts: BridgeOptions): Bridge {
     // or close: the old tab's worker port keeps firing until torn down).
     const stale = msgGeneration !== undefined && (peer === null || msgGeneration !== generation);
     if (stale) return;
-    const isOperationReply = msg.type === 'tool-result' || msg.type === 'worker-res';
+    const isOperationReply = msg.type === 'tool-result' || msg.type === 'method-result' || msg.type === 'worker-res';
     const hasInvalidReplyId = isOperationReply && typeof msg.id !== 'string';
     if (hasInvalidReplyId) {
       logger.error(`Discarded ${msg.type}: no usable request id.`);
@@ -720,28 +708,9 @@ export function createBridge(opts: BridgeOptions): Bridge {
         break;
     }
     switch (msg.type) {
-      case 'tool-result': {
-        const response = msg;
-        const call = pending.get(response.id);
-        const isUnknownCall = call === undefined;
-        if (isUnknownCall) return;
-        clearTimeout(call.timer);
-        pending.delete(response.id);
-        const isMalformedReply = !hasValidToolReply(response);
-        if (isMalformedReply) {
-          call.resolve({ ok: false, summary: 'The sandbox sent a malformed tool reply.' });
-          return;
-        }
-        const succeeded = response.ok;
-        if (succeeded) {
-          const result = response.result;
-          const hasResult = !!result;
-          if (hasResult) {
-            call.resolve({ ok: result.ok, summary: result.summary, data: result.data });
-            break;
-          }
-        }
-        call.resolve({ ok: false, summary: response.error?.message ?? 'unknown sandbox error' });
+      case 'tool-result':
+      case 'method-result': {
+        peerCalls.settleReply(msg);
         break;
       }
       case 'remote-set-lens': {
@@ -823,6 +792,7 @@ export function createBridge(opts: BridgeOptions): Bridge {
     },
     toolNames,
     dispatch,
+    dispatchMethod,
     dispatchWorkerOp,
     subscribeWorker,
     detachConsumer,

@@ -1,8 +1,8 @@
-import type { ToolCallResponse } from '../protocol.js';
+import type { MethodCallResponse, ToolCallResponse } from '../protocol.js';
 import { hasValidReplyOutcome } from '../../serve/worker/outbound-validation.js';
 
-/** Tool outcomes carry a second status and summary inside successful transport replies. */
-export function hasValidToolReply(reply: ToolCallResponse): boolean {
+/** Tool and method outcomes carry a second status and summary inside successful transport replies. */
+export function hasValidToolReply(reply: ToolCallResponse | MethodCallResponse): boolean {
   const isMalformedOutcome = !hasValidReplyOutcome(reply);
   if (isMalformedOutcome) return false;
   const isFailure = reply.ok === false;

@@ -833,7 +833,7 @@ export function rawRpc(
 ): Promise<unknown> {
   const isDeleted = disconnectedPorts.has(port);
   if (isDeleted) return Promise.reject(appDeletedError());
-  const isOperation = msg.t === 'op' || msg.t === 'tool';
+  const isOperation = msg.t === 'op' || msg.t === 'tool' || msg.t === 'method';
   const budget = isOperation ? operationBudget(port, msg.clientSessionId) : undefined;
   const budgetReservation = budget?.reserve(msg);
   const isRefused = budgetReservation?.accepted === false;

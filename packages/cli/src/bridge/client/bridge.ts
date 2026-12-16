@@ -35,8 +35,8 @@ import type {
   AuthLens,
   BridgeMessage,
   HelloFromClient,
+  MethodCallRequest,
   ToolCallRequest,
-  ToolCallResponse,
   WorkerOpFrame,
   WorkerResFrame,
   WorkerSubFrame,
@@ -52,11 +52,17 @@ import {
   WORKER_RELAY_CAPABILITY,
 } from '../protocol.js';
 import { dispatchSandboxTool, SANDBOX_TOOL_NAMES } from './dispatch.js';
+import {
+  dispatchMethodRequest,
+  executePeerCall,
+  type DatabaseInstancesProvider,
+  type SandboxMethodDispatcher,
+} from './method-dispatch.js';
 import { bridgeHealthUrls, resolveBridgeUrl } from './bridge-url.js';
 import { requestEnvelopeError } from '../server/request-envelope.js';
 
 const peerCommands = new Set<BridgeMessage['type']>([
-  'hello-ack', 'tool-call', 'worker-op', 'worker-sub', 'worker-unsub', 'worker-client-disconnect', 'ping',
+  'hello-ack', 'tool-call', 'method-call', 'worker-op', 'worker-sub', 'worker-unsub', 'worker-client-disconnect', 'ping',
 ]);
 
 const utf8 = new TextEncoder();
@@ -79,6 +85,10 @@ export interface ConnectBridgeOptions {
    * extend the tool surface.
    */
   dispatcher?: SandboxToolDispatcher;
+  /** Surface method dispatcher (worker relay in worker mode, local sandbox in fallback mode). */
+  methodDispatcher?: SandboxMethodDispatcher;
+  /** Database instance catalog provider for fallback surface method execution. */
+  methodDatabaseInstances?: DatabaseInstancesProvider;
   /**
    * Tool names to advertise to the bridge in the hello message.
    * Defaults to `SANDBOX_TOOL_NAMES`. Override when supplying a
@@ -197,6 +207,8 @@ export function connectBridge(
   const url = resolveBridgeUrl(opts.url);
   const sandboxId = opts.sandboxId ?? randomId();
   const dispatcher = opts.dispatcher ?? dispatchSandboxTool;
+  const methodDispatcher = opts.methodDispatcher;
+  const methodDatabaseInstances = opts.methodDatabaseInstances;
   const toolNames = opts.toolNames ?? [...SANDBOX_TOOL_NAMES];
   const initialDelay = opts.initialReconnectDelayMs ?? DEFAULT_INITIAL_DELAY;
   const maxDelay = opts.maxReconnectDelayMs ?? DEFAULT_MAX_DELAY;
@@ -327,9 +339,12 @@ export function connectBridge(
         setState({ kind: 'connected', bridgeVersion: parsed.bridgeVersion });
         return;
       }
-      const isToolCall = parsed.type === 'tool-call';
-      if (isToolCall) {
+      if (parsed.type === 'tool-call') {
         void handleToolCall(parsed);
+        return;
+      }
+      if (parsed.type === 'method-call') {
+        void handleMethodCall(parsed);
         return;
       }
       const isWorkerOperation = parsed.type === 'worker-op';
@@ -403,28 +418,11 @@ export function connectBridge(
   }
 
   async function handleToolCall(req: ToolCallRequest) {
-    let response: ToolCallResponse;
-    try {
-      const result = await dispatcher(sandbox, req.name, req.args ?? {}, req.actAs, req.callerId);
-      response = {
-        type: 'tool-result',
-        id: req.id,
-        ok: true,
-        result,
-      };
-    } catch (err) {
-      const isError = err instanceof Error;
-      response = {
-        type: 'tool-result',
-        id: req.id,
-        ok: false,
-        error: {
-          code: isError ? err.name : 'Error',
-          message: isError ? err.message : String(err),
-        },
-      };
-    }
-    send(response);
+    send(await executePeerCall('tool-result', req.id, () => dispatcher(sandbox, req.name, req.args ?? {}, req.actAs, req.callerId)));
+  }
+
+  async function handleMethodCall(req: MethodCallRequest) {
+    send(await dispatchMethodRequest(sandbox, req, methodDispatcher, methodDatabaseInstances));
   }
 
   async function handleWorkerOp(req: WorkerOpFrame) {

@@ -167,7 +167,7 @@ export function getHostedFirestore(
       const isDetached = !isAttached;
       if (isDetached) {
         const isSettledOperation =
-          (message.t === 'op' || message.t === 'tool') && !_pending.has(message.id);
+          (message.t === 'op' || message.t === 'tool' || message.t === 'method') && !_pending.has(message.id);
         if (isSettledOperation) return;
         encodeRequest({ type: 'worker-message', message });
         held.hold(message);

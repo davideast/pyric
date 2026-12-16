@@ -7,6 +7,7 @@ import { assertOperationArguments } from './inbound-validation/operation-argumen
 import { assertSubscription } from './inbound-validation/subscription.js';
 import { isMessageRecord, requireRecord, requireShape, requireString, requireOptionalString,
   requireOptionalBoolean, requireOptionalLabel } from './inbound-validation/fields.js';
+import { isIdentityInput } from './inbound-validation/identity.js';
 
 /**
  * An observe frame's `sessionData` is optional data riding on a call, not part
@@ -75,6 +76,15 @@ function assertInboundFields(message: Record<string, unknown>): void {
       requireString(message.id, 'id');
       requireString(message.name, 'name');
       requireRecord(message.args, 'args');
+      return;
+    case 'method':
+      requireString(message.id, 'id');
+      requireShape(typeof message.key === 'string' && message.key.length > 0, 'key');
+      requireRecord(message.args, 'args');
+      requireShape(typeof message.allowProduction === 'boolean', 'allowProduction');
+      if (message.identity !== undefined) {
+        requireShape(isIdentityInput(message.identity), 'identity');
+      }
       return;
     case 'observe':
       requireString(message.id, 'id');

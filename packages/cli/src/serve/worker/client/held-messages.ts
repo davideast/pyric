@@ -74,7 +74,7 @@ function restoresPortSession(message: InboundMessage): boolean {
 }
 
 function awaitsReply(message: InboundMessage): boolean {
-  return message.t === 'op' || message.t === 'tool';
+  return message.t === 'op' || message.t === 'tool' || message.t === 'method';
 }
 
 /**

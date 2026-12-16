@@ -63,8 +63,9 @@ import { isLiveSessionRoute, liveSessionRouteContext, serveLiveSessionRoute, wit
 import { STORAGE_ROUTE_PREFIX } from './worker/protocol/storage.js';
 import type { InitPayload, RulesDestination } from './init-payload.js';
 import type { createHostedRuntime, HostedRuntimeOptions } from './hosted/runtime.js';
-import { HOSTED_METHOD_PATH, HOSTED_METHOD_BODY_LIMIT, HOSTED_REPRO_PATH, hostedMethodRequest, hostedReproRequest } from './hosted/method-protocol.js';
-import { tabCallRoute, runHostedMethod } from './hosted/live-reads.js';
+import { HOSTED_METHOD_PATH, HOSTED_METHOD_BODY_LIMIT, HOSTED_REPRO_PATH, hostedReproRequest } from './hosted/method-protocol.js';
+import { tabCallRoute } from './hosted/live-reads.js';
+import { handleHostedMethodRoute } from './hosted/shared-worker-method.js';
 import type { PyricWrite, PyricWriteRefusal } from './hosted/own-writes.js';
 import { MCP_PROJECT_HEADER, MCP_INSTANCE_HEADER, mcpProjectError } from './mcp-project.js';
 import { proxyTargetsOf } from './vite-proxy-check.js';
@@ -696,38 +697,16 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
         return true;
       }
       if (isHostedMethod) {
-        const runtime = hostedRuntime;
-        const hasNoHostedRuntime = runtime === undefined;
-        if (hasNoHostedRuntime) {
-          res.writeHead(404).end();
-          return true;
-        }
-        const rejectsHttpMethod = req.method !== 'POST';
-        if (rejectsHttpMethod) {
-          res.writeHead(405, { allow: 'POST' }).end();
-          return true;
-        }
-        try {
-          const call = hostedMethodRequest.parse(await collectBody(req, HOSTED_METHOD_BODY_LIMIT));
-          const targetsAnotherInstance = call.instanceId !== bridge.instanceId;
-          if (targetsAnotherInstance) {
-            res.writeHead(409, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ ok: false, summary: 'The discovered host instance has changed.' }));
-            return true;
-          }
-          const liveTabs = opts.liveHost === undefined ? undefined : bridge.tabTools;
-          const result = await runHostedMethod(liveTabs, call, () => runtime.runMethod(call, req.socket));
-          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result));
-        } catch (error) {
-          const summary = error instanceof Error ? error.message : String(error);
-          const body = JSON.stringify({ ok: false, summary });
-          if (isBodyTooLarge(error)) {
-            answerAndClose(req, res, 413, { 'content-type': 'application/json' }, body);
-            return true;
-          }
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(body);
-        }
+        await handleHostedMethodRoute({
+          req,
+          res,
+          bridge,
+          hostedRuntime,
+          isHostedOnly: opts.hosted === true,
+          isLiveMode,
+          ownedProjectDir: captureProjectDir,
+          activeWriteRefusal,
+        });
         return true;
       }
       if (isMcpRequest) {

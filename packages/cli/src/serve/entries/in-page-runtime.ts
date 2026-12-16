@@ -17,6 +17,7 @@ import { getApps } from 'pyric/app';
 import { seedDocuments, setRules, snapshotDocuments } from 'pyric/sandbox/firestore';
 import { rulesSourceRejection } from 'pyric/rules/internal';
 import { getDatabase } from 'pyric/database';
+import { heldDatabaseInstances } from 'pyric/database/internal';
 import { installServedFirestoreRules } from '../firestore-rules-install.js';
 import { awaitPendingStorageRules, installServedStorageRules } from '../storage-rules-install.js';
 import { getAuth, sandbox as authOps, type SeedUser } from 'pyric/auth';
@@ -28,6 +29,8 @@ import {
   relayWorkerDisconnect,
   subscribeEvents,
 } from '../worker/client.js';
+import { callWorkerMethod } from '../worker/client/method.js';
+import { databaseInstanceCatalog } from '../../bridge/surface/database-instance-catalog.js';
 import { useWorker, workerDb, useHosted } from './worker-runtime.js';
 import { initPayload, initPayloadRequest, logInitPayloadFailure } from './init-payload.js';
 export { initPayload } from './init-payload.js';
@@ -112,6 +115,8 @@ async function connectBridgePeer(rawUrl: string): Promise<ConnectedBridge | null
     connected = connectBridge(sandbox, {
       url,
       dispatcher: (_sandbox, name, args, actAs, callerId) => workerCallTool(wdb, name, args, actAs, callerId),
+      methodDispatcher: (_sandbox, key, args, allowProduction, identity, callerId) =>
+        callWorkerMethod(wdb, key, args, allowProduction, identity, callerId),
       workerRelay: {
         op: (op, clientSessionId) => relayWorkerOp(wdb, op, clientSessionId),
         subscribe: (sub, onValue, clientSessionId) => relayWorkerSub(wdb, sub, onValue, clientSessionId),
@@ -119,7 +124,17 @@ async function connectBridgePeer(rawUrl: string): Promise<ConnectedBridge | null
       },
     });
   } else {
-    connected = connectBridge(sandbox, { url });
+    connected = connectBridge(sandbox, {
+      url,
+      methodDatabaseInstances: async () => {
+        const defaultInstance = databaseRules.defaultName();
+        return databaseInstanceCatalog({
+          ...(defaultInstance === undefined ? {} : { defaultInstance }),
+          named: heldDatabaseInstances(sandbox),
+          pending: [],
+        });
+      },
+    });
   }
   console.info('[pyric sandbox] sandbox registered with the MCP bridge at', url);
   return connected;

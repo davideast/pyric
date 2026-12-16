@@ -35,6 +35,7 @@ import {
 } from '@pyric/cli/bridge/client';
 import {
   callTool,
+  callWorkerMethod,
   relayWorkerOp,
   relayWorkerSub,
   type ClientDb,
@@ -77,7 +78,9 @@ export function studioBridgePeerOptions(db: ClientDb, url: string): ConnectBridg
     // (`auth_impersonate`). Studio fronts the same SharedWorker the app page
     // does, so it must relay the identity too — dropping it here would make a
     // forwarded tool call run as admin whenever Studio holds the peer slot.
-    dispatcher: (_sandbox, name, args, actAs) => callTool(db, name, args, actAs),
+    dispatcher: (_sandbox, name, args, actAs, callerId) => callTool(db, name, args, actAs, callerId),
+    methodDispatcher: (_sandbox, key, args, allowProduction, identity, callerId) =>
+      callWorkerMethod(db, key, args, allowProduction, identity, callerId),
     workerRelay: {
       op: (op) => relayWorkerOp(db, op),
       subscribe: (sub, onValue) => relayWorkerSub(db, sub, onValue),

@@ -235,6 +235,35 @@ describe('connectStudioBridgePeer', () => {
       ok: true,
       result: { ok: true, summary: 'inspected' },
     });
+
+    // method-call → dispatched through the worker (`callWorkerMethod`), not the null in-page sandbox.
+    ws.emit({
+      type: 'method-call',
+      id: 'm1',
+      key: 'firestore.getDoc',
+      args: { path: 'rooms/lobby' },
+      allowProduction: false,
+      identity: { mode: 'admin' },
+      callerId: 'mcp-1',
+    });
+    await tick();
+    const methodPost = port().posts.find((p) => p.t === 'method')!;
+    expect(methodPost).toMatchObject({
+      t: 'method',
+      key: 'firestore.getDoc',
+      args: { path: 'rooms/lobby' },
+      allowProduction: false,
+      identity: { mode: 'admin' },
+      clientSessionId: 'mcp-1',
+    });
+    port().reply({ t: 'res', id: methodPost.id, ok: true, value: { ok: true, summary: 'doc read' } });
+    await tick();
+    expect(ws.sent).toContainEqual({
+      type: 'method-result',
+      id: 'm1',
+      ok: true,
+      result: { ok: true, summary: 'doc read' },
+    });
   });
 
   it('createStudioEnvironment(local) wires the peer when a serve answers (and stays sync)', async () => {

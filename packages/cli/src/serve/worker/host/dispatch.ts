@@ -33,6 +33,7 @@ import {
 // of a separate in-page sandbox.
 import { buildSandboxDispatcher } from '../../../bridge/client/dispatch.js';
 import { dispatchWorkerSurfaceMethod } from './sandbox-tools.js';
+import { handleWorkerMethod } from './method.js';
 
 import { activityJourneyId, type HostCtx, type PortLike, ok, fail } from '../host-context.js';
 import { getOrCreateRemoteClientPort, RemoteClientPort } from '../remote-client-port.js';
@@ -245,7 +246,7 @@ export async function handleMessage(
     // Tools carry their identity per call and create no port-owned subscriptions.
     // Correlate their replies without retaining a remote session after settlement.
     const hasRemoteSession = ctx.remoteClientPorts?.has(clientSessionId) === true;
-    const needsRemoteSession = msg.t !== 'tool' || hasRemoteSession;
+    const needsRemoteSession = (msg.t !== 'tool' && msg.t !== 'method') || hasRemoteSession;
     if (needsRemoteSession) {
       targetPort = getOrCreateRemoteClientPort(ctx, port, clientSessionId);
     } else {
@@ -286,7 +287,7 @@ export async function handleMessage(
   // disconnect handshake completes. Never swallow that teardown frame.
   const rejectsConfig = ctx.rejectedConfigPorts?.has(targetPort) === true && !isDisconnect;
   if (rejectsConfig) {
-    const isOperation = msg.t === 'op' || msg.t === 'tool' || msg.t === 'observe' || msg.t === 'unobserved';
+    const isOperation = msg.t === 'op' || msg.t === 'tool' || msg.t === 'method' || msg.t === 'observe' || msg.t === 'unobserved';
     const isDataSubscription = msg.t === 'sub' && msg.target !== 'events';
     const error = configConflictError(refusalBaseline(ctx), ctx.rejectedConfigDetails?.get(targetPort));
     if (isOperation) {
@@ -341,7 +342,7 @@ export async function handleMessage(
 }
 
 function refuseDeletedMessage(port: PortLike, msg: InboundMessage): void {
-  const isOperation = msg.t === 'op' || msg.t === 'tool' || msg.t === 'observe' || msg.t === 'unobserved';
+  const isOperation = msg.t === 'op' || msg.t === 'tool' || msg.t === 'method' || msg.t === 'observe' || msg.t === 'unobserved';
   const isDataSubscription = msg.t === 'sub' && msg.target !== 'events';
   const error = { code: 'app/app-deleted', message: 'Firebase App was deleted' };
   if (isOperation) {
@@ -363,6 +364,7 @@ async function dispatchMessage(
   const isDisconnect = msg.t === 'disconnect';
   const isClockSubscription = msg.t === 'clock-subscribe';
   const isTool = msg.t === 'tool';
+  const isMethod = msg.t === 'method';
   const isObservation = msg.t === 'observe';
   const isUnobservedLists = msg.t === 'unobserved';
   if (isOperation) {
@@ -450,6 +452,8 @@ async function dispatchMessage(
     subscribeClock(ctx, port);
   } else if (isTool) {
     await handleTool(ctx, port, msg);
+  } else if (isMethod) {
+    await handleWorkerMethod(ctx, port, msg);
   } else if (isObservation) {
     handleObserve(ctx, port, msg);
   } else if (isUnobservedLists) {

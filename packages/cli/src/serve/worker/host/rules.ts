@@ -36,6 +36,7 @@ import { type ActiveRulesState, type HostCtx, type PortLike, ok, fail, bestEffor
 import { firestoreDatabaseEntry } from './firestore-databases.js';
 import { rtdbInstance, rtdbInstanceKey, rtdbInstances } from './rtdb-instances.js';
 import { storageActiveRulesState } from './storage-rules-status.js';
+import { restoreFirestoreSubscriptions } from './subscriptions.js';
 import {
   assertValidFirestoreDatabaseDeclaration,
   DEFAULT_FIRESTORE_DATABASE,
@@ -530,8 +531,11 @@ export async function handleRulesOp(
       try {
         const dbId = requestDatabaseId(msg);
         const deployed = deployFirestoreRulesToHost(ctx, msg.source, dbId);
-        if (dbId !== undefined && deployed.ok) {
-          await bestEffortFlush(ctx, msg.method);
+        if (deployed.ok) {
+          restoreFirestoreSubscriptions(ctx);
+          if (dbId !== undefined) {
+            await bestEffortFlush(ctx, msg.method);
+          }
         }
         ok(port, msg.id, { warnings: deployed.warnings, messages: deployed.messages, ok: deployed.ok });
       } catch (e) { fail(port, msg.id, e); }

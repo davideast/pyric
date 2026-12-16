@@ -68,6 +68,7 @@ function utf8ByteLength(value: string): number {
 /** Refuse an unsent request through its existing correlated reply owner. */
 export function refuseBridgeRequest(frame: BridgeMessage, error: FrameError): BridgeMessage | undefined {
   if (frame.type === 'tool-call') return { type: 'tool-result', id: frame.id, ok: false, error };
+  if (frame.type === 'method-call') return { type: 'method-result', id: frame.id, ok: false, error };
   if (frame.type === 'worker-op') {
     return { type: 'worker-res', id: frame.id, clientSessionId: frame.clientSessionId, ok: false, error };
   }
@@ -80,6 +81,7 @@ export function refuseBridgeRequest(frame: BridgeMessage, error: FrameError): Br
 /** Replace an unsendable response with a small error under the same correlation id. */
 export function failBridgeResponse(frame: BridgeMessage, error: FrameError): BridgeMessage | undefined {
   if (frame.type === 'tool-result') return { type: 'tool-result', id: frame.id, ok: false, error };
+  if (frame.type === 'method-result') return { type: 'method-result', id: frame.id, ok: false, error };
   if (frame.type === 'worker-res') {
     return { type: 'worker-res', id: frame.id, clientSessionId: frame.clientSessionId, ok: false, error };
   }
@@ -260,6 +262,8 @@ function reduceOversizedFrame(frame: BridgeMessage): BridgeMessage {
   switch (frame.type) {
     case 'tool-result':
       return { type: 'tool-result', id: frame.id, ok: false, error: frameLimitError };
+    case 'method-result':
+      return { type: 'method-result', id: frame.id, ok: false, error: frameLimitError };
     case 'worker-message-result':
       return { ...frame, message: reduceOversizedWorkerMessage(frame.message) };
     case 'worker-res':
