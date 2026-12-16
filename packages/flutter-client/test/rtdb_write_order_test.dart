@@ -123,6 +123,7 @@ void main() {
     await client.connect();
     final attached = issueEveryWriteMethod();
     expect(writesOn(bridge.current), attached);
+    await flushMicrotasks();
 
     await dropAndHold();
     final held = issueEveryWriteMethod();

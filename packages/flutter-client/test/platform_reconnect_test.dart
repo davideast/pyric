@@ -138,4 +138,70 @@ void main() {
     await bridge.waitForSubTarget('authState', count: 2);
     await authSub.cancel();
   });
+
+  test('document and query gap snapshots preserve hasPendingWrites from the last frame', () async {
+    final docSnaps = <DocumentSnapshotPlatform>[];
+    final docGate = CountGate();
+    final docSub = firestore
+        .doc('rooms/pending')
+        .snapshots(includeMetadataChanges: true, listenSource: ListenSource.defaultSource)
+        .listen((snap) {
+      docSnaps.add(snap);
+      docGate.tick();
+    }, onError: (_) {});
+
+    final querySnaps = <QuerySnapshotPlatform>[];
+    final queryGate = CountGate();
+    final querySub = firestore
+        .collection('rooms')
+        .snapshots(includeMetadataChanges: true, listenSource: ListenSource.defaultSource)
+        .listen((snap) {
+      querySnaps.add(snap);
+      queryGate.tick();
+    }, onError: (_) {});
+
+    await bridge.waitForSubsFor('rooms/pending', count: 1);
+    await bridge.waitForSubsFor('rooms', count: 1);
+
+    final docSubId = bridge.lastSubFor('rooms/pending')['subId'];
+    final querySubId = bridge.lastSubFor('rooms')['subId'];
+    bridge.current.deliver({
+      'type': 'worker-snap',
+      'subId': docSubId,
+      'value': {
+        'path': 'rooms/pending',
+        'exists': true,
+        'hasPendingWrites': true,
+        'data': {'n': 1},
+      },
+    });
+    bridge.current.deliver({
+      'type': 'worker-snap',
+      'subId': querySubId,
+      'value': {
+        'hasPendingWrites': true,
+        'docs': [doc('rooms/pending', 1)],
+      },
+    });
+    await docGate.atLeast(1);
+    await queryGate.atLeast(1);
+    expect(docSnaps.single.metadata.hasPendingWrites, isTrue);
+    expect(querySnaps.single.metadata.hasPendingWrites, isTrue);
+
+    bridge.current.drop();
+    await docGate.atLeast(2);
+    await queryGate.atLeast(2);
+
+    expect(docSnaps[1].metadata.isFromCache, isTrue);
+    expect(docSnaps[1].metadata.hasPendingWrites, isTrue);
+    expect(docSnaps[1].data(), {'n': 1});
+
+    expect(querySnaps[1].metadata.isFromCache, isTrue);
+    expect(querySnaps[1].metadata.hasPendingWrites, isTrue);
+    expect(querySnaps[1].docs.single.metadata.hasPendingWrites, isTrue);
+    expect(querySnaps[1].docChanges, isEmpty);
+
+    await docSub.cancel();
+    await querySub.cancel();
+  });
 }

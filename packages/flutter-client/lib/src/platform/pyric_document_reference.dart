@@ -182,6 +182,8 @@ class PyricDocumentReference extends DocumentReferencePlatform {
         path,
         lastEvent,
         isFromCache: true,
+        hasPendingWrites:
+            lastEvent is Map && lastEvent['hasPendingWrites'] == true,
       ),
     );
   }

@@ -48,6 +48,30 @@ const int bridgePolicyCloseCode = 1008;
 const int _maxReconnectDelayMs = 5000;
 final math.Random _jitterSource = math.Random();
 
+/// What becomes of an in-flight operation when the WebSocket drops and will
+/// reconnect (ADR-0019, 2026-10-18 amendment).
+enum RtdbDropFate { resend, forget, disconnect, fail }
+
+const Map<String, RtdbDropFate> _rtdbDropFates = <String, RtdbDropFate>{
+  'rtdb.set': RtdbDropFate.resend,
+  'rtdb.setPriority': RtdbDropFate.resend,
+  'rtdb.setWithPriority': RtdbDropFate.resend,
+  'rtdb.update': RtdbDropFate.resend,
+  'rtdb.remove': RtdbDropFate.resend,
+  'rtdb.push': RtdbDropFate.resend,
+  'rtdb.get': RtdbDropFate.resend,
+  'rtdb.onDisconnectSet': RtdbDropFate.forget,
+  'rtdb.onDisconnectUpdate': RtdbDropFate.forget,
+  'rtdb.onDisconnectRemove': RtdbDropFate.forget,
+  'rtdb.onDisconnectCancel': RtdbDropFate.forget,
+  'rtdb.transactionCommit': RtdbDropFate.disconnect,
+};
+
+/// Returns the drop fate for an in-flight operation [method] on a retryable
+/// socket drop: non-RTDB and `goOnline`/`goOffline` calls return [RtdbDropFate.fail].
+RtdbDropFate rtdbFateAtDrop(String method) =>
+    _rtdbDropFates[method] ?? RtdbDropFate.fail;
+
 /// The wait before reconnect attempt [attempt] (0-based): 250 ms doubling to a
 /// 5 s cap, plus up to 250 ms of jitter, never above 5 s.
 Duration bridgeReconnectDelay(int attempt, [math.Random? random]) {

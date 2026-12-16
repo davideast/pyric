@@ -63,6 +63,12 @@ class PyricBridgeClient {
   @visibleForTesting
   Duration livenessTimeout = bridgeDefaultLivenessTimeout;
 
+  /// Test-only: overrides the stopwatch used by heartbeat liveness checks.
+  @visibleForTesting
+  set heartbeatStopwatchFactory(Stopwatch Function() factory) {
+    _heartbeat.stopwatchFactory = factory;
+  }
+
   /// Runs on a re-attach to a replaced host, before listens are re-sent.
   BridgeAuthRestorer? restoreAuth;
 
@@ -347,7 +353,7 @@ class PyricBridgeClient {
     _attempt = null;
     final wasAttached = _state == BridgeConnectionState.attached;
     _setState(BridgeConnectionState.interrupted);
-    _ops.failPending(const PyricBridgeException(
+    _ops.handleConnectionDrop(const PyricBridgeException(
       code: 'unavailable',
       message: bridgeConnectionLostMessage,
     ));
