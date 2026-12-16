@@ -322,7 +322,7 @@ async function openStore(tarballs: Tarballs, npmCache: string, offline: boolean)
   platform: Platform;
 }> {
   const dir = process.env.PYRIC_APPS_DEPS_STORE ?? join(homedir(), '.cache', 'pyric-app-scenarios', 'deps');
-  pruneDependencyStore(dir, STORE_FORMAT);
+  pruneDependencyStore(dir, STORE_FORMAT, { offline });
   const npmVersion = await runCommand('npm', ['--version'], { cwd: root });
   if (npmVersion.code !== 0) throw new Error(`npm --version exited with code ${npmVersion.code}:\n${npmVersion.output}`);
   const offlineSuffix = offline ? ' (offline: a set it does not hold fails)' : '';

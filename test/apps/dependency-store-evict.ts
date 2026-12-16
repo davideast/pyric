@@ -12,7 +12,10 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { HELD_SLOT_ENV, isStale, slotDirectory, type SlotHolder } from '../../scripts/lib/heavy-run-slots.ts';
 
-const DEFAULT_DEPS_MAX_ENTRIES = 12;
+// The full app-scenario suite holds 40+ active store entries per Node major;
+// keep enough headroom for active sets across Node majors and branches while
+// still bounding stale entries on long-lived local machines.
+const DEFAULT_DEPS_MAX_ENTRIES = 96;
 const DEFAULT_DEPS_MIN_IDLE_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_STALE_WARM_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_NPM_LOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -34,6 +37,8 @@ interface DependencyStorePruneOptions {
   maxEntries?: number;
   minIdleMs?: number;
   staleWarmMs?: number;
+  offline?: boolean;
+  env?: NodeJS.ProcessEnv;
   nowMs?: number;
   allowCustomRootForTesting?: boolean;
 }
@@ -296,7 +301,12 @@ export function pruneDependencyStore(
   if (canPruneScenarioRoot(storeDir, options.allowCustomRootForTesting) === false) {
     return removed;
   }
-  let maxEntries = readPositiveEnvInt('PYRIC_APPS_DEPS_MAX_ENTRIES', DEFAULT_DEPS_MAX_ENTRIES);
+  const env = options.env ?? process.env;
+  const isOffline = options.offline ?? env.PYRIC_APPS_OFFLINE === '1';
+  if (isOffline) {
+    return removed;
+  }
+  let maxEntries = readPositiveEnvInt('PYRIC_APPS_DEPS_MAX_ENTRIES', DEFAULT_DEPS_MAX_ENTRIES, env);
   if (options.maxEntries !== undefined) {
     maxEntries = options.maxEntries;
   }

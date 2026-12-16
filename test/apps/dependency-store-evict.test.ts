@@ -141,6 +141,8 @@ describe('dependency-store, scenario npm-cache, and private-job-tmpdir eviction'
       maxEntries: 2,
       minIdleMs: 7_200_000,
       staleWarmMs: 7_200_000,
+      offline: false,
+      env: {},
       nowMs,
     });
 
@@ -157,6 +159,106 @@ describe('dependency-store, scenario npm-cache, and private-job-tmpdir eviction'
     expect(existsSync(externalTarget)).toBe(true);
     expect(existsSync(join(storeDir, 'entry-3'))).toBe(true);
     expect(existsSync(join(storeDir, 'entry-0'))).toBe(true);
+  });
+
+  it('never evicts aged dependency-store entries when offline or PYRIC_APPS_OFFLINE=1', () => {
+    const storeDir = makeAllowlistedCacheRoot('deps-offline');
+    const nowMs = 1_800_000_000_000;
+    const agedMs = 4 * 3_600_000;
+
+    const staleWarm = join(storeDir, '.warm-0123456789abcdef01234567-123');
+    mkdirSync(staleWarm);
+    writeFileSync(join(staleWarm, WARM_ENTRY_MARKER), '0123456789abcdef01234567\n');
+    setAgeMs(staleWarm, nowMs, agedMs);
+
+    const oldFormat = join(storeDir, 'entry-old-format');
+    mkdirSync(oldFormat);
+    writeFileSync(join(oldFormat, 'store.json'), JSON.stringify({ format: 0 }));
+    setAgeMs(join(oldFormat, 'store.json'), nowMs, agedMs);
+    setAgeMs(oldFormat, nowMs, agedMs);
+
+    const keys: string[] = [];
+    for (let i = 0; i < 44; i += 1) {
+      const key = `entry-${String(i).padStart(2, '0')}`;
+      keys.push(key);
+      const entry = join(storeDir, key);
+      mkdirSync(entry);
+      writeFileSync(join(entry, 'store.json'), JSON.stringify({ format: 1 }));
+      setAgeMs(join(entry, 'store.json'), nowMs, agedMs + i * 1_000);
+      setAgeMs(entry, nowMs, agedMs + i * 1_000);
+    }
+
+    expect(
+      pruneDependencyStore(storeDir, 1, {
+        maxEntries: 12,
+        minIdleMs: 7_200_000,
+        staleWarmMs: 7_200_000,
+        offline: true,
+        nowMs,
+      }),
+    ).toEqual([]);
+
+    expect(
+      pruneDependencyStore(storeDir, 1, {
+        maxEntries: 12,
+        minIdleMs: 7_200_000,
+        staleWarmMs: 7_200_000,
+        env: { PYRIC_APPS_OFFLINE: '1' },
+        nowMs,
+      }),
+    ).toEqual([]);
+
+    expect(existsSync(staleWarm)).toBe(true);
+    expect(existsSync(oldFormat)).toBe(true);
+    for (const key of keys) {
+      expect(existsSync(join(storeDir, key))).toBe(true);
+    }
+
+    // Explicit offline: false overrides PYRIC_APPS_OFFLINE=1 in env.
+    const onlineRemoved = pruneDependencyStore(storeDir, 1, {
+      maxEntries: 12,
+      minIdleMs: 7_200_000,
+      staleWarmMs: 7_200_000,
+      offline: false,
+      env: { PYRIC_APPS_OFFLINE: '1' },
+      nowMs,
+    });
+    expect(onlineRemoved.length).toBe(34);
+  });
+
+  it('keeps the full active app dependency set under the default online entry cap and honors PYRIC_APPS_DEPS_MAX_ENTRIES', () => {
+    const storeDir = makeAllowlistedCacheRoot('deps-default-cap');
+    const nowMs = 1_800_000_000_000;
+    const agedMs = 4 * 3_600_000;
+
+    for (let i = 0; i < 50; i += 1) {
+      const entry = join(storeDir, `set-${String(i).padStart(2, '0')}`);
+      mkdirSync(entry);
+      writeFileSync(join(entry, 'store.json'), JSON.stringify({ format: 1 }));
+      setAgeMs(join(entry, 'store.json'), nowMs, agedMs + i * 1_000);
+      setAgeMs(entry, nowMs, agedMs + i * 1_000);
+    }
+
+    expect(
+      pruneDependencyStore(storeDir, 1, {
+        offline: false,
+        env: {},
+        minIdleMs: 7_200_000,
+        nowMs,
+      }),
+    ).toEqual([]);
+
+    const cappedRemoved = pruneDependencyStore(storeDir, 1, {
+      offline: false,
+      env: { PYRIC_APPS_DEPS_MAX_ENTRIES: '3' },
+      minIdleMs: 7_200_000,
+      nowMs,
+    });
+    expect(cappedRemoved).toHaveLength(47);
+    expect(existsSync(join(storeDir, 'set-00'))).toBe(true);
+    expect(existsSync(join(storeDir, 'set-01'))).toBe(true);
+    expect(existsSync(join(storeDir, 'set-02'))).toBe(true);
+    expect(existsSync(join(storeDir, 'set-03'))).toBe(false);
   });
 
   it('prunes expired _logs/*.log files and cleans oversized _cacache only inside allowlisted roots when online without a sibling heavy-run slot', () => {
@@ -317,7 +419,7 @@ describe('dependency-store, scenario npm-cache, and private-job-tmpdir eviction'
         '/dev/shm',
         fakeXdgRuntime,
       ]) {
-        expect(pruneDependencyStore(forbidden, 1, { maxEntries: 0, minIdleMs: 1, staleWarmMs: 1, nowMs })).toEqual([]);
+        expect(pruneDependencyStore(forbidden, 1, { maxEntries: 0, minIdleMs: 1, staleWarmMs: 1, offline: false, env: {}, nowMs })).toEqual([]);
         expect(
           pruneScenarioNpmCache(forbidden, {
             maxLogAgeMs: 1,
