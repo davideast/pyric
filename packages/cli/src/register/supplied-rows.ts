@@ -27,7 +27,12 @@
  */
 import { passesAdminThrough, type PassThroughSpecifier, type SuppliedRowsRefusal } from '../serve/vite-supplied-rows.js';
 import type { ServedFirebaseSpecifier } from '../serve/firebase-module-swap.js';
-import { REGISTER_ROW_URLS, REGISTER_TELEMETRY_NOOP_URLS, isRegisterLiveModule } from './live-row.js';
+import {
+  REGISTER_ROW_URLS,
+  REGISTER_TELEMETRY_CAPTURE_URLS,
+  REGISTER_TELEMETRY_NOOP_URLS,
+  isRegisterLiveModule,
+} from './live-row.js';
 import { ADMIN_ROW_URLS, adminRowOf, unservedAdminService } from './admin-row.js';
 import { packageNameOf, pathInPackageOf } from './package-identity.js';
 import { isImportCondition } from './swap-or-stop.js';
@@ -55,6 +60,8 @@ export interface RegisterRows {
   readonly adminRows: boolean;
   /** Whether telemetry specifiers not in `passThrough` resolve to zero-egress local no-op modules. */
   readonly telemetryNoop: boolean;
+  /** How telemetry specifiers not in `passThrough` resolve (`'noop'`, `'capture'`, or `'refuse'`). */
+  readonly telemetryMode: 'noop' | 'capture' | 'refuse';
   /** The installed `@pyric/live`, or null while the rows are shut. */
   package(): RegisterRowPackage | null;
   open(found: RegisterRowPackage): void;
@@ -73,13 +80,16 @@ function shutRefusal(specifier: string): Error {
 export function registerRows(
   passThrough: ReadonlySet<PassThroughSpecifier> = new Set(),
   adminRows = false,
-  telemetryNoop = false,
+  telemetry: boolean | 'noop' | 'capture' | 'refuse' = false,
 ): RegisterRows {
   let found: RegisterRowPackage | null = null;
+  const telemetryMode: 'noop' | 'capture' | 'refuse' =
+    typeof telemetry === 'string' ? telemetry : telemetry ? 'noop' : 'refuse';
   return {
     passThrough,
     adminRows,
-    telemetryNoop,
+    telemetryNoop: telemetryMode === 'noop',
+    telemetryMode,
     package: () => found,
     open(next) {
       found = next;
@@ -146,9 +156,13 @@ export function registerRowsResolution(rows: RegisterRows, request: RegisterRows
   if (isPassThrough) return { kind: 'pass-through' };
   const isAdminPassThrough = ADMIN_IMPORT.test(specifier) && passesAdminThrough(rows.passThrough);
   if (isAdminPassThrough) return { kind: 'admin-pass-through' };
-  if (rows.telemetryNoop) {
+  if (rows.telemetryMode === 'noop' || rows.telemetryNoop) {
     const noopUrl = REGISTER_TELEMETRY_NOOP_URLS.get(specifier as ServedFirebaseSpecifier);
     if (noopUrl !== undefined) return { kind: 'module', url: noopUrl };
+  }
+  if (rows.telemetryMode === 'capture') {
+    const captureUrl = REGISTER_TELEMETRY_CAPTURE_URLS.get(specifier as ServedFirebaseSpecifier);
+    if (captureUrl !== undefined) return { kind: 'module', url: captureUrl };
   }
   if (url === undefined) return { kind: 'refused', error: found.refusal(specifier, 'node') };
   return isOwnRowImport(url, request) ? { kind: 'installed-sdk', projectUrl: found.projectUrl } : { kind: 'module', url };

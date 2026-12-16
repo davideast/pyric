@@ -114,6 +114,8 @@ export interface LiveHostStart {
   passThrough?: readonly string[];
   /** Explicit opt-in (`pyric-live --deployed-rules`) to read deployed rules read-only via CLI/ADC login. Off by default. */
   deployedRules?: boolean;
+  /** How `@pyric/live` handles telemetry (`'noop'` | `'capture'` | `'refuse'`). */
+  telemetry?: 'noop' | 'capture' | 'refuse';
 }
 
 function validateLiveHostPassThrough(listed: readonly string[] | undefined): readonly string[] {
@@ -176,6 +178,7 @@ export async function runLiveHost(argv: readonly string[], start: LiveHostStart 
       allowRemotePeers: start.allowRemotePeers === true,
       passThrough,
       deployedRules: start.deployedRules === true,
+      telemetry: start.telemetry,
     },
   });
 }

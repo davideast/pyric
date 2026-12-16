@@ -283,10 +283,13 @@ describe('telemetry option validation and precedence', () => {
     expect(telemetryOption('test', undefined)).toBe('noop');
     expect(telemetryOption('test', '')).toBe('noop');
     expect(telemetryOption('test', 'noop')).toBe('noop');
+    expect(telemetryOption('test', 'capture')).toBe('capture');
     expect(telemetryOption('test', 'refuse')).toBe('refuse');
-    expect(() => telemetryOption('test', 'allow')).toThrow("telemetry must be 'noop' or 'refuse'");
+    expect(() => telemetryOption('test', 'allow')).toThrow(
+      "telemetry must be 'noop', 'capture', or 'refuse'",
+    );
     expect(() => pyricLive({ telemetry: 'invalid' as 'noop' })).toThrow(
-      "telemetry must be 'noop' or 'refuse'",
+      "telemetry must be 'noop', 'capture', or 'refuse'",
     );
 
     expect(telemetrySilencedLine('noop', [])).toBe(

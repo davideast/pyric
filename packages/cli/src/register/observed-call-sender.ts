@@ -19,11 +19,14 @@
  * directory, which the host lists as the client's label.
  */
 import './client/bootstrap.js';
+import type { FirebaseApp } from 'pyric/app';
 import type { ObservedCall } from 'pyric/sandbox';
 import type { NodeUnobservedLists } from 'pyric/sandbox/internal';
 import type { ObservedSessionDelta } from '../serve/observed-session/wire.js';
 import { openWorkerDb } from '../serve/entries/worker-runtime.js';
 import { nextId, rpc } from '../serve/worker/client/core.js';
+import { createWorkerCrashlyticsTransport } from '../serve/worker/client/crashlytics.js';
+import { createLiveCrashlyticsClient } from '../serve/worker/client/live-crashlytics.js';
 import { disconnectClient } from '../serve/worker/client/disconnect.js';
 import type { ClientDb } from '../serve/worker/client/handles.js';
 import { liveProjectRoot } from './live-package.js';
@@ -97,4 +100,12 @@ export async function sendUnobservedLists(lists: NodeUnobservedLists): Promise<v
 export function observeLiveHostConnection(listener: (connected: boolean) => void): () => void {
   connection ??= openConnection();
   return connection.port.observeConnection?.(listener) ?? (() => undefined);
+}
+
+/** Build the local live Crashlytics capture module bound to this Node process's host connection. */
+export function liveCrashlyticsModule(getDefaultApp: () => FirebaseApp) {
+  return createLiveCrashlyticsClient(getDefaultApp, (appId) => {
+    connection ??= openConnection();
+    return createWorkerCrashlyticsTransport(connection, appId);
+  });
 }

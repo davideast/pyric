@@ -11,17 +11,20 @@ import {
   deleteCrashlyticsUnsentReports,
   downloadCrashlyticsJson,
   exportCrashlyticsPayload,
+  exportLiveCrashlyticsPayload,
   sendCrashlyticsUnsentReports,
   setCrashlyticsCollectionEnabled,
   setCrashlyticsRetention,
   type CrashlyticsClearScope,
+  type CrashlyticsExportPayload,
   type CrashlyticsInspectData,
 } from './crashlytics-client.js';
 import { formatClearSummary, pluralCount } from './crashlytics-model.js';
 import type { CrashlyticsSeverityFilter, CrashlyticsSubView } from './CrashlyticsChrome.js';
 
 export function useCrashlyticsActions(options: {
-  readonly db: ClientDb;
+  readonly db: ClientDb | null;
+  readonly readOnly?: boolean;
   readonly activeAppId: string | undefined;
   readonly detail: CrashlyticsInspectData | null;
   readonly severity: CrashlyticsSeverityFilter;
@@ -33,6 +36,7 @@ export function useCrashlyticsActions(options: {
 }) {
   const {
     db,
+    readOnly = false,
     activeAppId,
     detail,
     severity,
@@ -61,7 +65,7 @@ export function useCrashlyticsActions(options: {
   }, []);
 
   const handleConfirmClear = useCallback(async () => {
-    if (!activeAppId || clearing) return;
+    if (readOnly || db === null || !activeAppId || clearing) return;
     setClearing(true);
     try {
       const result = await clearCrashlyticsApp(db, {
@@ -85,7 +89,7 @@ export function useCrashlyticsActions(options: {
   }, [activeAppId, clearExpanded, clearScope, clearing, db, mountedRef, refresh, toast]);
 
   const handleToggleCollection = useCallback(async () => {
-    if (!activeAppId || !detail || togglingCollection) return;
+    if (readOnly || db === null || !activeAppId || !detail || togglingCollection) return;
     const nextEnabled = detail.collectionEnabled === false;
     setTogglingCollection(true);
     try {
@@ -110,7 +114,7 @@ export function useCrashlyticsActions(options: {
   }, [activeAppId, db, detail, mountedRef, refresh, toast, togglingCollection]);
 
   const handleSendUnsent = useCallback(async () => {
-    if (!activeAppId || sendingUnsent || deletingUnsent) return;
+    if (readOnly || db === null || !activeAppId || sendingUnsent || deletingUnsent) return;
     setSendingUnsent(true);
     try {
       const result = await sendCrashlyticsUnsentReports(db, { appId: activeAppId });
@@ -133,7 +137,7 @@ export function useCrashlyticsActions(options: {
   }, [activeAppId, db, deletingUnsent, mountedRef, refresh, sendingUnsent, setSubView, toast]);
 
   const handleConfirmDeleteUnsent = useCallback(async () => {
-    if (!activeAppId || deletingUnsent || sendingUnsent) return;
+    if (readOnly || db === null || !activeAppId || deletingUnsent || sendingUnsent) return;
     setDeletingUnsent(true);
     try {
       const result = await deleteCrashlyticsUnsentReports(db, { appId: activeAppId });
@@ -157,7 +161,7 @@ export function useCrashlyticsActions(options: {
 
   const handleSetRetention = useCallback(
     async (cap: number) => {
-      if (updatingRetention) return;
+      if (readOnly || db === null || updatingRetention) return;
       setUpdatingRetention(true);
       try {
         const result = await setCrashlyticsRetention(db, {
@@ -185,11 +189,15 @@ export function useCrashlyticsActions(options: {
     lastExportRef.current += 1;
     setExporting(true);
     try {
-      const payload = await exportCrashlyticsPayload(db, {
+      const exportParams = {
         appId: activeAppId,
         fatalOnly: severity === 'fatal' ? true : undefined,
         query: searchQuery.trim().length > 0 ? searchQuery.trim() : undefined,
-      });
+      };
+      const payload: CrashlyticsExportPayload =
+        db === null
+          ? await exportLiveCrashlyticsPayload(exportParams)
+          : await exportCrashlyticsPayload(db, exportParams);
       const filename = crashlyticsExportFilename(activeAppId);
       downloadCrashlyticsJson(filename, payload);
       toast({
@@ -210,10 +218,11 @@ export function useCrashlyticsActions(options: {
       if (!activeAppId || exporting) return;
       setExporting(true);
       try {
-        const payload = await exportCrashlyticsPayload(db, {
-          appId: activeAppId,
-          reportId,
-        });
+        const exportParams = { appId: activeAppId, reportId };
+        const payload: CrashlyticsExportPayload =
+          db === null
+            ? await exportLiveCrashlyticsPayload(exportParams)
+            : await exportCrashlyticsPayload(db, exportParams);
         const filename = crashlyticsExportFilename(reportId);
         downloadCrashlyticsJson(filename, payload);
         toast({

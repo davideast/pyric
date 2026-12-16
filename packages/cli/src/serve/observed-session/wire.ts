@@ -26,6 +26,7 @@ export { UNREAD_BUCKET } from 'pyric/sandbox/internal';
 
 export const LIVE_SESSION_DATA_PATH = '/__pyric/live/session-data';
 export const LIVE_SEED_SANDBOX_PATH = '/__pyric/live/seed-sandbox';
+export const LIVE_CRASHLYTICS_PATH = '/__pyric/live/crashlytics';
 
 /** Sentinel instance string emitted by `@pyric/live` when a Database handle lacks a readable URL. */
 export const UNREAD_RTDB_INSTANCE = 'instance-not-read-from-the-sdk-reference';

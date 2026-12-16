@@ -21,10 +21,15 @@
  * (`live-listener-journal.ts`), and `measureObservedUsage`, which measures
  * each resolved call the way the Node process's sender does.
  */
+import type { FirebaseApp } from 'pyric/app';
 import type { ObservedCall } from 'pyric/sandbox';
 import type { ObservedSessionDelta } from '../observed-session/wire.js';
 import { rpc } from '../worker/client/core.js';
 import type { ClientDb } from '../worker/client/handles.js';
+import {
+  asyncCrashlyticsTransport,
+  createLiveCrashlyticsClient,
+} from '../worker/client/live-crashlytics.js';
 import {
   buildObserveFrame,
   trackObservedPortListener,
@@ -81,4 +86,11 @@ export async function sendObservedCall(
   trackObservedPortListener(db.port, call, serviceWorkerScript);
   // An absent delta and an undefined one read the same on the host.
   await rpc(db.port, buildObserveFrame(call, serviceWorkerScript(), sessionData));
+}
+
+/** Build the local live Crashlytics capture module bound to this page's host connection. */
+export function liveCrashlyticsModule(getDefaultApp: () => FirebaseApp) {
+  return createLiveCrashlyticsClient(getDefaultApp, (appId) =>
+    asyncCrashlyticsTransport(hostConnection, appId),
+  );
 }

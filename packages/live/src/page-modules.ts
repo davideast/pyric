@@ -24,6 +24,10 @@ import {
   crashlyticsNoopModuleSource,
   telemetrySpecifierOfModuleId,
 } from './crashlytics-noop.js';
+import {
+  crashlyticsCaptureModuleSource,
+  telemetryCaptureSpecifierOfModuleId,
+} from './crashlytics-capture.js';
 import { observerModuleSource, rowModuleSource, type RowImports } from './row-source.js';
 
 /** The live row a module id serves, or undefined for any other id. */
@@ -87,6 +91,10 @@ export function liveModuleSource(id: string, senderFile: string, projectId?: str
   const telemetrySpecifier = telemetrySpecifierOfModuleId(id);
   if (telemetrySpecifier !== undefined) {
     return crashlyticsNoopModuleSource(telemetrySpecifier, servedFile('crashlytics-noop'));
+  }
+  const captureSpecifier = telemetryCaptureSpecifierOfModuleId(id);
+  if (captureSpecifier !== undefined) {
+    return crashlyticsCaptureModuleSource(captureSpecifier, OBSERVER_SPECIFIER);
   }
   const specifier = rowOf(id);
   return specifier === undefined ? null : rowModuleSource(specifier, PAGE_IMPORTS);

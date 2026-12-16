@@ -54,8 +54,10 @@ function resolveCopy({
           While observing live traffic{target},{' '}
           <code className="mono text-ink">firebase/crashlytics</code> runs as a zero-egress local
           no-op so development errors are never sent to Google unless you opt in via{' '}
-          <code className="mono text-ink">passThrough</code>. Run in sandbox mode to capture and
-          inspect reports here.
+          <code className="mono text-ink">passThrough</code>. Opt into local capture with{' '}
+          <code className="mono text-ink">telemetry: &apos;capture&apos;</code> (or{' '}
+          <code className="mono text-ink">--telemetry=capture</code>), or run in sandbox mode to
+          capture and inspect reports here.
         </>
       ),
     };

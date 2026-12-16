@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { requireNodePersistence } from './persistence/sqlite.js';
 import { join } from 'node:path';
 import { BRANCH_STORE_RELATIVE } from 'pyric/sandbox/branches/store';
@@ -89,4 +91,30 @@ export function formatStorageRepairs(repairs: readonly StorageMetadataRepair[]):
 
 function restorationFailure(directory: string, cause: unknown): Error {
   return new Error(`Hosted state could not be restored. Preserve '${directory}' and run pyric sandbox salvage --source <hosted-directory> --out <new-directory>.`, { cause });
+}
+
+/** Loads persisted Storage default-bucket aliases for a hosted project directory. */
+export function loadPersistedDefaultBuckets(projectDir: string): string[] {
+  const defaultBucketsPath = join(hostedStateDirectory(projectDir), 'default-buckets.json');
+  if (!existsSync(defaultBucketsPath)) return [];
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(defaultBucketsPath, 'utf8'));
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string' && item !== '') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Persists Storage default-bucket aliases for a hosted project directory. */
+export function savePersistedDefaultBuckets(projectDir: string, names: Iterable<string>): void {
+  const stateDir = hostedStateDirectory(projectDir);
+  const defaultBucketsPath = join(stateDir, 'default-buckets.json');
+  try {
+    mkdirSync(stateDir, { recursive: true });
+    const tmp = `${defaultBucketsPath}.${randomUUID()}.tmp`;
+    writeFileSync(tmp, JSON.stringify([...names].sort()));
+    renameSync(tmp, defaultBucketsPath);
+  } catch {
+    // Best-effort alias hint; does not affect object durability.
+  }
 }

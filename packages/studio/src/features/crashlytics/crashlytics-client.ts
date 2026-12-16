@@ -327,3 +327,80 @@ export function downloadCrashlyticsJson(filename: string, payload: CrashlyticsEx
     setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }
 }
+
+export const LIVE_CRASHLYTICS_PATH = '/__pyric/live/crashlytics';
+
+export interface LiveCrashlyticsResponse {
+  readonly captured: boolean;
+  readonly apps: CrashlyticsAppSummary[];
+  readonly detail: CrashlyticsInspectData | null;
+}
+
+function buildLiveCrashlyticsUrl(params: {
+  appId?: string;
+  bucket?: CrashlyticsPageBucket;
+  cursor?: string;
+  fatalOnly?: boolean;
+  query?: string;
+  limit?: number;
+  reportId?: string;
+  export?: boolean;
+}): string {
+  const search = new URLSearchParams();
+  if (params.appId !== undefined) search.set('appId', params.appId);
+  if (params.bucket !== undefined) search.set('bucket', params.bucket);
+  if (params.cursor !== undefined) search.set('cursor', params.cursor);
+  if (params.fatalOnly === true) search.set('fatalOnly', 'true');
+  if (params.query !== undefined && params.query.length > 0) search.set('query', params.query);
+  if (params.limit !== undefined) search.set('limit', String(params.limit));
+  if (params.reportId !== undefined) search.set('reportId', params.reportId);
+  if (params.export === true) search.set('export', 'true');
+  const qs = search.toString();
+  return qs.length > 0 ? `${LIVE_CRASHLYTICS_PATH}?${qs}` : LIVE_CRASHLYTICS_PATH;
+}
+
+/** Reads in-memory Crashlytics capture state from the live host without touching sandbox persistence. */
+export async function fetchLiveCrashlytics(
+  params: {
+    appId?: string;
+    bucket?: CrashlyticsPageBucket;
+    cursor?: string;
+    fatalOnly?: boolean;
+    query?: string;
+    limit?: number;
+  } = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<LiveCrashlyticsResponse> {
+  const response = await fetchImpl(buildLiveCrashlyticsUrl(params), {
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`Live Crashlytics query failed (${response.status}).`);
+  }
+  return (await response.json()) as LiveCrashlyticsResponse;
+}
+
+/** Exports live-captured Crashlytics telemetry as JSON with zero sandbox mutation. */
+export async function exportLiveCrashlyticsPayload(
+  params: {
+    appId?: string;
+    reportId?: string;
+    fatalOnly?: boolean;
+    query?: string;
+  } = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<CrashlyticsExportPayload> {
+  const response = await fetchImpl(
+    buildLiveCrashlyticsUrl({ ...params, export: true }),
+    { headers: { Accept: 'application/json' } },
+  );
+  const body = (await response.json()) as {
+    ok?: boolean;
+    payload?: CrashlyticsExportPayload;
+    error?: string;
+  };
+  if (!response.ok || body.ok !== true || body.payload === undefined) {
+    throw new Error(body.error ?? 'Failed to export live Crashlytics JSON payload.');
+  }
+  return body.payload;
+}

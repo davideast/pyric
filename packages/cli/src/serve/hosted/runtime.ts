@@ -15,11 +15,13 @@ import { runHostedClearMethod } from './capture-preservation.js';
 import { SERVE_HISTORY_LIMITS } from '../observation-limits.js';
 import { randomUUID } from 'node:crypto';
 import { createOperationBudget } from '../../bridge/operation-budget.js';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { CrashlyticsBroker } from 'pyric/crashlytics/internal';
 import { createSandboxRoot, emitSandboxEvent, LOCKED_DATABASE_RULES, makeSandboxRuntimeErrorEvent } from 'pyric/sandbox/internal';
+import { initLiveCrashlyticsCapture, isLiveCapturedCrashlyticsOp } from '../worker/host-crashlytics.js';
 import { getFirestore } from 'pyric/firestore';
 import { setRules } from 'pyric/sandbox/firestore';
 import { getActiveRules as getActiveDatabaseRules } from 'pyric/sandbox/database';
@@ -70,7 +72,14 @@ import {
 } from '../observed-session/deployed-rules-live.js';
 import { createObservedSeedRunner, type ObservedSeedResult } from './seed-from-observed-session.js';
 import { serializeError, type InboundMessage, type OutboundMessage } from '../worker/protocol.js';
-import { createHostedPersistence, formatStorageRepairs, HOSTED_NAMESPACE, hostedStateDirectory, type HostedPersistence } from './persistence.js';
+import {
+  createHostedPersistence,
+  formatStorageRepairs,
+  HOSTED_NAMESPACE,
+  loadPersistedDefaultBuckets,
+  savePersistedDefaultBuckets,
+  type HostedPersistence,
+} from './persistence.js';
 import { requiresHealthyPersistence } from './persistence-admission.js';
 import { portWriteOf, refuseOwnWrite, type PyricWriteRefusal } from './own-writes.js';
 import { MAX_HOSTED_METHOD_OWNERS, type HostedMethodRequest } from './method-protocol.js';
@@ -122,6 +131,10 @@ export interface HostedRuntimeOptions {
   ownWriteRefusal?: PyricWriteRefusal;
   /** Live mode's host-memory observed session store for local rules evaluation. */
   observedSession?: ObservedSessionDataStore;
+  /** Ephemeral in-memory Crashlytics broker used when live-mode opts into local capture. */
+  liveCrashlyticsBroker?: CrashlyticsBroker;
+  /** Create an ephemeral in-memory Crashlytics broker for live-mode local capture. */
+  liveCrashlyticsCapture?: boolean;
   /** Require `x-pyric-session-token` on SDK Storage byte-route reads. */
   requireSessionToken?: boolean;
 }
@@ -234,33 +247,13 @@ export async function createHostedRuntime(
       fetchAiUpstream(input, init, aiThrottle, ai.logger, 'ai-upstream'),
     { preconnect: fetch.preconnect },
   );
-  const defaultBucketsPath = join(hostedStateDirectory(ownedProjectDir), 'default-buckets.json');
-  function loadPersistedDefaultBuckets(): string[] {
-    if (!existsSync(defaultBucketsPath)) return [];
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(defaultBucketsPath, 'utf8'));
-      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string' && item !== '') : [];
-    } catch {
-      return [];
-    }
-  }
-  function savePersistedDefaultBuckets(): void {
-    try {
-      mkdirSync(hostedStateDirectory(ownedProjectDir), { recursive: true });
-      const tmp = `${defaultBucketsPath}.${randomUUID()}.tmp`;
-      writeFileSync(tmp, JSON.stringify([...defaultBucketNames(ctx)].sort()));
-      renameSync(tmp, defaultBucketsPath);
-    } catch {
-      // Best-effort alias hint; does not affect object durability.
-    }
-  }
-
+  const liveCrashlytics = initLiveCrashlyticsCapture(sandbox, ai.liveCrashlyticsBroker, ai.liveCrashlyticsCapture);
   markHostedCaptureManaged(sandbox);
   const ctx: HostCtx = {
     sandbox,
     flushPersistence,
     onDefaultBucketName: () => {
-      savePersistedDefaultBuckets();
+      savePersistedDefaultBuckets(ownedProjectDir, defaultBucketNames(ctx));
     },
     db: getFirestore(sandbox),
     instanceId,
@@ -271,8 +264,9 @@ export async function createHostedRuntime(
     aiUpstream: { baseUrl: resolveAiProxyUpstream(ai.proxyUpstream).target, fetch: aiFetch },
     storageByteRoute: true,
     observedSession: ai.observedSession,
+    liveCrashlyticsBroker: liveCrashlytics.broker,
   };
-  seedDefaultBucketNames(ctx, loadPersistedDefaultBuckets());
+  seedDefaultBucketNames(ctx, loadPersistedDefaultBuckets(ownedProjectDir));
   const hostedFetch: typeof fetch = Object.assign(
     (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const isRelativeUrl = typeof input === 'string';
@@ -307,7 +301,7 @@ export async function createHostedRuntime(
       error: { code: 'persistence-unhealthy', message: 'Hosted persistence failed. Mutations are blocked; reads may include unsaved changes. Repair the store and restart the host.' },
     }));
   });
-  const surfaceContext = createSurfaceContext(sandbox, ownedProjectDir, undefined, persistence.checkpoints, persistence.branchObjects);
+  const surfaceContext = createSurfaceContext(sandbox, ownedProjectDir, undefined, persistence.checkpoints, persistence.branchObjects, liveCrashlytics.broker);
   // A `database` method's `instance` resolves as a client's does on this host.
   const hostInstances = hostDatabaseInstances(ctx);
   surfaceContext.databaseInstances = async () => hostInstances;
@@ -543,6 +537,7 @@ export async function createHostedRuntime(
 
   /** In live mode, refuses a port's write with the caller its events would name. */
   function refusePortWrite(port: PortLike, message: InboundMessage): void {
+    if (isLiveCapturedCrashlyticsOp(ctx, message)) return;
     const refusal = ai.ownWriteRefusal;
     if (refusal === undefined) return;
     const action = portWriteOf(message);
@@ -580,9 +575,9 @@ export async function createHostedRuntime(
       }
       await recorder?.inbound(clientSessionId, message);
       refusePortWrite(owned.port, message);
-      const changesDurableState =
+      const changesDurableState = !isLiveCapturedCrashlyticsOp(ctx, message) && (
         (message.t === 'op' && requiresHealthyPersistence(message)) ||
-        (message.t === 'tool' && workerSurfaceMethodEffect(message.name) === 'write');
+        (message.t === 'tool' && workerSurfaceMethodEffect(message.name) === 'write'));
       if (changesDurableState) requireHealthyPersistence();
       if (message.t === 'observe' && deployedLiveContext !== undefined && deployedLiveContext.store.enabled) {
         const detail = await evaluateDeployedRulesDetailForObserve(
@@ -1034,6 +1029,7 @@ export async function createHostedRuntime(
         } finally {
           restAuthRtdb.unregister();
           unsubscribeDeployedRules?.();
+          liveCrashlytics.unsubscribe();
           unsubscribeFailure();
           unsubscribeAiDiagnostics();
           initialized.dispose();

@@ -81,6 +81,7 @@ export interface LiveServeStart {
   allowRemotePeers?: boolean;
   passThrough?: readonly string[];
   deployedRules?: boolean;
+  telemetry?: 'noop' | 'capture' | 'refuse';
 }
 
 export interface ServeRuntime {
@@ -200,6 +201,7 @@ async function startServeRuntime(
       warn: (line) => logger.note(line),
       passThrough: liveStart.passThrough,
       deployedRules: liveStart.deployedRules === true,
+      telemetry: liveStart.telemetry,
     });
   }
   if (isLive && opts.seed !== undefined) {

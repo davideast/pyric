@@ -515,6 +515,7 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
           liveHost: supplied !== undefined,
           livePassThrough,
           liveObserved: moduleSwap.observed,
+          liveTelemetry: supplied?.telemetry,
           ownWriteRefusal: ownWriteRefusalOf(supplied),
         };
         const generationInput: ViteSandboxGenerationInput = {

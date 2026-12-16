@@ -12,10 +12,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { answerAndClose, collectBody, isBodyTooLarge } from '../bridge/server/peer.js';
 import { HOSTED_METHOD_BODY_LIMIT } from './hosted/method-protocol.js';
+import type { CrashlyticsBroker } from 'pyric/crashlytics/internal';
+import { exportCrashlyticsBroker } from '../bridge/surface/methods/crashlytics/export.js';
+import { inspectCrashlyticsBroker } from '../bridge/surface/methods/crashlytics/inspect.js';
+import type { LiveHostState } from './live-host-state.js';
 import type { HostedRuntimeOptions } from './hosted/runtime.js';
 import type { ObservedSeedResult } from './hosted/seed-from-observed-session.js';
 import type { ObservedSessionDataStore } from './observed-session/store.js';
 import {
+  LIVE_CRASHLYTICS_PATH,
   LIVE_SEED_SANDBOX_PATH,
   LIVE_SESSION_DATA_PATH,
   type LiveSeedMode,
@@ -25,17 +30,25 @@ import {
 
 /** Whether `pathname` targets one of the live observed-session HTTP routes. */
 export function isLiveSessionRoute(pathname: string): boolean {
-  return pathname === LIVE_SESSION_DATA_PATH || pathname === LIVE_SEED_SANDBOX_PATH;
+  return (
+    pathname === LIVE_SESSION_DATA_PATH ||
+    pathname === LIVE_SEED_SANDBOX_PATH ||
+    pathname === LIVE_CRASHLYTICS_PATH
+  );
 }
 
-/** Attaches `observedSession` to hosted runtime options when present, without mutating `options`. */
+/** Attaches `observedSession` and optional `liveCrashlyticsBroker` to hosted runtime options without mutating `options`. */
 export function withLiveObservedSession(
   options: HostedRuntimeOptions | undefined,
   observedSession: ObservedSessionDataStore | undefined,
+  liveCrashlyticsBroker?: CrashlyticsBroker,
 ): HostedRuntimeOptions | undefined {
-  if (observedSession === undefined) return options;
-  if (options === undefined) return { observedSession };
-  return { ...options, observedSession };
+  if (observedSession === undefined && liveCrashlyticsBroker === undefined) return options;
+  return {
+    ...options,
+    ...(observedSession !== undefined ? { observedSession } : {}),
+    ...(liveCrashlyticsBroker !== undefined ? { liveCrashlyticsBroker } : {}),
+  };
 }
 
 /** The hosted runtime's seeding, as the seed route calls it. */
@@ -49,6 +62,8 @@ export interface ObservedSessionSeeder {
 export interface LiveSessionRouteContext {
   /** The live host's store, or undefined when this server is not a live host. */
   readonly sessionData: ObservedSessionDataStore | undefined;
+  /** The live host's in-memory Crashlytics broker when opted into `telemetry: 'capture'`. */
+  readonly liveCrashlytics?: CrashlyticsBroker | undefined;
   /** The running hosted runtime, or undefined before it starts. */
   readonly runtime: ObservedSessionSeeder | undefined;
   /** This host's instance id, which a seed request must name when it names one. */
@@ -144,6 +159,77 @@ export async function serveLiveSeedSandbox(
   }
 }
 
+function parseCrashlyticsQuery(reqUrl: string | undefined): Record<string, unknown> {
+  if (reqUrl === undefined) return {};
+  const url = new URL(reqUrl, 'http://localhost');
+  const args: Record<string, unknown> = {};
+  const appId = url.searchParams.get('appId');
+  if (appId !== null && appId.length > 0) args.appId = appId;
+  const cursor = url.searchParams.get('cursor');
+  if (cursor !== null && cursor.length > 0) args.cursor = cursor;
+  const bucket = url.searchParams.get('bucket');
+  if (bucket !== null && bucket.length > 0) args.bucket = bucket;
+  const query = url.searchParams.get('query');
+  if (query !== null && query.length > 0) args.query = query;
+  if (url.searchParams.get('fatalOnly') === 'true') args.fatalOnly = true;
+  const limitRaw = url.searchParams.get('limit');
+  if (limitRaw !== null) {
+    const limit = Number.parseInt(limitRaw, 10);
+    if (Number.isFinite(limit) && limit > 0) args.limit = limit;
+  }
+  const reportId = url.searchParams.get('reportId');
+  if (reportId !== null && reportId.length > 0) args.reportId = reportId;
+  return args;
+}
+
+export function serveLiveCrashlyticsData(
+  req: IncomingMessage,
+  res: ServerResponse,
+  context: LiveSessionRouteContext,
+): true {
+  if (req.method !== 'GET') {
+    res.writeHead(405, { ...JSON_HEADERS, allow: 'GET' }).end(
+      JSON.stringify({ ok: false, error: 'Use GET for live observed Crashlytics state.' }),
+    );
+    return true;
+  }
+  const broker = context.liveCrashlytics;
+  if (broker === undefined) {
+    return answer(res, 200, { captured: false, apps: [], detail: null }, NO_STORE_JSON_HEADERS);
+  }
+  const args = parseCrashlyticsQuery(req.url);
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  if (url.searchParams.get('export') === 'true') {
+    const exported = exportCrashlyticsBroker(broker, args);
+    return answer(
+      res,
+      exported.ok ? 200 : 404,
+      exported.ok ? { ok: true, payload: exported.data } : { ok: false, error: exported.summary },
+      NO_STORE_JSON_HEADERS,
+    );
+  }
+  const apps = broker.listApps();
+  const inspected = inspectCrashlyticsBroker(broker, args);
+  return answer(
+    res,
+    200,
+    {
+      captured: true,
+      apps,
+      detail: inspected.ok ? (inspected.data ?? null) : null,
+    },
+    NO_STORE_JSON_HEADERS,
+  );
+}
+
+export function liveSessionRouteContext(
+  liveHost: LiveHostState | undefined,
+  runtime: ObservedSessionSeeder | undefined,
+  instanceId: string,
+): LiveSessionRouteContext {
+  return { sessionData: liveHost?.sessionData, liveCrashlytics: liveHost?.crashlyticsData, runtime, instanceId };
+}
+
 export function serveLiveSessionRoute(
   pathname: string,
   req: IncomingMessage,
@@ -152,6 +238,9 @@ export function serveLiveSessionRoute(
 ): true | Promise<true> {
   if (pathname === LIVE_SESSION_DATA_PATH) {
     return serveLiveSessionData(req, res, context);
+  }
+  if (pathname === LIVE_CRASHLYTICS_PATH) {
+    return serveLiveCrashlyticsData(req, res, context);
   }
   return serveLiveSeedSandbox(req, res, context);
 }

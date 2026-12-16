@@ -21,6 +21,7 @@ import {
   ADMIN_ROW_LOADS,
   REGISTER_OBSERVER_URL,
   REGISTER_ROW_URLS,
+  REGISTER_TELEMETRY_CAPTURE_URLS,
   REGISTER_TELEMETRY_NOOP_URLS,
   adminRowOfUrl,
   type AdminRowName,
@@ -35,6 +36,7 @@ import {
   crashlyticsNoopModuleSource,
   type CrashlyticsTelemetrySpecifier,
 } from './crashlytics-noop.js';
+import { crashlyticsCaptureModuleSource } from './crashlytics-capture.js';
 import { observerModuleSource, rowModuleSource, type RowImports } from './row-source.js';
 import type { LiveCallRecord, LiveObserver } from './observe.js';
 import { adminProjectGate, type AdminProjectGate } from './admin/project-gate.js';
@@ -184,6 +186,14 @@ function telemetryNoopOf(url: string): CrashlyticsTelemetrySpecifier | undefined
   return undefined;
 }
 
+/** The locally captured telemetry specifier a module id serves, or undefined for any other id. */
+function telemetryCaptureOf(url: string): CrashlyticsTelemetrySpecifier | undefined {
+  for (const [specifier, captureUrl] of REGISTER_TELEMETRY_CAPTURE_URLS) {
+    if (captureUrl === url) return specifier as CrashlyticsTelemetrySpecifier;
+  }
+  return undefined;
+}
+
 /**
  * The source of a module the register serves, or null for any other id.
  * `senderUrl` is `@pyric/cli`'s Node observed-call sender, by file URL.
@@ -196,6 +206,10 @@ export function liveRegisterModuleSource(url: string, senderUrl: string): string
   const telemetrySpecifier = telemetryNoopOf(url);
   if (telemetrySpecifier !== undefined) {
     return crashlyticsNoopModuleSource(telemetrySpecifier, builtFile('crashlytics-noop'));
+  }
+  const captureSpecifier = telemetryCaptureOf(url);
+  if (captureSpecifier !== undefined) {
+    return crashlyticsCaptureModuleSource(captureSpecifier, senderUrl);
   }
   const specifier = rowOf(url);
   return specifier === undefined ? null : rowModuleSource(specifier, NODE_IMPORTS);

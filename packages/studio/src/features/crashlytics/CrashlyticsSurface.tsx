@@ -18,6 +18,7 @@ import {
 import type { WorkerLivePlane } from '../../clients/worker-live.js';
 import { LiveServiceUnavailable } from '../../components/LiveServiceUnavailable.js';
 import { useLiveHost } from '../../shell/live-status.js';
+import { useStudioEventFeed } from '../../shell/studio-events.js';
 import { useSandboxWorkerLive } from '../../shell/use-sandbox-worker-gate.js';
 import {
   VIRTUALIZE_THRESHOLD,
@@ -43,6 +44,7 @@ import { CrashlyticsReportRow } from './CrashlyticsReportRow.js';
 import {
   useCrashlyticsData,
   useWorkerRuntimeSnapshot,
+  type CrashlyticsDataSource,
 } from './use-crashlytics-data.js';
 import './crashlytics.css';
 import './crashlytics-detail.css';
@@ -81,6 +83,7 @@ export function CrashlyticsSurface() {
 
 function CrashlyticsSurfaceInner() {
   const liveHost = useLiveHost();
+  const studioFeed = useStudioEventFeed();
   const live = useSandboxWorkerLive();
   const runtimeSnap = useWorkerRuntimeSnapshot(live);
   const [hostedAttached, setHostedAttached] = useState(false);
@@ -98,6 +101,14 @@ function CrashlyticsSurfaceInner() {
   const passThrough = isCrashlyticsPassThrough(liveHost?.passThrough);
 
   if (liveHost !== null) {
+    if (liveHost.telemetry === 'capture' && !passThrough) {
+      return (
+        <CrashlyticsViewer
+          source={{ kind: 'live-capture', projectId: liveHost.projectId, feed: studioFeed }}
+          liveProjectId={liveHost.projectId}
+        />
+      );
+    }
     return (
       <section className="studio-surface crashlytics-surface" aria-labelledby="crashlytics-title">
         <header className="crashlytics__header">
@@ -135,11 +146,17 @@ function CrashlyticsSurfaceInner() {
     );
   }
 
-  return <SandboxCrashlyticsViewer live={live} />;
+  return <CrashlyticsViewer source={live} />;
 }
 
-function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) {
-  const state = useCrashlyticsData(live);
+function CrashlyticsViewer({
+  source,
+  liveProjectId,
+}: {
+  readonly source: CrashlyticsDataSource;
+  readonly liveProjectId?: string;
+}) {
+  const state = useCrashlyticsData(source);
 
   const appOptions = useMemo<ReadonlyArray<SegmentedOption<string>>>(
     () =>
@@ -179,10 +196,16 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
     <section
       className="studio-surface crashlytics-surface"
       aria-labelledby="crashlytics-title"
-      data-pyric-ui="crashlytics-sandbox"
+      data-pyric-ui={state.readOnly ? 'crashlytics-live-capture' : 'crashlytics-sandbox'}
     >
       <header className="crashlytics__header">
-        <SurfaceIntro copy="Crash reports and logs recorded by your app." />
+        <SurfaceIntro
+          copy={
+            state.readOnly
+              ? `Live-session Crashlytics capture for ${liveProjectId ?? 'live host'} in local host memory with zero Google egress.`
+              : 'Crash reports and logs recorded by your app.'
+          }
+        />
         <div className="crashlytics__header-actions">
           <button
             type="button"
@@ -203,17 +226,19 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
               >
                 {state.exporting ? 'Exporting...' : 'Export JSON'}
               </button>
-              <button
-                type="button"
-                className="studio-button"
-                disabled={state.clearing}
-                onClick={() => {
-                  state.setClearScope('all');
-                  state.setClearOpen(true);
-                }}
-              >
-                Clear…
-              </button>
+              {!state.readOnly ? (
+                <button
+                  type="button"
+                  className="studio-button"
+                  disabled={state.clearing}
+                  onClick={() => {
+                    state.setClearScope('all');
+                    state.setClearOpen(true);
+                  }}
+                >
+                  Clear…
+                </button>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -308,10 +333,12 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
           <CrashlyticsExceptionNotice
             detail={state.detail}
             togglingCollection={state.togglingCollection}
-            onToggleCollection={() => void state.handleToggleCollection()}
+            onToggleCollection={
+              state.readOnly ? undefined : () => void state.handleToggleCollection()
+            }
           />
 
-          {state.subView === 'unsent' && state.detail.totalUnsentCount > 0 ? (
+          {!state.readOnly && state.subView === 'unsent' && state.detail.totalUnsentCount > 0 ? (
             <CrashlyticsUnsentBar
               unsentCount={state.detail.totalUnsentCount}
               sending={state.sendingUnsent}
@@ -430,30 +457,38 @@ function SandboxCrashlyticsViewer({ live }: { readonly live: WorkerLivePlane }) 
                 fatalCount={state.fatalCount}
                 customKeys={state.customKeys}
                 togglingCollection={state.togglingCollection}
-                onToggleCollection={() => void state.handleToggleCollection()}
+                onToggleCollection={
+                  state.readOnly ? undefined : () => void state.handleToggleCollection()
+                }
                 updatingRetention={state.updatingRetention}
-                onSetRetention={(cap) => void state.handleSetRetention(cap)}
+                onSetRetention={
+                  state.readOnly ? undefined : (cap) => void state.handleSetRetention(cap)
+                }
               />
 
-              <CrashlyticsClearDialog
-                open={state.clearOpen}
-                clearing={state.clearing}
-                appId={state.activeAppId}
-                detail={state.detail}
-                scope={state.clearScope}
-                onScopeChange={state.setClearScope}
-                onOpenChange={state.setClearOpen}
-                onConfirm={() => void state.handleConfirmClear()}
-              />
+              {!state.readOnly ? (
+                <>
+                  <CrashlyticsClearDialog
+                    open={state.clearOpen}
+                    clearing={state.clearing}
+                    appId={state.activeAppId}
+                    detail={state.detail}
+                    scope={state.clearScope}
+                    onScopeChange={state.setClearScope}
+                    onOpenChange={state.setClearOpen}
+                    onConfirm={() => void state.handleConfirmClear()}
+                  />
 
-              <CrashlyticsDeleteUnsentDialog
-                open={state.deleteUnsentOpen}
-                deleting={state.deletingUnsent}
-                appId={state.activeAppId}
-                unsentCount={state.detail.totalUnsentCount}
-                onOpenChange={state.setDeleteUnsentOpen}
-                onConfirm={() => void state.handleConfirmDeleteUnsent()}
-              />
+                  <CrashlyticsDeleteUnsentDialog
+                    open={state.deleteUnsentOpen}
+                    deleting={state.deletingUnsent}
+                    appId={state.activeAppId}
+                    unsentCount={state.detail.totalUnsentCount}
+                    onOpenChange={state.setDeleteUnsentOpen}
+                    onConfirm={() => void state.handleConfirmDeleteUnsent()}
+                  />
+                </>
+              ) : null}
             </>
           ) : null}
         </>

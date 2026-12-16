@@ -88,6 +88,8 @@ export interface SuppliedRows {
    * Node processes.
    */
   readonly passThrough: ReadonlySet<PassThroughSpecifier>;
+  /** How the supplier handles telemetry modules (`'noop'` when absent). */
+  readonly telemetry?: 'noop' | 'capture' | 'refuse';
   /** The installed `@pyric/live`, or null while the rows are shut. */
   package(): RowModulePackage | null;
   /** Opens the rows with the installed package (`vite-live-package.ts`). */
@@ -167,6 +169,7 @@ export function passThroughSdkPackages(passThrough: ReadonlySet<PassThroughSpeci
 export interface SuppliedRowsSupplier {
   readonly liveRoot?: string;
   readonly passThrough?: readonly string[];
+  readonly telemetry?: 'noop' | 'capture' | 'refuse';
 }
 
 /** Shut live rows with the supplier's refusal, the folder of its `@pyric/live`, and the specifiers it passes through. */
@@ -176,6 +179,7 @@ export function suppliedRows(refusal: SuppliedRowsRefusal, supplier: SuppliedRow
     refusal,
     liveRoot: supplier.liveRoot,
     passThrough: passThroughSet(supplier.passThrough ?? []),
+    telemetry: supplier.telemetry,
     liveSdkUrls: new Set(),
     package: () => found,
     open(next) {

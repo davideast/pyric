@@ -19,7 +19,7 @@ const MISSING_PASS_THROUGH_MESSAGE =
   `${LIVE_HOST_ENTRY}: --pass-through needs a Firebase import, such as --pass-through firebase/functions.`;
 
 const MISSING_TELEMETRY_MESSAGE =
-  `${LIVE_HOST_ENTRY}: --telemetry needs 'noop' or 'refuse'.`;
+  `${LIVE_HOST_ENTRY}: --telemetry needs 'noop', 'capture', or 'refuse'.`;
 
 const EMPTY_PASS_THROUGH_ENTRY_MESSAGE =
   `${LIVE_HOST_ENTRY}: --pass-through contains an empty entry; pass comma-separated Firebase imports such as --pass-through firebase/functions,firebase/remote-config.`;
