@@ -18,7 +18,7 @@ export type { ExpectedCrash };
 export interface NestedInstalls {
   tarballs: Tarballs;
   store: Pick<DependencyStore, 'provide'>;
-  /** How long one warm of the project's store entry gets; NESTED_INSTALL_ATTEMPT_MS by default. */
+  /** How long one warm of the project's store entry gets; `WARM_ATTEMPT_MS` by default. */
   attemptMs?: number;
   /** Where the `[runner]` lines go; the run's output by default. */
   report?: (line: string) => void;

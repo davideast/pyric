@@ -31,7 +31,7 @@ import {
   type Scenario,
   type ScriptResult,
 } from './driver-types.ts';
-import { NESTED_INSTALL_ATTEMPT_MS, pinPyricPackages, retryOnceOnTimeout, type TimedResult } from './install.ts';
+import { pinPyricPackages, type TimedResult } from './install.ts';
 import { NESTED_PROJECTS_FILE, nestedProject } from './nested-projects.ts';
 import { freePort, isAddressInUseOutput, runPorts, type PortIssuer } from './ports.ts';
 import { CrashWatch, type CrashVerdict, type WatchedProcess } from './crash-watch.ts';
@@ -386,12 +386,10 @@ export class AppRun implements App {
 
   /**
    * The project in `path`, from the dependency store, keyed by its
-   * package.json. A warm of its entry that hangs is stopped and tried once
-   * more (#1476); the warm builds in a directory of its own, so nothing is
-   * left to reset, and its output, with the processes npm was running and
-   * the end of npm's debug log, is printed at once. Tracked in
-   * `pendingInstalls` so `close()` prevents a post-timeout retry and waits for
-   * an active tree copy to settle before directory teardown (#2137).
+   * package.json. On timeout or failure, prints the npm output (including its
+   * process group and debug log tail on timeout) and fails directly. Tracked
+   * in `pendingInstalls` so `close()` waits for an active install/copy to
+   * settle before directory teardown (#2137).
    */
   async installProject(path: string): Promise<ScriptResult> {
     if (nestedProject(this.name, path) === undefined) {
@@ -399,38 +397,25 @@ export class AppRun implements App {
     }
     if (!this.packages) throw new Error('installProject needs the packed packages; the runner passes them');
     if (this.closed) throw new Error(`${this.name} closed before installing ${path}`);
-    const { tarballs, store, attemptMs = NESTED_INSTALL_ATTEMPT_MS } = this.packages;
+    const { tarballs, store, attemptMs } = this.packages;
     const report = this.packages.report ?? ((line: string) => console.log(line));
     const projectDir = join(this.dir, path);
     pinPyricPackages(projectDir, tarballs);
-    const what = `${this.name}: install of ${path} from the dependency store`;
-    let source = '';
-    const attempt = async (): Promise<TimedResult> => {
-      if (this.closed) return { code: null, output: `[runner] ${this.name} closed before installing ${path}\n`, timedOut: true };
-      const result = await store.provide(projectDir, `${this.name}, nested project ${path}`, { warmAttemptMs: attemptMs });
-      source = result.source;
-      const timedOut = result.timedOut === true;
-      // Printed now: the app's logs are saved only when it fails, and its home
-      // is removed after it, so a retry that passes would lose this (#1494).
-      if (timedOut) report(`[runner] ${what} stopped after ${attemptMs / 1000} s\n${result.output.trimEnd()}`);
-      return { code: result.code, output: result.output, timedOut };
-    };
-    const running = retryOnceOnTimeout(attempt, {
-      what,
-      reset: async () => {},
-      report,
-      shouldRetry: () => !this.closed,
-    });
+    const provideOpts = attemptMs !== undefined ? { warmAttemptMs: attemptMs } : {};
+    const running = store.provide(projectDir, `${this.name}, nested project ${path}`, provideOpts);
     this.pendingInstalls.add(running);
-    let result: TimedResult;
+    let result: Awaited<typeof running>;
     try {
       result = await running;
     } finally {
       this.pendingInstalls.delete(running);
     }
-    report(`[runner] nested project ${path} for ${this.name}: ${source}`);
-    if (result.timedOut) throw new Error(`the install of ${path} timed out on both attempts:\n${result.output}`);
+    if (result.timedOut) {
+      report(`[runner] ${this.name}: install of ${path} from the dependency store timed out\n${result.output.trimEnd()}`);
+      throw new Error(`the install of ${path} timed out:\n${result.output}`);
+    }
     if (result.code !== 0) throw new Error(`the install of ${path} failed with exit ${result.code}:\n${result.output}`);
+    report(`[runner] nested project ${path} for ${this.name}: ${result.source}`);
     return { code: result.code, output: result.output };
   }
 

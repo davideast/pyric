@@ -239,7 +239,7 @@ export function pinPyricPackages(projectDir: string, tarballs: Tarballs): void {
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-/** Bound per-request fetch timeout and retries inside NESTED_INSTALL_ATTEMPT_MS (#1476, #1494). */
+/** Bound per-request fetch timeout and retries inside WARM_ATTEMPT_MS (#1476, #1494). */
 const FETCH_TIMEOUT_MS = 30_000;
 const FETCH_RETRIES = 2;
 const FETCH_RETRY_MINTIMEOUT_MS = 2_000;
@@ -301,7 +301,8 @@ const DEFAULT_NETWORK_RETRY_DELAY_MS = 1_000;
  * that asks for a version published after the listing was cached fails with
  * ETARGET (#1246). The version exists; the listing is old.
  */
-export function shouldRetryOnline(result: CommandResult): boolean {
+export function shouldRetryOnline(result: CommandResult & { timedOut?: boolean }): boolean {
+  if (result.timedOut === true) return false;
   const isFailure = result.code !== 0;
   if (!isFailure) return false;
   return STALE_METADATA.test(result.output) || STALE_PEER_METADATA.test(result.output);
@@ -523,66 +524,25 @@ export async function npmInstall<R extends CommandResult & { timedOut?: boolean 
   return withRetryPolicy({ ...second, output: combined });
 }
 
-/**
- * How long one nested `npm install` (`app.installProject`) warm attempt gets
- * before the runner calls it hung (#1476, #2137). Measured on a 4-thread host,
- * the chat template took 65.3 s warm (`--no-audit`), 75.2 s warm (`--audit`),
- * 83.3 s cold (`--no-audit`), and 107.9 s cold (`--audit`); under 4-way CI
- * shard concurrency on a slow registry (run 42105313959 attempt 1), legitimate
- * warms took 142.6 to 157.5 s while 110 s killed `my-chat` mid-extraction.
- * 180 s lets slow-registry warms finish on attempt 1 and gives `--fetch-timeout`
- * (60 s) two stalled-request timeouts in npm's debug log before stopping.
- */
-export const NESTED_INSTALL_ATTEMPT_MS = 180_000;
-
-/**
- * Default scenario limit for apps that declare a nested install (`NESTED_PROJECTS`
- * in `nested-projects.ts`): two hung 180 s warm attempts plus up to 15 s each
- * to stop and clean up (390 s) still leave 60 s for the scenario's own steps
- * (26 to 39 s measured on the chat scenarios), so a double hang settles inside
- * `installProject` with both npm debug logs instead of hitting the app cap.
- */
-export const NESTED_SCENARIO_TIMEOUT_MS = 450_000;
-
 export interface TimedResult extends CommandResult {
   /** True when the runner stopped the command at its time limit. */
   timedOut: boolean;
 }
 
-function outcome(result: TimedResult): string {
-  return result.timedOut ? 'timed out' : `exited ${result.code}`;
-}
-
-function secondsSince(started: number): number {
-  return Math.round((performance.now() - started) / 1000);
-}
-
-/**
- * Runs `attempt`, and once more after `reset` when it timed out. This is an
- * infrastructure retry: an attempt that exits, with any code, is never run
- * again. `report` gets one line every run, retried or not, so CI logs can
- * count how often the retry happens and what it costs (#1485).
- */
-export async function retryOnceOnTimeout(
-  attempt: () => Promise<TimedResult>,
-  options: { what: string; reset: () => Promise<void>; report: (line: string) => void; shouldRetry?: () => boolean },
-): Promise<TimedResult> {
-  const started = performance.now();
-  const first = await attempt();
-  if (!first.timedOut) {
-    options.report(`[runner] ${options.what} ${outcome(first)} in ${secondsSince(started)} s, 1 attempt`);
-    return first;
-  }
-  if (options.shouldRetry && !options.shouldRetry()) {
-    options.report(`[runner] ${options.what} timed out in ${secondsSince(started)} s, 1 attempt (app closed before retry)`);
-    return first;
-  }
-  options.report(`[runner] infrastructure retry: ${options.what} timed out after ${secondsSince(started)} s; trying it once more`);
-  await options.reset();
-  const second = await attempt();
-  options.report(`[runner] ${options.what} ${outcome(second)} in ${secondsSince(started)} s, 2 attempts (1 infrastructure retry)`);
-  const note = '\n[runner] infrastructure retry: the attempt above timed out; trying it once more\n';
-  return { ...second, output: `${first.output}${note}${second.output}` };
+/** Wraps `runNpm` so chained retries inside one warm share a single `timeoutMs` budget (#1494, #1580). */
+export function boundWarmAttempt(
+  runNpm: (args: string[], options: { cwd: string; timeoutMs: number }) => Promise<TimedResult>,
+  cwd: string,
+  timeoutMs: number,
+): (args: string[]) => Promise<TimedResult> {
+  const deadline = performance.now() + timeoutMs;
+  return (args: string[]): Promise<TimedResult> => {
+    const remainingMs = Math.ceil(deadline - performance.now());
+    if (remainingMs <= 0) {
+      return Promise.resolve({ code: null, output: '[runner] warm attempt timeout budget exhausted before retry\n', timedOut: true });
+    }
+    return runNpm(args, { cwd, timeoutMs: Math.min(timeoutMs, remainingMs) });
+  };
 }
 
 /** The last `lines` lines of the newest npm debug log in `logsDir`, named, or a note that there is none. */

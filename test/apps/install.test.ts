@@ -7,15 +7,12 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { DependencyStore, type RunNpm } from './dependency-store.ts';
+import { DependencyStore, WARM_ATTEMPT_MS, type RunNpm } from './dependency-store.ts';
 import {
   debugLogTail,
   isTransientNetworkFailure,
-  NESTED_INSTALL_ATTEMPT_MS,
-  NESTED_SCENARIO_TIMEOUT_MS,
   npmInstall,
   npmInstallArgs,
-  retryOnceOnTimeout,
   runCommand,
   runTimedCommand,
   shouldRetryOnline,
@@ -459,81 +456,27 @@ describe('the bounded retry after a transient npm network failure', () => {
   }, 60_000);
 });
 
-describe('the infrastructure retry of a nested install that hangs (#1476)', () => {
+describe('timed-out installs and diagnostics (#1476, #1494)', () => {
   const timedOut = (output: string): TimedResult => ({ code: null, output, timedOut: true });
-  const finished = (code: number, output: string): TimedResult => ({ code, output, timedOut: false });
 
-  async function retried(results: TimedResult[]) {
-    const lines: string[] = [];
-    let attempts = 0;
-    let resets = 0;
-    const result = await retryOnceOnTimeout(
-      async () => {
-        attempts += 1;
-        return results.shift() ?? finished(1, 'called too often');
-      },
-      { what: 'chat: npm install in my-chat', reset: async () => { resets += 1; }, report: (line) => lines.push(line) },
-    );
-    return { result, lines, attempts, resets };
-  }
-
-  test('an attempt that finishes runs once and prints one line, so every run can be counted', async () => {
-    const { result, lines, attempts, resets } = await retried([finished(0, 'added 412 packages\n')]);
-    expect(attempts).toBe(1);
-    expect(resets).toBe(0);
-    expect(result).toEqual(finished(0, 'added 412 packages\n'));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^\[runner\] chat: npm install in my-chat exited 0 in \d+ s, 1 attempt$/);
-  });
-
-  test('a failed attempt is never retried, whatever its exit code', async () => {
-    const { result, lines, attempts } = await retried([finished(1, 'npm error code E404\n')]);
-    expect(attempts).toBe(1);
-    expect(result.code).toBe(1);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('exited 1');
-    expect(lines[0]).not.toContain('retry');
-  });
-
-  test('an attempt that times out is reset and tried once more, and both are printed as an infrastructure retry', async () => {
-    const { result, lines, attempts, resets } = await retried([timedOut('stalled\n'), finished(0, 'added 412 packages\n')]);
-    expect(attempts).toBe(2);
-    expect(resets).toBe(1);
-    expect(result.code).toBe(0);
-    expect(result.timedOut).toBe(false);
-    expect(result.output).toContain('stalled\n');
-    expect(result.output).toContain('[runner] infrastructure retry');
-    expect(result.output).toContain('added 412 packages\n');
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(/^\[runner\] infrastructure retry: chat: npm install in my-chat timed out after \d+ s; trying it once more$/);
-    expect(lines[1]).toMatch(/^\[runner\] chat: npm install in my-chat exited 0 in \d+ s, 2 attempts \(1 infrastructure retry\)$/);
-  });
-
-  test('a second timeout is not retried again, and the result says it timed out', async () => {
-    const { result, lines, attempts } = await retried([timedOut('stalled\n'), timedOut('stalled again\n'), finished(0, 'never')]);
-    expect(attempts).toBe(2);
-    expect(result.timedOut).toBe(true);
-    expect(result.output).toContain('stalled again\n');
-    expect(lines[1]).toContain('timed out in');
-    expect(lines[1]).toContain('2 attempts (1 infrastructure retry)');
-  });
-
-  test('npmInstall keeps the timeout flag of the attempt it returns', async () => {
-    const result = await npmInstall('/cache', async () => timedOut('stalled\n'));
+  test('npmInstall keeps the timeout flag and does not retry --prefer-online on timeout', async () => {
+    let calls = 0;
+    const result = await npmInstall('/cache', async () => {
+      calls += 1;
+      return timedOut('npm error code ETARGET\nstalled\n');
+    });
+    expect(calls).toBe(1);
     expect(result.timedOut).toBe(true);
   });
 
-  test('the nested install has its own debug log directory and a fetch timeout below the attempt limit', () => {
+  test('npmInstallArgs configures debug logs and a fetch timeout below WARM_ATTEMPT_MS', () => {
     const args = npmInstallArgs('/cache', 'offline', '/logs');
     expect(args).toContain('--logs-dir=/logs');
     expect(args).toContain('--progress=false');
     expect(args).toContain('--update-notifier=false');
     const fetchTimeout = Number(args.find((arg) => arg.startsWith('--fetch-timeout='))?.split('=')[1]);
     expect(fetchTimeout).toBeGreaterThan(0);
-    expect(fetchTimeout).toBeLessThan(NESTED_INSTALL_ATTEMPT_MS);
-    expect(NESTED_INSTALL_ATTEMPT_MS).toBe(180_000);
-    expect(NESTED_SCENARIO_TIMEOUT_MS).toBe(450_000);
-    expect(2 * NESTED_INSTALL_ATTEMPT_MS).toBeLessThan(NESTED_SCENARIO_TIMEOUT_MS);
+    expect(fetchTimeout).toBeLessThan(WARM_ATTEMPT_MS);
     expect(npmInstallArgs('/cache').some((arg) => arg.startsWith('--logs-dir'))).toBe(false);
   });
 

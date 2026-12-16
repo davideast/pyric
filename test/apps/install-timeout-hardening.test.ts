@@ -6,10 +6,10 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { DependencyStore, type RunNpm } from './dependency-store.ts';
+import { DependencyStore, STORE_FORMAT, WARM_ATTEMPT_MS, type RunNpm } from './dependency-store.ts';
+import { provideSoloProject } from './deps-helpers.ts';
 import {
   isTransientNetworkFailure,
-  NESTED_INSTALL_ATTEMPT_MS,
   npmInstall,
   npmInstallArgs,
   npmOfflineInstallArgs,
@@ -70,8 +70,8 @@ function minimalTarball(name: string, version: string): Buffer {
   return gzipSync(Buffer.concat([header, body, pad, Buffer.alloc(1024)]));
 }
 
-describe('nested npm install hang hardening (#1494)', () => {
-  test('npmInstallArgs bounds total per-request fetch retries and backoff inside NESTED_INSTALL_ATTEMPT_MS', () => {
+describe('warm npm install hang hardening (#1494)', () => {
+  test('npmInstallArgs bounds total per-request fetch retries and backoff inside WARM_ATTEMPT_MS', () => {
     const args = npmInstallArgs('/cache', 'offline', '/logs');
     const fetchTimeout = numericFlag(args, '--fetch-timeout=');
     const fetchRetries = numericFlag(args, '--fetch-retries=');
@@ -84,7 +84,7 @@ describe('nested npm install hang hardening (#1494)', () => {
     expect(maxBackoff).toBeGreaterThanOrEqual(minBackoff);
 
     const worstCaseSingleRequestMs = (fetchRetries + 1) * fetchTimeout + fetchRetries * maxBackoff;
-    expect(worstCaseSingleRequestMs).toBeLessThan(NESTED_INSTALL_ATTEMPT_MS);
+    expect(worstCaseSingleRequestMs).toBeLessThan(WARM_ATTEMPT_MS);
   });
 
   test('isTransientNetworkFailure recognizes npm network timeout errors and real npm recovers on retry', async () => {
@@ -294,5 +294,41 @@ describe('nested npm install hang hardening (#1494)', () => {
     expect(offlineArgsSeen[0]!.some((arg) => arg.startsWith('--logs-dir='))).toBe(true);
     expect(materialized.output).toContain("the end of npm's debug log");
     expect(materialized.output).toContain('offline-extract-hang');
+  }, 15_000);
+
+  test('provideSoloProject shares one warmAttemptMs budget across chained retries (#1580)', async () => {
+    const base = tempDir('pyric-solo-budget-');
+    const appDir = join(base, 'solo-app');
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: 'solo-app', private: true, dependencies: { 'left-pad': '1.3.0' } }));
+    writeFileSync(join(appDir, 'package-lock.json'), JSON.stringify({ name: 'solo-app', lockfileVersion: 3, packages: { '': { name: 'solo-app' } } }));
+
+    const soloTimeouts: number[] = [];
+    const runSoloNpm: RunNpm = async (args, { timeoutMs }): Promise<TimedResult> => {
+      soloTimeouts.push(timeoutMs);
+      if (args.includes('--prefer-offline')) {
+        await new Promise((resolve) => setTimeout(resolve, 90));
+        return { code: 1, output: 'npm error code ETARGET\n', timedOut: false };
+      }
+      return { code: 0, output: 'added 1 package\n', timedOut: false };
+    };
+
+    const res = await provideSoloProject(appDir, 'solo-app', {
+      dir: join(base, 'deps'),
+      format: STORE_FORMAT,
+      offline: false,
+      platform: { nodeMajor: '24', npm: '11.13.0', os: 'linux', arch: 'x64' },
+      pyricNames: new Set(['pyric']),
+      npmCache: join(base, 'npm-cache'),
+      runNpm: runSoloNpm,
+      networkRetryDelayMs: 0,
+      warmAttemptMs: 300,
+      warmOnly: true,
+      report: () => {},
+    });
+    expect(res.code).toBe(0);
+    expect(soloTimeouts).toHaveLength(2);
+    expect(soloTimeouts[0]).toBe(300);
+    expect(soloTimeouts[1]).toBeLessThanOrEqual(220);
   }, 15_000);
 });

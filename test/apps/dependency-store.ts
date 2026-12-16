@@ -28,7 +28,7 @@ import { join, relative } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { removeTree } from './cleanup.ts';
 import { copyTree } from './copy-tree.ts';
-import { debugLogTail, npmInstall, npmOfflineInstallArgs, pinPyricPackages, runCommand, type CommandResult, type Tarballs, type TimedResult } from './install.ts';
+import { boundWarmAttempt, debugLogTail, npmInstall, npmOfflineInstallArgs, pinPyricPackages, runCommand, type CommandResult, type Tarballs, type TimedResult } from './install.ts';
 import type { NestedProject } from './nested-projects.ts';
 import { installedFileProblems, tarFiles } from './packed-files.ts';
 import { installManifest, sortedObject, type Manifest, type SetInstallResult } from './shared-installs.ts';
@@ -335,7 +335,7 @@ export interface ProvidedSet extends SetInstallResult {
 
 /** What one `provide` call may change. */
 export interface ProvideOptions {
-  /** How long one warm gets, in place of the store's limit; a nested install keeps its own (#1476). */
+  /** How long one warm gets, in place of the store's default `WARM_ATTEMPT_MS` limit. */
   warmAttemptMs?: number;
   warmOnly?: boolean;
 }
@@ -459,14 +459,9 @@ export class DependencyStore {
   /** One online `npm install`, sharing `timeoutMs` across chained retries and attaching its debug log on timeout (#1494). */
   private async installFromRegistry(dir: string, timeoutMs: number): Promise<TimedResult> {
     const logsDir = join(dir, '.npm-logs');
-    const deadline = performance.now() + timeoutMs;
     const before = typeof this.options.before === 'function' ? this.options.before() : this.options.before;
     const installOptions = { cwd: dir, before, networkRetryDelayMs: this.options.networkRetryDelayMs, report: this.options.report };
-    const runBounded = (args: string[]): Promise<TimedResult> => {
-      const remainingMs = Math.ceil(deadline - performance.now());
-      if (remainingMs <= 0) return Promise.resolve({ code: null, output: '[runner] warm attempt timeout budget exhausted before retry\n', timedOut: true });
-      return this.options.runNpm(args, { cwd: dir, timeoutMs: Math.min(timeoutMs, remainingMs) });
-    };
+    const runBounded = boundWarmAttempt(this.options.runNpm, dir, timeoutMs);
     const result = await npmInstall(this.options.npmCache, runBounded, logsDir, installOptions);
     const tail = result.timedOut ? debugLogTail(logsDir, NPM_LOG_TAIL_LINES) : '';
     rmSync(logsDir, { recursive: true, force: true });

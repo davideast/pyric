@@ -22,6 +22,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { removeTree } from './cleanup.ts';
 import { copyTree } from './copy-tree.ts';
 import {
+  boundWarmAttempt,
   debugLogTail,
   npmInstall,
   npmOfflineInstallArgs,
@@ -332,6 +333,7 @@ export interface SoloProvideOptions {
   npmCache: string;
   runNpm: (args: string[], options: { cwd: string; timeoutMs: number }) => Promise<TimedResult>;
   before?: string | (() => string);
+  networkRetryDelayMs?: number;
   warmAttemptMs: number;
   warmOnly?: boolean;
   report: (line: string) => void;
@@ -363,11 +365,12 @@ export async function provideSoloProject(projectDir: string, app: string | undef
       }
       const logsDir = join(building, '.npm-logs');
       const before = typeof opts.before === 'function' ? opts.before() : opts.before;
+      const runBounded = boundWarmAttempt(opts.runNpm, building, opts.warmAttemptMs);
       const result = await npmInstall(
         opts.npmCache,
-        (args) => opts.runNpm(args, { cwd: building, timeoutMs: opts.warmAttemptMs }),
+        runBounded,
         logsDir,
-        { cwd: building, before, report: opts.report },
+        { cwd: building, before, networkRetryDelayMs: opts.networkRetryDelayMs, report: opts.report },
       );
       const tail = result.timedOut ? debugLogTail(logsDir, NPM_LOG_TAIL_LINES) : '';
       rmSync(logsDir, { recursive: true, force: true });
