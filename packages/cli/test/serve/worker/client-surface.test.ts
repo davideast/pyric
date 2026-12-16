@@ -23,7 +23,7 @@ const EXPECTED_VALUE_EXPORTS: readonly string[] = [
   'adminSetRtdbValue', 'adminSubscribeRtdbValue', 'adminUpdateRtdbValue', 'adminUpdateUser',
   'aiCountTokens', 'aiGenerateContent', 'aiStreamGenerateContent',
   'and', 'arrayRemove', 'arrayUnion', 'average',
-  'browserLocalPersistence', 'browserSessionPersistence', 'callTool', 'collection',
+  'browserLocalPersistence', 'browserSessionPersistence', 'callTool', 'callWorkerMethod', 'collection',
   'collectionGroup', 'connectAuthEmulator', 'connectFirestoreEmulator', 'count', 'createUserWithEmailAndPassword',
   'createWorkerReplacement', 'deleteDoc', 'deleteField', 'deleteObject',
   'deleteWorkerCheckpoint', 'disableNetwork', 'disconnectClient', 'disconnectPort', 'doc',
