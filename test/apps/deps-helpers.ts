@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { removeTree } from './cleanup.ts';
 import { copyTree } from './copy-tree.ts';
+import { touchDependencyStoreEntry } from './dependency-store-evict.ts';
 import {
   boundWarmAttempt,
   debugLogTail,
@@ -389,6 +390,8 @@ export async function provideSoloProject(projectDir: string, app: string | undef
     } finally {
       if (existsSync(building)) await removeTree(building);
     }
+  } else {
+    touchDependencyStoreEntry(entry);
   }
   if (opts.warmOnly) return { code: 0, output: `[runner] solo store entry ${key} ready\n` };
   await copyTree(join(entry, 'node_modules'), join(projectDir, 'node_modules'), { report: opts.report });
