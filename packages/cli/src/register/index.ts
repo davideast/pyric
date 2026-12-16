@@ -41,12 +41,19 @@
  * it did.
  */
 import Module from 'node:module';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { canonicalFirebaseSpecifier, mapFirebaseSpecifier } from './mapping.js';
-import { resolvesIntoPackage } from './package-identity.js';
+import { canonicalFirebaseSpecifier } from './mapping.js';
 import { isLiveRegisterActive, isRegisterActive, markRegisterActive } from './activation.js';
+import {
+  createFirebaseSpecifierResolver,
+  errorCodeOf,
+  isMissingResolutionCode,
+  type SyncResolve,
+  type SyncResolveContext,
+  type SyncResolveResult,
+} from './mapped-resolve.js';
 import {
   createStopReporter,
   isImportCondition,
@@ -54,7 +61,6 @@ import {
   stopFor,
   unservedFirebaseSubpathStop,
 } from './swap-or-stop.js';
-import { resolveEsmOnlySubpath } from './esm-exports.js';
 import { warnDeprecatedGuardEnvOnce } from './deprecated-guard-env.js';
 import { requireNodeRuntime, requireRegisterHooks } from './node-version-stop.js';
 import { emitBeacon } from './beacon.js';
@@ -64,7 +70,7 @@ import { installRemotePeerMark } from './remote-peer-mark.js';
 import { installProcessHealth, sandboxHost } from './process-health.js';
 import { liveAppDirs } from './live-package.js';
 import type { remoteSandbox as remoteSandboxFn } from '../remote/index.js';
-import { isBypassedBridgeImport, resolveAiMode, type AiMode } from '../serve/firebase-module-swap.js';
+import { resolveAiMode, type AiMode } from '../serve/firebase-module-swap.js';
 
 let cachedRemoteSandbox: typeof remoteSandboxFn | undefined;
 function loadRemoteSandbox(): typeof remoteSandboxFn {
@@ -85,97 +91,11 @@ const SANDBOX_FACTORY = Symbol.for('pyric.remote.sandboxFactory');
 /** The seam with pyric-admin's App Check mirror: firebase-admin's verifier for tokens from Firebase (#1552). */
 const APP_CHECK_FIREBASE_VERIFIER = Symbol.for('pyric.admin.appCheck.firebaseVerifier');
 
-interface SyncResolveContext {
-  parentURL?: string;
-  conditions?: unknown;
-}
-interface SyncResolveResult {
-  url: string;
-  format?: string | null;
-  shortCircuit?: boolean;
-}
-type SyncResolve = (
-  specifier: string,
-  context: SyncResolveContext,
-  nextResolve: (specifier: string, context?: SyncResolveContext) => SyncResolveResult,
-) => SyncResolveResult;
-
 /** `module.registerHooks` landed in Node 22.15 / 23.5 -- feature-detect
  *  (typed locally: the repo's ambient node types predate it). */
 const moduleApi = Module as unknown as {
   registerHooks?: (hooks: { resolve: SyncResolve }) => void;
-  findPackageJSON?: (specifier: string, base: string | URL) => string | undefined;
 };
-
-function errorCodeOf(err: unknown): string | undefined {
-  if (typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string') {
-    return err.code;
-  }
-  return undefined;
-}
-
-function isMissingResolutionCode(code: string | undefined): boolean {
-  return (
-    code === 'ERR_MODULE_NOT_FOUND' ||
-    code === 'MODULE_NOT_FOUND' ||
-    code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'
-  );
-}
-
-/**
- * CJS->ESM seam: a rewritten `require()` fails against the pyric mirrors'
- * `import`-condition-only exports (the CJS resolver ignores hook-supplied
- * condition overrides), even though `require(esm)` can load them fine.
- * Locate the package from this installed CLI and resolve the subpath under
- * import conditions ourselves. The user's function package is not required
- * to install Pyric's mapped targets. Returns the resolved file URL, or null
- * to rethrow the original error.
- */
-function resolveEsmOnlyForRequire(mapped: string): string | null {
-  if (typeof moduleApi.findPackageJSON !== 'function') return null;
-  // A scoped name (`@pyric/cli/register/client/app`) spans its first slash.
-  const isScoped = mapped.startsWith('@');
-  const slash = mapped.indexOf('/', isScoped ? mapped.indexOf('/') + 1 : 0);
-  const pkgName = slash === -1 ? mapped : mapped.slice(0, slash);
-  const subpath = slash === -1 ? '.' : `.${mapped.slice(slash)}`;
-  let pkgJsonPath: string | undefined;
-  try {
-    pkgJsonPath = moduleApi.findPackageJSON(pkgName, import.meta.url);
-  } catch (err) {
-    if (err instanceof Error) return null;
-    throw err;
-  }
-  if (!pkgJsonPath) return null;
-  try {
-    const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as { exports?: unknown };
-    const target = resolveEsmOnlySubpath(pkg.exports, subpath);
-    if (!target) return null;
-    return pathToFileURL(join(dirname(pkgJsonPath), target)).href;
-  } catch (err) {
-    if (err instanceof Error) return null;
-    throw err;
-  }
-}
-
-type NextSyncResolve = Parameters<SyncResolve>[2];
-
-/** Resolve a mapped pyric target from this installed CLI. */
-function resolveMapped(mapped: string, context: SyncResolveContext, nextResolve: NextSyncResolve): SyncResolveResult {
-  try {
-    return nextResolve(mapped, { ...context, parentURL: import.meta.url });
-  } catch (err) {
-    // CJS `require('firebase-admin/app')` resolves under the `require`
-    // condition, but the pyric mirrors are ESM-only. Resolve the file
-    // under import conditions ourselves -- require(esm) (Node >= 22.12)
-    // loads it fine once given the URL.
-    const code = errorCodeOf(err);
-    if (code === 'ERR_PACKAGE_PATH_NOT_EXPORTED' || code === 'MODULE_NOT_FOUND') {
-      const url = resolveEsmOnlyForRequire(mapped);
-      if (url) return { url, shortCircuit: true };
-    }
-    throw err;
-  }
-}
 
 /**
  * Host-binding and launcher variables pinned alongside `PYRIC_SANDBOX` when
@@ -210,136 +130,6 @@ function buildPinnedSandboxEnv(
 }
 
 const CLI_PACKAGE_ROOT_URL = new URL('../../', import.meta.url).href;
-
-function isExternalFileImporter(parentUrl: string | undefined): parentUrl is string {
-  if (parentUrl === undefined || !parentUrl.startsWith('file:')) {
-    return false;
-  }
-  return !parentUrl.startsWith(CLI_PACKAGE_ROOT_URL);
-}
-
-const MAX_APP_IMPORTER_URLS = 64;
-
-function recordExternalImporter(importers: string[], parentUrl: string | undefined): void {
-  if (!isExternalFileImporter(parentUrl)) {
-    return;
-  }
-  const existingIndex = importers.indexOf(parentUrl);
-  if (existingIndex !== -1) {
-    importers.splice(existingIndex, 1);
-  }
-  importers.push(parentUrl);
-  if (importers.length > MAX_APP_IMPORTER_URLS) {
-    importers.shift();
-  }
-}
-
-function resolveBypassedFromAppTree(
-  specifier: string,
-  context: SyncResolveContext,
-  nextResolve: NextSyncResolve,
-  appImporterUrls: readonly string[],
-): SyncResolveResult {
-  // Capture before trying candidate parentURLs: Node's customization_hooks
-  // mutates `context` in place whenever `nextResolve` receives a replacement.
-  const originalParentUrl = context.parentURL;
-  let originalConditionsArray: unknown[] | undefined;
-  let originalConditionsScalar: unknown;
-  const hasOriginalConditions = context.conditions !== undefined;
-  if (Array.isArray(context.conditions)) {
-    originalConditionsArray = [...context.conditions];
-  } else if (hasOriginalConditions) {
-    originalConditionsScalar = context.conditions;
-  }
-  const candidates: string[] = [];
-  const seen = new Set<string>();
-  const addCandidate = (url: string | undefined): void => {
-    if (url === undefined || seen.has(url)) return;
-    seen.add(url);
-    candidates.push(url);
-  };
-  for (let index = appImporterUrls.length - 1; index >= 0; index -= 1) {
-    addCandidate(appImporterUrls[index]);
-  }
-  for (const appDir of liveAppDirs(process.argv[1], process.cwd())) {
-    addCandidate(pathToFileURL(join(appDir, 'package.json')).href);
-  }
-  for (const parentUrl of candidates) {
-    const candidateContext: SyncResolveContext = { parentURL: parentUrl };
-    if (originalConditionsArray !== undefined) {
-      candidateContext.conditions = [...originalConditionsArray];
-    } else if (hasOriginalConditions) {
-      candidateContext.conditions = originalConditionsScalar;
-    }
-    try {
-      return nextResolve(specifier, candidateContext);
-    } catch (err) {
-      if (!isMissingResolutionCode(errorCodeOf(err))) {
-        throw err;
-      }
-      // Try the next candidate before falling back to the bridge module's own parentURL.
-    }
-  }
-  const fallbackContext: SyncResolveContext = {};
-  if (originalParentUrl !== undefined) {
-    fallbackContext.parentURL = originalParentUrl;
-  }
-  if (originalConditionsArray !== undefined) {
-    fallbackContext.conditions = [...originalConditionsArray];
-  } else if (hasOriginalConditions) {
-    fallbackContext.conditions = originalConditionsScalar;
-  }
-  return nextResolve(specifier, fallbackContext);
-}
-
-/**
- * The sync resolve hook. A canonical Firebase specifier maps directly. A
- * Turbopack-renamed one (`firebase-admin-<hash>/app`, #1443) resolves as
- * given first, and maps by its canonical name only when that landed in the
- * real package, so an unrelated package with such a name stays itself.
- */
-function createResolveFirebase(
-  activatedSandbox: string,
-  activatedAiMode: AiMode,
-  appImporterUrls: string[],
-): SyncResolve {
-  return (specifier, context, nextResolve) => {
-    const isEsmImport = isImportCondition(context.conditions);
-    const mapOptions = {
-      sandbox: activatedSandbox,
-      aiMode: activatedAiMode,
-      isEsmImport,
-    };
-    const isBridgeBypass =
-      isEsmImport && isBypassedBridgeImport(specifier, context.parentURL, activatedAiMode);
-    if (isBridgeBypass) {
-      return resolveBypassedFromAppTree(specifier, context, nextResolve, appImporterUrls);
-    }
-    const canonical = canonicalFirebaseSpecifier(specifier);
-    if (canonical === null) {
-      const mapped = mapFirebaseSpecifier(specifier, context.parentURL, mapOptions);
-      if (mapped === null) {
-        if (activatedAiMode === 'production' && specifier === 'firebase/ai') {
-          if (isExternalFileImporter(context.parentURL)) {
-            recordExternalImporter(appImporterUrls, context.parentURL);
-          } else if (isEsmImport) {
-            return resolveBypassedFromAppTree(specifier, context, nextResolve, appImporterUrls);
-          }
-        }
-        return nextResolve(specifier, context);
-      }
-      recordExternalImporter(appImporterUrls, context.parentURL);
-      return resolveMapped(mapped, context, nextResolve);
-    }
-    const renamed = nextResolve(specifier, context);
-    const isRealFirebasePackage = resolvesIntoPackage(renamed.url, canonical);
-    if (!isRealFirebasePackage) return renamed;
-    const mapped = mapFirebaseSpecifier(canonical, context.parentURL, mapOptions);
-    if (mapped === null) return renamed;
-    recordExternalImporter(appImporterUrls, context.parentURL);
-    return resolveMapped(mapped, context, nextResolve);
-  };
-}
 
 /**
  * Swap or stop (ADR 0022): a resolve that lands in the real `firebase-admin`,
@@ -424,7 +214,13 @@ function activate(activatedSandbox: string): void {
   const appImporterUrls: string[] = [];
   registerHooks({
     resolve: withSwapOrStop(
-      createResolveFirebase(activatedSandbox, activatedAiMode, appImporterUrls),
+      createFirebaseSpecifierResolver({
+        getSandbox: () => activatedSandbox,
+        getAiMode: () => activatedAiMode,
+        appImporterUrls,
+        cliPackageRootUrl: CLI_PACKAGE_ROOT_URL,
+        resolveParentUrl: import.meta.url,
+      }),
       activatedAiMode,
     ),
   });

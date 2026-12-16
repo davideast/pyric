@@ -2,7 +2,7 @@
 // imports firebase-admin itself.
 import { readUser } from "local-admin-lib";
 
-export async function run() {
-  const user = await readUser("someone");
+export async function run(uid = "someone") {
+  const user = await readUser(uid);
   return { uid: user.uid };
 }

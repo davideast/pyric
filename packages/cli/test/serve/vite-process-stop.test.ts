@@ -35,6 +35,27 @@ const viteModuleRunner = new URL('./module-runner.js', import.meta.resolve('vite
 /** A next resolve that lands on `url`, whatever was asked. */
 const landsOn = (url: string): Parameters<SyncResolve>[2] => () => ({ url });
 
+const mappedUrlFor = (specifier: string): string | null => {
+  if (specifier === 'pyric-admin/app') return pathToFileURL('/repo/packages/pyric-admin/dist/app/index.js').href;
+  if (specifier === '@pyric/cli/register/client/database') {
+    return pathToFileURL('/repo/packages/cli/dist/register/client/database.js').href;
+  }
+  if (specifier === '@pyric/cli/register/client/app') {
+    return pathToFileURL('/repo/packages/cli/dist/register/client/app.js').href;
+  }
+  return null;
+};
+
+/** A next resolve that returns mapped pyric targets by specifier and otherwise falls back to `fallbackUrl`. */
+const resolveWithMapped = (
+  fallbackUrl: string,
+  seen: Array<{ specifier: string; parentURL?: string }> = [],
+): Parameters<SyncResolve>[2] => (specifier, context) => {
+  seen.push({ specifier, parentURL: context?.parentURL });
+  const mapped = mappedUrlFor(specifier);
+  return { url: mapped ?? fallbackUrl };
+};
+
 function stopOf(run: () => unknown): Error & { code?: string } {
   try {
     run();
@@ -45,29 +66,76 @@ function stopOf(run: () => unknown): Error & { code?: string } {
 }
 
 describe('the stop hook in the Vite dev server process (ADR 0022)', () => {
-  it('stops a native load of the real firebase-admin, and reports it once', () => {
+  it('routes externalized firebase-admin/app to pyric-admin/app and stops direct/aliased real firebase-admin once', () => {
     const lines: string[] = [];
+    const seen: Array<{ specifier: string; parentURL?: string }> = [];
     const hook = viteProcessStopHook({ getAiMode: () => 'sandbox', write: (line) => lines.push(line) });
-    const stop = () => hook('firebase-admin/app', { parentURL: appFile }, landsOn(realAdminApp));
-    const error = stopOf(stop);
+
+    expect(hook('firebase-admin/app', { parentURL: appFile }, resolveWithMapped(realAdminApp, seen))).toEqual({
+      url: mappedUrlFor('pyric-admin/app')!,
+    });
+    expect(seen[0]?.specifier).toBe('pyric-admin/app');
+
+    const stopAlias = () => hook('admin-alias/app', { parentURL: appFile }, landsOn(realAdminApp));
+    const error = stopOf(stopAlias);
     expect(error.code).toBe('PYRIC_REAL_SDK_STOPPED');
     expect(error.message).toContain('stopped loading the real firebase-admin');
-    expect(error.message).toContain("import 'firebase-admin/app'");
+    expect(error.message).toContain("import 'admin-alias/app'");
     expect(error.message).toContain(`from   ${appFile}`);
     expect(error.message).toContain(`found  ${realAdminApp}`);
-    stopOf(stop);
+    stopOf(stopAlias);
     expect(lines).toEqual([`${error.message}\n`]);
   });
 
-  it('stops an externalized third-party package that imports firebase/database, and stops missing unserved firebase/* subpaths (#1143)', () => {
+  it('routes externalized third-party firebase/database and firebase/app (ESM and CJS) to the Node client, while stopping unserved subpaths and direct SDK loads (#1143)', () => {
     const lines: string[] = [];
     const hook = viteProcessStopHook({ getAiMode: () => 'sandbox', write: (line) => lines.push(line) });
-    const dbStop = () => hook('firebase/database', { parentURL: clientLibFile }, landsOn(realFirebaseDatabase));
-    const dbError = stopOf(dbStop);
-    expect(dbError.code).toBe('PYRIC_REAL_SDK_STOPPED');
-    expect(dbError.message).toContain('stopped loading the real firebase');
-    expect(dbError.message).toContain("import 'firebase/database'");
-    expect(dbError.message).toContain(`from   ${clientLibFile}`);
+
+    expect(
+      hook('firebase/database', { parentURL: clientLibFile, conditions: ['node', 'import'] }, resolveWithMapped(realFirebaseDatabase)),
+    ).toEqual({ url: mappedUrlFor('@pyric/cli/register/client/database')! });
+    expect(
+      hook('firebase/app', { parentURL: clientLibFile, conditions: ['node', 'import'] }, resolveWithMapped(realFirebaseDatabase)),
+    ).toEqual({ url: mappedUrlFor('@pyric/cli/register/client/app')! });
+
+    // CJS require() hits ERR_PACKAGE_PATH_NOT_EXPORTED on ESM-only pyric mirrors and resolves via resolveEsmOnlyForRequire in Node.
+    const cjsArgs = [
+      '--input-type=module',
+      '-e',
+      [
+        `const { viteProcessStopHook } = await import(${JSON.stringify(new URL('../../dist/serve/vite-process-stop.js', import.meta.url).href)});`,
+        'const hook = viteProcessStopHook({ getAiMode: () => "sandbox", write: () => undefined });',
+        'const nextResolve = (specifier) => {',
+        '  if (specifier === "@pyric/cli/register/client/database" || specifier === "pyric-admin/app") {',
+        '    throw Object.assign(new Error("Package subpath not exported: " + specifier), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });',
+        '  }',
+        '  return { url: "file:///unused" };',
+        '};',
+        `const cjsDb = hook("firebase/database", { parentURL: ${JSON.stringify(clientLibFile)}, conditions: ["node", "require"] }, nextResolve);`,
+        `const cjsAdmin = hook("firebase-admin/app", { parentURL: ${JSON.stringify(appFile)}, conditions: ["node", "require"] }, nextResolve);`,
+        'console.log(JSON.stringify({ cjsDb, cjsAdmin }));',
+      ].join('\n'),
+    ];
+    const cjsProbe = spawnSync(resolveNodeExecutable(), cjsArgs, {
+      cwd: fileURLToPath(new URL('../../', import.meta.url)),
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    expect(cjsProbe.status, cjsProbe.stderr).toBe(0);
+    const { cjsDb, cjsAdmin } = JSON.parse(cjsProbe.stdout.trim()) as {
+      cjsDb: { url: string; shortCircuit?: boolean };
+      cjsAdmin: { url: string; shortCircuit?: boolean };
+    };
+    expect(cjsDb.shortCircuit).toBe(true);
+    expect(cjsDb.url).toMatch(/\/packages\/cli\/dist\/register\/client\/database\.js$/);
+    expect(cjsAdmin.shortCircuit).toBe(true);
+    expect(cjsAdmin.url).toMatch(/\/pyric-admin\/dist\/app\/index\.js$/);
+
+    const directDbError = stopOf(() =>
+      hook(realFirebaseDatabase, { parentURL: clientLibFile }, landsOn(realFirebaseDatabase)),
+    );
+    expect(directDbError.code).toBe('PYRIC_REAL_SDK_STOPPED');
+    expect(directDbError.message).toContain('stopped loading the real firebase');
 
     const missingNextResolve: Parameters<SyncResolve>[2] = () => {
       throw Object.assign(new Error('Cannot find package firebase'), { code: 'ERR_MODULE_NOT_FOUND' });
@@ -218,7 +286,10 @@ describe('acquiring the stop hook', () => {
     });
     expect(installed).toHaveLength(1);
     const resolve = installed[0]!.resolve;
-    expect(stopOf(() => resolve('firebase-admin/app', { parentURL: appFile }, landsOn(realAdminApp))).code)
+    expect(resolve('firebase-admin/app', { parentURL: appFile }, resolveWithMapped(realAdminApp))).toEqual({
+      url: mappedUrlFor('pyric-admin/app')!,
+    });
+    expect(stopOf(() => resolve('@firebase/app', { parentURL: clientLibFile }, landsOn(realAppPackage))).code)
       .toBe('PYRIC_REAL_SDK_STOPPED');
 
     const supplied = suppliedRows((specifier, plane) =>
@@ -276,8 +347,9 @@ describe('acquiring the stop hook', () => {
         `try { await createServer({ root: ${JSON.stringify(emptyDir)}, logLevel: 'silent', plugins: [pyricLive()] }); } catch {}`,
         `try { await createServer({ root: ${JSON.stringify(badPyricDir)}, logLevel: 'silent', plugins: [pyric()] }); } catch {}`,
         "let afterCode = 'ok';",
-        "try { await import('firebase-admin/app'); } catch (e) { afterCode = e?.code ?? 'err'; }",
-        'console.log(afterCode);',
+        "try { await import('firebase-admin/app'); await import('firebase/installations'); } catch (e) { afterCode = e?.code ?? 'err'; }",
+        "const leases = globalThis[Symbol.for('pyric.viteProcessStop')]?.leases ?? [];",
+        "console.log(JSON.stringify({ afterCode, leaseCount: leases.length }));",
         'process.exit(0);',
       ].join('\n');
       const nodeBin = resolveNodeExecutable();
@@ -288,7 +360,7 @@ describe('acquiring the stop hook', () => {
         timeout: 30_000,
       });
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout.trim()).toBe('ok');
+      expect(JSON.parse(result.stdout.trim())).toEqual({ afterCode: 'ok', leaseCount: 0 });
     } finally {
       rmSync(emptyDir, { recursive: true, force: true });
       rmSync(badPyricDir, { recursive: true, force: true });
