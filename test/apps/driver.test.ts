@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -310,7 +310,6 @@ logs=""
 for arg in "$@"; do case "$arg" in --logs-dir=*) logs="\${arg#--logs-dir=}";; esac; done
 mkdir -p "$logs"
 printf '0 verbose cli fake npm call %s\\n1 http fetch GET https://registry.npmjs.org/stalled-%s\\n' "$n" "$n" > "$logs/2026-10-28T12_0\${n}_00_000Z-debug-0.log"
-[ -e node_modules/left-by-call ] && echo "call $n found node_modules from an earlier call" >> "${dir}/leftovers"
 mkdir -p node_modules && touch node_modules/left-by-call
 case " ${hangs.join(' ')} " in *" $n "*) sleep 31 & printf 'hanging %s\\n' "$!" && wait;; esac
 echo '{"lockfileVersion":3,"packages":{"":{}}}' > package-lock.json
@@ -412,47 +411,29 @@ describe('installProject through the dependency store (#1514)', () => {
   }, 20_000);
 });
 
-describe('installProject when npm hangs (#1476)', () => {
-  test('a hung attempt prints its npm debug log to the run output at once, and a fresh attempt passes', async () => {
-    const { run, lines, read, done } = installRun([1]);
+describe('installProject when npm hangs (#1476, #1514)', () => {
+  test('a hung warm stops once with its process group and npm debug log, and leaves no staging directory', async () => {
+    const { run, lines, read, work, done } = installRun([1]);
     try {
-      const result = await run.installProject('my-chat');
-      expect(result.code).toBe(0);
-      expect(read('calls').trim()).toBe('2');
-      expect(read('leftovers')).toBe('');
-      expect(lines).toHaveLength(4);
-      expect(lines[0]).toStartWith('[runner] create-pyric-chat-app-check: install of my-chat from the dependency store stopped after 1 s');
+      const failure = await run.installProject('my-chat').then(() => undefined, (error: Error) => error);
+      expect(failure?.message).toContain('the install of my-chat timed out');
+      expect(failure?.message).toContain('stalled-1');
+      expect(read('calls').trim()).toBe('1');
+      expect(readdirSync(join(work, 'deps')).filter((name) => name.startsWith('.warm-'))).toEqual([]);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toStartWith('[runner] create-pyric-chat-app-check: install of my-chat from the dependency store timed out');
       expect(lines[0]).toContain('stopped after 1 s; processes in its group:');
       expect(lines[0]).toMatch(/pid \d+ parent \d+ state \w: \S*bash \S*fake-npm\.sh install/);
       expect(lines[0]).toMatch(/pid \d+ parent \d+ state \w: sleep 31/);
       expect(lines[0]).toContain("[runner] the end of npm's debug log 2026-10-28T12_01_00_000Z-debug-0.log");
       expect(lines[0]).toContain('http fetch GET https://registry.npmjs.org/stalled-1');
-      expect(lines[1]).toStartWith('[runner] infrastructure retry: create-pyric-chat-app-check: install of my-chat from the dependency store timed out');
-      expect(lines[2]).toMatch(/exited 0 in \d+ s, 2 attempts \(1 infrastructure retry\)$/);
-      expect(lines[3]).toMatch(/^\[runner\] nested project my-chat for create-pyric-chat-app-check: warmed store entry/);
     } finally {
       await run.close();
       done();
     }
   }, 20_000);
 
-  test('a second hang fails the install with both debug logs, and is not tried a third time', async () => {
-    const { run, lines, read, done } = installRun([1, 2]);
-    try {
-      const failure = await run.installProject('my-chat').then(() => undefined, (error: Error) => error);
-      expect(failure?.message).toContain('the install of my-chat timed out on both attempts');
-      expect(failure?.message).toContain('stalled-1');
-      expect(failure?.message).toContain('stalled-2');
-      expect(read('calls').trim()).toBe('2');
-      expect(lines.filter((line) => line.includes('from the dependency store stopped after'))).toHaveLength(2);
-      expect(lines.at(-2)).toMatch(/timed out in \d+ s, 2 attempts \(1 infrastructure retry\)$/);
-    } finally {
-      await run.close();
-      done();
-    }
-  }, 20_000);
-
-  test('closing the app during an in-flight attempt waits for it to settle and skips the retry (#2137)', async () => {
+  test('closing the app during an in-flight attempt waits for it to settle (#2137)', async () => {
     const work = mkdtempSync(join(tmpdir(), 'pyric-close-install-'));
     mkdirSync(join(work, 'app', 'my-chat'), { recursive: true });
     writeFileSync(join(work, 'app', 'my-chat', 'package.json'), '{"name":"my-chat","private":true}\n');
@@ -464,7 +445,7 @@ describe('installProject when npm hangs (#1476)', () => {
       calls += 1;
       await new Promise<void>((resolve) => { finishFirst = resolve; });
       settled = true;
-      return { code: null, output: 'attempt 1 stopped\n', source: 'timed out', timedOut: true };
+      return { code: null, output: 'attempt 1 stopped\n', source: 'timed out', timedOut: true, retryable: true };
     };
     const noBrowser = () => Promise.reject(new Error('no browser in this test'));
     const run = new AppRun('create-pyric-chat-app-check', join(work, 'app'), join(work, 'home'), noBrowser, { tarballs: new Map(), store: { provide }, attemptMs: 1_000, report: (line) => lines.push(line) });
@@ -481,7 +462,7 @@ describe('installProject when npm hangs (#1476)', () => {
       const failure = await installing;
       expect(calls).toBe(1);
       expect(failure?.message).toContain('timed out');
-      expect(lines.some((line) => line.includes('1 attempt (app closed before retry)'))).toBe(true);
+      expect(lines.some((line) => line.includes('from the dependency store timed out'))).toBe(true);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

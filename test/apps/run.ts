@@ -69,8 +69,7 @@ import { checkExpectedCrashes, describeVerdict, isFailing } from './crash-watch.
 import { currentPlatform, DependencyStore, readPackedPackages, STORE_FORMAT, WARM_ATTEMPT_MS, type PackedPackage, type Platform } from './dependency-store.ts';
 import { provideSoloProject } from './deps-helpers.ts';
 import { pruneDependencyStore, pruneScenarioNpmCache } from './dependency-store-evict.ts';
-import { NESTED_SCENARIO_TIMEOUT_MS, packWorkspace, prepareApp, registryPublishCutoff, runCommand, runTimedCommand, tarballsIn, type CommandResult, type Tarballs } from './install.ts';
-import { NESTED_PROJECTS } from './nested-projects.ts';
+import { packWorkspace, prepareApp, registryPublishCutoff, runCommand, runTimedCommand, tarballsIn, type CommandResult, type Tarballs } from './install.ts';
 import { SharedBrowser } from './shared-browser.ts';
 import { SharedInstalls } from './shared-installs.ts';
 import { takeHeavyRunSlot } from '../../scripts/lib/heavy-run-slots.ts';
@@ -203,9 +202,7 @@ async function runApp(name: string, context: {
     if (problems.length > 0) throw new StepFailure('load scenario', new Error(problems.join('\n')));
     expectedCrashes = module.expectedCrashes ?? [];
     inScenario = true;
-    const hasNestedProject = NESTED_PROJECTS.some((project) => project.app === name);
-    const defaultTimeoutMs = hasNestedProject ? NESTED_SCENARIO_TIMEOUT_MS : APP_TIMEOUT_MS;
-    await withTimeout(module.default(run), module.timeoutMs ?? defaultTimeoutMs, run);
+    await withTimeout(module.default(run), module.timeoutMs ?? APP_TIMEOUT_MS, run);
     inScenario = false;
     const hostErrors = run.unexpectedHostErrors();
     if (hostErrors.length > 0) {

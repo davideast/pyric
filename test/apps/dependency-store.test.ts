@@ -4,22 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import { createServer as createTcpServer, type Server as TcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { pinPyricPackages, runCommand, runTimedCommand, type Tarballs, type TimedResult } from './install.ts';
-import {
-  changedThirdPartyEntries,
-  DependencyStore,
-  nestedProjectManifest,
-  readPackedPackage,
-  storeKey,
-  type Lockfile,
-  type PackedPackage,
-  type ProvidedSet,
-  type Platform,
-  type RunNpm,
-} from './dependency-store.ts';
+import { changedThirdPartyEntries, DependencyStore, nestedProjectManifest, readPackedPackage, storeKey, type Lockfile, type PackedPackage, type ProvidedSet, type Platform, type RunNpm } from './dependency-store.ts';
 import { NESTED_PROJECTS, type NestedProject } from './nested-projects.ts';
 import { SharedInstalls } from './shared-installs.ts';
 
@@ -688,14 +677,22 @@ function installedPaths(file: string): string[] {
   });
 }
 
-/** Each app's nested installs: its scenario's own calls, and those of the helper modules it imports, such as chat-template.ts. */
-function scenarioInstalls(): Array<{ app: string; path: string }> {
-  const apps = readdirSync(appsDir).filter((name) => existsSync(join(appsDir, name, 'scenario.ts')));
+/** Each app's nested installs across its scenario and transitive relative `.ts` helpers (#1580). */
+function scenarioInstalls(baseDir = appsDir): Array<{ app: string; path: string }> {
+  const apps = readdirSync(baseDir).filter((name) => existsSync(join(baseDir, name, 'scenario.ts')));
   return apps.flatMap((app) => {
-    const scenario = join(appsDir, app, 'scenario.ts');
-    const helpers = [...readFileSync(scenario, 'utf8').matchAll(/from '\.\.\/([\w-]+\.ts)'/g)].map(([, name = '']) => name).filter((name) => name !== 'driver.ts');
-    const paths = [scenario, ...helpers.map((name) => join(appsDir, name))].flatMap(installedPaths);
-    return [...new Set(paths)].map((path) => ({ app, path }));
+    const scenario = join(baseDir, app, 'scenario.ts');
+    const seen = new Set<string>([scenario]);
+    for (const queue = [scenario]; queue.length > 0; ) {
+      const file = queue.pop()!;
+      for (const [, spec = ''] of readFileSync(file, 'utf8').matchAll(/(?:from|import)\s+['"](\.\.?\/[^'"]+\.ts)['"]/g)) {
+        const next = resolve(dirname(file), spec);
+        if (!next.startsWith(baseDir) || next.endsWith('/driver.ts') || seen.has(next) || !existsSync(next)) continue;
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+    return [...new Set([...seen].flatMap(installedPaths))].map((path) => ({ app, path }));
   });
 }
 
@@ -709,11 +706,19 @@ function templateProject(template: 'chat' | 'node'): NestedProject {
 }
 
 describe('nested projects (#1514)', () => {
-  test('the list names every project a scenario installs, directly or through a helper, and nothing else', () => {
+  test('the list names every project a scenario installs, directly or transitively through helpers, and nothing else', () => {
     const installed = scenarioInstalls().sort(byAppAndPath);
     const declared = NESTED_PROJECTS.map(({ app, path }) => ({ app, path })).sort(byAppAndPath);
     expect(installed).toEqual(declared);
     expect(installed.map(({ app }) => app)).toEqual(expect.arrayContaining(['create-pyric-chat-app-check', 'create-pyric-chat-node-host', 'create-pyric-node-template', 'run-from-sibling-install']));
+
+    // Transitive multi-hop relative helper imports are also followed (#1580).
+    const root = tempDir();
+    mkdirSync(join(root, 'demo-app'), { recursive: true });
+    writeFileSync(join(root, 'demo-app', 'scenario.ts'), "import { run } from '../hop1.ts';\n");
+    writeFileSync(join(root, 'hop1.ts'), "import { inner } from './hop2.ts';\n");
+    writeFileSync(join(root, 'hop2.ts'), "await app.installProject('nested-sub');\n");
+    expect(scenarioInstalls(root)).toEqual([{ app: 'demo-app', path: 'nested-sub' }]);
   });
 
   test('a project copied from its app names a directory with a package.json', () => {
@@ -723,37 +728,19 @@ describe('nested projects (#1514)', () => {
   });
 
   const PUBLISHED = ['pyric', 'pyric-admin', '@pyric/cli', '@pyric/ui', 'create-pyric'];
-  /** The published tarballs under `dir`, as the runner maps them. */
   const tarballsIn = (dir: string): Tarballs => new Map(PUBLISHED.map((name) => [name, join(dir, `${name.replace('@', '').replace('/', '-')}.tgz`)]));
-  /** The overrides pinPyricPackages adds: each published package pinned to its tarball under `dir`. */
   const pinnedTo = (dir: string): Record<string, string> => Object.fromEntries([...tarballsIn(dir)].map(([name, file]) => [name, `file:${file}`]));
-  /**
-   * The overrides a template ships, kept beside the tarball pins. The chat
-   * template maps just-bash's native codecs to a stub it scaffolds into the
-   * app (#2049); the path is relative to the app, so the key stays the same
-   * wherever the tarballs are.
-   */
-  const TEMPLATE_OVERRIDES: Record<'chat' | 'node', Record<string, string>> = {
-    chat: {
-      '@mongodb-js/zstd': 'file:./stubs/empty-native-optional',
-      'node-liblzma': 'file:./stubs/empty-native-optional',
-    },
-    node: {},
-  };
+  /** Stubs scaffolded by the chat template (#2049), relative to the app so keys stay tarball-location-invariant. */
+  const TEMPLATE_OVERRIDES: Record<'chat' | 'node', Record<string, string>> = { chat: { '@mongodb-js/zstd': 'file:./stubs/empty-native-optional', 'node-liblzma': 'file:./stubs/empty-native-optional' }, node: {} };
   const packedPackages = PUBLISHED.map((name) => packed(name, '0.1.0-alpha.1'));
-  /** create-pyric from source, so the test needs no build. */
   const createPyric = [process.execPath, join(repoRoot, 'packages', 'create-pyric', 'src', 'bin.ts')];
-
-  async function templateKey(project: NestedProject, tarballs: Tarballs): Promise<string> {
-    const manifest = await nestedProjectManifest(project, { appsDir, createPyric, tarballs });
-    return storeKey({ ...manifest, packed: packedPackages, platform: PLATFORM });
-  }
+  const templateKey = async (project: NestedProject, tarballs: Tarballs): Promise<string> =>
+    storeKey({ ...(await nestedProjectManifest(project, { appsDir, createPyric, tarballs })), packed: packedPackages, platform: PLATFORM });
 
   test.each(['chat', 'node'] as const)('the %s template keeps its key across two scaffolds, with tarballs in different places', async (template) => {
     const project = templateProject(template);
     const first = await templateKey(project, tarballsIn('/run-one/dist/packages'));
-    const second = await templateKey(project, tarballsIn('/run-two/dist/packages'));
-    expect(second).toBe(first);
+    expect(await templateKey(project, tarballsIn('/run-two/dist/packages'))).toBe(first);
     const scaffolded = await nestedProjectManifest(project, { appsDir, createPyric, tarballs: tarballsIn('/run-one/dist/packages') });
     const manifest = JSON.parse(scaffolded.manifest) as { name?: string; overrides?: Record<string, string> };
     expect(manifest.name).toBe(project.path);
