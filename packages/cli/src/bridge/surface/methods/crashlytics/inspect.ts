@@ -44,8 +44,8 @@ export default {
   sdkOrigin: 'pyric',
   effect: 'read',
   signature:
-    "inspect(appId?, fatalOnly?, limit?, includeLogs?, bucket?: 'all' | 'reports' | 'unsent' | 'logs', query?, platform?: 'web' | 'android' | 'ios' | 'flutter', offset?, cursor?, sourceMap?, sourceMaps?, proguardMapping?, dsymMap?)",
-  description: 'Inspect reports, unsent queue, custom keys, and logs with search, cursor paging, and optional stack symbolication.',
+    "inspect(appId?, fatalOnly?, limit?, includeLogs?, bucket?: 'all'|'reports'|'unsent'|'logs', query?, platform?: 'web'|'android'|'ios'|'flutter', offset?, cursor?, sourceMap?, sourceMaps?, proguardMapping?, dsymMap?)",
+  description: 'Inspect reports, unsent queue, keys, and logs; search, page, or symbolicate stacks.',
   args: z.object({
     appId: z
       .string()

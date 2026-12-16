@@ -102,19 +102,19 @@ export const manageCrashlyticsSchema = z.object({
   sourceMap: z
     .string()
     .optional()
-    .describe("Source Map v3 JSON or inline data: URL (when action is 'inspect')."),
+    .describe('Source Map v3 JSON or data: URL (inspect).'),
   sourceMaps: z
     .record(z.string(), z.string())
     .optional()
-    .describe("Map of bundle filename/URL to Source Map v3 JSON string (when action is 'inspect')."),
+    .describe('Bundle file/URL to Source Map v3 JSON map (inspect).'),
   proguardMapping: z
     .string()
     .optional()
-    .describe("ProGuard / R8 mapping.txt contents (when action is 'inspect')."),
+    .describe('ProGuard/R8 mapping.txt text (inspect).'),
   dsymMap: z
     .string()
     .optional()
-    .describe("dSYM JSON or text symbol table (when action is 'inspect')."),
+    .describe('dSYM JSON or symbol table text (inspect).'),
 });
 
 export const CRASHLYTICS_ROUTES: DiscriminatorRoute[] = [
