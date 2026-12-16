@@ -113,6 +113,8 @@ const NON_PERSISTED_LIVE_WRITE: Readonly<Record<NonPersistedOperationMethod, boo
   'auth.verifyPhoneNumber': true,
   'auth.setTestPhoneNumber': true,
   'auth.mockPhoneVerificationCode': true,
+  'auth.mfaGetSession': true,
+  'auth.mfaStartTotpEnrollment': true,
   'messaging.send': true,
   'messaging.deliver': true,
   'messaging.acknowledge': true,

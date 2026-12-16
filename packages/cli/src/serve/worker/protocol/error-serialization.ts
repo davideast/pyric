@@ -31,6 +31,7 @@ export interface SerializedError {
   query?: unknown;
   aiEnvelope?: AiErrorEnvelopeWire;
   envelope?: FcmErrorEnvelope;
+  customData?: Record<string, unknown>;
 }
 
 export function serializeError(err: unknown): SerializedError {
@@ -179,6 +180,7 @@ function serializeErrorValue(err: unknown): SerializedError {
     const e = err as {
       code?: unknown;
       message?: unknown;
+      customData?: unknown;
       denialContext?: unknown;
       remediation?: unknown;
       queryProof?: unknown;
@@ -198,6 +200,17 @@ function serializeErrorValue(err: unknown): SerializedError {
       return wireRemediationOf(msg);
     };
     const extras: Partial<SerializedError> = {};
+    if (isPlainRecord(e.customData)) {
+      const mfaCustomData: Record<string, unknown> = {};
+      if (typeof e.customData.appName === 'string') mfaCustomData.appName = e.customData.appName;
+      if (typeof e.customData.operationType === 'string') mfaCustomData.operationType = e.customData.operationType;
+      if (isPlainRecord(e.customData._serverResponse)) {
+        mfaCustomData._serverResponse = sanitizeWireBigInts(e.customData._serverResponse);
+      }
+      if (Object.keys(mfaCustomData).length > 0) {
+        extras.customData = mfaCustomData;
+      }
+    }
     if (isPlainRecord(e.denialContext)) extras.denialContext = wireDenialContextOf(e.denialContext);
     if (typeof e.remediation === 'string') extras.remediation = wireRemediationOf(e.remediation);
     if (e.queryProof !== undefined) extras.queryProof = sanitizeWireBigInts(e.queryProof);

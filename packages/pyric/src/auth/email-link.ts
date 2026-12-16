@@ -44,7 +44,8 @@
  */
 
 import { makeAuthError } from './auth-errors.js';
-import { ActionCodeOperation, SignInMethod } from './enums.js';
+import { ActionCodeOperation, OperationType, SignInMethod } from './enums.js';
+import { assertNoPendingMfaChallenge } from './mfa-store.js';
 import { ActionCodeURL } from './action-code-url.js';
 import {
   buildActionLink,
@@ -177,6 +178,14 @@ export async function signInWithEmailLink(
     resolved = resolveEmailLinkIdentity(auth, email, link);
   }
   const { user, isNewUser } = resolved;
+  assertNoPendingMfaChallenge({
+    auth,
+    uid: user.uid,
+    tenantId: user.tenantId ?? targetOf(auth).backend.getTenantId(),
+    operationType: OperationType.SIGN_IN,
+    signInProvider: 'password',
+    providerId: null,
+  });
   await targetOf(auth).backend.transitionCurrentUser(user, 'password');
   return {
     user,

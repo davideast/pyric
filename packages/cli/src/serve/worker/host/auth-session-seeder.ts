@@ -14,6 +14,7 @@ import {
   assertMatchingTenant,
   isFederatedProviderId,
   isTrustedGmailGoogleSignIn,
+  mfaInfoForUser,
   normalizeTenantScope,
   sessionKeyOf,
 } from 'pyric/auth/internal';
@@ -99,7 +100,8 @@ export function serializeSessionUser(user: User | null): SerializedUser | null {
   if (user !== null) {
     sessionKey = sessionKeyOf(user);
   }
-  const serialized = serializeUser(user, sessionKey);
+  const mfaInfo = user !== null ? mfaInfoForUser(user) : undefined;
+  const serialized = serializeUser(user, sessionKey, mfaInfo);
   if (serialized === null) {
     return null;
   }

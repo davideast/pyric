@@ -156,8 +156,8 @@ describe('machine-readable surface contracts', () => {
     const auth = surfaceContracts.find(({ key }) => key === 'auth')?.record;
     expect(auth?.kind).toBe('mirror');
     if (auth?.kind !== 'mirror') throw new Error('expected Auth mirror contract');
-    expect(auth.dispositions.flatMap(({ symbols }) => symbols)).toContain('multiFactor');
-    expect(loadSurfaceDispositions().find(({ surface, symbol }) => surface === 'auth' && symbol === 'multiFactor'))
+    expect(auth.dispositions.flatMap(({ symbols }) => symbols)).toContain('PhoneMultiFactorGenerator');
+    expect(loadSurfaceDispositions().find(({ surface, symbol }) => surface === 'auth' && symbol === 'PhoneMultiFactorGenerator'))
       .toMatchObject({
         dispositionId: 'auth.mfa-phone-recaptcha',
         availability: 'deferred',

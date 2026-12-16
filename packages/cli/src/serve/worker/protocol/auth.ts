@@ -4,6 +4,7 @@
  */
 
 import type { AuthLens } from 'pyric/sandbox';
+import type { SerializedMfaInfo } from './auth-mfa.js';
 
 // --- Serialized auth user (crosses the port) ------------------------------
 
@@ -57,6 +58,8 @@ export interface SerializedUser {
    * authentication time it had (#1950). Absent outside a session.
    */
   readonly sessionKey?: string;
+  /** Enrolled second factors on this user; omitted when empty. */
+  readonly mfaInfo?: ReadonlyArray<SerializedMfaInfo>;
 }
 
 /**
@@ -138,6 +141,7 @@ export function serializeUser(
     }>;
   } | null,
   sessionKey?: string,
+  mfaInfo?: ReadonlyArray<SerializedMfaInfo>,
 ): SerializedUser | null {
   if (!user) return null;
   return {
@@ -159,6 +163,7 @@ export function serializeUser(
       uid: p.uid,
     })),
     ...(sessionKey === undefined ? {} : { sessionKey }),
+    ...(mfaInfo === undefined || mfaInfo.length === 0 ? {} : { mfaInfo }),
   };
 }
 

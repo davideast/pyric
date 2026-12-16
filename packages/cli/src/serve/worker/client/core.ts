@@ -526,7 +526,7 @@ function reviveWireError(
   options: { plainPermissionDenied: boolean },
 ): RevivedWireError {
   const hasCode = payload.codeless !== true;
-  const customData: Record<string, unknown> = {};
+  const customData: Record<string, unknown> = { ...('customData' in payload ? payload.customData : {}) };
   if (payload.denialContext !== undefined) customData.denialContext = payload.denialContext;
   if (payload.remediation !== undefined) customData.remediation = payload.remediation;
   let err: RevivedWireError;

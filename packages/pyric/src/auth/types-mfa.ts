@@ -114,18 +114,5 @@ export interface RecaptchaParameters {
 /** Second-factor assertion for a TOTP factor (`@firebase/auth`). */
 export interface TotpMultiFactorAssertion extends MultiFactorAssertion {}
 
-/** Instance shape of `TotpMultiFactorGenerator` (`@firebase/auth`). */
-export interface TotpMultiFactorGenerator {}
-
 /** Enrolled second-factor info for a TOTP factor (`@firebase/auth`). */
 export interface TotpMultiFactorInfo extends MultiFactorInfo {}
-
-/** Shared TOTP secret and enrollment metadata (`@firebase/auth`). */
-export interface TotpSecret {
-  readonly secretKey: string;
-  readonly hashingAlgorithm: string;
-  readonly codeLength: number;
-  readonly codeIntervalSeconds: number;
-  readonly enrollmentCompletionDeadline: string;
-  generateQrCodeUrl(accountName?: string, issuer?: string): string;
-}

@@ -53,6 +53,7 @@ import {
 import { isAiOp, handleAiOp, handleAiSub } from '../host-ai.js';
 import { isAuthActionCodeOp, handleAuthActionCodeOp } from './auth-action-codes.js';
 import { isAuthPhoneOp, handleAuthPhoneOp } from './auth-phone.js';
+import { tryHandleAuthMfaOp } from './auth-mfa.js';
 import { handleCustomTokenSignIn } from './auth-custom-token.js';
 import {
   isMessagingOp,
@@ -365,6 +366,10 @@ async function dispatchMessage(
   const isObservation = msg.t === 'observe';
   const isUnobservedLists = msg.t === 'unobserved';
   if (isOperation) {
+    const mfaPromise = tryHandleAuthMfaOp(ctx, port, msg);
+    if (mfaPromise !== null && (await mfaPromise)) {
+      return;
+    }
     const isActionCode = isAuthActionCodeOp(msg);
     const isPhoneOp = isAuthPhoneOp(msg);
     const isCustomToken = msg.method === 'auth.signInWithCustomToken';

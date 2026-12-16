@@ -49,9 +49,7 @@ export type {
   PhoneSingleFactorInfoOptions,
   RecaptchaParameters,
   TotpMultiFactorAssertion,
-  TotpMultiFactorGenerator,
   TotpMultiFactorInfo,
-  TotpSecret,
 } from './types-mfa.js';
 export { TARGET_SYMBOL } from './types.js';
 export type { AuthProvider } from './providers.js';
@@ -159,6 +157,8 @@ export {
   updateProfile,
   useDeviceLanguage,
 } from './user-lifecycle.js';
+export { getMultiFactorResolver, multiFactor } from './mfa.js';
+export { TotpMultiFactorGenerator, TotpSecret } from './totp.js';
 export { sandbox } from './sandbox/driver.js';
 export type { AuthLens } from '../sandbox/types/operation.js';
 export { getAuthLens, onAuthLensChanged, switchAuthLens } from '../sandbox/internal/auth-lens.js';

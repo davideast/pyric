@@ -17,6 +17,7 @@ import { isMessageRecord, requireShape, requireRecord, requireString, requireOpt
 import { assertAiArguments } from './ai-arguments.js';
 import { assertAuthBlockingRespondArguments } from './auth-blocking.js';
 import { assertAuthPhoneArguments } from './auth-phone.js';
+import { assertAuthMfaArguments } from './auth-mfa.js';
 import { assertAppCheckArguments } from './app-check.js';
 import { assertCrashlyticsArguments } from './crashlytics.js';
 import { assertRtdbQuery } from './rtdb-query.js';
@@ -567,16 +568,14 @@ export function assertOperationArguments(message: Record<string, unknown>): void
     case 'auth.blockingRespond':
       assertAuthBlockingRespondArguments(message);
       return;
-    case 'crashlytics.recordError':
-    case 'crashlytics.log':
-    case 'crashlytics.flush':
-    case 'crashlytics.setUserId':
-    case 'crashlytics.setCustomKeys':
-    case 'crashlytics.setCollectionEnabled':
-    case 'crashlytics.checkForUnsentReports':
-    case 'crashlytics.sendUnsentReports':
-    case 'crashlytics.deleteUnsentReports':
-    case 'crashlytics.getState':
+    case 'auth.mfaGetSession': case 'auth.mfaStartTotpEnrollment': case 'auth.mfaEnrollTotp':
+    case 'auth.mfaUnenroll': case 'auth.mfaResolveSignIn':
+      assertAuthMfaArguments(method, message);
+      return;
+    case 'crashlytics.recordError': case 'crashlytics.log': case 'crashlytics.flush':
+    case 'crashlytics.setUserId': case 'crashlytics.setCustomKeys': case 'crashlytics.setCollectionEnabled':
+    case 'crashlytics.checkForUnsentReports': case 'crashlytics.sendUnsentReports':
+    case 'crashlytics.deleteUnsentReports': case 'crashlytics.getState':
       assertCrashlyticsArguments(method, message);
       return;
     default: {
