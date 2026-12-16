@@ -5,6 +5,7 @@ import com.google.android.gms.tasks.OnCompleteListener
 import com.google.android.gms.tasks.OnFailureListener
 import com.google.android.gms.tasks.OnSuccessListener
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class StorageTaskInternalState {
     NEW,
@@ -23,17 +24,37 @@ internal enum class StorageTaskInternalState {
         get() = this == NEW || this == IN_PROGRESS || this == PAUSING
 }
 
+internal enum class TaskListenerKind {
+    PROGRESS,
+    PAUSED,
+    SUCCESS,
+    FAILURE,
+    COMPLETE,
+    CANCELED
+}
+
 internal class BoundTaskListener<L : Any>(
+    val kind: TaskListenerKind,
     val listener: L,
     val executor: Executor?
 ) {
+    val active = AtomicBoolean(true)
+
     fun dispatch(action: (L) -> Unit) {
+        if (!active.get()) return
         val targetExecutor = executor
         if (targetExecutor != null) {
             targetExecutor.execute {
-                runSafely { action(listener) }
+                invokeIfActive(action)
             }
         } else {
+            invokeIfActive(action)
+        }
+    }
+
+    private fun invokeIfActive(action: (L) -> Unit) {
+        synchronized(this) {
+            if (!active.get()) return
             runSafely { action(listener) }
         }
     }
@@ -60,6 +81,8 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
     private val failureListeners = ArrayList<BoundTaskListener<OnFailureListener>>()
     private val completeListeners = ArrayList<BoundTaskListener<OnCompleteListener<T>>>()
     private val canceledListeners = ArrayList<BoundTaskListener<OnCanceledListener>>()
+    private val terminalDispatchEntries = ArrayList<BoundTaskListener<*>>()
+    private var inTerminalDispatch: Boolean = false
 
     fun addProgressLocked(
         listener: OnProgressListener<in T>,
@@ -67,13 +90,16 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
         state: StorageTaskInternalState,
         snapshot: T
     ): (() -> Unit)? {
-        val bound = BoundTaskListener(listener, executor)
+        val bound = BoundTaskListener(TaskListenerKind.PROGRESS, listener, executor)
         if (!state.isTerminal) {
             progressListeners.add(bound)
         }
         return if (state == StorageTaskInternalState.IN_PROGRESS ||
             state == StorageTaskInternalState.SUCCESS
         ) {
+            if (state.isTerminal && inTerminalDispatch) {
+                terminalDispatchEntries.add(bound)
+            }
             { bound.dispatch { it.onProgress(snapshot) } }
         } else {
             null
@@ -81,9 +107,7 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
     }
 
     fun removeProgress(listener: OnProgressListener<in T>) {
-        synchronized(stateLock) {
-            progressListeners.removeAll { it.listener == listener }
-        }
+        removeListener(TaskListenerKind.PROGRESS, progressListeners, listener)
     }
 
     fun addPausedLocked(
@@ -92,7 +116,7 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
         state: StorageTaskInternalState,
         snapshot: T
     ): (() -> Unit)? {
-        val bound = BoundTaskListener(listener, executor)
+        val bound = BoundTaskListener(TaskListenerKind.PAUSED, listener, executor)
         if (!state.isTerminal) {
             pausedListeners.add(bound)
         }
@@ -104,9 +128,7 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
     }
 
     fun removePaused(listener: OnPausedListener<in T>) {
-        synchronized(stateLock) {
-            pausedListeners.removeAll { it.listener == listener }
-        }
+        removeListener(TaskListenerKind.PAUSED, pausedListeners, listener)
     }
 
     fun addSuccessLocked(
@@ -115,12 +137,15 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
         state: StorageTaskInternalState,
         snapshot: T
     ): (() -> Unit)? {
-        val bound = BoundTaskListener(listener, executor)
+        val bound = BoundTaskListener(TaskListenerKind.SUCCESS, listener, executor)
         if (!state.isTerminal) {
             successListeners.add(bound)
             return null
         }
         return if (state == StorageTaskInternalState.SUCCESS) {
+            if (inTerminalDispatch) {
+                terminalDispatchEntries.add(bound)
+            }
             { bound.dispatch { it.onSuccess(snapshot) } }
         } else {
             null
@@ -128,9 +153,7 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
     }
 
     fun removeSuccess(listener: OnSuccessListener<in T>) {
-        synchronized(stateLock) {
-            successListeners.removeAll { it.listener == listener }
-        }
+        removeListener(TaskListenerKind.SUCCESS, successListeners, listener)
     }
 
     fun addFailureLocked(
@@ -139,7 +162,7 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
         state: StorageTaskInternalState,
         error: Exception?
     ): (() -> Unit)? {
-        val bound = BoundTaskListener(listener, executor)
+        val bound = BoundTaskListener(TaskListenerKind.FAILURE, listener, executor)
         if (!state.isTerminal) {
             failureListeners.add(bound)
             return null
@@ -147,6 +170,9 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
         return if ((state == StorageTaskInternalState.FAILURE ||
                 state == StorageTaskInternalState.CANCELED) && error != null
         ) {
+            if (inTerminalDispatch) {
+                terminalDispatchEntries.add(bound)
+            }
             { bound.dispatch { it.onFailure(error) } }
         } else {
             null
@@ -154,9 +180,7 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
     }
 
     fun removeFailure(listener: OnFailureListener) {
-        synchronized(stateLock) {
-            failureListeners.removeAll { it.listener == listener }
-        }
+        removeListener(TaskListenerKind.FAILURE, failureListeners, listener)
     }
 
     fun addCompleteLocked(
@@ -165,18 +189,19 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
         state: StorageTaskInternalState,
         task: StorageTask<T>
     ): (() -> Unit)? {
-        val bound = BoundTaskListener(listener, executor)
+        val bound = BoundTaskListener(TaskListenerKind.COMPLETE, listener, executor)
         if (!state.isTerminal) {
             completeListeners.add(bound)
             return null
+        }
+        if (inTerminalDispatch) {
+            terminalDispatchEntries.add(bound)
         }
         return { bound.dispatch { it.onComplete(task) } }
     }
 
     fun removeComplete(listener: OnCompleteListener<T>) {
-        synchronized(stateLock) {
-            completeListeners.removeAll { it.listener == listener }
-        }
+        removeListener(TaskListenerKind.COMPLETE, completeListeners, listener)
     }
 
     fun addCanceledLocked(
@@ -184,12 +209,15 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
         executor: Executor?,
         state: StorageTaskInternalState
     ): (() -> Unit)? {
-        val bound = BoundTaskListener(listener, executor)
+        val bound = BoundTaskListener(TaskListenerKind.CANCELED, listener, executor)
         if (!state.isTerminal) {
             canceledListeners.add(bound)
             return null
         }
         return if (state == StorageTaskInternalState.CANCELED) {
+            if (inTerminalDispatch) {
+                terminalDispatchEntries.add(bound)
+            }
             { bound.dispatch { it.onCanceled() } }
         } else {
             null
@@ -197,8 +225,38 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
     }
 
     fun removeCanceled(listener: OnCanceledListener) {
-        synchronized(stateLock) {
-            canceledListeners.removeAll { it.listener == listener }
+        removeListener(TaskListenerKind.CANCELED, canceledListeners, listener)
+    }
+
+    private fun <L : Any> removeListener(
+        kind: TaskListenerKind,
+        listenersList: MutableList<BoundTaskListener<L>>,
+        listener: L
+    ) {
+        val removed = synchronized(stateLock) {
+            val matching = ArrayList<BoundTaskListener<*>>()
+            val iterator = listenersList.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.listener == listener) {
+                    entry.active.set(false)
+                    matching.add(entry)
+                    iterator.remove()
+                }
+            }
+            val terminalIterator = terminalDispatchEntries.iterator()
+            while (terminalIterator.hasNext()) {
+                val entry = terminalIterator.next()
+                if (entry.kind == kind && entry.listener == listener) {
+                    entry.active.set(false)
+                    matching.add(entry)
+                    terminalIterator.remove()
+                }
+            }
+            matching
+        }
+        for (entry in removed) {
+            synchronized(entry) {}
         }
     }
 
@@ -227,6 +285,10 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
         val progressCopy = ArrayList(progressListeners)
         val successCopy = ArrayList(successListeners)
         val completeCopy = ArrayList(completeListeners)
+        inTerminalDispatch = true
+        terminalDispatchEntries.addAll(progressCopy)
+        terminalDispatchEntries.addAll(successCopy)
+        terminalDispatchEntries.addAll(completeCopy)
         clearAllLocked()
         val preComplete = {
             for (entry in progressCopy) {
@@ -252,6 +314,10 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
         val canceledCopy = if (canceled) ArrayList(canceledListeners) else emptyList()
         val failureCopy = ArrayList(failureListeners)
         val completeCopy = ArrayList(completeListeners)
+        inTerminalDispatch = true
+        terminalDispatchEntries.addAll(canceledCopy)
+        terminalDispatchEntries.addAll(failureCopy)
+        terminalDispatchEntries.addAll(completeCopy)
         clearAllLocked()
         val preComplete = {
             for (entry in canceledCopy) {
@@ -267,6 +333,11 @@ internal class StorageTaskListeners<T : StorageTask.ProvideError>(
             }
         }
         return preComplete to onComplete
+    }
+
+    fun finishTerminalDispatchLocked() {
+        inTerminalDispatch = false
+        terminalDispatchEntries.clear()
     }
 
     private fun clearAllLocked() {

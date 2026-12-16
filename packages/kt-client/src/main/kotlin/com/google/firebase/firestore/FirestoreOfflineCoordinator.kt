@@ -4,6 +4,7 @@ import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import dev.pyric.auth.AuthLens
+import dev.pyric.bridge.BridgeDeliveryQueue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -38,19 +39,21 @@ internal class FirestoreOfflineCoordinator(
         val runnable: Runnable,
         val cancelled: AtomicBoolean = AtomicBoolean(false)
     ) {
-        fun dispatch(fallbackScope: CoroutineScope) {
+        fun dispatch(deliveryQueue: BridgeDeliveryQueue) {
             if (cancelled.get()) return
             val runGuarded = Runnable {
-                if (!cancelled.get()) {
-                    try {
-                        runnable.run()
-                    } catch (_: Throwable) {}
+                synchronized(this) {
+                    if (!cancelled.get()) {
+                        try {
+                            runnable.run()
+                        } catch (_: Throwable) {}
+                    }
                 }
             }
             if (executor != null) {
                 executor.execute(runGuarded)
             } else {
-                fallbackScope.launch { runGuarded.run() }
+                deliveryQueue.enqueue { runGuarded.run() }
             }
         }
     }
@@ -70,6 +73,16 @@ internal class FirestoreOfflineCoordinator(
 
     private val _listenerNetworkEnabledFlow = MutableStateFlow(true)
     val listenerNetworkEnabledFlow: StateFlow<Boolean> = _listenerNetworkEnabledFlow.asStateFlow()
+
+    private val _listenerNetworkVersionFlow = MutableStateFlow(0L)
+    val listenerNetworkVersionFlow: StateFlow<Long> = _listenerNetworkVersionFlow.asStateFlow()
+
+    private fun setListenerNetworkEnabledLocked(enabled: Boolean) {
+        if (_listenerNetworkEnabledFlow.value != enabled) {
+            _listenerNetworkEnabledFlow.value = enabled
+            _listenerNetworkVersionFlow.value += 1L
+        }
+    }
 
     private val _cacheVersionFlow = MutableStateFlow(0L)
     val cacheVersionFlow: StateFlow<Long> = _cacheVersionFlow.asStateFlow()
@@ -193,7 +206,7 @@ internal class FirestoreOfflineCoordinator(
                     _cacheVersionFlow.value += 1L
                 }
                 if (isNetworkEnabled && stagedWrites.isEmpty() && !firestore.isTerminated) {
-                    _listenerNetworkEnabledFlow.value = true
+                    setListenerNetworkEnabledLocked(true)
                 }
             }
             entry.tcs.trySetException(crossScopeAbortException())
@@ -222,7 +235,7 @@ internal class FirestoreOfflineCoordinator(
                         _cacheVersionFlow.value += 1L
                     }
                     if (isNetworkEnabled && stagedWrites.isEmpty() && !firestore.isTerminated) {
-                        _listenerNetworkEnabledFlow.value = true
+                        setListenerNetworkEnabledLocked(true)
                     }
                 }
                 entry.tcs.trySetResult(null)
@@ -236,7 +249,7 @@ internal class FirestoreOfflineCoordinator(
                         _cacheVersionFlow.value += 1L
                     }
                     if (isNetworkEnabled && stagedWrites.isEmpty() && !firestore.isTerminated) {
-                        _listenerNetworkEnabledFlow.value = true
+                        setListenerNetworkEnabledLocked(true)
                     }
                 }
                 entry.tcs.trySetException(e)
@@ -250,7 +263,7 @@ internal class FirestoreOfflineCoordinator(
         firestore.ensureClientActive()
         synchronized(lock) {
             isNetworkEnabled = false
-            _listenerNetworkEnabledFlow.value = false
+            setListenerNetworkEnabledLocked(false)
         }
         return Tasks.forResult(null)
     }
@@ -276,7 +289,7 @@ internal class FirestoreOfflineCoordinator(
                 _cacheVersionFlow.value += 1L
             }
             if (stagedWrites.isEmpty()) {
-                _listenerNetworkEnabledFlow.value = true
+                setListenerNetworkEnabledLocked(true)
             }
             matching to mismatched
         }
@@ -303,7 +316,7 @@ internal class FirestoreOfflineCoordinator(
                 if (remaining.decrementAndGet() == 0) {
                     synchronized(lock) {
                         if (isNetworkEnabled && stagedWrites.isEmpty() && !firestore.isTerminated) {
-                            _listenerNetworkEnabledFlow.value = true
+                            setListenerNetworkEnabledLocked(true)
                         }
                     }
                     tcs.trySetResult(null)
@@ -385,11 +398,12 @@ internal class FirestoreOfflineCoordinator(
         val reg = InSyncRegistration(executor = executor, runnable = runnable)
         inSyncListeners.add(reg)
         if (areAllListenersSynced()) {
-            reg.dispatch(scope)
+            reg.dispatch(firestore.bridgeClient.deliveryQueue)
         }
         return ListenerRegistration {
             reg.cancelled.set(true)
             inSyncListeners.remove(reg)
+            synchronized(reg) {}
         }
     }
 
@@ -400,7 +414,7 @@ internal class FirestoreOfflineCoordinator(
         if (firestore.isTerminated) return
         if (!areAllListenersSynced()) return
         for (reg in inSyncListeners) {
-            reg.dispatch(scope)
+            reg.dispatch(firestore.bridgeClient.deliveryQueue)
         }
     }
 

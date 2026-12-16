@@ -73,6 +73,12 @@ class AuthBridgeClaimsEnrichmentTest {
         val releaseSignInReply = CountDownLatch(1)
         val sawItemResubOrDeny = CountDownLatch(1)
         val sawEnrichTokenFetch = CountDownLatch(1)
+        val authStateSubscribed = CountDownLatch(1)
+        val idTokenSubscribed = CountDownLatch(1)
+        val anonLensObserved = CountDownLatch(1)
+        val asUserLensObserved = CountDownLatch(1)
+        val initialSnapObserved = CountDownLatch(1)
+        val readySnapObserved = CountDownLatch(1)
 
         val userJson = """{"uid":"user-1","email":"member@example.com","displayName":"Member","emailVerified":true,"isAnonymous":false,"providerId":"firebase","tenantId":"tenant-1","providerData":[{"uid":"user-1","email":"member@example.com","providerId":"github.com"}]}"""
 
@@ -88,11 +94,13 @@ class AuthBridgeClaimsEnrichmentTest {
                     if (target == "authState") {
                         transport.sendToClient("""{"type":"worker-snap","subId":"$subId","value":null}""")
                         authStateSubId.set(subId)
+                        authStateSubscribed.countDown()
                         return@synchronized
                     }
                     if (target == "idToken") {
                         transport.sendToClient("""{"type":"worker-snap","subId":"$subId","value":null}""")
                         idTokenSubId.set(subId)
+                        idTokenSubscribed.countDown()
                         return@synchronized
                     }
                     @Suppress("UNCHECKED_CAST")
@@ -136,7 +144,7 @@ class AuthBridgeClaimsEnrichmentTest {
                             // Hold the sign-in RPC reply slightly on a background thread so
                             // subscribeAuthState always runs first, making the race deterministic.
                             Thread {
-                                releaseSignInReply.await(300, TimeUnit.MILLISECONDS)
+                                releaseSignInReply.await(5, TimeUnit.SECONDS)
                                 transport.sendToClient(
                                     """{"type":"worker-res","id":"$id","ok":true,"value":{"user":$userJson,"providerId":"github.com","operationType":"signIn","additionalUserInfo":{"isNewUser":true,"providerId":"github.com"}}}"""
                                 )
@@ -163,37 +171,50 @@ class AuthBridgeClaimsEnrichmentTest {
         val errors = CopyOnWriteArrayList<Throwable>()
 
         val lensJob = collectorScope.launch {
-            auth.authLensFlow.collect { observedLenses.add(it) }
+            auth.authLensFlow.collect {
+                observedLenses.add(it)
+                if (it == AuthLens.Anon) anonLensObserved.countDown()
+                if (it is AuthLens.AsUser) asUserLensObserved.countDown()
+            }
         }
         val snapJob = collectorScope.launch {
             firestore.document("items/item-1").snapshots()
                 .catch { e -> errors.add(e) }
-                .collect { snap -> snapshots.add(snap.exists() to snap.get("status")) }
+                .collect { snap ->
+                    val status = snap.get("status")
+                    snapshots.add(snap.exists() to status)
+                    initialSnapObserved.countDown()
+                    if (snap.exists() && status == "ready") {
+                        readySnapObserved.countDown()
+                    }
+                }
         }
 
         try {
-            awaitCondition {
-                observedLenses.contains(AuthLens.Anon) &&
-                    snapshots.isNotEmpty() &&
-                    authStateSubId.get() != null &&
-                    idTokenSubId.get() != null
-            }
+            assertTrue(anonLensObserved.await(5, TimeUnit.SECONDS))
+            assertTrue(initialSnapObserved.await(5, TimeUnit.SECONDS))
+            assertTrue(authStateSubscribed.await(5, TimeUnit.SECONDS))
+            assertTrue(idTokenSubscribed.await(5, TimeUnit.SECONDS))
 
             auth.tenantId = "tenant-1"
             val cred = OAuthProvider.getCredential("github.com", "id-tok", "acc-tok")
             val signInTask = auth.signInWithCredential(cred)
 
             assertTrue(
-                sawEnrichTokenFetch.await(3, TimeUnit.SECONDS),
+                sawEnrichTokenFetch.await(5, TimeUnit.SECONDS),
                 "Expected auth.getIdTokenResult claims fetch before publishing bridge authState"
             )
             assertTrue(
-                sawItemResubOrDeny.await(3, TimeUnit.SECONDS),
+                sawItemResubOrDeny.await(5, TimeUnit.SECONDS),
                 "Expected active snapshot listener to re-subscribe after bridge authState"
             )
             releaseSignInReply.countDown()
             Tasks.await(signInTask, 5, TimeUnit.SECONDS)
 
+            assertTrue(
+                asUserLensObserved.await(5, TimeUnit.SECONDS),
+                "Expected authLensFlow collector to observe AuthLens.AsUser transition"
+            )
             assertTrue(errors.isEmpty(), "Snapshot listener must not receive PERMISSION_DENIED, got: $errors")
             val asUserLenses = observedLenses.filterIsInstance<AuthLens.AsUser>()
             assertTrue(asUserLenses.isNotEmpty(), "Expected at least one AuthLens.AsUser transition")
@@ -214,7 +235,7 @@ class AuthBridgeClaimsEnrichmentTest {
             transport.sendToClient(
                 """{"type":"worker-snap","subId":"$currentSubId","value":{"id":"item-1","path":"items/item-1","exists":true,"data":{"json":"{\"status\":\"ready\"}"}}}"""
             )
-            awaitCondition { snapshots.any { it.first && it.second == "ready" } }
+            assertTrue(readySnapObserved.await(5, TimeUnit.SECONDS))
         } finally {
             snapJob.cancel()
             lensJob.cancel()

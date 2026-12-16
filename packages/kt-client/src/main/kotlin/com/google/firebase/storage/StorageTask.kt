@@ -286,6 +286,7 @@ abstract class StorageTask<TResult : StorageTask.ProvideError> internal construc
                 val replay = synchronized(stateLock) {
                     val next = deferredCompleteReplays.pollFirst()
                     if (next == null) {
+                        listeners.finishTerminalDispatchLocked()
                         terminalPhase = TerminalDispatchPhase.SETTLED
                         settlingThread = null
                     }
@@ -296,6 +297,7 @@ abstract class StorageTask<TResult : StorageTask.ProvideError> internal construc
         } finally {
             val orphaned = synchronized(stateLock) {
                 if (settlingThread === runner) {
+                    listeners.finishTerminalDispatchLocked()
                     terminalPhase = TerminalDispatchPhase.SETTLED
                     settlingThread = null
                     val remaining = ArrayList<() -> Unit>(

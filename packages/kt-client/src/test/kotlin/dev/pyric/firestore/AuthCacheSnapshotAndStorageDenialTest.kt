@@ -418,6 +418,19 @@ class AuthCacheSnapshotAndStorageDenialTest {
 
     @Test
     fun excludeMetadataDocumentListenerSuppressesReconnectDuplicateAndRecoversAfterDenial() {
+        verifyExcludeMetadataReconnectAndDenial(initialStep = 1L, nextStep = 2L)
+    }
+
+    @Test
+    fun rapidReconnectAndLensSwitchNeverEmitsPhantomOfflineSnapshot() {
+        repeat(20) { round ->
+            val baseStep = (round * 2 + 1).toLong()
+            itemStep.set(baseStep)
+            verifyExcludeMetadataReconnectAndDenial(initialStep = baseStep, nextStep = baseStep + 1L)
+        }
+    }
+
+    private fun verifyExcludeMetadataReconnectAndDenial(initialStep: Long, nextStep: Long) {
         auth.setAuthLens(AuthLens.AsUser(uid = "alice-uid"))
         val docRef = firestore.document("users/alice-uid/items/item-1")
 
@@ -440,7 +453,7 @@ class AuthCacheSnapshotAndStorageDenialTest {
                 delivered.add(snap.getLong("step") to snap.metadata)
                 when {
                     delivered.size == 1 -> initialReady.countDown()
-                    snap.getLong("step") == 2L && snap.metadata.hasPendingWrites -> offlineWriteReady.countDown()
+                    snap.getLong("step") == nextStep && snap.metadata.hasPendingWrites -> offlineWriteReady.countDown()
                     sawDenial -> recoveredReady.countDown()
                 }
             }
@@ -449,13 +462,13 @@ class AuthCacheSnapshotAndStorageDenialTest {
         try {
             assertTrue(initialReady.await(3, TimeUnit.SECONDS))
             assertEquals(1, delivered.size)
-            assertEquals(1L to SnapshotMetadata(hasPendingWrites = false, isFromCache = false), delivered[0])
+            assertEquals(initialStep to SnapshotMetadata(hasPendingWrites = false, isFromCache = false), delivered[0])
 
             Tasks.await(firestore.disableNetwork())
-            val writeTask = docRef.update("step", 2L)
+            val writeTask = docRef.update("step", nextStep)
             assertTrue(offlineWriteReady.await(3, TimeUnit.SECONDS))
             assertEquals(2, delivered.size)
-            assertEquals(2L to SnapshotMetadata(hasPendingWrites = true, isFromCache = true), delivered[1])
+            assertEquals(nextStep to SnapshotMetadata(hasPendingWrites = true, isFromCache = true), delivered[1])
 
             val inSyncReady = CountDownLatch(1)
             val inSyncReg = firestore.addSnapshotsInSyncListener { inSyncReady.countDown() }
@@ -473,8 +486,8 @@ class AuthCacheSnapshotAndStorageDenialTest {
 
             auth.setAuthLens(AuthLens.Admin)
             assertTrue(recoveredReady.await(3, TimeUnit.SECONDS))
-            assertEquals(3, delivered.size)
-            assertEquals(2L to SnapshotMetadata(hasPendingWrites = false, isFromCache = false), delivered[2])
+            assertEquals(3, delivered.size, "Unexpected snapshots after reconnect + lens switch: $delivered")
+            assertEquals(nextStep to SnapshotMetadata(hasPendingWrites = false, isFromCache = false), delivered[2])
         } finally {
             reg.remove()
         }

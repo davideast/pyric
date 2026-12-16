@@ -6,8 +6,8 @@ import dev.pyric.bridge.BridgeSubscriptionGap
 import dev.pyric.bridge.BridgeSubscriptionHandle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -74,6 +74,20 @@ internal class DocumentSnapshotRegistration(
         }
     }
 
+    private fun readLiveState(): Triple<AuthLens, Boolean, Boolean> {
+        while (true) {
+            val lens = firestore.getEffectiveAuthLens()
+            val terminated = firestore.isTerminated
+            val networkEnabled = firestore.offlineCoordinator.listenerNetworkEnabledFlow.value
+            if (lens == firestore.getEffectiveAuthLens() &&
+                terminated == firestore.isTerminated &&
+                networkEnabled == firestore.offlineCoordinator.listenerNetworkEnabledFlow.value
+            ) {
+                return Triple(lens, terminated, networkEnabled)
+            }
+        }
+    }
+
     private fun startMonitors(
         initialLens: AuthLens,
         initialTerminated: Boolean,
@@ -83,23 +97,24 @@ internal class DocumentSnapshotRegistration(
         val scope = firestore.listenerScope
         val stateJob = scope.launch {
             var last = Triple(initialLens, initialTerminated, initialNetwork)
-            combine(
+            merge(
                 firestore.authLensFlow,
                 firestore.terminatedStateFlow,
-                firestore.offlineCoordinator.listenerNetworkEnabledFlow
-            ) { lens, terminated, networkEnabled ->
-                Triple(lens, terminated, networkEnabled)
-            }.collect { next ->
-                if (!active) return@collect
-                if (next == last) return@collect
-                last = next
-                val (lens, terminated, networkEnabled) = next
-                if (terminated) {
-                    completeTerminal()
-                } else if (networkEnabled) {
-                    switchToOnline(lens)
-                } else {
-                    switchToOffline(lens)
+                firestore.offlineCoordinator.listenerNetworkVersionFlow
+            ).collect {
+                while (active) {
+                    val next = readLiveState()
+                    if (next == last) break
+                    last = next
+                    val (lens, terminated, networkEnabled) = next
+                    if (terminated) {
+                        completeTerminal()
+                        break
+                    } else if (networkEnabled) {
+                        switchToOnline(lens)
+                    } else {
+                        switchToOffline(lens)
+                    }
                 }
             }
         }
@@ -157,8 +172,11 @@ internal class DocumentSnapshotRegistration(
             offlineMode = true
             rawGeneration = -1L
             lastRaw = null
-            val proj = firestore.offlineCoordinator.projectDocument(docRef.path, authScope)
-            maybeEmitOnQueue(docRef.snapshotFromProjection(proj, isFromCache = true))
+            val (proj, listenerNetworkEnabled) =
+                firestore.offlineCoordinator.projectDocumentWithNetwork(docRef.path, authScope)
+            if (!listenerNetworkEnabled) {
+                maybeEmitOnQueue(docRef.snapshotFromProjection(proj, isFromCache = true))
+            }
         }
     }
 
@@ -356,15 +374,17 @@ internal class QuerySnapshotRegistration(
             openRemote(initialLens)
             val job = firestore.listenerScope.launch {
                 var last = initialLens to initialTerminated
-                combine(firestore.authLensFlow, firestore.terminatedStateFlow) { lens, terminated ->
-                    lens to terminated
-                }.collect { next ->
-                    if (!active || next == last) return@collect
-                    last = next
-                    if (next.second) {
-                        completeTerminal()
-                    } else {
-                        openRemote(next.first)
+                merge(firestore.authLensFlow, firestore.terminatedStateFlow).collect {
+                    while (active) {
+                        val next = readLiveQueryState()
+                        if (next == last) break
+                        last = next
+                        if (next.second) {
+                            completeTerminal()
+                            break
+                        } else {
+                            openRemote(next.first)
+                        }
                     }
                 }
             }
@@ -379,6 +399,18 @@ internal class QuerySnapshotRegistration(
             if (cancelNow) {
                 unregisterTerm()
                 job.cancel()
+            }
+        }
+    }
+
+    private fun readLiveQueryState(): Pair<AuthLens, Boolean> {
+        while (true) {
+            val lens = firestore.getEffectiveAuthLens()
+            val terminated = firestore.isTerminated
+            if (lens == firestore.getEffectiveAuthLens() &&
+                terminated == firestore.isTerminated
+            ) {
+                return lens to terminated
             }
         }
     }
