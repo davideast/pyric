@@ -32,6 +32,7 @@ import { debugLogTail, npmInstall, npmOfflineInstallArgs, pinPyricPackages, runC
 import type { NestedProject } from './nested-projects.ts';
 import { installedFileProblems, tarFiles } from './packed-files.ts';
 import { installManifest, sortedObject, type Manifest, type SetInstallResult } from './shared-installs.ts';
+import { copyRelativeOverrideDirs, failedOptionalPackages } from './deps-helpers.ts';
 import { WARM_ENTRY_MARKER, touchDependencyStoreEntry } from './dependency-store-evict.ts';
 
 /** Bumped when the layout or the key's inputs change, so old entries are never read. */
@@ -127,6 +128,8 @@ export interface KeyInputs {
   npmrc?: string;
   packed: readonly PackedPackage[];
   platform: Platform;
+  /** Optional project directory holding relative override stubs (`file:./...`) used when warming. */
+  sourceDir?: string;
 }
 
 /** Each dependency field with every Pyric package's spec replaced by one placeholder. */
@@ -334,6 +337,7 @@ export interface ProvidedSet extends SetInstallResult {
 export interface ProvideOptions {
   /** How long one warm gets, in place of the store's limit; a nested install keeps its own (#1476). */
   warmAttemptMs?: number;
+  warmOnly?: boolean;
 }
 
 type WarmResult = CommandResult & { timedOut?: boolean };
@@ -395,25 +399,19 @@ export class DependencyStore {
     const entry = join(this.options.dir, key);
     const isMiss = !existsSync(entry);
     if (isMiss && this.options.offline) return this.offlineMiss(key, app);
-    if (isMiss === false) {
-      touchDependencyStoreEntry(entry);
-    }
+    if (!isMiss) touchDependencyStoreEntry(entry);
     const warm = isMiss ? await this.warmOnce(key, inputs, options) : undefined;
     if (warm !== undefined && warm.code !== 0) {
       return { ...warm, source: `warming store entry ${key} from the registry`, retryable: warm.timedOut === true };
     }
+    if (options.warmOnly) return { code: 0, output: warm?.output ?? '', source: warm === undefined ? `from the store, entry ${key}` : `warmed store entry ${key} from the registry`, retryable: false };
     const { note, ...materialized } = await this.materialize(entry, projectDir);
     const source = warm === undefined ? `from the store, entry ${key}` : `warmed store entry ${key} from the registry`;
     return { ...materialized, output: `${warm?.output ?? ''}${materialized.output}`, source: `${source}${note}` };
   }
 
   private keyInputs(projectDir: string): KeyInputs {
-    return {
-      manifest: readFileSync(join(projectDir, 'package.json'), 'utf8'),
-      npmrc: readOptional(join(projectDir, '.npmrc')),
-      packed: this.options.packed,
-      platform: this.options.platform,
-    };
+    return { manifest: readFileSync(join(projectDir, 'package.json'), 'utf8'), npmrc: readOptional(join(projectDir, '.npmrc')), packed: this.options.packed, platform: this.options.platform, sourceDir: projectDir };
   }
 
   private offlineMiss(key: string, app: string | undefined): ProvidedSet {
@@ -438,13 +436,16 @@ export class DependencyStore {
     mkdirSync(this.options.dir, { recursive: true });
     const building = mkdtempSync(join(this.options.dir, `.warm-${key}-`));
     try {
-      writeFileSync(join(building, WARM_ENTRY_MARKER), `${key}\n`);
+      writeFileSync(join(building, WARM_ENTRY_MARKER), `${key}\n${process.pid}\n`);
       writeFileSync(join(building, 'package.json'), inputs.manifest);
       if (inputs.npmrc !== undefined) writeFileSync(join(building, '.npmrc'), inputs.npmrc);
+      if (inputs.sourceDir !== undefined) copyRelativeOverrideDirs(inputs.sourceDir, building, inputs.manifest);
       const result = await this.installFromRegistry(building, options.warmAttemptMs ?? this.options.warmAttemptMs ?? WARM_ATTEMPT_MS);
       if (result.code !== 0) return { code: result.code ?? 1, output: `${header}${result.output}`, timedOut: result.timedOut };
       if (!existsSync(join(building, 'package-lock.json'))) return { code: 1, output: `${header}${result.output}[runner] npm wrote no package-lock.json\n` };
-      const record = { format: STORE_FORMAT, key, inputs: storeKeyInputs(inputs), warmedAt: new Date().toISOString(), warmSeconds: Number(secondsSince(started)) };
+      const failedOptionals = failedOptionalPackages(building, this.options.platform);
+      if (failedOptionals.length > 0) return { code: 1, output: `${header}${result.output}[runner] optional dependencies failed during warm: ${failedOptionals.join(', ')}\n` };
+      const record = { format: STORE_FORMAT, key, inputs: storeKeyInputs(inputs), warmedAt: new Date().toISOString(), warmSeconds: Number(secondsSince(started)), optionalChecked: true };
       writeFileSync(join(building, STORE_RECORD), `${JSON.stringify(record, null, 2)}\n`);
       this.publish(building, join(this.options.dir, key));
       return { code: 0, output: `${header}${result.output}` };

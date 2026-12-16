@@ -387,6 +387,9 @@ jobs:
     # It runs beside build-packages, not after it, because the packages-only
     # build leaves the Studio site out of the CLI tarball.
     if: needs.plan.outputs.app-scenarios == 'true' || (needs.plan.outputs.check-set == 'full' && needs.plan.outputs.packaging == 'true')
+    outputs:
+      deps-key: ${{ steps.app-deps.outputs.deps-key }}
+      deps-warmed: ${{ steps.app-deps.outputs.deps-warmed }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -445,6 +448,12 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Prepare app dependency store
+        id: app-deps
+        if: needs.plan.outputs.app-scenarios == 'true'
+        uses: ./.github/actions/restore-app-deps
+        with:
+          mode: prepare
 
   build-and-test:
     name: Build all packages + run tests (${{ matrix.shard }}/3)
@@ -665,18 +674,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [plan, pack-packages]
-    # Selected by scripts/ci/plan.ts. Outside pull requests, and on a pull
-    # request labeled `ci-full` or `ci-slow-scenarios`, every app that is not
-    # slow runs. Any other pull request runs the scenarios whose files under
-    # test/apps/<name>/ it changes and the test/apps/<name> scenarios its body
-    # names, plus a fixed smoke set (SMOKE_SCENARIOS) when it changes code
-    # the scenarios run. A change to the runner's shared files under
-    # test/apps, to the build, pack and install path, or to this workflow
-    # runs every app. With no app selected, this job, node-24-stop
-    # and (unless packaging needs it) the pack job are skipped, and
-    # CI / required passes without them. The apps run in the shards the plan
-    # job made; CI / required checks that the shards together ran each planned
-    # app exactly once.
+    # Selected by scripts/ci/plan.ts; CI / required checks shard completeness.
     if: needs.plan.outputs.app-scenarios == 'true'
     strategy:
       # A failing shard does not cancel the others, so one run reports every failing app.
@@ -698,14 +696,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-      # Each app installs firebase, firebase-admin and vite from the registry.
-      # The shared npm cache reuses those downloads; resolution still runs.
-      - name: Cache app npm downloads
-        uses: actions/cache@v4
+      - name: Restore app dependency store
+        uses: ./.github/actions/restore-app-deps
         with:
-          path: ~/.cache/pyric-app-scenarios-npm
-          key: app-scenarios-npm-${{ runner.os }}-${{ hashFiles('test/apps/*/package.json', 'packages/*/package.json') }}
-          restore-keys: app-scenarios-npm-${{ runner.os }}-
+          mode: restore
+          deps-key: ${{ needs.pack-packages.outputs.deps-key }}
+          deps-warmed: ${{ needs.pack-packages.outputs.deps-warmed }}
       - name: Install
         run: bun install --frozen-lockfile --filter '!@pyric/playground'
       - name: Download the packed tarballs
@@ -738,28 +734,21 @@ jobs:
         # One shard runs these, and the plan counts their time against it. The
         # replay directory runs whole, so a new test there needs no edit here.
         if: matrix.shard.runnerTests
-        run: bun test test/apps/selection.test.ts test/apps/driver.test.ts test/apps/driver-network.test.ts test/apps/driver-stopping-host.test.ts test/apps/host-errors.test.ts test/apps/copy-tree.test.ts test/apps/install.test.ts test/apps/dependency-store.test.ts test/apps/dependency-store-evict.test.ts test/apps/packed-files.test.ts test/apps/unreaped-exit.test.ts test/apps/schedule.test.ts test/apps/cleanup.test.ts test/apps/browser-children.test.ts test/apps/crash-watch.test.ts test/apps/crash-output.test.ts test/apps/crash-targets.test.ts test/apps/soak.test.ts ./test/apps/replay/
+        run: bun test test/apps/selection.test.ts test/apps/driver.test.ts test/apps/driver-network.test.ts test/apps/driver-stopping-host.test.ts test/apps/host-errors.test.ts test/apps/copy-tree.test.ts test/apps/install.test.ts test/apps/dependency-store.test.ts test/apps/dependency-store-evict.test.ts test/apps/deps.test.ts test/apps/packed-files.test.ts test/apps/unreaped-exit.test.ts test/apps/schedule.test.ts test/apps/cleanup.test.ts test/apps/browser-children.test.ts test/apps/crash-watch.test.ts test/apps/crash-output.test.ts test/apps/crash-targets.test.ts test/apps/soak.test.ts ./test/apps/replay/
       - name: Write the shard plan
         env:
           APP_PLAN: ${{ needs.plan.outputs.app-plan }}
         run: mkdir -p test-results && printenv APP_PLAN > test-results/app-plan.json
+      - name: Block package hosts during offline scenarios
+        run: "sudo cp /etc/hosts \"$RUNNER_TEMP/hosts.backup\" && printf '0.0.0.0 registry.npmjs.org github.com objects.githubusercontent.com nodejs.org\\n:: registry.npmjs.org github.com objects.githubusercontent.com nodejs.org\\n' | sudo tee -a /etc/hosts >/dev/null"
       - name: App scenarios
-        # Each app in test/apps installs from the tarballs the pack job made
-        # (the CLI as it ships, Studio site included) plus registry
-        # firebase, firebase-admin and vite, runs its own Vite dev server and
-        # server scripts, and drives its page in Chromium. npm downloads go to
-        # ~/.cache/pyric-app-scenarios-npm, the cache restored above. Apps that
-        # wait on real timeouts (`export const slow = true`) are skipped here,
-        # on pull requests and main alike; slow-scenarios.yml runs them. The
-        # runner fails before installing anything unless the plan's apps are
-        # exactly the apps an unsharded run would select (for a pull
-        # request's selected apps: only such apps), then runs this shard's
-        # apps, longest first.
-        # --quarantine applies quarantine only in these CI test steps; every
-        # other caller of the runners, publish included, keeps its exit code.
         env:
           PYRIC_QUARANTINE_BASE_ENTRIES: ${{ needs.plan.outputs.quarantine-base }}
+          PYRIC_APPS_OFFLINE: '1'
         run: bun test/apps/run.ts --packages dist/packages --skip-slow --shard-plan test-results/app-plan.json --shard ${{ matrix.shard.index }} --quarantine
+      - name: Restore package hosts
+        if: always()
+        run: if [ -f "$RUNNER_TEMP/hosts.backup" ]; then sudo cp "$RUNNER_TEMP/hosts.backup" /etc/hosts && rm -f "$RUNNER_TEMP/hosts.backup"; fi
       - name: Upload the quarantine report
         # Each quarantined test's result in this run, which the release check
         # in main-failure.yml reads (scripts/lib/quarantine). Nothing is
@@ -818,12 +807,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_24_VERSION }}
-      - name: Cache app npm downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pyric-app-scenarios-npm
-          key: app-scenarios-npm-${{ runner.os }}-${{ hashFiles('test/apps/*/package.json', 'packages/*/package.json') }}
-          restore-keys: app-scenarios-npm-${{ runner.os }}-
       - name: Install
         run: bun install --frozen-lockfile --filter '!@pyric/playground'
       - name: Download the packed tarballs
@@ -848,24 +831,36 @@ jobs:
             playwright-chromium-${{ runner.os }}-
       - name: Install Chromium browser
         run: bunx playwright install chromium
+      - name: Prepare Node 24 app dependency store
+        uses: ./.github/actions/restore-app-deps
+        with:
+          mode: standalone
+          apps-args: '--apps vite-ssr-client-sdk live-mode-admin live-mode-full-stack live-instrumented-backend'
+          key-prefix: node24-
+          save-main: 'true'
+      - name: Block package hosts during offline Node 24 scenarios
+        run: "sudo cp /etc/hosts \"$RUNNER_TEMP/hosts.backup\" && printf '0.0.0.0 registry.npmjs.org github.com objects.githubusercontent.com nodejs.org\\n:: registry.npmjs.org github.com objects.githubusercontent.com nodejs.org\\n' | sudo tee -a /etc/hosts >/dev/null"
       - name: The swap stops the real SDK in a Node 24.16 process
         run: bun test --cwd packages/cli ./test/serve/vite-real-sdk-stop-node.test.ts
       - name: The Vite SSR client SDK app on Node 24.16
+        env:
+          PYRIC_APPS_OFFLINE: '1'
         run: bun test/apps/run.ts --packages dist/packages vite-ssr-client-sdk
-      # The Admin rows serve firebase-admin only on Node 23 or later, so the
-      # app scenarios on NODE_VERSION see its import refused. Here the
-      # observed Admin calls and their events run (#2304).
       - name: The live-mode Admin SDK app on Node 24.16
+        env:
+          PYRIC_APPS_OFFLINE: '1'
         run: bun test/apps/run.ts --packages dist/packages live-mode-admin
-      # The page and its API server under the live register, with the
-      # server's Admin calls observed (#2304).
       - name: The live-mode full-stack app on Node 24.16
+        env:
+          PYRIC_APPS_OFFLINE: '1'
         run: bun test/apps/run.ts --packages dist/packages live-mode-full-stack
-      # A backend under the live register with request instrumentation and
-      # firebase-admin: its token exchanges, Admin rows and project gate, and
-      # its unobserved lists in the live host's health (#2445).
       - name: The live-mode instrumented backend on Node 24.16
+        env:
+          PYRIC_APPS_OFFLINE: '1'
         run: bun test/apps/run.ts --packages dist/packages live-instrumented-backend
+      - name: Restore package hosts
+        if: always()
+        run: if [ -f "$RUNNER_TEMP/hosts.backup" ]; then sudo cp "$RUNNER_TEMP/hosts.backup" /etc/hosts && rm -f "$RUNNER_TEMP/hosts.backup"; fi
       - name: Upload app scenario logs
         if: failure()
         uses: actions/upload-artifact@v4
