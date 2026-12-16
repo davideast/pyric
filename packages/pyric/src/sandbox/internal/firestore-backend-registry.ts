@@ -13,6 +13,7 @@ import type { SandboxSnapshot } from '../types/persistence.js';
 export interface FirestoreAdapterCallbacks {
   onDocumentChange(path: string | null): void;
   emitEvent(event: SandboxEvent): void;
+  onWriteGroupEnd?: (groupId: string) => void;
   makeEventId(): string;
   now(): number;
   provenanceBridge?: ListenerProvenanceBridge;

@@ -85,6 +85,9 @@ export class FirestoreEventBus {
    *  SandboxImpl. Async-subscriber rejections are swallowed. */
   readonly write = new EventChannel<[event: WriteSandboxEvent]>(true);
 
+  /** Fired synchronously after all WriteSandboxEvents of a batch/transaction group emit. */
+  readonly writeGroupEnd = new EventChannel<[groupId: string]>();
+
   /** Every snapshot DELIVERED to a user `onSnapshot` callback — fires after
    *  the suppress-check, so counts track real callback invocations. */
   readonly delivery = new EventChannel<[event: SnapshotDeliveryEvent]>();
@@ -109,6 +112,7 @@ export class FirestoreEventBus {
     this.denial.clear();
     this.request.clear();
     this.write.clear();
+    this.writeGroupEnd.clear();
     this.delivery.clear();
     this.suppressed.clear();
     this.lifecycle.clear();

@@ -16,6 +16,7 @@ import {
   type AuthProjectStore,
 } from './project-store.js';
 import { sessionKeyOf } from './session-ledger.js';
+import { recordAuthAccountStoreBinding } from './tab-sync-bridge.js';
 
 type AuthSession = Pick<Sandbox, 'currentUser'>;
 
@@ -48,6 +49,7 @@ export function registerAuthPersistence(
 function registerAccountStore(sandbox: Sandbox, backend: SandboxBackend, store: AuthProjectStore): void {
   if (registeredStores.has(sandbox)) return;
   registeredStores.add(sandbox);
+  recordAuthAccountStoreBinding(sandbox, backend, store);
   sandbox.registerPersistableService('auth', {
     // Each account's revocation time, the deleted uids, and the sessions'
     // sign-in times persist with the accounts, so a reload does not bring
