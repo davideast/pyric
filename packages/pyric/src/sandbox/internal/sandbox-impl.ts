@@ -62,8 +62,8 @@ import {
   type PersistenceController,
 } from '../persistence/controller.js';
 import type { SandboxPersistenceOptions } from '../persistence/types.js';
-import { attachTabSync } from '../tab-sync/index.js';
-import type { TabSyncOptions } from '../tab-sync/index.js';
+import { attachTabSync, type TabSyncOptions } from '../tab-sync/index.js';
+import { notifyFirestoreWriteGroupEnd } from '../tab-sync/bridges.js';
 import {
   mergeAmbientProvenance,
   mergeProvenance,
@@ -212,6 +212,7 @@ export class SandboxImpl implements LocalSandbox {
     this._fsDetach = adapter.attach({
       onDocumentChange: this.documentChanged,
       emitEvent: (event) => this.emitEvent(event),
+      onWriteGroupEnd: (groupId) => notifyFirestoreWriteGroupEnd(this, groupId),
       makeEventId: makeSandboxEventId,
       now: () => this.clock.now(),
       provenanceBridge: {
@@ -674,13 +675,7 @@ export class SandboxImpl implements LocalSandbox {
     }
   }
 
-  /**
-   * Enable cross-tab realtime sync. Delegates to `attachTabSync` which
-   * wires the `BroadcastChannel` + `onEvent` subscription. Returns the
-   * disable function from `attachTabSync` so the caller can tear down
-   * sync without knowing the internals. Mirrors the pattern used by
-   * `enablePersistence` → `attachPersistence`.
-   */
+  /** Enable cross-tab realtime sync via `attachTabSync`. */
   enableTabSync(options?: TabSyncOptions): () => void {
     return attachTabSync(this, options);
   }

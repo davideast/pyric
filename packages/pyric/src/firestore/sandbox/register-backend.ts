@@ -15,6 +15,11 @@ import {
   sanitizeAdminReadDocument,
   snapshotFirestoreState,
 } from '../../sandbox/internal/snapshot-firestore-docs.js';
+import { getInternalEnv, isSandboxImpl } from '../../sandbox/internal/sandbox-impl.js';
+import {
+  registerFirestoreTabSyncBridge,
+  type RemoteFirestoreWrite,
+} from '../../sandbox/tab-sync/bridges.js';
 import type { ListenerLifecycleEvent } from '../../sandbox/types/events.js';
 import { recordedAdminDelete, recordedAdminSet } from './admin-writes.js';
 import { LocalEnvironment } from './local-environment.js';
@@ -29,6 +34,7 @@ function createFirestoreAdapter(clock: SandboxClock): FirestoreSandboxAdapter {
         env.onStateChange(callbacks.onDocumentChange),
         env.onRequest((event) => callbacks.emitEvent(event)),
         env.onWrite((event) => callbacks.emitEvent(event)),
+        env.onWriteGroupEnd((groupId) => callbacks.onWriteGroupEnd?.(groupId)),
         env.onSnapshotDelivery((event) => callbacks.emitEvent(event)),
         env.onSnapshotSuppressed((event) => callbacks.emitEvent(event)),
         env.onListenerLifecycle((event) => callbacks.emitEvent(event)),
@@ -121,4 +127,41 @@ export function ensureFirestoreBackendRegistered(): void {
   if (registered) return;
   registered = true;
   registerFirestoreBackendFactory(createFirestoreAdapter);
+  registerFirestoreTabSyncBridge({
+    hasDocuments(sandbox) {
+      if (!isSandboxImpl(sandbox)) return false;
+      return Object.keys(sandbox.rawFirestoreSnapshot()).length > 0;
+    },
+    snapshotState(sandbox) {
+      if (!isSandboxImpl(sandbox)) return undefined;
+      const raw = sandbox.rawFirestoreSnapshot();
+      if (Object.keys(raw).length === 0) return undefined;
+      const encoded = snapshotFirestoreState(raw);
+      return {
+        documents: encoded.firestore,
+        ...(encoded.firestoreWrappers !== undefined ? { wrappers: encoded.firestoreWrappers } : {}),
+        ...(encoded.firestoreUnescapedMaps !== undefined
+          ? { unescapedMaps: encoded.firestoreUnescapedMaps }
+          : {}),
+      };
+    },
+    applyRemoteWrites(sandbox, writes: readonly RemoteFirestoreWrite[]) {
+      const env = getInternalEnv(sandbox);
+      env.adminApplyWrites(
+        writes.map((write) =>
+          write.method === 'delete'
+            ? { method: 'delete' as const, path: write.path }
+            : {
+                method: 'set' as const,
+                path: write.path,
+                data: rehydrateSnapshotDocument(
+                  write.data ?? {},
+                  write.wrapperPaths,
+                  write.unescapedMapPaths,
+                ),
+              },
+        ),
+      );
+    },
+  });
 }

@@ -138,6 +138,11 @@ export class WriteRuntime {
     this.events.write.emit({ ...event, ...input.provenance });
   }
 
+  emitWriteGroupEnd(groupId: string): void {
+    if (!this.events.writeGroupEnd.hasSubscribers) return;
+    this.events.writeGroupEnd.emit(groupId);
+  }
+
   capturePriors(paths: readonly string[]): Record<string, DocumentData | null> {
     const priors: Record<string, DocumentData | null> = {};
     for (const path of paths) {

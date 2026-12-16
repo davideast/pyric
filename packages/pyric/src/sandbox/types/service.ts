@@ -285,29 +285,39 @@ export interface Sandbox {
   onCurrentUserChanged(cb: (user: AuthState) => void): () => void;
 
   /**
-   * Enable cross-tab realtime sync via `BroadcastChannel`. A write in
-   * this tab will propagate to every OTHER tab of the same origin that
-   * also called `enableTabSync`, causing their `onSnapshot` listeners to
-   * re-evaluate — restoring production's cross-client realtime behavior.
+   * Enable cross-tab realtime sync via `BroadcastChannel`. Committed mutations
+   * in this page propagate to every OTHER same-origin page or iframe that also
+   * called `enableTabSync`, restoring production's cross-client realtime
+   * behavior without requiring any Web Worker or SharedWorker:
    *
-   * **Opt-in, OFF by default.** Firestore only (RTDB is a follow-on).
+   * - **Cloud Firestore**: single writes and atomic `writeBatch` /
+   *   `runTransaction` groups (applied atomically on peers so `onSnapshot`
+   *   listeners never observe half-applied states).
+   * - **Realtime Database**: committed writes (`set`, `update`, `remove`,
+   *   `push`, `runTransaction`, `setWithPriority`, `setPriority`) per named
+   *   database instance, firing `onValue` and `onChild*` listeners on peers.
+   * - **Firebase Auth user pool**: account-directory mutations replicate so
+   *   users created or updated in one page can sign in on another, while
+   *   active signed-in sessions (`auth.currentUser` / `sandbox.currentUser`)
+   *   stay strictly per page.
+   * - **Cloud Storage stays per page**: binary objects and Storage metadata
+   *   are intentionally not replicated over `BroadcastChannel`.
    *
-   * Returns a disable function. Calling it removes the `onEvent`
-   * subscription, the channel message listener, and closes the channel
-   * (when it was created internally). After disable, no further propagation
-   * occurs in either direction.
+   * **Opt-in, OFF by default.** Late-joining pages receive Firestore,
+   * Realtime Database (all named instances), and the Auth user pool in the
+   * `hello` / `state` handshake without touching the joining page's active
+   * signed-in session.
    *
-   * **Multi-writer note:** concurrent writes from two tabs to the same doc
-   * produce last-write-wins divergence — there is no conflict resolution.
-   * The intended model is one active writer (one user, one tab) with
-   * observers in other tabs; this covers the overwhelming majority of
-   * local development scenarios.
+   * Returns a disable function. Calling it removes all local subscriptions,
+   * detaches the channel message listener, and closes the channel (when
+   * created internally). After disable, no further propagation occurs in
+   * either direction.
    *
    * @see {@link TabSyncOptions} for channel injection (tests) and originId.
    *
    * @example
    * ```ts
-   * // In every tab that should participate in realtime:
+   * // In every same-origin tab or iframe that should participate in realtime:
    * const sandbox = initializeSandbox();
    * const disableSync = sandbox.enableTabSync();
    * // Later, to stop syncing:
