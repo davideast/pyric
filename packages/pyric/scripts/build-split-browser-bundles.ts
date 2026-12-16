@@ -62,6 +62,7 @@ const CORE_SHARED_MODULES = [
   'sandbox/persistence/chunk-format.js',
   'sandbox/persistence/rtdb-records.js',
   'sandbox/tab-sync/bridges.js',
+  'sandbox/tab-sync/seed-state.js',
 ] as const;
 
 const CORE_SANDBOX_BARREL_PARTS = [
