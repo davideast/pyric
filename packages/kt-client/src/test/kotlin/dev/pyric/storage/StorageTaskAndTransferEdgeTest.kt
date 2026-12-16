@@ -41,7 +41,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 class StorageTaskAndTransferEdgeTest {
 
@@ -78,43 +77,48 @@ class StorageTaskAndTransferEdgeTest {
 
     @Test
     fun uploadTaskHierarchyExecutorListenersAndProgressRemovalMatchUpstream(): Unit = runBlocking {
-        val ref = storage.getReference("uploads/listeners.bin")
-        val directExecCount = AtomicInteger(0)
-        val executor = Executor { runnable ->
-            directExecCount.incrementAndGet()
-            runnable.run()
-        }
+        val gated = GatedStorageBridge("hierarchy-listeners-app")
+        try {
+            val ref = gated.storage.getReference("uploads/listeners.bin")
+            val directExecCount = AtomicInteger(0)
+            val executor = Executor { runnable ->
+                directExecCount.incrementAndGet()
+                runnable.run()
+            }
 
-        val task = ref.putBytes(ByteArray(64) { 0x2A })
-        assertTrue(StorageTask::class.java.isAssignableFrom(task.javaClass))
-        assertTrue(ControllableTask::class.java.isAssignableFrom(task.javaClass))
-        assertTrue(CancellableTask::class.java.isAssignableFrom(task.javaClass))
+            val task = ref.putBytes(ByteArray(64) { 0x2A })
+            assertTrue(StorageTask::class.java.isAssignableFrom(task.javaClass))
+            assertTrue(ControllableTask::class.java.isAssignableFrom(task.javaClass))
+            assertTrue(CancellableTask::class.java.isAssignableFrom(task.javaClass))
 
-        val completedFlag = AtomicBoolean(false)
-        val succeededBytes = AtomicInteger(0)
-        val progressEvents = CopyOnWriteArrayList<Long>()
-        val removableListener = OnProgressListener<UploadTask.TaskSnapshot> { snap ->
-            progressEvents.add(snap.bytesTransferred)
-        }
+            val completedFlag = AtomicBoolean(false)
+            val succeededBytes = AtomicInteger(0)
+            val progressEvents = CopyOnWriteArrayList<Long>()
+            val removableListener = OnProgressListener<UploadTask.TaskSnapshot> { progressEvents.add(it.bytesTransferred) }
 
-        task.addOnProgressListener(executor, removableListener)
-        task.removeOnProgressListener(removableListener)
-        task.addOnSuccessListener(executor) { snap ->
-            succeededBytes.set(snap.bytesTransferred.toInt())
-        }
-        task.addOnCompleteListener(executor) { completed ->
-            completedFlag.set(completed.isSuccessful)
-            assertSame(ref, completed.result.storage)
-            assertSame(task, completed.result.task)
-        }
+            task.addOnProgressListener(executor, removableListener)
+            task.removeOnProgressListener(removableListener)
+            val progressCountAtRemove = progressEvents.size
+            assertTrue(progressCountAtRemove >= 1, "expected initial in-progress callback before removal")
+            task.addOnSuccessListener(executor) { succeededBytes.set(it.bytesTransferred.toInt()) }
+            task.addOnCompleteListener(executor) { completed ->
+                completedFlag.set(completed.isSuccessful)
+                assertSame(ref, completed.result.storage)
+                assertSame(task, completed.result.task)
+            }
 
-        val snap = task.coroutinesAwait()
-        assertEquals(64L, snap.bytesTransferred)
-        assertTrue(completedFlag.get())
-        assertEquals(64, succeededBytes.get())
-        assertTrue(directExecCount.get() >= 3)
-        assertFalse(task.isInProgress)
-        assertFalse(task.isPaused)
+            gated.respondOk("uploads/listeners.bin", size = 64)
+            val snap = task.coroutinesAwait()
+            assertEquals(64L, snap.bytesTransferred)
+            assertTrue(completedFlag.get())
+            assertEquals(64, succeededBytes.get())
+            assertEquals(progressCountAtRemove, progressEvents.size)
+            assertTrue(directExecCount.get() >= 3)
+            assertFalse(task.isInProgress)
+            assertFalse(task.isPaused)
+        } finally {
+            gated.close()
+        }
     }
 
     @Test
@@ -456,16 +460,22 @@ class StorageTaskAndTransferEdgeTest {
             val task = ref.putBytes(payload)
             val completedFlag = AtomicBoolean(false)
             val succeededBytes = AtomicInteger(0)
-            val removable = OnProgressListener<UploadTask.TaskSnapshot> { _ -> }
+            val progressCalls = AtomicInteger(0)
+            val removableCalls = AtomicInteger(0)
+            val removed = AtomicBoolean(false)
+            val firedAfterRemove = AtomicBoolean(false)
+            val removable = OnProgressListener<UploadTask.TaskSnapshot> {
+                removableCalls.incrementAndGet()
+                if (removed.get()) firedAfterRemove.set(true)
+            }
 
+            // A replay queued during PRE_COMPLETE is suppressed if removed before drain (ADR-0019 D10).
             task.addOnProgressListener(executor, removable)
             task.removeOnProgressListener(removable)
-            task.addOnSuccessListener(executor) { snap ->
-                succeededBytes.set(snap.bytesTransferred.toInt())
-            }
-            task.addOnCompleteListener(executor) { completed ->
-                completedFlag.set(completed.isSuccessful)
-            }
+            removed.set(true)
+            task.addOnProgressListener(executor) { progressCalls.incrementAndGet() }
+            task.addOnSuccessListener(executor) { succeededBytes.set(it.bytesTransferred.toInt()) }
+            task.addOnCompleteListener(executor) { completedFlag.set(it.isSuccessful) }
 
             val snap = when (round % 3) {
                 0 -> task.coroutinesAwait()
@@ -475,7 +485,11 @@ class StorageTaskAndTransferEdgeTest {
             assertEquals(64L, snap.bytesTransferred, "round=$round")
             assertTrue(completedFlag.get(), "round=$round completedFlag was false after await")
             assertEquals(64, succeededBytes.get(), "round=$round succeededBytes")
-            assertTrue(directExecCount.get() >= 3, "round=$round directExecCount=${directExecCount.get()}")
+            assertFalse(firedAfterRemove.get(), "round=$round removable fired after removal")
+            val keptProgress = progressCalls.get()
+            val minExec = 2 + keptProgress + removableCalls.get()
+            assertTrue(keptProgress >= 1, "round=$round progressCalls=$keptProgress")
+            assertTrue(directExecCount.get() >= minExec, "round=$round directExecCount=${directExecCount.get()} min=$minExec")
             assertTrue(task.isComplete, "round=$round isComplete")
             assertFalse(task.isInProgress, "round=$round isInProgress")
             assertFalse(task.isPaused, "round=$round isPaused")
@@ -580,138 +594,6 @@ class StorageTaskAndTransferEdgeTest {
             otherThreadCheck.await()
         } finally {
             rejectGate.close()
-        }
-    }
-}
-
-private class GatedStorageBridge(appName: String) {
-    private val transport = InMemoryBridgeTransport()
-    private val opId = AtomicReference<String?>()
-    private val opArrived = CountDownLatch(1)
-    private val client: PyricBridgeClient
-    val storage: FirebaseStorage
-
-    init {
-        transport.onServerReceive { raw ->
-            val frame = JsonCodec.decodeMap(raw)
-            when (frame["type"]) {
-                "attach" -> transport.sendToClient(
-                    JsonCodec.encodeToString(
-                        mapOf(
-                            "type" to "attach-ack",
-                            "protocol" to 1,
-                            "clientSessionId" to (frame["clientSessionId"] ?: appName),
-                            "peerConnected" to true
-                        )
-                    )
-                )
-                "worker-op" -> {
-                    opId.set(frame["id"] as String)
-                    opArrived.countDown()
-                }
-            }
-        }
-        client = PyricBridgeClient(transport)
-        val app = FirebaseApp.initializeApp(
-            appName,
-            FirebaseOptions.Builder()
-                .setProjectId("edge-proj")
-                .setApiKey("edge-key")
-                .setApplicationId("1:777:android:$appName")
-                .setStorageBucket("edge-proj.appspot.com")
-                .build()
-        )
-        storage = FirebaseStorage.getInstance(app, client)
-    }
-
-    fun respondOk(fullPath: String, size: Int) {
-        assertTrue(opArrived.await(5, TimeUnit.SECONDS))
-        transport.sendToClient(
-            JsonCodec.encodeToString(
-                mapOf(
-                    "type" to "worker-res",
-                    "id" to opId.get()!!,
-                    "ok" to true,
-                    "value" to mapOf(
-                        "bucket" to "edge-proj.appspot.com",
-                        "fullPath" to fullPath,
-                        "name" to fullPath.substringAfterLast('/'),
-                        "size" to size,
-                        "generation" to "1",
-                        "metageneration" to "1",
-                        "contentType" to "application/octet-stream"
-                    )
-                )
-            )
-        )
-    }
-
-    fun respondError(code: String, message: String) {
-        assertTrue(opArrived.await(5, TimeUnit.SECONDS))
-        transport.sendToClient(
-            JsonCodec.encodeToString(
-                mapOf(
-                    "type" to "worker-res",
-                    "id" to opId.get()!!,
-                    "ok" to false,
-                    "error" to mapOf("code" to code, "message" to message)
-                )
-            )
-        )
-    }
-
-    fun close() {
-        client.terminate()
-    }
-}
-
-private class InMemoryMultipartFailOnceHarness {
-    val methods = CopyOnWriteArrayList<String>()
-    private val transport = InMemoryBridgeTransport()
-    val client = PyricBridgeClient(transport)
-
-    init {
-        transport.onServerReceive { raw ->
-            val frame = JsonCodec.decodeMap(raw)
-            when (frame["type"]) {
-                "attach" -> transport.sendToClient(
-                    JsonCodec.encodeToString(
-                        mapOf(
-                            "type" to "attach-ack",
-                            "protocol" to 1,
-                            "clientSessionId" to (frame["clientSessionId"] ?: "s"),
-                            "peerConnected" to true
-                        )
-                    )
-                )
-                "worker-op" -> {
-                    val id = frame["id"] as String
-                    @Suppress("UNCHECKED_CAST")
-                    val op = frame["op"] as Map<String, Any?>
-                    val method = op["method"] as String
-                    methods.add(method)
-                    when (method) {
-                        "storage.beginUpload" -> transport.sendToClient(
-                            JsonCodec.encodeToString(
-                                mapOf("type" to "worker-res", "id" to id, "ok" to true, "value" to mapOf("uploadId" to "u-fail"))
-                            )
-                        )
-                        "storage.putPart" -> transport.sendToClient(
-                            JsonCodec.encodeToString(
-                                mapOf(
-                                    "type" to "worker-res",
-                                    "id" to id,
-                                    "ok" to false,
-                                    "error" to mapOf("code" to "storage/retry-limit-exceeded", "message" to "part timeout")
-                                )
-                            )
-                        )
-                        else -> transport.sendToClient(
-                            JsonCodec.encodeToString(mapOf("type" to "worker-res", "id" to id, "ok" to true, "value" to null))
-                        )
-                    }
-                }
-            }
         }
     }
 }
