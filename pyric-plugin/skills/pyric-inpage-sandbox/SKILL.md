@@ -470,82 +470,51 @@ Move all service-specific test drivers and mock controls into an expanded develo
 
 ---
 
-## 10. CSP & Standalone Artifacts: The Inline Bundle Pattern
+## 10. CSP & Standalone Artifacts: The 3-File Split Classic-Script Pattern
 
-When embedding an HTML artifact into sandboxed preview iframes (e.g., `about:srcdoc` in chat UI), **external CDNs and import maps (`https://esm.sh`) are blocked by Content Security Policy (CSP)**.
+When embedding an HTML artifact into sandboxed preview iframes (e.g., `about:srcdoc`) or pages served under strict Content Security Policy (`default-src 'none'; script-src 'unsafe-inline'; worker-src 'none'; connect-src 'none'`), **external CDNs, workers, and import maps are blocked**, and many hosts enforce per-file asset limits (such as 512 KB per script file).
 
-If `<script type="importmap">` points to external URLs, module script evaluation fails silently, causing DOM event handlers to throw `ReferenceError: <fn> is not defined`.
+Instead of hand-bundling a single monolithic entrypoint, `pyric` publishes a **3-file split classic-script (`IIFE`) build** under `pyric/dist/browser/` where **every file stays strictly under 512 KB minified** (under 1.2 MB combined) and all three compose into one shared `window.Pyric` global with zero `import.meta`, zero `node:` imports, zero workers, and zero network requests:
 
-### How to Build a Self-Contained Inline Bundle with Bun
+| Load Order | Published File | Role |
+| :--- | :--- | :--- |
+| 1 | `pyric/dist/browser/pyric-rules.iife.min.js` | Shared Firestore & Realtime Database security-rules runtime (zod-free, stdlib-free) |
+| 2 | `pyric/dist/browser/pyric-core.iife.min.js` | Initializes `window.Pyric` with `initializeSandbox`, `SandboxError`, `getClock`, `app`, `firestore`, `firestoreSandbox`, and `sandbox.enableTabSync()` |
+| 3 | `pyric/dist/browser/pyric-auth-rtdb.iife.min.js` | Merges `auth`, `database`, and `databaseSandbox` onto the same `window.Pyric` and sandbox/app singletons |
 
-To embed Pyric into a standalone artifact without CSP restrictions:
+> [!IMPORTANT]
+> **Preserve the exact 1 → 2 → 3 load order.** Loading `pyric-core.iife.min.js` before `pyric-rules.iife.min.js`, or `pyric-auth-rtdb.iife.min.js` before `pyric-core.iife.min.js`, throws an immediate actionable error.
 
-1. **Build `dist/` in the Pyric repository** (if working from source):
-   ```bash
-   bun run --cwd packages/pyric build
-   ```
+### Inline `<script>` Usage Under Strict CSP
 
-2. **Create a temporary entrypoint (`pyric-entry.ts`)** exporting required symbols to `window`:
-   ```typescript
-   import { initializeSandbox } from 'pyric/sandbox';
-   import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot } from 'pyric/firestore';
-   import { setRules, seedDocuments, inspect } from 'pyric/sandbox/firestore';
-   import {
-     getAuth,
-     signInAnonymously,
-     signOut,
-     onAuthStateChanged,
-     signInWithEmailAndPassword,
-     createUserWithEmailAndPassword,
-     updateProfile,
-     signInWithPopup,
-     GoogleAuthProvider,
-     sandbox as authSandbox
-   } from 'pyric/auth';
-   import {
-     getStorage,
-     ref,
-     uploadBytes,
-     getDownloadURL,
-     deleteObject
-   } from 'pyric/storage';
+Inline (or serve locally as classic `<script>` tags) the three files in order, then consume `window.Pyric` directly:
 
-   (window as any).Pyric = {
-     initializeSandbox,
-     getFirestore,
-     collection,
-     doc,
-     addDoc,
-     updateDoc,
-     deleteDoc,
-     onSnapshot,
-     setRules,
-     seedDocuments,
-     inspect,
-     getAuth,
-     signInAnonymously,
-     signOut,
-     onAuthStateChanged,
-     signInWithEmailAndPassword,
-     createUserWithEmailAndPassword,
-     updateProfile,
-     signInWithPopup,
-     GoogleAuthProvider,
-     authSandbox,
-     getStorage,
-     ref,
-     uploadBytes,
-     getDownloadURL,
-     deleteObject
-   };
-   ```
+```html
+<script>/* contents of node_modules/pyric/dist/browser/pyric-rules.iife.min.js */</script>
+<script>/* contents of node_modules/pyric/dist/browser/pyric-core.iife.min.js */</script>
+<script>/* contents of node_modules/pyric/dist/browser/pyric-auth-rtdb.iife.min.js */</script>
+<script>
+  const {
+    initializeSandbox,
+    firestore,
+    firestoreSandbox,
+    auth: authSdk,
+    database,
+    databaseSandbox,
+  } = window.Pyric;
 
-3. **Bundle for browser execution** from the workspace root (where `pyric` is a workspace package):
-   ```bash
-   bun build pyric-entry.ts --target=browser --minify --outfile=pyric-bundle.min.js
-   ```
+  const sandbox = initializeSandbox();
+  const disableTabSync = sandbox.enableTabSync(); // BroadcastChannel cross-tab sync (no-op in opaque origins)
+  const db = firestore.getFirestore(sandbox);
+  const auth = authSdk.getAuth(sandbox);
+  const rtdb = database.getDatabase(sandbox);
 
-4. **Inline the minified bundle directly into `<script>` tags** inside your HTML file.
+  firestoreSandbox.setRules(sandbox, FIRESTORE_RULES);
+  databaseSandbox.setRules(sandbox, RTDB_RULES);
+</script>
+```
+
+If you need Storage, Cloud Messaging, or Firebase AI Logic in a single classic bundle without a per-file 512 KB cap, use `pyric/dist/browser/pyric.iife.min.js` (or `pyric/dist/browser/pyric-rtdb.iife.min.js` for RTDB-only). When building from a workspace checkout, run `bun run --cwd packages/pyric build` to regenerate all `packages/pyric/dist/browser/*.iife.min.js` artifacts.
 
 ---
 

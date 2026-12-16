@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { buildSplitBrowserBundles } from './build-split-browser-bundles.js';
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_BROWSER = join(PKG_ROOT, 'dist', 'browser');
@@ -183,6 +184,7 @@ try {
   for (const target of TARGETS) {
     await buildTarget(target, scratchDir);
   }
+  await buildSplitBrowserBundles(PKG_ROOT, scratchDir);
 } finally {
   rmSync(scratchDir, { recursive: true, force: true });
 }
