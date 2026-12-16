@@ -343,4 +343,49 @@ class DeliveryContractOfflineAndStorageTest {
             harness.closeAll()
         }
     }
+
+    @Test
+    fun `K20 D10 StorageTask suppresses deferred PRE_COMPLETE progress replay removed before drain`() {
+        val harness = StorageMockBridgeHarness()
+        val storage = FirebaseStorage.getInstance(app, harness.newBridgeClient())
+        val enteredSuccess = CountDownLatch(1)
+        val releaseSuccess = CountDownLatch(1)
+        val task = ProbeStorageTask(storage.getReference("items/item.bin"))
+        task.addOnSuccessListener {
+            enteredSuccess.countDown()
+            assertTrue(releaseSuccess.await(10, TimeUnit.SECONDS))
+        }
+        val settler = Thread({ task.emitSuccess() }, "storage-pre-complete-settler")
+        try {
+            settler.start()
+            assertTrue(enteredSuccess.await(10, TimeUnit.SECONDS))
+
+            val execCount = AtomicInteger(0)
+            val directExec = Executor { runnable ->
+                execCount.incrementAndGet()
+                runnable.run()
+            }
+            val order = CopyOnWriteArrayList<String>()
+            val removable = OnProgressListener<FakeStorageSnapshot> { order.add("removed-progress") }
+
+            // Registered while settlingThread is blocked in PRE_COMPLETE, so replay is deferred.
+            task.addOnProgressListener(directExec, removable)
+            task.removeOnProgressListener(removable)
+            task.addOnProgressListener(directExec) { order.add("kept-progress") }
+            task.addOnSuccessListener(directExec) { order.add("late-success") }
+            task.addOnCompleteListener(directExec) { order.add("late-complete") }
+            assertEquals(0, execCount.get(), "PRE_COMPLETE replays must wait behind in-flight listener")
+
+            releaseSuccess.countDown()
+            settler.join(10_000)
+            assertFalse(settler.isAlive, "settling thread did not finish")
+
+            assertEquals(listOf("kept-progress", "late-success", "late-complete"), order.toList())
+            assertEquals(3, execCount.get(), "removed deferred progress replay must not invoke executor")
+        } finally {
+            releaseSuccess.countDown()
+            settler.join(10_000)
+            harness.closeAll()
+        }
+    }
 }
