@@ -21,7 +21,7 @@ describe('Firebase public-surface census', () => {
     // pyric/app-check is a deferred stub: every name resolves and throws, so the
     // census credits all 8 runtime names. Coverage is off in surfaces/app-check.json.
     'app-check': { runtime: [8, 8, 0], types: [11, 11] },
-    auth: { runtime: [85, 75, 0], types: [64, 64] },
+    auth: { runtime: [85, 79, 0], types: [64, 64] },
     crashlytics: { runtime: [15, 14, 0], types: [4, 4] },
     firestore: { runtime: [113, 106, 15], types: [86, 86] },
     functions: { runtime: [5, 5, 0], types: [9, 9] },
