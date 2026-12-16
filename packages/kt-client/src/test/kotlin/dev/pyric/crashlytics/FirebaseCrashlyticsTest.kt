@@ -6,12 +6,14 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.crashlytics.CustomKeysAndValues
 import com.google.firebase.crashlytics.FirebaseCrashlytics
+import com.google.firebase.crashlytics.KeyValueBuilder
 import com.google.firebase.crashlytics.crashlytics
 import com.google.firebase.crashlytics.recordException
 import com.google.firebase.crashlytics.setCustomKeys
 import dev.pyric.bridge.InMemoryBridgeTransport
 import dev.pyric.bridge.PyricBridgeClient
 import dev.pyric.codecs.JsonCodec
+import kotlinx.coroutines.delay
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -358,5 +361,144 @@ class FirebaseCrashlyticsTest {
         assertFalse(crashlytics.didCrashOnPreviousExecution())
         crashlytics.simulatePreviousCrashForTest(true)
         assertTrue(crashlytics.didCrashOnPreviousExecution())
+    }
+
+    @Test
+    fun `circular cause chains record root-anchored markers without duplicating the outer throwable`() {
+        val app = newApp("cycle-unit-app")
+        val crashlytics = FirebaseCrashlytics.getInstance(app, bridgeClient)
+
+        val outer = IllegalStateException("outer")
+        val inner = IOException("inner", outer)
+        outer.initCause(inner)
+        crashlytics.recordException(outer)
+
+        val self = object : RuntimeException("self") {
+            override val cause: Throwable
+                get() = this
+        }
+        crashlytics.recordException(self)
+
+        val depthRoot = IllegalStateException("depth-root")
+        val nodes = (1..16).map { idx -> RuntimeException("n-$idx") }
+        depthRoot.initCause(nodes.first())
+        for (i in 0 until nodes.size - 1) {
+            nodes[i].initCause(nodes[i + 1])
+        }
+        nodes.last().initCause(depthRoot)
+        crashlytics.recordException(depthRoot)
+
+        Tasks.await(crashlytics.flush(), 5, TimeUnit.SECONDS)
+        val errorOps = recordedOps.filter { it["method"] == "crashlytics.recordError" }
+        assertEquals(3, errorOps.size)
+        assertEquals(
+            "java.io.IOException: inner <- [CIRCULAR REFERENCE: java.lang.IllegalStateException]",
+            errorOps[0]["cause"]
+        )
+        assertEquals("[CIRCULAR REFERENCE: ${self.javaClass.name}]", errorOps[1]["cause"])
+        val expectedDepth =
+            (1..16).joinToString(" <- ") { "java.lang.RuntimeException: n-$it" } +
+                " <- [CIRCULAR REFERENCE: java.lang.IllegalStateException]"
+        assertEquals(expectedDepth, errorOps[2]["cause"])
+    }
+
+    @Test
+    fun `non-finite Float and Double keys normalize to string literals across all entry points and large ints decode`() {
+        val app = newApp("nonfinite-unit-app")
+        val crashlytics = FirebaseCrashlytics.getInstance(app, bridgeClient)
+
+        crashlytics.setCustomKey("fNan", Float.NaN)
+        crashlytics.setCustomKey("fPosInf", Float.POSITIVE_INFINITY)
+        crashlytics.setCustomKey("fNegInf", Float.NEGATIVE_INFINITY)
+        crashlytics.setCustomKey("dNan", Double.NaN)
+        crashlytics.setCustomKey("dPosInf", Double.POSITIVE_INFINITY)
+        crashlytics.setCustomKey("dNegInf", Double.NEGATIVE_INFINITY)
+        crashlytics.setCustomKey("fFinite", 0.1f)
+        crashlytics.setCustomKeys(
+            CustomKeysAndValues.Builder()
+                .putFloat("bFloatNan", Float.NaN)
+                .putDouble("bDoubleInf", Double.POSITIVE_INFINITY)
+                .build()
+        )
+        crashlytics.setCustomKeys {
+            key("dslFloatNegInf", Float.NEGATIVE_INFINITY)
+            key("dslDoubleNan", Double.NaN)
+        }
+        @Suppress("DEPRECATION")
+        KeyValueBuilder(crashlytics).apply {
+            key("legacyFloatNan", Float.NaN)
+            key("legacyDoubleNegInf", Double.NEGATIVE_INFINITY)
+        }
+
+        val builder = CustomKeysAndValues.Builder().putDouble("perDoubleInf", Double.POSITIVE_INFINITY)
+        val built = builder.build()
+        builder.putString("late", "ignored")
+        crashlytics.recordException(IllegalStateException("with-builder"), built)
+        crashlytics.recordException(IllegalStateException("with-dsl")) {
+            key("perFloatNan", Float.NaN)
+        }
+        crashlytics.recordException(IllegalArgumentException())
+        Tasks.await(crashlytics.flush(), 5, TimeUnit.SECONDS)
+
+        val state = Tasks.await(crashlytics.getState(), 5, TimeUnit.SECONDS)
+        @Suppress("UNCHECKED_CAST")
+        val keys = state["customKeys"] as Map<String, Any?>
+        assertEquals("NaN", keys["fNan"])
+        assertEquals("Infinity", keys["fPosInf"])
+        assertEquals("-Infinity", keys["fNegInf"])
+        assertEquals("NaN", keys["dNan"])
+        assertEquals("Infinity", keys["dPosInf"])
+        assertEquals("-Infinity", keys["dNegInf"])
+        assertEquals(0.1, keys["fFinite"])
+        assertEquals("NaN", keys["bFloatNan"])
+        assertEquals("Infinity", keys["bDoubleInf"])
+        assertEquals("-Infinity", keys["dslFloatNegInf"])
+        assertEquals("NaN", keys["dslDoubleNan"])
+        assertEquals("NaN", keys["legacyFloatNan"])
+        assertEquals("-Infinity", keys["legacyDoubleNegInf"])
+
+        val errorOps = recordedOps.filter { it["method"] == "crashlytics.recordError" }
+        assertEquals(3, errorOps.size)
+        @Suppress("UNCHECKED_CAST")
+        val firstAttrs = errorOps[0]["attributes"] as Map<String, Any?>
+        assertEquals("Infinity", firstAttrs["perDoubleInf"])
+        assertFalse(firstAttrs.containsKey("late"))
+        @Suppress("UNCHECKED_CAST")
+        val secondAttrs = errorOps[1]["attributes"] as Map<String, Any?>
+        assertEquals("NaN", secondAttrs["perFloatNan"])
+        assertFalse(secondAttrs.containsKey("perDoubleInf"))
+        assertEquals("java.lang.IllegalArgumentException", errorOps[2]["message"])
+        assertFalse(errorOps[2].containsKey("cause"))
+
+        // ECMAScript JSON.stringify emits finite values in [2^63, 1e21) without '.' or 'e'.
+        assertEquals(1e19, JsonCodec.decode("10000000000000000000"))
+        assertEquals(1e20, JsonCodec.decode("100000000000000000000"))
+        assertEquals(-1e20, JsonCodec.decode("-100000000000000000000"))
+        assertEquals(9.223372036854776E18, JsonCodec.decode("9223372036854776000"))
+        assertThrows(NumberFormatException::class.java) {
+            JsonCodec.decode("-")
+        }
+    }
+
+    @Test
+    fun `operations stay strictly FIFO when App Check token attachment suspends`() {
+        val app = newApp("ordered-unit-app")
+        val crashlytics = FirebaseCrashlytics.getInstance(app, bridgeClient)
+        val tokenCalls = AtomicInteger(0)
+        bridgeClient.appCheckTokenProvider = {
+            if (tokenCalls.incrementAndGet() == 1) {
+                delay(200)
+            }
+            null
+        }
+
+        crashlytics.setCustomKey("scope", "users/u-1")
+        crashlytics.recordException(IllegalStateException("first"))
+        Tasks.await(crashlytics.flush(), 5, TimeUnit.SECONDS)
+
+        assertEquals(
+            listOf("crashlytics.setCustomKeys", "crashlytics.recordError", "crashlytics.flush"),
+            recordedOps.map { it["method"] as String }
+        )
     }
 }

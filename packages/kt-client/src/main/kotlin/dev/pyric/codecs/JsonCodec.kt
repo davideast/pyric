@@ -228,15 +228,16 @@ object JsonCodec {
                 while (pos < len && src[pos] in '0'..'9') pos++
             }
             val numStr = src.substring(start, pos)
-            return if (isFloating) {
-                numStr.toDouble()
+            if (isFloating) {
+                return numStr.toDouble()
+            }
+            // ECMAScript JSON.stringify formats finite numbers in [2^63, 1e21)
+            // without a decimal point or exponent, overflowing signed 64-bit Long.
+            val longVal = numStr.toLongOrNull() ?: return numStr.toDouble()
+            return if (longVal in Int.MIN_VALUE..Int.MAX_VALUE) {
+                longVal.toInt()
             } else {
-                val longVal = numStr.toLong()
-                if (longVal in Int.MIN_VALUE..Int.MAX_VALUE) {
-                    longVal.toInt()
-                } else {
-                    longVal
-                }
+                longVal
             }
         }
     }
