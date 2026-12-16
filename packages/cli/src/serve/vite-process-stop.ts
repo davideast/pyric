@@ -4,35 +4,36 @@
  * The plugin swaps `firebase/*` for the browser and routes the served
  * subpaths and `firebase-admin/*` in the server-rendered modules Vite
  * processes (`vite-ssr-routing.ts`). Vite leaves some loads to Node itself:
- * an installed package it externalizes that imports `firebase-admin`,
- * `firebase`, `@google-cloud/firestore`, or `@google-cloud/storage`, or an
- * unserved `firebase/*` subpath in a server module. Under
- * `pyric sandbox -- vite dev` the register's resolve hook stops those. Under
- * plain `vite dev` there is no register, so the plugin acquires a scoped
- * lease on a single sync resolve hook in its process: while a server is open,
- * the active lease throws `PYRIC_REAL_SDK_STOPPED` (for `pyric()`) or
- * `PYRIC_LIVE_REFUSED` (for `@pyric/live/vite`), and releasing the lease on
+ * an installed package it externalizes that imports `firebase/*`,
+ * `firebase-admin/*`, `@firebase/*`, `@google-cloud/firestore`, or
+ * `@google-cloud/storage`, or an unserved `firebase/*` subpath in a server
+ * module. Under `pyric sandbox -- vite dev` the register's resolve hook handles
+ * those. Under plain `vite dev` there is no register, so the plugin acquires a
+ * scoped lease on a single sync resolve hook in its process: while a server is
+ * open, `pyric()` delegates to `createViteSsrSandboxResolver`
+ * (`vite-ssr-register-hooks.ts`) to route served `firebase/*` and
+ * `firebase-admin/*` imports into the sandbox and throw
+ * `PYRIC_REAL_SDK_STOPPED` for unserved/direct real-SDK loads, while
+ * `@pyric/live/vite` throws `PYRIC_LIVE_REFUSED`. Releasing the lease on
  * `server.close()` leaves subsequent Node resolutions untouched.
  */
 import Module from 'node:module';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
 import { UNSUPPORTED_RUNTIME_CODE } from '../cli/unsupported-runtime.js';
 import { isLiveRegisterActive, isRegisterActive } from '../register/activation.js';
 import { canonicalFirebaseSpecifier } from '../register/mapping.js';
+import type {
+  SyncResolve,
+  SyncResolveContext,
+  SyncResolveResult,
+} from '../register/mapped-resolve.js';
 import { requireRegisterHooks } from '../register/node-version-stop.js';
 import {
   createStopReporter,
-  isImportCondition,
-  isStoppedServerSdkSpecifier,
-  isUnservedFirebaseImport,
-  stopFor,
-  stoppedServerSdkSpecifierStop,
   suppliedRowsStopFor,
-  unservedFirebaseSubpathStop,
 } from '../register/swap-or-stop.js';
-import { isBypassedBridgeImport, type AiMode } from './firebase-module-swap.js';
+import type { AiMode } from './firebase-module-swap.js';
+import { createViteSsrSandboxResolver } from './vite-ssr-register-hooks.js';
 import { suppliedRows, type SuppliedRows } from './vite-supplied-rows.js';
 import {
   installViteWorkerGuard,
@@ -41,23 +42,7 @@ import {
   type ActiveViteStopConfig,
 } from './vite-worker-stop.js';
 
-interface SyncResolveContext {
-  parentURL?: string;
-  conditions?: string[];
-}
-
-interface SyncResolveResult {
-  url: string;
-  format?: string | null;
-  shortCircuit?: boolean;
-}
-
-/** Node's sync resolve hook (`module.registerHooks`, Node 22.15 and later). */
-export type SyncResolve = (
-  specifier: string,
-  context: SyncResolveContext,
-  nextResolve: (specifier: string, context?: SyncResolveContext) => SyncResolveResult,
-) => SyncResolveResult;
+export type { SyncResolve };
 
 type RegisterHooks = (hooks: { resolve: SyncResolve }) => void;
 
@@ -68,8 +53,7 @@ interface SandboxStopLease {
   readonly kind: 'sandbox';
   getAiMode: () => AiMode;
   readonly projectRoot?: string;
-  readonly report: ReturnType<typeof createStopReporter>;
-  readonly allowedUrls: Set<string>;
+  readonly resolve: SyncResolve;
 }
 
 interface LiveStopLease {
@@ -97,142 +81,18 @@ export interface ViteProcessStopHookInput {
   projectRoot?: string;
 }
 
-function resolveSandboxNodeLoad(
-  lease: SandboxStopLease,
-  specifier: string,
-  context: SyncResolveContext,
-  nextResolve: (specifier: string, context?: SyncResolveContext) => SyncResolveResult,
-): SyncResolveResult {
-  const aiMode = lease.getAiMode();
-  const isEsm = context.conditions === undefined || isImportCondition(context.conditions);
-  const isClientBridgeBypass =
-    isEsm &&
-    (specifier === 'firebase/app' || specifier === 'firebase/app-check') &&
-    isBypassedBridgeImport(specifier, context.parentURL, aiMode);
-  const isProductionFirebaseAi = isEsm && aiMode === 'production' && specifier === 'firebase/ai';
-  const prefersProjectRoot = isClientBridgeBypass || isProductionFirebaseAi;
-  if (prefersProjectRoot && lease.projectRoot !== undefined && lease.projectRoot !== '') {
-    const rootParentUrl = pathToFileURL(path.join(path.resolve(lease.projectRoot), 'package.json')).href;
-    const rootContext: SyncResolveContext = { parentURL: rootParentUrl };
-    if (context.conditions !== undefined) {
-      rootContext.conditions = context.conditions;
-    }
-    try {
-      return nextResolve(specifier, rootContext);
-    } catch {
-      // Fall back to the bridge module's parentURL when not installed under projectRoot.
-    }
-  }
-  return nextResolve(specifier, context);
-}
-
-function errorCodeOf(err: unknown): string | undefined {
-  if (typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string') {
-    return err.code;
-  }
-  return undefined;
-}
-
-function isMissingResolutionCode(code: string | undefined): boolean {
-  return (
-    code === 'ERR_MODULE_NOT_FOUND' ||
-    code === 'MODULE_NOT_FOUND' ||
-    code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'
-  );
-}
-
-function resolveAndEvaluateSandboxLease(
-  lease: SandboxStopLease,
-  specifier: string,
-  context: SyncResolveContext,
-  nextResolve: (specifier: string, context?: SyncResolveContext) => SyncResolveResult,
-): SyncResolveResult {
-  const importer = context.parentURL;
-  const isEsmImport = context.conditions === undefined || isImportCondition(context.conditions);
-  const canonical = canonicalFirebaseSpecifier(specifier);
-  const effectiveSpecifier = canonical ?? specifier;
-  let result: SyncResolveResult;
-  try {
-    result = resolveSandboxNodeLoad(lease, specifier, context, nextResolve);
-  } catch (err) {
-    if (isMissingResolutionCode(errorCodeOf(err))) {
-      if (isUnservedFirebaseImport(effectiveSpecifier)) {
-        const unservedStop = unservedFirebaseSubpathStop(specifier, importer, effectiveSpecifier);
-        lease.report(unservedStop);
-        throw unservedStop;
-      }
-      if (isStoppedServerSdkSpecifier(effectiveSpecifier)) {
-        const serverStop = stoppedServerSdkSpecifierStop(specifier, importer);
-        lease.report(serverStop);
-        throw serverStop;
-      }
-    }
-    throw err;
-  }
-  return evaluateSandboxLease(lease, specifier, importer, isEsmImport, result);
-}
-
-function evaluateSandboxLease(
-  lease: SandboxStopLease,
-  specifier: string,
-  importer: string | undefined,
-  isEsmImport: boolean,
-  result: SyncResolveResult,
-): SyncResolveResult {
-  const aiMode = lease.getAiMode();
-  const stop = stopFor(
-    {
-      specifier,
-      canonical: canonicalFirebaseSpecifier(specifier),
-      importer,
-      url: result.url,
-      aiMode,
-      isEsmImport,
-    },
-    lease.allowedUrls,
-  );
-  if (stop === null) return result;
-  lease.report(stop);
-  throw stop;
-}
-
-function evaluateLiveLease(
-  lease: LiveStopLease,
-  specifier: string,
-  importer: string | undefined,
-  result: SyncResolveResult,
-): SyncResolveResult {
-  const stopped = suppliedRowsStopFor(
-    {
-      specifier,
-      canonical: canonicalFirebaseSpecifier(specifier),
-      importer,
-      url: result.url,
-    },
-    new Set(),
-    { isRowImport: false, isEsmImport: false },
-  );
-  if (stopped === null) return result;
-  const refusal = lease.supplied.refusal(specifier, 'server');
-  lease.report(Object.assign(new Error(refusal.message), { url: result.url, specifier }));
-  throw refusal;
-}
-
 /**
- * The hook: resolve as Node would, then stop a load of the real SDK that the
- * swap doesn't choose. Each stop is written once per file, so a caught
- * import still shows in the dev server log.
+ * The hook: route served `firebase/*` and `firebase-admin/*` imports in
+ * externalized server packages to the sandbox mirrors via the register mapping,
+ * and stop any remaining load of the real SDK (`PYRIC_REAL_SDK_STOPPED`).
  */
 export function viteProcessStopHook(input: ViteProcessStopHookInput): SyncResolve {
-  const lease: SandboxStopLease = {
-    kind: 'sandbox',
+  return createViteSsrSandboxResolver({
     getAiMode: input.getAiMode,
-    projectRoot: input.projectRoot,
-    report: createStopReporter(input.write),
+    getProjectRoot: () => input.projectRoot,
     allowedUrls: new Set<string>(),
-  };
-  return (specifier, context, nextResolve) =>
-    resolveAndEvaluateSandboxLease(lease, specifier, context, nextResolve);
+    report: createStopReporter(input.write),
+  });
 }
 
 export interface ViteProcessStopInput {
@@ -356,6 +216,28 @@ function ensureWorkerGuard(
   });
 }
 
+function evaluateLiveLease(
+  lease: LiveStopLease,
+  specifier: string,
+  importer: string | undefined,
+  result: SyncResolveResult,
+): SyncResolveResult {
+  const stopped = suppliedRowsStopFor(
+    {
+      specifier,
+      canonical: canonicalFirebaseSpecifier(specifier),
+      importer,
+      url: result.url,
+    },
+    new Set(),
+    { isRowImport: false, isEsmImport: false },
+  );
+  if (stopped === null) return result;
+  const refusal = lease.supplied.refusal(specifier, 'server');
+  lease.report(Object.assign(new Error(refusal.message), { url: result.url, specifier }));
+  throw refusal;
+}
+
 function ensureProcessStopState(
   surface: 'sandbox' | 'live',
   input: ViteLiveProcessStopInput,
@@ -399,7 +281,7 @@ function ensureProcessStopState(
         if (isLiveRegisterActive()) return liveResult;
         return evaluateLiveLease(active, specifier, importer, liveResult);
       }
-      return resolveAndEvaluateSandboxLease(active, specifier, context, nextResolve);
+      return active.resolve(specifier, context, nextResolve);
     },
   });
   ensureWorkerGuard(state, input, registerActiveCheck);
@@ -438,8 +320,12 @@ export function acquireViteProcessStop(input: ViteProcessStopInput = {}): () => 
     kind: 'sandbox',
     getAiMode,
     projectRoot: input.projectRoot,
-    report: createStopReporter(write),
-    allowedUrls: new Set<string>(),
+    resolve: createViteSsrSandboxResolver({
+      getAiMode,
+      getProjectRoot: () => input.projectRoot,
+      allowedUrls: new Set<string>(),
+      report: createStopReporter(write),
+    }),
   };
   return pushLease(state, lease);
 }

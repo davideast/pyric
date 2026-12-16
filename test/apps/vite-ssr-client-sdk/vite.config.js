@@ -39,7 +39,7 @@ function ssrRoutes() {
           } else if (action === "sdk-names") {
             body = { outcomes: (await load(runner, "/src/ssr-sdk-names.js")).outcomes };
           } else if (action === "local-admin") {
-            body = await (await load(runner, "/src/ssr-local-admin.js")).run();
+            body = await (await load(runner, "/src/ssr-local-admin.js")).run(url.searchParams.get("uid") ?? "someone");
           } else if (action === "local-client") {
             body = await (await load(runner, "/src/ssr-local-client.js")).run(tag ?? "local-client");
           } else if (action === "worker") {

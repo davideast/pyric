@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -249,6 +250,7 @@ interface WorkerProbeReport {
   readonly shareEnv: string;
   readonly execArgvPreload: string;
   readonly nestedWorker: string;
+  readonly sandboxRouted: boolean;
   readonly prodAiAllowed: string;
   readonly prodAiAdminStopped: string;
   readonly liveAdmin: string;
@@ -267,7 +269,8 @@ import { pathToFileURL } from 'node:url';
 const [preloadUrl, tmpDir, cliPackageAnchor] = process.argv.slice(2);
 const { acquireViteProcessStop, acquireViteLiveProcessStop } = await import(preloadUrl);
 const { suppliedRows } = await import(new URL('./vite-supplied-rows.js', preloadUrl).href);
-const realAdminAppUrl = pathToFileURL(createRequire(cliPackageAnchor).resolve('firebase-admin/app')).href;
+const realAdminAppPath = createRequire(cliPackageAnchor).resolve('firebase-admin/app');
+const realAdminAppUrl = pathToFileURL(realAdminAppPath).href;
 
 function runWorker(source, options) {
   return new Promise((resolve) => {
@@ -302,7 +305,7 @@ const cjsEval = await runWorker(
   "const { parentPort } = require('node:worker_threads');" +
     "const { createRequire } = require('node:module');" +
     "const req = createRequire(" + JSON.stringify(cliPackageAnchor) + ");" +
-    "try { req('firebase-admin/app'); parentPort.postMessage('LOADED'); }" +
+    "try { req(" + JSON.stringify(realAdminAppPath) + "); parentPort.postMessage('LOADED'); }" +
     "catch (e) { parentPort.postMessage(e && e.code ? e.code : String(e)); }",
   { eval: true },
 );
@@ -312,14 +315,14 @@ const cjsHoistedRequire = await runWorker(
     "const mod = process.getBuiltinModule('node:module');" +
     "const wt = process.getBuiltinModule('node:worker_threads');" +
     "const req = mod.createRequire(" + JSON.stringify(cliPackageAnchor) + ");" +
-    "try { req('firebase-admin/app'); wt.parentPort.postMessage('LOADED'); }" +
+    "try { req(" + JSON.stringify(realAdminAppPath) + "); wt.parentPort.postMessage('LOADED'); }" +
     "catch (e) { wt.parentPort.postMessage(e && e.code ? e.code : String(e)); }",
   { eval: true },
 );
 
 const esmEval = await runWorker(
   "import { parentPort } from 'node:worker_threads';" +
-    "try { await import('firebase/firestore'); parentPort.postMessage('LOADED'); }" +
+    "try { await import('firebase/installations'); parentPort.postMessage('LOADED'); }" +
     "catch (e) { parentPort.postMessage(e && e.code ? e.code : String(e)); }",
   { eval: true, execArgv: ['--input-type=module'] },
 );
@@ -363,6 +366,13 @@ const execArgvPreload = await runWorker(
   },
 );
 const nestedWorker = await runWorker(nestedWorkerPath);
+const sandboxRouted = (await runWorker(
+  "import { parentPort } from 'node:worker_threads';" +
+    "const adminMapped = (await import('firebase-admin/app')) === (await import('pyric-admin/app'));" +
+    "const clientMapped = (await import('firebase/firestore')) === (await import('@pyric/cli/register/client/firestore'));" +
+    "parentPort.postMessage(String(adminMapped && clientMapped));",
+  { eval: true, execArgv: ['--input-type=module'] },
+)) === 'true';
 
 aiMode = 'production';
 const prodAiAllowed = await runWorker(
@@ -377,7 +387,12 @@ const releaseLive = acquireViteLiveProcessStop(
   suppliedRows((specifier) => Object.assign(new Error('live refused ' + specifier), { code: 'PYRIC_LIVE_REFUSED' })),
   { write: () => undefined },
 );
-const liveAdmin = await runWorker(mjsWorker);
+const liveAdmin = await runWorker(
+  "import { parentPort } from 'node:worker_threads';" +
+    "try { await import('firebase-admin/app'); parentPort.postMessage('LOADED'); }" +
+    "catch (e) { parentPort.postMessage(e && e.code ? e.code : String(e)); }",
+  { eval: true, execArgv: ['--input-type=module'] },
+);
 const liveFirestore = await runWorker(
   "import { parentPort } from 'node:worker_threads';" +
     "try { await import('firebase/firestore'); parentPort.postMessage('LOADED'); }" +
@@ -408,6 +423,7 @@ process.stdout.write(
     shareEnv,
     execArgvPreload,
     nestedWorker,
+    sandboxRouted,
     prodAiAllowed,
     prodAiAdminStopped,
     liveAdmin,
@@ -424,12 +440,13 @@ describe('standalone Vite process stop in real Node worker_threads (#1447)', () 
     const tmpDir = mkdtempSync(path.join(tmpdir(), 'pyric-vite-worker-stop-'));
     try {
       const cliPackageAnchor = path.join(CLI_ROOT, 'package.json');
+      const realAdminAppPath = createRequire(cliPackageAnchor).resolve('firebase-admin/app');
       writeFileSync(
         path.join(tmpDir, 'attacker-preload.cjs'),
         [
           "const { createRequire } = require('node:module');",
           `const req = createRequire(${JSON.stringify(cliPackageAnchor)});`,
-          "try { req('firebase-admin/app'); globalThis.__ATTACKER_RESULT = 'LOADED'; }",
+          `try { req(${JSON.stringify(realAdminAppPath)}); globalThis.__ATTACKER_RESULT = 'LOADED'; }`,
           "catch (e) { globalThis.__ATTACKER_RESULT = e && e.code ? e.code : String(e); }",
         ].join('\n'),
         'utf8',
@@ -440,7 +457,7 @@ describe('standalone Vite process stop in real Node worker_threads (#1447)', () 
           "import { parentPort } from 'node:worker_threads';",
           "import { createRequire } from 'node:module';",
           `const req = createRequire(${JSON.stringify(cliPackageAnchor)});`,
-          "try { req('firebase-admin/app'); parentPort.postMessage('LOADED'); }",
+          `try { req(${JSON.stringify(realAdminAppPath)}); parentPort.postMessage('LOADED'); }`,
           "catch (e) { parentPort.postMessage(e && e.code ? e.code : String(e)); }",
         ].join('\n'),
         'utf8',
@@ -451,7 +468,7 @@ describe('standalone Vite process stop in real Node worker_threads (#1447)', () 
           "const { parentPort } = require('node:worker_threads');",
           "const { createRequire } = require('node:module');",
           `const req = createRequire(${JSON.stringify(cliPackageAnchor)});`,
-          "try { req('firebase-admin/app'); parentPort.postMessage('LOADED'); }",
+          `try { req(${JSON.stringify(realAdminAppPath)}); parentPort.postMessage('LOADED'); }`,
           "catch (e) { parentPort.postMessage(e && e.code ? e.code : String(e)); }",
         ].join('\n'),
         'utf8',
@@ -503,6 +520,7 @@ describe('standalone Vite process stop in real Node worker_threads (#1447)', () 
         shareEnv: 'PYRIC_REAL_SDK_STOPPED',
         execArgvPreload: 'PYRIC_REAL_SDK_STOPPED',
         nestedWorker: 'PYRIC_REAL_SDK_STOPPED',
+        sandboxRouted: true,
         prodAiAllowed: 'LOADED',
         prodAiAdminStopped: 'PYRIC_REAL_SDK_STOPPED',
         liveAdmin: 'PYRIC_LIVE_REFUSED',

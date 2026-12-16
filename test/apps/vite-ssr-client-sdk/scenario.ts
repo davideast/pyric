@@ -13,12 +13,12 @@
 // that serves HTTPS with a self-signed certificate is reached the same way,
 // over https and wss, and .pyric/serve.json names it with https.
 //
-// Swap or stop (ADR 0022): a real Firebase SDK load the swap doesn't serve
-// stops with PYRIC_REAL_SDK_STOPPED. An installed package Vite externalizes,
-// which imports firebase-admin/app itself, fails the SSR request before the
-// real package runs, and trap.cjs, preloaded into the hosted dev server,
-// records no connection. A page that imports firebase/installations, which the
-// plugin doesn't serve, gets the stop error in Chromium.
+// Swap or stop (ADR 0022) & externalized SSR routing (#1143): an installed
+// package Vite externalizes that imports served firebase/* or firebase-admin/*
+// routes to the hosted sandbox via Node module.registerHooks, and trap.cjs,
+// preloaded into the hosted dev server, records no connection. Any real
+// Firebase SDK load the swap doesn't serve stops with PYRIC_REAL_SDK_STOPPED;
+// a page that imports firebase/installations gets the stop error in Chromium.
 //
 // Under `vite dev` with `ssr.noExternal: true`, a server-rendered module that
 // imports `@firebase/*` directly or firebase-admin through an npm alias stops
@@ -337,25 +337,27 @@ export default scenario(async (app) => {
     assert.match(result.output, /browser: \{"rtdb":\{"from":"browser"\},"firestore":\{"from":"browser"\}\}/);
   });
 
-  await app.step('an externalized package that imports firebase-admin/app fails the SSR request with the stop error', async () => {
-    const logSince = host.process.mark();
+  await app.step('an externalized package that imports firebase-admin/app routes to the hosted sandbox (#1143)', async () => {
     const before = await trappedHosts(host);
-    const { status, body } = await requestDevServer(host, '/ssr/local-admin?runner=legacy');
-    assert.equal(status, 500, body);
-    assert.match(body, /stopped loading the real firebase-admin\n {2}import 'firebase-admin\/app'/, body);
-    await host.process.waitForLog(/code: PYRIC_REAL_SDK_STOPPED/, { since: logSince, timeoutMs: 10_000 });
+    for (const runner of ['legacy', 'environment']) {
+      const { status, body } = await requestDevServer(host, `/ssr/local-admin?runner=${runner}&uid=${encodeURIComponent(uid)}`);
+      assert.equal(status, 200, body);
+      assert.deepEqual(JSON.parse(body), { uid }, body);
+    }
     assert.deepEqual((await trappedHosts(host)).slice(before.length), [], 'trap.cjs recorded a connection');
   });
 
-  await app.step('an externalized package that imports firebase/database fails the SSR request with the stop error (#1143)', async () => {
-    const logSince = host.process.mark();
+  await app.step('an externalized package that imports firebase/database routes to the hosted sandbox (#1143)', async () => {
     const before = await trappedHosts(host);
-    const { status, body } = await requestDevServer(host, '/ssr/local-client?runner=legacy');
-    assert.equal(status, 500, body);
-    assert.match(body, /stopped loading the real firebase\n {2}import 'firebase\/app'/, body);
-    await host.process.waitForLog(/code: PYRIC_REAL_SDK_STOPPED/, { since: logSince, timeoutMs: 10_000 });
+    for (const runner of ['legacy', 'environment']) {
+      const { status, body } = await requestDevServer(host, `/ssr/local-client?runner=${runner}&tag=ext-${runner}`);
+      assert.equal(status, 200, body);
+      assert.deepEqual(JSON.parse(body), { value: { from: 'local-client-lib' } }, body);
+    }
     assert.deepEqual((await trappedHosts(host)).slice(before.length), [], 'trap.cjs recorded a connection');
   });
+
+  await devSdkNamesStop(app, host, 'legacy');
 
   await app.step('a worker-thread SSR runner reaches the hosted sandbox for both client and firebase-admin (#1144)', async () => {
     const { outcomes } = await get(host, '/ssr/worker?tag=worker-http');
