@@ -75,6 +75,9 @@ export function assertCrashlyticsArguments(
         platform === 'flutter';
       requireShape(validPlatform, 'sdkPlatform');
       requireOptionalBoolean(message.deferred, 'deferred');
+      requireOptionalString(message.sourceMap, 'sourceMap');
+      requireOptionalString(message.proguardMapping, 'proguardMapping');
+      requireOptionalString(message.dsymMap, 'dsymMap');
       return;
     }
     case 'crashlytics.log':
@@ -98,11 +101,15 @@ export function assertCrashlyticsArguments(
       requireShape(validEnabled, 'enabled');
       return;
     }
+    case 'crashlytics.getState':
+      requireOptionalString(message.sourceMap, 'sourceMap');
+      requireOptionalString(message.proguardMapping, 'proguardMapping');
+      requireOptionalString(message.dsymMap, 'dsymMap');
+      return;
     case 'crashlytics.flush':
     case 'crashlytics.checkForUnsentReports':
     case 'crashlytics.sendUnsentReports':
     case 'crashlytics.deleteUnsentReports':
-    case 'crashlytics.getState':
       return;
   }
 }

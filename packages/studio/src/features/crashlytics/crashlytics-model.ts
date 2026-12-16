@@ -133,6 +133,12 @@ export function matchesReportQuery(report: CrashlyticsReport, rawQuery: string):
   if (report.code && report.code.toLowerCase().includes(needle)) return true;
   if (report.cause && report.cause.toLowerCase().includes(needle)) return true;
   if (hasRealStack(report.stack) && report.stack.toLowerCase().includes(needle)) return true;
+  if (
+    report.symbolicatedStack !== undefined &&
+    report.symbolicatedStack.formattedStack.toLowerCase().includes(needle)
+  ) {
+    return true;
+  }
   for (const [key, value] of Object.entries(report.attributes)) {
     if (key.toLowerCase().includes(needle) || attributeValueText(value).includes(needle)) {
       return true;

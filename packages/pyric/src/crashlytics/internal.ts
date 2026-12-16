@@ -47,6 +47,55 @@ export {
   type CrashlyticsClientTransport,
 } from './client.js';
 
+export {
+  decodeVlq,
+  decodeVlqSegment,
+  encodeVlq,
+  encodeVlqSegment,
+} from './vlq.js';
+
+export {
+  extractInlineSourceMap,
+  lookupSourceMapPosition,
+  parseSourceMap,
+  type DecodedMappingSegment,
+  type IndexedSourceMapV3,
+  type ParsedSourceMap,
+  type ParsedSourceMapSection,
+  type SourceMapLocation,
+  type SourceMapSectionV3,
+  type SourceMapV3,
+} from './sourcemap.js';
+
+export {
+  lookupProguardFrame,
+  parseProguardMapping,
+  type ParsedProguardMapping,
+  type ProguardClassMapping,
+  type ProguardFrameLookupResult,
+  type ProguardMethodMapping,
+} from './proguard.js';
+
+export {
+  formatDsymHexAddress,
+  lookupDsymAddress,
+  parseDsymAddress,
+  parseDsymMap,
+  type DsymLookupResult,
+  type DsymMapInput,
+  type DsymSymbolEntry,
+  type DsymSymbolRecordInput,
+  type ParsedDsymMap,
+} from './dsym.js';
+
+export {
+  hasCrashlyticsSymbolMaps,
+  mergeCrashlyticsSymbolMaps,
+  symbolicateCrashlyticsReport,
+  symbolicateCrashlyticsStack,
+  type CrashlyticsSymbolMapsInput,
+} from './symbolicate.js';
+
 export type {
   CrashlyticsAppState,
   CrashlyticsAppSummary,
@@ -75,5 +124,8 @@ export type {
   CrashlyticsSetCollectionEnabledResult,
   CrashlyticsSetRetentionResult,
   CrashlyticsSnapshot,
+  CrashlyticsSymbolicatedFrame,
+  CrashlyticsSymbolicatedStack,
+  CrashlyticsSymbolicationKind,
   PlainCrashlyticsValue,
 } from './types.js';

@@ -89,6 +89,31 @@ function isCrashlyticsBreadcrumb(value: unknown): value is CrashlyticsBreadcrumb
   return isCrashlyticsLogEntry(value);
 }
 
+function isSymbolicatedFrame(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.raw === 'string' &&
+    typeof value.symbolicated === 'boolean' &&
+    typeof value.kind === 'string' &&
+    typeof value.formatted === 'string'
+  );
+}
+
+function isOptionalSymbolicatedStack(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.symbolicated === 'boolean' &&
+    typeof value.formattedStack === 'string' &&
+    typeof value.resolvedCount === 'number' &&
+    typeof value.totalFrames === 'number' &&
+    Array.isArray(value.frames) &&
+    value.frames.every(isSymbolicatedFrame) &&
+    Array.isArray(value.warnings) &&
+    value.warnings.every((w) => typeof w === 'string')
+  );
+}
+
 function isCrashlyticsReport(value: unknown): value is CrashlyticsReport {
   if (!isRecord(value)) {
     return false;
@@ -126,7 +151,8 @@ function isCrashlyticsReport(value: unknown): value is CrashlyticsReport {
     isPlainCrashlyticsRecord(value.attributes) &&
     isCustomKeysRecord(value.customKeys) &&
     Array.isArray(value.breadcrumbs) &&
-    value.breadcrumbs.every(isCrashlyticsBreadcrumb);
+    value.breadcrumbs.every(isCrashlyticsBreadcrumb) &&
+    isOptionalSymbolicatedStack(value.symbolicatedStack);
   return hasNestedRecords;
 }
 

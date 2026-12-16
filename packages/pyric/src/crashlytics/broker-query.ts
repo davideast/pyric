@@ -127,6 +127,12 @@ export function matchesCrashlyticsReportQuery(
   ) {
     return true;
   }
+  if (
+    report.symbolicatedStack !== undefined &&
+    report.symbolicatedStack.formattedStack.toLowerCase().includes(needle)
+  ) {
+    return true;
+  }
   if (recordContainsNeedle(report.attributes, needle)) return true;
   if (recordContainsNeedle(report.customKeys, needle)) return true;
   for (const crumb of report.breadcrumbs) {

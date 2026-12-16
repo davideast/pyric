@@ -26,6 +26,12 @@ import {
   type MutableAppCrashlyticsState,
 } from './broker-summary.js';
 import { isCrashlyticsSnapshot } from './persistence.js';
+import {
+  mergeCrashlyticsSymbolMaps,
+  symbolicateCrashlyticsReport,
+  symbolicateCrashlyticsStack,
+  type CrashlyticsSymbolMapsInput,
+} from './symbolicate.js';
 import type {
   CrashlyticsAppState,
   CrashlyticsAppSummary,
@@ -71,6 +77,7 @@ export { isCrashlyticsSnapshot } from './persistence.js';
  */
 export class CrashlyticsBroker {
   private readonly apps = new Map<string, MutableAppCrashlyticsState>();
+  private readonly symbolMapsByApp = new Map<string, CrashlyticsSymbolMapsInput>();
   private readonly listeners = new Set<() => void>();
   private readonly sandbox?: Sandbox;
   private readonly now: () => number;
@@ -212,13 +219,20 @@ export class CrashlyticsBroker {
 
     const reportId = `crash-${this.nextSequence}`;
     this.nextSequence += 1;
-    const { report, queueAsUnsent } = buildCrashlyticsReport(
+    const { report: built, queueAsUnsent } = buildCrashlyticsReport(
       key,
       reportId,
       state,
       input,
       this.now(),
     );
+    const inputMaps: CrashlyticsSymbolMapsInput = {
+      sourceMap: input.sourceMap,
+      proguardMapping: input.proguardMapping,
+      dsymMap: input.dsymMap,
+    };
+    const effectiveMaps = mergeCrashlyticsSymbolMaps(this.symbolMapsByApp.get(key), inputMaps);
+    const report = symbolicateCrashlyticsReport(built, effectiveMaps);
     if (report.fatal) {
       state.didCrashOnPreviousExecution = true;
     }
@@ -369,6 +383,7 @@ export class CrashlyticsBroker {
     const outcome = clearMutableAppState(state, scope);
     if (outcome.shouldRemoveEntry) {
       this.apps.delete(key);
+      this.symbolMapsByApp.delete(key);
     }
     if (!outcome.changed) {
       return { appIds: [], clearedReports: 0, clearedUnsentReports: 0, clearedLogs: 0 };
@@ -390,6 +405,13 @@ export class CrashlyticsBroker {
 
   clearAll(scope: CrashlyticsClearScope = 'all'): CrashlyticsClearResult {
     const { result, events } = clearAllMutableApps(this.apps, scope);
+    if (scope === 'all') {
+      for (const key of this.symbolMapsByApp.keys()) {
+        if (!this.apps.has(key)) {
+          this.symbolMapsByApp.delete(key);
+        }
+      }
+    }
     if (result.appIds.length > 0) {
       this.notify();
       for (const entry of events) {
@@ -406,6 +428,40 @@ export class CrashlyticsBroker {
       return cloneAppState(createEmptyAppState());
     }
     return cloneAppState(state);
+  }
+
+  setSymbolMaps(
+    appId: string | undefined,
+    maps: CrashlyticsSymbolMapsInput,
+    options: { readonly replace?: boolean } = {},
+  ): void {
+    const key = resolveAppKey(appId);
+    const next = options.replace === true ? maps : mergeCrashlyticsSymbolMaps(this.symbolMapsByApp.get(key), maps);
+    if (next === undefined) {
+      this.symbolMapsByApp.delete(key);
+    } else {
+      this.symbolMapsByApp.set(key, next);
+    }
+  }
+
+  getSymbolMaps(appId?: string): CrashlyticsSymbolMapsInput | undefined {
+    return this.symbolMapsByApp.get(resolveAppKey(appId));
+  }
+
+  clearSymbolMaps(appId?: string): void {
+    this.symbolMapsByApp.delete(resolveAppKey(appId));
+  }
+
+  symbolicateStack(
+    stack: string | null | undefined,
+    appId?: string,
+    overrideMaps?: CrashlyticsSymbolMapsInput,
+  ) {
+    const effectiveMaps = mergeCrashlyticsSymbolMaps(
+      appId !== undefined ? this.symbolMapsByApp.get(resolveAppKey(appId)) : undefined,
+      overrideMaps,
+    );
+    return symbolicateCrashlyticsStack(stack, effectiveMaps);
   }
 
   nowMs(): number {
@@ -439,6 +495,7 @@ export class CrashlyticsBroker {
       this.reportsCap !== MAX_CRASHLYTICS_REPORTS ||
       this.logsCap !== MAX_CRASHLYTICS_LOGS;
     this.apps.clear();
+    this.symbolMapsByApp.clear();
     this.nextSequence = 1;
     this.reportsCap = MAX_CRASHLYTICS_REPORTS;
     this.logsCap = MAX_CRASHLYTICS_LOGS;
@@ -467,6 +524,7 @@ export class CrashlyticsBroker {
       this.reportsCap !== MAX_CRASHLYTICS_REPORTS ||
       this.logsCap !== MAX_CRASHLYTICS_LOGS;
     this.apps.clear();
+    this.symbolMapsByApp.clear();
     this.nextSequence = 1;
     this.reportsCap = MAX_CRASHLYTICS_REPORTS;
     this.logsCap = MAX_CRASHLYTICS_LOGS;

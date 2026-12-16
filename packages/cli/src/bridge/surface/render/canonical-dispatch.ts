@@ -195,6 +195,10 @@ const ROUTES: Readonly<Record<string, CanonicalRoute>> = {
         'platform',
         'offset',
         'cursor',
+        'sourceMap',
+        'sourceMaps',
+        'proguardMapping',
+        'dsymMap',
       ]),
   },
   clear_crashlytics_app: {

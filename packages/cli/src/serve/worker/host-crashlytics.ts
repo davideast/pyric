@@ -7,7 +7,14 @@
  */
 import type { LocalSandbox } from 'pyric/sandbox';
 import { emitSandboxEvent, makeServiceMutationEvent } from 'pyric/sandbox/internal';
-import { CrashlyticsBroker, getCrashlyticsBroker } from 'pyric/crashlytics/internal';
+import {
+  CrashlyticsBroker,
+  getCrashlyticsBroker,
+  hasCrashlyticsSymbolMaps,
+  mergeCrashlyticsSymbolMaps,
+  symbolicateCrashlyticsReport,
+  type CrashlyticsSymbolMapsInput,
+} from 'pyric/crashlytics/internal';
 import {
   bestEffortFlush,
   fail,
@@ -67,6 +74,15 @@ function broker(ctx: HostCtx): CrashlyticsBroker {
   return ctx.liveCrashlyticsBroker ?? getCrashlyticsBroker(ctx.sandbox);
 }
 
+/** Registers in-memory Crashlytics symbol maps on the active host broker for `appId`. */
+export function registerCrashlyticsSymbolMaps(
+  ctx: HostCtx,
+  appId: string | undefined,
+  maps: CrashlyticsSymbolMapsInput,
+): void {
+  broker(ctx).setSymbolMaps(appId, maps);
+}
+
 async function flushCrashlyticsWrite(
   ctx: HostCtx,
   method: Parameters<typeof bestEffortFlush>[1],
@@ -99,6 +115,9 @@ export async function handleCrashlyticsOp(
           region: msg.region,
           sdkPlatform: msg.sdkPlatform,
           deferred: msg.deferred,
+          sourceMap: msg.sourceMap,
+          proguardMapping: msg.proguardMapping,
+          dsymMap: msg.dsymMap,
         });
         await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
@@ -202,7 +221,26 @@ export async function handleCrashlyticsOp(
 
     case 'crashlytics.getState': {
       try {
-        ok(port, msg.id, broker(ctx).getState(msg.appId));
+        const activeBroker = broker(ctx);
+        const state = activeBroker.getState(msg.appId);
+        const overrideMaps: CrashlyticsSymbolMapsInput = {
+          sourceMap: msg.sourceMap,
+          proguardMapping: msg.proguardMapping,
+          dsymMap: msg.dsymMap,
+        };
+        const effectiveMaps = mergeCrashlyticsSymbolMaps(
+          activeBroker.getSymbolMaps(msg.appId),
+          overrideMaps,
+        );
+        if (hasCrashlyticsSymbolMaps(effectiveMaps)) {
+          state.reports = state.reports.map((report) =>
+            symbolicateCrashlyticsReport(report, effectiveMaps),
+          );
+          state.unsentReports = state.unsentReports.map((report) =>
+            symbolicateCrashlyticsReport(report, effectiveMaps),
+          );
+        }
+        ok(port, msg.id, state);
       } catch (error) {
         fail(port, msg.id, error);
       }

@@ -2,14 +2,19 @@
 import { z } from 'zod';
 import {
   filterCrashlyticsReports,
+  hasCrashlyticsSymbolMaps,
   matchesCrashlyticsLogQuery,
   MAX_CRASHLYTICS_RETENTION_CAP,
+  mergeCrashlyticsSymbolMaps,
   pageCrashlyticsLogs,
   pageCrashlyticsReports,
   parseCrashlyticsCursor,
+  symbolicateCrashlyticsReport,
   type CrashlyticsPageBucket,
   type CrashlyticsPageMeta,
+  type CrashlyticsReport,
   type CrashlyticsSdkPlatform,
+  type CrashlyticsSymbolMapsInput,
 } from 'pyric/crashlytics/internal';
 import { crashlyticsBrokerFor } from '../../service-handles.js';
 import type { MethodRecord } from '../../method-types.js';
@@ -39,8 +44,8 @@ export default {
   sdkOrigin: 'pyric',
   effect: 'read',
   signature:
-    "inspect(appId?, fatalOnly?, limit?, includeLogs?, bucket?: 'all' | 'reports' | 'unsent' | 'logs', query?, platform?: 'web' | 'android' | 'ios' | 'flutter', offset?, cursor?)",
-  description: 'Inspect reports, unsent queue, custom keys, and logs with search and cursor paging.',
+    "inspect(appId?, fatalOnly?, limit?, includeLogs?, bucket?: 'all' | 'reports' | 'unsent' | 'logs', query?, platform?: 'web' | 'android' | 'ios' | 'flutter', offset?, cursor?, sourceMap?, sourceMaps?, proguardMapping?, dsymMap?)",
+  description: 'Inspect reports, unsent queue, custom keys, and logs with search, cursor paging, and optional stack symbolication.',
   args: z.object({
     appId: z
       .string()
@@ -85,6 +90,22 @@ export default {
       .min(1)
       .optional()
       .describe("Paging cursor from a prior inspect call ('before:<reportId>' or 'offset:<n>')."),
+    sourceMap: z
+      .string()
+      .optional()
+      .describe('Source Map v3 JSON or inline data: URL (or --sourceMap-file <path>) to symbolicate JS/Web frames.'),
+    sourceMaps: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe('Map of bundle filename/URL to Source Map v3 JSON string (or --sourceMaps-file <path>).'),
+    proguardMapping: z
+      .string()
+      .optional()
+      .describe('ProGuard / R8 mapping.txt contents (or --proguardMapping-file <path>) to deobfuscate JVM frames.'),
+    dsymMap: z
+      .string()
+      .optional()
+      .describe('dSYM JSON or text symbol table (or --dsymMap-file <path>) to symbolicate iOS/Swift frames.'),
   }),
   validate(args, { fail }) {
     if (args.cursor !== undefined && args.offset !== undefined) {
@@ -180,12 +201,33 @@ export function inspectCrashlyticsBroker(
   );
   const cursor = 'cursor' in parsedCursor ? parsedCursor.cursor : null;
 
-  const filteredReports = filterCrashlyticsReports(state.reports, {
+  const overrideMaps: CrashlyticsSymbolMapsInput = {
+    sourceMap: typeof args.sourceMap === 'string' ? args.sourceMap : undefined,
+    sourceMaps:
+      typeof args.sourceMaps === 'object' && args.sourceMaps !== null && !Array.isArray(args.sourceMaps)
+        ? (args.sourceMaps as Record<string, string>)
+        : undefined,
+    proguardMapping: typeof args.proguardMapping === 'string' ? args.proguardMapping : undefined,
+    dsymMap: typeof args.dsymMap === 'string' ? args.dsymMap : undefined,
+  };
+  const effectiveMaps = mergeCrashlyticsSymbolMaps(
+    broker.getSymbolMaps(targetAppId),
+    overrideMaps,
+  );
+  const symbolicateItem = (item: CrashlyticsReport): CrashlyticsReport =>
+    hasCrashlyticsSymbolMaps(effectiveMaps) || (typeof item.stack === 'string' && item.stack.includes('sourceMappingURL=data:'))
+      ? symbolicateCrashlyticsReport(item, effectiveMaps)
+      : item;
+
+  const symbolicatedReports = state.reports.map(symbolicateItem);
+  const symbolicatedUnsent = state.unsentReports.map(symbolicateItem);
+
+  const filteredReports = filterCrashlyticsReports(symbolicatedReports, {
     fatalOnly,
     platform,
     query,
   });
-  const filteredUnsent = filterCrashlyticsReports(state.unsentReports, {
+  const filteredUnsent = filterCrashlyticsReports(symbolicatedUnsent, {
     fatalOnly,
     platform,
     query,
@@ -213,7 +255,12 @@ export function inspectCrashlyticsBroker(
     : { items: [], page: emptyPageMeta(filteredLogs.length) };
 
   const fatalCount = reportsPage.items.filter((r) => r.fatal).length;
-  const summary = `${targetAppId}: ${plural(reportsPage.items.length, 'report', 'reports')} (${fatalCount} fatal), ${unsentPage.items.length} unsent, ${plural(logsPage.items.length, 'log', 'logs')}`;
+  const symbolicatedCount =
+    reportsPage.items.filter((r) => r.symbolicatedStack?.symbolicated).length +
+    unsentPage.items.filter((r) => r.symbolicatedStack?.symbolicated).length;
+  const symbolicatedSuffix =
+    symbolicatedCount > 0 ? `, ${symbolicatedCount} symbolicated` : '';
+  const summary = `${targetAppId}: ${plural(reportsPage.items.length, 'report', 'reports')} (${fatalCount} fatal), ${unsentPage.items.length} unsent, ${plural(logsPage.items.length, 'log', 'logs')}${symbolicatedSuffix}`;
   return {
     ok: true,
     summary,
