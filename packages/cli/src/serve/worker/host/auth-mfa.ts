@@ -14,7 +14,9 @@ import {
   assertMatchingTenant,
   assertSignInAllowedForUid,
   createPendingMfaChallenge,
+  decodeOidcIdTokenClaims,
   enrolledFactorsForUser,
+  extractBlockingCredentialContext,
   finalizeTotpEnrollmentOnBackend,
   findUserByEmailForAuth,
   findUserByUidForAuth,
@@ -271,10 +273,14 @@ function trySignInMfaPrecheck(
     }
 
     if (!isFederatedProviderId(cred.providerId)) return null;
+    if (cred.signInMethod !== undefined && cred.signInMethod !== cred.providerId) return null;
     const staged = stagedSignInResultsFor(ctx).take(port, cred.providerId);
     if (staged !== null) {
-      const byUid = findUserByUidForAuth(auth, staged.uid);
-      const byEmail = byUid === undefined && staged.email ? findUserByEmailForAuth(auth, staged.email, tenantId) : undefined;
+      const hasUid = staged.uid.trim() !== '';
+      const byUid = hasUid ? findUserByUidForAuth(auth, staged.uid) : undefined;
+      const byEmail = hasUid && byUid === undefined && staged.email
+        ? findUserByEmailForAuth(auth, staged.email, tenantId)
+        : undefined;
       const candidate = byUid ?? byEmail;
       if (candidate !== undefined && enrolledFactorsForUser(auth, candidate.uid).length > 0) {
         try {
@@ -306,40 +312,53 @@ function trySignInMfaPrecheck(
 
     const rawIdToken = cred['idToken'];
     if (typeof rawIdToken === 'string' && rawIdToken.length > 0) {
-      const preview = resolveOidcJwtIdentity(auth, {
-        providerId: cred.providerId,
-        idToken: rawIdToken,
-        tenantId,
-      });
-      if (preview !== null && enrolledFactorsForUser(auth, preview.uid).length > 0) {
-        const providerId = cred.providerId;
-        return (async () => {
-          try {
-            if (hasBeforeCreateHook(auth) || hasBeforeSignInHook(auth)) {
-              await resolveBlockedOidcJwtIdentity(auth, {
-                providerId,
-                idToken: rawIdToken,
+      const decoded = decodeOidcIdTokenClaims(rawIdToken);
+      if (decoded !== null) {
+        const byUid = findUserByUidForAuth(auth, decoded.sub);
+        const byEmail = byUid === undefined && decoded.email !== null
+          ? findUserByEmailForAuth(auth, decoded.email, tenantId)
+          : undefined;
+        const candidate = byUid ?? byEmail;
+        if (candidate !== undefined && enrolledFactorsForUser(auth, candidate.uid).length > 0) {
+          const providerId = cred.providerId;
+          return (async () => {
+            try {
+              authSandboxOps.assertAuthProviderEnabled(auth, providerId);
+              assertMatchingTenant(candidate, tenantId);
+              assertSignInAllowedForUid(auth, candidate.uid);
+              if (hasBeforeCreateHook(auth) || hasBeforeSignInHook(auth)) {
+                const wireCredential = extractBlockingCredentialContext(cred);
+                await resolveBlockedOidcJwtIdentity(auth, {
+                  providerId,
+                  idToken: rawIdToken,
+                  accessToken: wireCredential?.accessToken,
+                  refreshToken: wireCredential?.refreshToken,
+                  secret: wireCredential?.secret,
+                  tenantId,
+                });
+              } else {
+                resolveOidcJwtIdentity(auth, { providerId, idToken: rawIdToken, tenantId });
+              }
+              const mfaError = createPendingMfaChallenge({
+                auth,
+                uid: candidate.uid,
                 tenantId,
+                operationType: OperationType.SIGN_IN,
+                signInProvider: providerId,
+                providerId,
               });
-            }
-            const mfaError = createPendingMfaChallenge({
-              auth,
-              uid: preview.uid,
-              tenantId,
-              operationType: OperationType.SIGN_IN,
-              signInProvider: providerId,
-              providerId,
-            });
-            if (mfaError !== null) {
-              fail(port, msg.id, mfaError);
+              if (mfaError !== null) {
+                fail(port, msg.id, mfaError);
+                return true;
+              }
+            } catch (error) {
+              fail(port, msg.id, error);
               return true;
             }
-          } catch (error) {
-            fail(port, msg.id, error);
-            return true;
-          }
-          return false;
-        })();
+            return false;
+          })();
+        }
+        if (candidate !== undefined) setSessionSecondFactor(targetOf(auth).backend, candidate.uid, null);
       }
     }
   }

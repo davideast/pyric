@@ -179,4 +179,75 @@ describe('Served & SharedWorker TOTP MFA', () => {
       await deleteApp(app);
     }
   });
+
+  it('keeps new OIDC JWT sign-ins side-effect-free before MFA enrollment and challenges after enrollment', async () => {
+    const ctx = await makeHostCtx();
+    const clock = getClock(ctx.sandbox);
+    const b64u = (obj: Record<string, unknown>) =>
+      Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+    const oidcJwt = `${b64u({ alg: 'none', typ: 'JWT' })}.${b64u({
+      sub: 'oidc-mfa-uid',
+      email: 'oidc-mfa@example.com',
+      email_verified: true,
+      name: 'OIDC User',
+    })}.`;
+
+    const replies: OutboundMessage[] = [];
+    const port: PortLike = { postMessage: (msg) => replies.push(msg) };
+    const sendOp = async (op: Record<string, unknown>) => {
+      const id = `op-${replies.length + 1}`;
+      await handleMessage(ctx, port, { t: 'op', id, ...op } as unknown as InboundMessage);
+      return replies.find((m) => m.t === 'res' && m.id === id) as
+        | { t: 'res'; id: string; ok: true; value: Record<string, unknown> }
+        | { t: 'res'; id: string; ok: false; error: { code?: string; customData?: Record<string, unknown> } };
+    };
+
+    // First sign-in with OIDC JWT must not pre-create the user during MFA precheck.
+    const first = await sendOp({
+      method: 'auth.signInWithCredential',
+      credential: { providerId: 'google.com', signInMethod: 'google.com', idToken: oidcJwt },
+      tenantId: null,
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect((first.value.additionalUserInfo as { isNewUser?: boolean })?.isNewUser).toBe(true);
+
+    // Enroll TOTP on the OIDC user, then sign out.
+    const start = await sendOp({ method: 'auth.mfaStartTotpEnrollment', uid: 'oidc-mfa-uid' });
+    expect(start.ok).toBe(true);
+    if (!start.ok) return;
+    const init = start.value as { sessionInfo: string; secretKey: string };
+    const enrollCode = await generateTotpCode(init.secretKey, clock.now());
+    const enrolled = await sendOp({
+      method: 'auth.mfaEnrollTotp',
+      uid: 'oidc-mfa-uid',
+      sessionInfo: init.sessionInfo,
+      verificationCode: enrollCode,
+      displayName: 'OIDC Totp',
+    });
+    expect(enrolled.ok).toBe(true);
+    expect((await sendOp({ method: 'auth.signOut' })).ok).toBe(true);
+
+    // Subsequent OIDC JWT sign-in must raise auth/multi-factor-auth-required.
+    const challenged = await sendOp({
+      method: 'auth.signInWithCredential',
+      credential: { providerId: 'google.com', signInMethod: 'google.com', idToken: oidcJwt },
+      tenantId: null,
+    });
+    expect(challenged.ok).toBe(false);
+    if (challenged.ok) return;
+    expect(challenged.error.code).toBe('auth/multi-factor-auth-required');
+    const serverResp = challenged.error.customData?._serverResponse as {
+      mfaPendingCredential: string;
+      mfaInfo: Array<{ mfaEnrollmentId: string }>;
+    };
+    const signInCode = await generateTotpCode(init.secretKey, clock.now());
+    const resolved = await sendOp({
+      method: 'auth.mfaResolveSignIn',
+      mfaPendingCredential: serverResp.mfaPendingCredential,
+      mfaEnrollmentId: serverResp.mfaInfo[0]!.mfaEnrollmentId,
+      verificationCode: signInCode,
+    });
+    expect(resolved.ok).toBe(true);
+  });
 });
