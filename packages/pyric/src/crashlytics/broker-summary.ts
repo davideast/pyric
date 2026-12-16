@@ -97,7 +97,7 @@ export function cloneLogEntries(items: readonly CrashlyticsLogEntry[]): Crashlyt
 }
 
 export function cloneReport(report: CrashlyticsReport): CrashlyticsReport {
-  return {
+  const cloned: CrashlyticsReport = {
     reportId: report.reportId,
     appId: report.appId,
     name: report.name,
@@ -116,6 +116,14 @@ export function cloneReport(report: CrashlyticsReport): CrashlyticsReport {
     sdkPlatform: report.sdkPlatform,
     flushed: report.flushed,
   };
+  if (report.symbolicatedStack !== undefined) {
+    cloned.symbolicatedStack = {
+      ...report.symbolicatedStack,
+      frames: report.symbolicatedStack.frames.map((frame) => ({ ...frame })),
+      warnings: [...report.symbolicatedStack.warnings],
+    };
+  }
+  return cloned;
 }
 
 export function cloneAppState(state: MutableAppCrashlyticsState): CrashlyticsAppState {

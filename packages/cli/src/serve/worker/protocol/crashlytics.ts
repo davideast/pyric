@@ -24,6 +24,9 @@ export type CrashlyticsOpMessage =
       region?: string | null;
       sdkPlatform?: CrashlyticsSdkPlatform;
       deferred?: boolean;
+      sourceMap?: string;
+      proguardMapping?: string;
+      dsymMap?: string;
     }
   | {
       t: 'op';
@@ -84,4 +87,7 @@ export type CrashlyticsOpMessage =
       id: string;
       method: 'crashlytics.getState';
       appId?: string;
+      sourceMap?: string;
+      proguardMapping?: string;
+      dsymMap?: string;
     };

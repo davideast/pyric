@@ -76,6 +76,9 @@ describe('discriminator telemetry routes', () => {
         platform: 'ios',
         cursor: 'before:crash-9',
         limit: 50,
+        sourceMap: '{"version":3,"sources":[],"mappings":""}',
+        proguardMapping: 'a.b -> c.d:',
+        dsymMap: '{"symbols":[]}',
       }),
     ).toEqual({
       appId: 'app-1',
@@ -84,6 +87,9 @@ describe('discriminator telemetry routes', () => {
       platform: 'ios',
       cursor: 'before:crash-9',
       limit: 50,
+      sourceMap: '{"version":3,"sources":[],"mappings":""}',
+      proguardMapping: 'a.b -> c.d:',
+      dsymMap: '{"symbols":[]}',
     });
     expect(manageCrashlyticsSchema.safeParse({ action: 'list' }).success).toBe(true);
     expect(

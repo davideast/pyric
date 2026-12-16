@@ -100,6 +100,37 @@ export interface CrashlyticsLogEntry {
   attributes?: Record<string, PlainCrashlyticsValue>;
 }
 
+/** Symbolication adapter kind for a resolved Crashlytics stack frame. */
+export type CrashlyticsSymbolicationKind = 'sourcemap' | 'proguard' | 'dsym' | 'raw';
+
+/** Single parsed (and optionally symbolicated) Crashlytics stack frame. */
+export interface CrashlyticsSymbolicatedFrame {
+  raw: string;
+  symbolicated: boolean;
+  kind: CrashlyticsSymbolicationKind;
+  formatted: string;
+  generatedFile: string | null;
+  generatedLine: number | null;
+  generatedColumn: number | null;
+  originalFile: string | null;
+  originalLine: number | null;
+  originalColumn: number | null;
+  originalSymbol: string | null;
+  obfuscatedClass: string | null;
+  obfuscatedMethod: string | null;
+  address: string | null;
+}
+
+/** Symbolication output attached to a Crashlytics report or returned on inspect. */
+export interface CrashlyticsSymbolicatedStack {
+  symbolicated: boolean;
+  formattedStack: string;
+  resolvedCount: number;
+  totalFrames: number;
+  frames: CrashlyticsSymbolicatedFrame[];
+  warnings: string[];
+}
+
 /** Recorded Crashlytics error report held in `reports` or `unsentReports`. */
 export interface CrashlyticsReport {
   reportId: string;
@@ -119,6 +150,7 @@ export interface CrashlyticsReport {
   region: string | null;
   sdkPlatform: CrashlyticsSdkPlatform;
   flushed: boolean;
+  symbolicatedStack?: CrashlyticsSymbolicatedStack;
 }
 
 /** Wire input for `crashlytics.recordError`. */
@@ -137,6 +169,9 @@ export interface CrashlyticsRecordErrorInput {
   region?: string | null;
   sdkPlatform?: CrashlyticsSdkPlatform;
   deferred?: boolean;
+  sourceMap?: string;
+  proguardMapping?: string;
+  dsymMap?: string;
 }
 
 /** Wire reply for `crashlytics.recordError`. */

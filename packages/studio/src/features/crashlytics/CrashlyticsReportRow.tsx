@@ -5,6 +5,7 @@
  *                     Occurrences (secondary) -> quiet one-line metadata footer
  *                     and hover/focus/touch Copy actions (tertiary).
  */
+import { useRef, useState, type ChangeEvent } from 'react';
 import { Fold } from '@pyric/ui/agents';
 import { Badge, CopyButton, JsonView, useToast } from '@pyric/ui/primitives';
 import type { CrashlyticsReport } from './crashlytics-client.js';
@@ -15,6 +16,11 @@ import {
   hasNestedAttribute,
   hasRealStack,
 } from './crashlytics-model.js';
+import {
+  detectSymbolMapInput,
+  resolveReportSymbolication,
+  type LoadedSymbolMap,
+} from './crashlytics-symbolication.js';
 import { InlineAttributes } from './CrashlyticsChrome.js';
 
 export interface CrashlyticsReportRowProps {
@@ -65,15 +71,47 @@ export function CrashlyticsReportRow({
   onExportReport,
 }: CrashlyticsReportRowProps) {
   const { toast } = useToast();
+  const [loadedMap, setLoadedMap] = useState<LoadedSymbolMap | null>(null);
+  const [showRawStack, setShowRawStack] = useState(false);
+  const mapInputRef = useRef<HTMLInputElement | null>(null);
   const occurrenceCount = occurrences.length;
   const hasQueued = occurrences.some((item) => !item.flushed);
   const attrEntries = Object.entries(report.attributes);
   const keyEntries = Object.entries(report.customKeys);
   const realStack = hasRealStack(report.stack) ? report.stack : null;
+  const symbolication = resolveReportSymbolication(report, realStack, loadedMap);
+  const canShowSymbolicated = Boolean(symbolication?.symbolicated);
+  const showingSymbolicated = canShowSymbolicated && !showRawStack;
+  const displayedStack =
+    realStack === null
+      ? null
+      : showingSymbolicated && symbolication !== null
+        ? symbolication.formattedStack
+        : realStack;
   const iso = formatIsoTimestamp(report.timestampMs);
   const showCustomKeyDiff =
     keyEntries.length > 0 &&
     (currentAppCustomKeys === undefined || !customKeysEqual(report.customKeys, currentAppCustomKeys));
+
+  const handleLoadSymbolMap = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const content = await file.text();
+      setLoadedMap({
+        fileName: file.name,
+        maps: detectSymbolMapInput(file.name, content),
+      });
+      setShowRawStack(false);
+    } catch (err) {
+      toast({
+        title: 'Could not read symbol map',
+        body: err instanceof Error ? err.message : String(err),
+        kind: 'error',
+      });
+    }
+  };
 
   const handleCopyError = () => {
     toast({
@@ -144,19 +182,60 @@ export function CrashlyticsReportRow({
         bodyClassName="crashlytics__detail"
       >
         <div className="crashlytics__section crashlytics__stack-section" data-crashlytics-primary-detail="">
-          {realStack !== null ? (
-            <div className="crashlytics__stack-wrap">
-              <pre className="crashlytics__stack">{realStack}</pre>
-              <div className="crashlytics__stack-actions">
-                <CopyButton
-                  text={realStack}
-                  label="Copy stack"
-                  ariaLabel="Copy stack trace"
-                  className="studio-button crashlytics__copy-btn crashlytics__reveal-action"
-                  onError={handleCopyError}
-                />
+          {displayedStack !== null ? (
+            <>
+              <div className="crashlytics__stack-wrap">
+                <pre className="crashlytics__stack">{displayedStack}</pre>
+                <div className="crashlytics__stack-actions">
+                  {symbolication !== null && symbolication.symbolicated ? (
+                    <span className="crashlytics__stack-status" data-crashlytics-symbolicated="">
+                      {showingSymbolicated
+                        ? `Symbolicated (${symbolication.resolvedCount}/${symbolication.totalFrames})`
+                        : 'Raw stack'}
+                    </span>
+                  ) : null}
+                  <input
+                    ref={mapInputRef}
+                    type="file"
+                    accept=".map,.json,.txt,.sym"
+                    hidden
+                    aria-label="Load local symbol map"
+                    data-crashlytics-control="symbol-map-input"
+                    onChange={(e) => void handleLoadSymbolMap(e)}
+                  />
+                  {canShowSymbolicated ? (
+                    <button
+                      type="button"
+                      className="studio-button crashlytics__stack-btn crashlytics__reveal-action"
+                      data-crashlytics-control="toggle-stack-view"
+                      onClick={() => setShowRawStack((prev) => !prev)}
+                    >
+                      {showRawStack ? 'Symbolicated' : 'Raw'}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="studio-button crashlytics__stack-btn crashlytics__reveal-action"
+                    data-crashlytics-control="load-symbol-map"
+                    onClick={() => mapInputRef.current?.click()}
+                  >
+                    {loadedMap ? 'Change map…' : 'Load map…'}
+                  </button>
+                  <CopyButton
+                    text={displayedStack}
+                    label="Copy stack"
+                    ariaLabel="Copy stack trace"
+                    className="studio-button crashlytics__copy-btn crashlytics__reveal-action"
+                    onError={handleCopyError}
+                  />
+                </div>
               </div>
-            </div>
+              {symbolication !== null && symbolication.warnings.length > 0 ? (
+                <p className="crashlytics__stack-warning" role="status" data-crashlytics-symbolication-warning="">
+                  {symbolication.warnings[0]}
+                </p>
+              ) : null}
+            </>
           ) : (
             <p className="crashlytics__empty-note">No stack trace available.</p>
           )}

@@ -99,6 +99,22 @@ export const manageCrashlyticsSchema = z.object({
     .enum(['reports', 'logs', 'all'])
     .optional()
     .describe("Buffers to clear (when action is 'clear', default 'all')."),
+  sourceMap: z
+    .string()
+    .optional()
+    .describe('Source Map v3 JSON or data: URL (inspect).'),
+  sourceMaps: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe('Bundle file/URL to Source Map v3 JSON map (inspect).'),
+  proguardMapping: z
+    .string()
+    .optional()
+    .describe('ProGuard/R8 mapping.txt text (inspect).'),
+  dsymMap: z
+    .string()
+    .optional()
+    .describe('dSYM JSON or symbol table text (inspect).'),
 });
 
 export const CRASHLYTICS_ROUTES: DiscriminatorRoute[] = [
@@ -113,6 +129,10 @@ export const CRASHLYTICS_ROUTES: DiscriminatorRoute[] = [
       assign(translated, 'limit', args.limit);
       assign(translated, 'offset', args.offset);
       assign(translated, 'cursor', text(args, 'cursor'));
+      assign(translated, 'sourceMap', text(args, 'sourceMap'));
+      assign(translated, 'sourceMaps', args.sourceMaps);
+      assign(translated, 'proguardMapping', text(args, 'proguardMapping'));
+      assign(translated, 'dsymMap', text(args, 'dsymMap'));
       return translated;
     },
   },
@@ -132,6 +152,10 @@ export const CRASHLYTICS_ROUTES: DiscriminatorRoute[] = [
       assign(translated, 'platform', args.platform);
       assign(translated, 'offset', args.offset);
       assign(translated, 'cursor', text(args, 'cursor'));
+      assign(translated, 'sourceMap', text(args, 'sourceMap'));
+      assign(translated, 'sourceMaps', args.sourceMaps);
+      assign(translated, 'proguardMapping', text(args, 'proguardMapping'));
+      assign(translated, 'dsymMap', text(args, 'dsymMap'));
       return translated;
     },
   },
