@@ -13,6 +13,7 @@ import {
   resolveEmailLinkIdentity,
   resolveOidcJwtIdentity,
   signInBlockedEmailPasswordUser,
+  verifyPhoneCodeAndResolveUser,
 } from 'pyric/auth/internal';
 import { resolveOAuthCredentialUser, type OAuthCredentialPayload } from './auth-session-seeder.js';
 import type { ResolvedIdentity } from '../protocol.js';
@@ -37,6 +38,34 @@ export interface CredentialSignIn {
 
 const EMAIL_PROVIDER_ID = 'password';
 const EMAIL_LINK_METHOD = 'emailLink';
+const PHONE_PROVIDER_ID = 'phone';
+const PHONE_CREDENTIAL_FIELDS = [
+  'verificationId',
+  'verificationCode',
+  'phoneNumber',
+  'temporaryProof',
+] as const;
+
+/**
+ * True when a wire payload with `providerId === 'phone'` carries a real
+ * `PhoneAuthCredential` (`signInMethod === 'phone'` from `credentialWire`, or
+ * at least one phone-verification field from `PhoneAuthCredential.toJSON()` /
+ * a native client) rather than a bare `{ providerId: 'phone', uid }` look-alike
+ * that #1466 refuses with `auth/no-mock-configured`.
+ */
+function isPhoneCredentialPayload(payload: CredentialPayload): boolean {
+  if (payload.providerId !== PHONE_PROVIDER_ID) {
+    return false;
+  }
+  const signInMethod = payload.signInMethod;
+  if (signInMethod !== undefined && signInMethod !== PHONE_PROVIDER_ID) {
+    return false;
+  }
+  if (signInMethod === PHONE_PROVIDER_ID) {
+    return true;
+  }
+  return PHONE_CREDENTIAL_FIELDS.some((field) => typeof payload[field] === 'string');
+}
 
 /**
  * Reconstruct a worker-wire credential payload while keeping public
@@ -203,6 +232,9 @@ export async function signInWithBlockedCredentialPayload(
   takeStaged: TakeStagedSignInResult,
 ): Promise<CredentialSignIn> {
   recordAuthPhotoOrigin(auth, scope.origin);
+  if (isPhoneCredentialPayload(payload)) {
+    return await signInWithPhoneCredentialPayload(auth, payload, scope, takeStaged);
+  }
   if (!hasBeforeCreateHook(auth) && !hasBeforeSignInHook(auth)) {
     return signInWithCredentialPayload(auth, payload, scope, takeStaged);
   }
@@ -308,4 +340,67 @@ export async function signInWithBlockedCredentialPayload(
 
 function invalidCredential(): FirebaseError {
   return new FirebaseError('auth/invalid-credential', 'signInWithCredential: the email credential is invalid.');
+}
+
+async function signInWithPhoneCredentialPayload(
+  auth: Auth,
+  payload: CredentialPayload,
+  scope: CredentialSignInScope,
+  takeStaged: TakeStagedSignInResult,
+): Promise<CredentialSignIn> {
+  sandbox.assertAuthProviderEnabled(auth, PHONE_PROVIDER_ID);
+  const signInMethod = payload.signInMethod;
+  if (signInMethod !== undefined && signInMethod !== PHONE_PROVIDER_ID) {
+    throw noMockConfiguredError(PHONE_PROVIDER_ID);
+  }
+  const verificationId = typeof payload['verificationId'] === 'string' ? payload['verificationId'] : undefined;
+  const verificationCode =
+    typeof payload['verificationCode'] === 'string' ? payload['verificationCode'] : undefined;
+  const resolved = await verifyPhoneCodeAndResolveUser(auth, {
+    verificationId,
+    verificationCode,
+    tenantId: scope.tenantId,
+    stageForCurrentUser: false,
+  });
+  if (resolved !== null) {
+    const session = sandbox.mintSession(auth, {
+      kind: 'provider',
+      uid: resolved.user.uid,
+      providerId: 'phone',
+      sessionClaims: resolved.sessionClaims,
+      ...scope,
+    });
+    return { session, providerId: 'phone', isNewUser: resolved.isNewUser };
+  }
+  const staged = takeStaged('phone');
+  if (staged !== null) {
+    if (staged.uid.trim() === '') throw noMockConfiguredError('phone');
+    if (hasBeforeCreateHook(auth) || hasBeforeSignInHook(auth)) {
+      const { photoURL, ...identity } = staged;
+      const wireCredential = extractBlockingCredentialContext(payload);
+      const { uid, isNewUser, sessionClaims } = await resolveBlockedFederatedIdentity(
+        auth,
+        {
+          ...identity,
+          photoURL: photoURL ?? undefined,
+          tenantId: scope.tenantId,
+          preserveExistingProfile: true,
+        },
+        wireCredential !== undefined ? { credential: wireCredential } : undefined,
+      );
+      const session = sandbox.mintSession(auth, {
+        kind: 'provider',
+        uid,
+        providerId: 'phone',
+        sessionClaims,
+        ...scope,
+      });
+      return { session, providerId: 'phone', isNewUser };
+    }
+    return signInAsStaged(auth, staged, scope);
+  }
+  throw new FirebaseError(
+    'auth/invalid-verification-id',
+    'The verification ID used to create the phone auth credential is invalid.',
+  );
 }

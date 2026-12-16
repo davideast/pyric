@@ -18,6 +18,14 @@ import {
   type SignInIdentitySpec,
   type UpdateUserRequest,
 } from '../sandbox-backend.js';
+import {
+  clearTestPhoneNumbers as clearTestPhoneNumbersFromStore,
+  listTestPhoneNumbers as listTestPhoneNumbersFromStore,
+  removeTestPhoneNumber as removeTestPhoneNumberFromStore,
+  setTestPhoneNumber as setTestPhoneNumberInStore,
+  stagePhoneVerificationCode as stagePhoneVerificationCodeInStore,
+  type MockPhoneVerificationSpec,
+} from './phone-verification.js';
 import { targetOf, type SandboxTarget } from '../target.js';
 import type { AvatarMint } from './default-avatar.js';
 import {
@@ -46,6 +54,8 @@ export const SERVED_SANDBOX_HOOK: unique symbol = Symbol.for('pyric.auth.servedS
 export interface ServedSandboxHook {
   mockSignInResult(result: UserCredential): void;
   setEmailEnumerationProtection?(enabled: boolean): void;
+  setTestPhoneNumber?(phoneNumber: string, verificationCode: string): void;
+  mockPhoneVerificationCode?(verificationId: string, spec: MockPhoneVerificationSpec): void;
 }
 
 function requireSandbox(auth: Auth): SandboxTarget {
@@ -114,6 +124,40 @@ export const sandbox = {
 
   listAuthSms(auth: Auth): OutboundAuthSms[] {
     return listAuthSmsFromStore(auth);
+  },
+
+  setTestPhoneNumber(auth: Auth, phoneNumber: string, verificationCode: string): void {
+    const hook = servedHookOf(auth);
+    if (hook?.setTestPhoneNumber !== undefined && !hasOwnTarget(auth)) {
+      hook.setTestPhoneNumber(phoneNumber, verificationCode);
+      return;
+    }
+    setTestPhoneNumberInStore(auth, phoneNumber, verificationCode);
+  },
+
+  removeTestPhoneNumber(auth: Auth, phoneNumber: string): boolean {
+    return removeTestPhoneNumberFromStore(auth, phoneNumber);
+  },
+
+  clearTestPhoneNumbers(auth: Auth): void {
+    clearTestPhoneNumbersFromStore(auth);
+  },
+
+  listTestPhoneNumbers(auth: Auth): Array<{ phoneNumber: string; verificationCode: string }> {
+    return listTestPhoneNumbersFromStore(auth);
+  },
+
+  mockPhoneVerificationCode(
+    auth: Auth,
+    verificationId: string,
+    spec: MockPhoneVerificationSpec,
+  ): void {
+    const hook = servedHookOf(auth);
+    if (hook?.mockPhoneVerificationCode !== undefined && !hasOwnTarget(auth)) {
+      hook.mockPhoneVerificationCode(verificationId, spec);
+      return;
+    }
+    stagePhoneVerificationCodeInStore(auth, verificationId, spec);
   },
 
   mockActionCode(auth: Auth, code: string, spec: AuthActionCode): void {

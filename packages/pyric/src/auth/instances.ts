@@ -319,6 +319,7 @@ function waitForAuthStateReady(handle: Auth): Promise<void> {
 function makeAuthHandle(target: Target, app?: FirebaseApp): Auth {
   const base: Record<string, unknown> = {
     [TARGET_SYMBOL]: target,
+    settings: { appVerificationDisabledForTesting: false },
     authStateReady(): Promise<void> {
       return waitForAuthStateReady(handle);
     },

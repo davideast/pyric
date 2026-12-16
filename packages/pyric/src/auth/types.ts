@@ -11,6 +11,7 @@
 
 import type { Target } from './target.js';
 import type { FirebaseApp } from '../app/types.js';
+import type { AuthSettings } from './types-core.js';
 
 /** Branded handle for {@link Auth}. Set on every handle returned by
  *  {@link getAuth}; consumers don't read it. Exposed only so the
@@ -308,6 +309,8 @@ export interface Auth {
    *  function -- `firebase/auth`'s `Auth` exposes both, so consumer code
    *  written as `auth.signOut()` works unchanged (AUTH-GAP). */
   signOut(): Promise<void>;
+  /** Auth settings (e.g. `appVerificationDisabledForTesting`). */
+  readonly settings?: AuthSettings;
   /** Internal — identifies the owning sandbox backend. */
   readonly [TARGET_SYMBOL]: Target;
 }

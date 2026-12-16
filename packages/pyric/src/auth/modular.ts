@@ -40,8 +40,6 @@ export type {
   MultiFactorResolver,
   MultiFactorSession,
   MultiFactorUser,
-  PhoneAuthCredential,
-  PhoneAuthProvider,
   PhoneInfoOptions,
   PhoneMultiFactorAssertion,
   PhoneMultiFactorEnrollInfoOptions,
@@ -50,7 +48,6 @@ export type {
   PhoneMultiFactorSignInInfoOptions,
   PhoneSingleFactorInfoOptions,
   RecaptchaParameters,
-  RecaptchaVerifier,
   TotpMultiFactorAssertion,
   TotpMultiFactorGenerator,
   TotpMultiFactorInfo,
@@ -86,9 +83,12 @@ export {
   AuthCredential,
   EmailAuthCredential,
   OAuthCredential,
+  PhoneAuthCredential,
   getAdditionalUserInfo,
   type AdditionalUserInfo,
 } from './credentials.js';
+export { PhoneAuthProvider, signInWithPhoneNumber } from './phone.js';
+export { RecaptchaVerifier } from './recaptcha.js';
 export {
   ActionCodeOperation,
   AuthErrorCodes,

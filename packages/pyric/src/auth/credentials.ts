@@ -40,7 +40,15 @@ interface EmailCredentialSecret {
   readonly rawLink: string | null;
 }
 
+export interface PhoneCredentialData {
+  readonly verificationId?: string;
+  readonly verificationCode?: string;
+  readonly phoneNumber?: string;
+  readonly temporaryProof?: string;
+}
+
 const EMAIL_CREDENTIAL_SECRETS = new WeakMap<EmailAuthCredential, EmailCredentialSecret>();
+const PHONE_CREDENTIAL_DATA = new WeakMap<PhoneAuthCredential, PhoneCredentialData>();
 
 function parseJsonRecord(json: string | Record<string, unknown>): Record<string, unknown> | null {
   if (typeof json === 'string') {
@@ -83,7 +91,7 @@ export class AuthCredential {
   }
 
   /** Serialize. Mirrors upstream's `AuthCredential.toJSON()`. */
-  toJSON(): Record<string, unknown> {
+  toJSON(): object {
     return { providerId: this.providerId, signInMethod: this.signInMethod };
   }
 
@@ -100,6 +108,10 @@ export class AuthCredential {
     const emailCred = EmailAuthCredential.fromJSON(obj);
     if (emailCred !== null) {
       return emailCred;
+    }
+    const phoneCred = PhoneAuthCredential.fromJSON(obj);
+    if (phoneCred !== null) {
+      return phoneCred;
     }
     const oauthCred = OAuthCredential.fromJSON(obj);
     if (oauthCred !== null) {
@@ -325,6 +337,73 @@ export class OAuthCredential extends AuthCredential {
     }
     return new OAuthCredential(providerId, signInMethod, tokens);
   }
+}
+
+function readOptionalNonEmptyString(value: unknown): string | undefined {
+  if (typeof value === 'string' && value.length > 0) {
+    return value;
+  }
+  return undefined;
+}
+
+/**
+ * Phone-number auth credential produced by {@link PhoneAuthProvider.credential}
+ * or {@link ConfirmationResult.confirm}. Mirrors `firebase/auth`'s
+ * `PhoneAuthCredential`.
+ */
+export class PhoneAuthCredential extends AuthCredential {
+  constructor(params: PhoneCredentialData = {}) {
+    super(ProviderId.PHONE, SignInMethod.PHONE);
+    PHONE_CREDENTIAL_DATA.set(this, {
+      verificationId: readOptionalNonEmptyString(params.verificationId),
+      verificationCode: readOptionalNonEmptyString(params.verificationCode),
+      phoneNumber: readOptionalNonEmptyString(params.phoneNumber),
+      temporaryProof: readOptionalNonEmptyString(params.temporaryProof),
+    });
+  }
+
+  override toJSON(): object {
+    const data = PHONE_CREDENTIAL_DATA.get(this) ?? {};
+    const out: Record<string, unknown> = { providerId: this.providerId };
+    if (data.phoneNumber !== undefined) out['phoneNumber'] = data.phoneNumber;
+    if (data.temporaryProof !== undefined) out['temporaryProof'] = data.temporaryProof;
+    if (data.verificationCode !== undefined) out['verificationCode'] = data.verificationCode;
+    if (data.verificationId !== undefined) out['verificationId'] = data.verificationId;
+    return out;
+  }
+
+  static override fromJSON(json: string | Record<string, unknown>): PhoneAuthCredential | null {
+    const obj = parseJsonRecord(json);
+    if (obj === null) {
+      return null;
+    }
+    if (obj['providerId'] !== undefined && obj['providerId'] !== ProviderId.PHONE) {
+      return null;
+    }
+    const verificationId = readOptionalNonEmptyString(obj['verificationId']);
+    const verificationCode = readOptionalNonEmptyString(obj['verificationCode']);
+    const phoneNumber = readOptionalNonEmptyString(obj['phoneNumber']);
+    const temporaryProof = readOptionalNonEmptyString(obj['temporaryProof']);
+    if (
+      verificationId === undefined &&
+      verificationCode === undefined &&
+      phoneNumber === undefined &&
+      temporaryProof === undefined
+    ) {
+      return null;
+    }
+    return new PhoneAuthCredential({
+      verificationId,
+      verificationCode,
+      phoneNumber,
+      temporaryProof,
+    });
+  }
+}
+
+/** Read internal phone verification fields off-instance without leaking them as enumerable keys. */
+export function readPhoneCredentialData(credential: PhoneAuthCredential): PhoneCredentialData | undefined {
+  return PHONE_CREDENTIAL_DATA.get(credential);
 }
 
 /**

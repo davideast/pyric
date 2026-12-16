@@ -52,6 +52,7 @@ import {
 } from '../host-events.js';
 import { isAiOp, handleAiOp, handleAiSub } from '../host-ai.js';
 import { isAuthActionCodeOp, handleAuthActionCodeOp } from './auth-action-codes.js';
+import { isAuthPhoneOp, handleAuthPhoneOp } from './auth-phone.js';
 import { handleCustomTokenSignIn } from './auth-custom-token.js';
 import {
   isMessagingOp,
@@ -365,6 +366,7 @@ async function dispatchMessage(
   const isUnobservedLists = msg.t === 'unobserved';
   if (isOperation) {
     const isActionCode = isAuthActionCodeOp(msg);
+    const isPhoneOp = isAuthPhoneOp(msg);
     const isCustomToken = msg.method === 'auth.signInWithCustomToken';
     const isAuth = isAuthOp(msg.method);
     const isAi = isAiOp(msg.method);
@@ -373,6 +375,8 @@ async function dispatchMessage(
     const isCrashlytics = isCrashlyticsOp(msg.method);
     if (isActionCode) {
       await handleAuthActionCodeOp(ctx, port, msg);
+    } else if (isPhoneOp) {
+      await handleAuthPhoneOp(ctx, port, msg);
     } else if (isCustomToken) {
       await handleCustomTokenSignIn(ctx, port, msg);
     } else if (isAuth) {

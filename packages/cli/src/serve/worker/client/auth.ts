@@ -104,6 +104,7 @@ export interface ClientAuth {
    *  evaluate the port's operations with
    *  `request.auth.token.firebase.tenant` set to it. */
   tenantId: string | null;
+  readonly settings: { appVerificationDisabledForTesting: boolean };
   authStateReady(): Promise<void>;
   signOut(): Promise<void>;
 }
@@ -180,6 +181,7 @@ export function getAuth(
       _tenantId = val;
       void rpc(port, { t: 'op', id: nextId(), method: 'auth.setTenantId', tenantId: val });
     },
+    settings: { appVerificationDisabledForTesting: false },
     authStateReady() {
       return waitForClientAuthStateReady(auth);
     },

@@ -3,8 +3,7 @@
  * `pyric/auth`, mirroring `@firebase/auth` (`1.13.6`).
  *
  * Runtime classes whose runtime symbols carry deferred dispositions in
- * `packages/conformance/surfaces/auth.json` (`PhoneAuthCredential`,
- * `PhoneAuthProvider`, `PhoneMultiFactorGenerator`, `RecaptchaVerifier`,
+ * `packages/conformance/surfaces/auth.json` (`PhoneMultiFactorGenerator`,
  * `TotpMultiFactorGenerator`, `TotpSecret`) are exported as pure TypeScript
  * interfaces so consumers receive exact instance type checking without
  * introducing stubbed runtime constructors.
@@ -64,13 +63,6 @@ export interface MultiFactorUser {
   unenroll(option: MultiFactorInfo | string): Promise<void>;
 }
 
-/** Instance shape of credentials produced by `PhoneAuthProvider` (`@firebase/auth`). */
-export interface PhoneAuthCredential {
-  readonly providerId: string;
-  readonly signInMethod: string;
-  toJSON(): object;
-}
-
 /** Options used for single-factor phone sign-in (`@firebase/auth`). */
 export interface PhoneSingleFactorInfoOptions {
   phoneNumber: string;
@@ -95,15 +87,6 @@ export type PhoneInfoOptions =
   | PhoneMultiFactorEnrollInfoOptions
   | PhoneMultiFactorSignInInfoOptions;
 
-/** Instance shape of `PhoneAuthProvider` (`@firebase/auth`). */
-export interface PhoneAuthProvider {
-  readonly providerId: 'phone';
-  verifyPhoneNumber(
-    phoneOptions: PhoneInfoOptions | string,
-    applicationVerifier?: ApplicationVerifier,
-  ): Promise<string>;
-}
-
 /** Second-factor assertion for a phone factor (`@firebase/auth`). */
 export interface PhoneMultiFactorAssertion extends MultiFactorAssertion {}
 
@@ -126,14 +109,6 @@ export interface RecaptchaParameters {
   'error-callback'?: () => void;
   isolated?: boolean;
   [key: string]: unknown;
-}
-
-/** Instance shape of a reCAPTCHA-backed `ApplicationVerifier` (`@firebase/auth`). */
-export interface RecaptchaVerifier extends ApplicationVerifier {
-  readonly type: 'recaptcha';
-  verify(): Promise<string>;
-  render(): Promise<number>;
-  clear(): void;
 }
 
 /** Second-factor assertion for a TOTP factor (`@firebase/auth`). */

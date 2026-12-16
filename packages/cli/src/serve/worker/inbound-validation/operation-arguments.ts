@@ -15,11 +15,8 @@ import { isAcceptedIdentityProviderId } from '../host/auth-session-seeder.js';
 import { isMessageRecord, requireShape, requireRecord, requireString, requireOptionalString,
   requireOptionalBoolean, requireOptionalRecord, requireNumber, requireOptionalNumber } from './fields.js';
 import { assertAiArguments } from './ai-arguments.js';
-import {
-  assertAuthBlockingRespondArguments,
-  assertAuthSendSmsArguments,
-  assertAuthTakeSmsArguments,
-} from './auth-blocking.js';
+import { assertAuthBlockingRespondArguments } from './auth-blocking.js';
+import { assertAuthPhoneArguments } from './auth-phone.js';
 import { assertAppCheckArguments } from './app-check.js';
 import { assertCrashlyticsArguments } from './crashlytics.js';
 import { assertRtdbQuery } from './rtdb-query.js';
@@ -392,10 +389,11 @@ export function assertOperationArguments(message: Record<string, unknown>): void
       requireRecord(message.settings, 'settings');
       return;
     case 'auth.sendSmsVerification':
-      assertAuthSendSmsArguments(message);
-      return;
     case 'auth.takeSms':
-      assertAuthTakeSmsArguments(message);
+    case 'auth.verifyPhoneNumber':
+    case 'auth.setTestPhoneNumber':
+    case 'auth.mockPhoneVerificationCode':
+      assertAuthPhoneArguments(method, message);
       return;
     case 'auth.signInWithEmailLink':
       requireString(message.email, 'email');
@@ -426,17 +424,7 @@ export function assertOperationArguments(message: Record<string, unknown>): void
       const credential = message.credential ?? message;
       requireRecord(credential, 'credential');
       requireString(credential.providerId, 'credential.providerId');
-      for (const field of [
-        'uid',
-        'email',
-        'displayName',
-        'photoURL',
-        'idToken',
-        'accessToken',
-        'refreshToken',
-        'secret',
-        'rawNonce',
-      ]) {
+      for (const field of ['uid', 'email', 'displayName', 'photoURL', 'idToken', 'accessToken', 'refreshToken', 'secret', 'rawNonce', 'verificationId', 'verificationCode', 'phoneNumber', 'temporaryProof']) {
         const value = credential[field];
         const isNullableString = value === undefined || value === null || typeof value === 'string';
         requireShape(isNullableString, `credential.${field}`);
