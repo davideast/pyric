@@ -91,7 +91,7 @@ describe('linked auth-admin runtime exports and UserRecord shape probe', () => {
       expect(observed.moduleExports).toMatchObject({
         rootAdminAuthHasAuthClass: false,
         authExtendsBaseAuth: true,
-        authClientErrorCodeCount: 96,
+        authClientErrorCodeCount: 97,
       });
       expect(observed.errorConstructorContract).toEqual({
         defaultCode: 'auth/user-not-found',
