@@ -13,6 +13,7 @@
  */
 import type { EventCaller } from 'pyric/sandbox';
 import { sandboxToolEffect } from '../../bridge/tool-families.js';
+import { sandboxMethodByKey } from '../../bridge/surface/methods/sandbox-registry.js';
 import { workerSurfaceMethodEffect } from '../worker/host/sandbox-tools.js';
 import type { PersistedOperationMethod } from '../worker/operation-persistence.js';
 import { isAiSub, type InboundMessage, type OpMessage } from '../worker/protocol.js';
@@ -146,6 +147,15 @@ export function portWriteOf(message: InboundMessage): string | null {
   if (message.t === 'tool') {
     const effect = sandboxToolEffect(message.name) ?? workerSurfaceMethodEffect(message.name);
     return effect === 'write' ? message.name : null;
+  }
+  if (message.t === 'method') {
+    const method = sandboxMethodByKey(message.key);
+    if (method === undefined) return null;
+    const isLocalAssurance = method.tool === 'assurance' && method.effect !== 'production';
+    if (isLocalAssurance) return null;
+    return method.effect === 'write' || method.effect === 'destructive' || method.effect === 'production'
+      ? message.key
+      : null;
   }
   return null;
 }

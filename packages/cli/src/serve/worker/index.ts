@@ -47,6 +47,7 @@ export {
 } from './client/disconnect.js';
 export { ownClientUntilPagehide } from './client/pagehide.js';
 
+export { callWorkerMethod } from './client/method.js';
 export {
   // Bridge-peer relay seams (leaf-safe: ids are re-minted in-page, frames go
   // over the worker port). The served page wires these into `connectBridge`'s

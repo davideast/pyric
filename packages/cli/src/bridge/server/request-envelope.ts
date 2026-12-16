@@ -1,5 +1,6 @@
 import { isBridgeMessage, type BridgeMessage } from '../protocol.js';
 import { validateAuthState } from 'pyric/sandbox';
+import { isIdentityInput } from '../../serve/worker/inbound-validation/identity.js';
 import type { InboundMessage } from '../../serve/worker/protocol.js';
 
 const workerMessageTypes: Record<InboundMessage['t'], true> = {
@@ -10,6 +11,7 @@ const workerMessageTypes: Record<InboundMessage['t'], true> = {
   appConfig: true,
   'clock-subscribe': true,
   tool: true,
+  method: true,
   observe: true,
   unobserved: true,
 };
@@ -24,8 +26,8 @@ function isWorkerMessageEnvelope(message: unknown): boolean {
   const isKnownType = typeof message.t === 'string' && Object.hasOwn(workerMessageTypes, message.t);
   const isUnknownType = !isKnownType;
   if (isUnknownType) return false;
-  const needsRequestId = message.t === 'op' || message.t === 'tool' || message.t === 'disconnect' || message.t === 'observe'
-    || message.t === 'unobserved';
+  const needsRequestId = message.t === 'op' || message.t === 'tool' || message.t === 'method'
+    || message.t === 'disconnect' || message.t === 'observe' || message.t === 'unobserved';
   if (needsRequestId) return typeof message.id === 'string';
   const needsSubscriptionId = message.t === 'sub' || message.t === 'unsub';
   if (needsSubscriptionId) return typeof message.subId === 'string';
@@ -104,6 +106,17 @@ export function requestEnvelopeError(frame: BridgeMessage): string | undefined {
       const hasLens = frame.actAs === undefined || isIdentityLens(frame.actAs);
       const invalidCall = !hasId || !hasName || !hasArguments || !hasCaller || !hasLens;
       if (invalidCall) return 'Invalid sandbox tool call envelope.';
+      return;
+    }
+    case 'method-call': {
+      const hasId = typeof frame.id === 'string';
+      const hasKey = typeof frame.key === 'string' && frame.key.length > 0;
+      const hasArguments = isProtocolRecord(frame.args);
+      const hasAllowProduction = typeof frame.allowProduction === 'boolean';
+      const hasCaller = frame.callerId === undefined || typeof frame.callerId === 'string';
+      const hasIdentity = frame.identity === undefined || isIdentityInput(frame.identity);
+      const invalidCall = !hasId || !hasKey || !hasArguments || !hasAllowProduction || !hasCaller || !hasIdentity;
+      if (invalidCall) return 'Invalid sandbox method call envelope.';
       return;
     }
     case 'worker-client-disconnect':

@@ -79,7 +79,7 @@ export function createServiceWorkerRelay(options: {
       const isRefusedMessage = refuseInvalidInboundMessage(state.port, message);
       if (isRefusedMessage) return;
       let releaseOperation: (() => void) | undefined;
-      const isOperation = message.t === 'op' || message.t === 'tool';
+      const isOperation = message.t === 'op' || message.t === 'tool' || message.t === 'method';
       if (isOperation) {
         const reservation = state.admission.reserve(message);
         const isRefused = !reservation.accepted;

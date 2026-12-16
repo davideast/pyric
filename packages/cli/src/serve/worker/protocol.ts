@@ -20,6 +20,7 @@ export * from './protocol/crashlytics.js';
 export * from './protocol/ai.js';
 export * from './protocol/subscriptions.js';
 export * from './protocol/error-serialization.js';
+export * from './protocol/method.js';
 
 import type {
   TargetDescriptor,
@@ -49,6 +50,7 @@ import type {
   SubMessage,
 } from './protocol/subscriptions.js';
 import type { SerializedError } from './protocol/error-serialization.js';
+import type { MethodMessage } from './protocol/method.js';
 import type {
   AuthLens,
   SandboxClockState,
@@ -503,6 +505,7 @@ export type InboundMessage = (
   | AppConfigMessage
   | ClockSubscribeMessage
   | ToolMessage
+  | MethodMessage
   | ObserveMessage
   | UnobservedMessage
 ) & {

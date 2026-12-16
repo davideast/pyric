@@ -28,7 +28,7 @@ function handlerContext(): never {
 }
 
 /** A dispatcher over both halves of the default tool surface. */
-function withInProcessFamilies(forwarded: SandboxDispatch): SandboxDispatch {
+export function withInProcessFamilies(forwarded: SandboxDispatch): SandboxDispatch {
   const inProcess = new Map<string, ToolHandler>(
     getInProcessToolHandlers().map((handler) => [handler.name, handler]),
   );

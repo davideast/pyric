@@ -7,9 +7,14 @@ import type { ServeLogger } from '../server.js';
 import { fetchAiUpstream, resolveAiProxyUpstream } from '../ai-proxy.js';
 import { registerHostedRestHandler } from '../rest-auth-rtdb.js';
 import {
-  databaseInstanceRulesHost, deployFirestoreRulesToHost, normalizeDatabaseRules,
+  databaseInstanceRulesHost, normalizeDatabaseRules,
   setDatabaseRules, setDatabaseTargetRules, syncFirestoreActiveRules,
 } from '../worker/host/rules.js';
+import {
+  applyMethodAfterCall,
+  reconcileDeletedPortSessions,
+  syncDatabaseActiveRulesFromSandbox,
+} from '../worker/host/method-after-call.js';
 import { markHostedCaptureManaged } from '../capture-store.js';
 import { runHostedClearMethod } from './capture-preservation.js';
 import { SERVE_HISTORY_LIMITS } from '../observation-limits.js';
@@ -20,14 +25,10 @@ import { open as openFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { CrashlyticsBroker } from 'pyric/crashlytics/internal';
-import { createSandboxRoot, emitSandboxEvent, LOCKED_DATABASE_RULES, makeSandboxRuntimeErrorEvent } from 'pyric/sandbox/internal';
+import { createSandboxRoot, emitSandboxEvent, makeSandboxRuntimeErrorEvent } from 'pyric/sandbox/internal';
 import { initLiveCrashlyticsCapture, isLiveCapturedCrashlyticsOp } from '../worker/host-crashlytics.js';
 import { getFirestore } from 'pyric/firestore';
 import { setRules } from 'pyric/sandbox/firestore';
-import { getActiveRules as getActiveDatabaseRules } from 'pyric/sandbox/database';
-import { heldDatabaseInstances } from 'pyric/database/internal';
-import { sandbox as rtdbSandbox } from 'pyric/database';
-import { sandbox as authSandbox } from 'pyric/auth';
 import { FirebaseError } from 'pyric/app';
 import { DEFAULT_BUCKET, installStorageBackend } from 'pyric/storage/internal';
 import { applyHostedFirestoreIndexes, deployHostedFirestoreDestination } from '../firestore-rules-install.js';
@@ -54,13 +55,13 @@ import type { InitPayload, RulesDestination } from '../init-payload.js';
 import { applyServeInit } from '../worker/serve-init.js';
 import { cleanupPortWithDisconnect, handleMessage, interruptPortObservations, type HostCtx, type PortLike } from '../worker/host.js';
 import { workerSurfaceMethodEffect } from '../worker/host/sandbox-tools.js';
-import { ensureAuth, setPortSession } from '../worker/host-auth.js';
+import { isDurableSandboxMethod } from '../worker/host/method.js';
+import { deployFirestoreRulesToHost } from '../worker/host/rules.js';
 import { callerFor, markPortConnection, portClientId, SERVICE_WORKER_TAB_ID, setPortTabId, type PortConnection } from '../worker/host/caller.js';
 import { restoreFirestoreSubscriptions } from '../worker/host/subscriptions.js';
 import { drainPortRtdbDisconnects } from '../worker/host/rtdb.js';
 import { observedPortInterrupted, observedPortResumed } from '../worker/host/observe.js';
 import { hostDatabaseInstances } from '../worker/host/rtdb-instance-catalog.js';
-import { rtdbInstance } from '../worker/host/rtdb-instances.js';
 import { isPathInside } from '../path-inside.js';
 import type { LiveSeedMode, ObservedSessionDataSnapshot } from '../observed-session/wire.js';
 import type { ObservedSessionDataStore } from '../observed-session/store.js';
@@ -366,57 +367,6 @@ export async function createHostedRuntime(
     return `mcp:${message.callerId ?? 'legacy'}`;
   }
 
-  function reconcilePortSessions(): void {
-    if (!ctx.portSessions || ctx.portSessions.size === 0) return;
-    const knownUids = new Set(authSandbox.listUsers(ensureAuth(ctx)).map(user => user.uid));
-    for (const [port, session] of [...ctx.portSessions.entries()]) {
-      if (session !== null && !knownUids.has(session.user.uid)) {
-        setPortSession(ctx, port, null);
-        ctx.portSessions.delete(port);
-      }
-    }
-  }
-
-  /** Synchronize the default RTDB instance's tracked active rules from the sandbox, and re-apply named instance rules after checkpoint restore or branch promote. */
-  function syncDatabaseActiveRulesFromSandbox(reapplyNamedInstances = false): void {
-    const defaultRtdb = rtdbInstance(ctx);
-    const active = getActiveDatabaseRules(defaultRtdb.live);
-    if (active !== null) {
-      defaultRtdb.rules = {
-        source: structuredClone(active),
-        lastKnownGood: structuredClone(active),
-        updatedAt: Date.now(),
-        status: 'active',
-        messages: [],
-      };
-    } else {
-      delete defaultRtdb.rules;
-    }
-    if (reapplyNamedInstances) {
-      for (const heldName of heldDatabaseInstances(ctx.sandbox)) {
-        rtdbInstance(ctx, heldName);
-      }
-      for (const [, instance] of ctx.rtdbInstances?.entries() ?? []) {
-        if (instance.selector === undefined) continue;
-        const activeNamed = getActiveDatabaseRules(instance.live);
-        if (activeNamed !== null) {
-          instance.rules = {
-            source: structuredClone(activeNamed),
-            lastKnownGood: structuredClone(activeNamed),
-            updatedAt: Date.now(),
-            status: 'active',
-            messages: [],
-          };
-        } else {
-          delete instance.rules;
-          const policy = ctx.rtdbDefaultPolicy ?? 'deny';
-          rtdbSandbox.setDefaultPolicy(instance.live, policy);
-          rtdbSandbox.setRules(instance.live, policy === 'allow' ? null : LOCKED_DATABASE_RULES);
-        }
-      }
-    }
-  }
-
   async function handleToolCall(message: ToolCallRequest): Promise<void> {
     await recorder?.inbound(toolSession(message), {
       t: 'tool', id: message.id, name: message.name, args: message.args ?? {},
@@ -553,7 +503,7 @@ export async function createHostedRuntime(
     if (isServiceWorker) setPortTabId(ctx, owned.port, SERVICE_WORKER_TAB_ID);
     let releaseOperation: (() => void) | undefined;
     // An observed call or unobserved lists are charged like an operation, so a client cannot queue them without bound.
-    const isOperation = incoming.t === 'op' || incoming.t === 'tool' || incoming.t === 'observe' || incoming.t === 'unobserved';
+    const isOperation = incoming.t === 'op' || incoming.t === 'tool' || incoming.t === 'method' || incoming.t === 'observe' || incoming.t === 'unobserved';
     if (isOperation) {
       const reservation = owned.budget.reserve(incoming);
       const isRefused = !reservation.accepted;
@@ -577,7 +527,8 @@ export async function createHostedRuntime(
       refusePortWrite(owned.port, message);
       const changesDurableState = !isLiveCapturedCrashlyticsOp(ctx, message) && (
         (message.t === 'op' && requiresHealthyPersistence(message)) ||
-        (message.t === 'tool' && workerSurfaceMethodEffect(message.name) === 'write'));
+        (message.t === 'tool' && workerSurfaceMethodEffect(message.name) === 'write') ||
+        (message.t === 'method' && isDurableSandboxMethod(message.key)));
       if (changesDurableState) requireHealthyPersistence();
       if (message.t === 'observe' && deployedLiveContext !== undefined && deployedLiveContext.store.enabled) {
         const detail = await evaluateDeployedRulesDetailForObserve(
@@ -867,13 +818,14 @@ export async function createHostedRuntime(
         if (key === 'sandbox.reset' || key === 'sandbox.restore') {
           const syncRulesAfterRestore = () => {
             syncFirestoreActiveRules(ctx);
-            syncDatabaseActiveRulesFromSandbox(true);
+            syncDatabaseActiveRulesFromSandbox(ctx, true);
           };
           outcome = await runHostedClearMethod({
             key, args, ctx, projectDir: ownedProjectDir,
             call: () => callMethod(method, args, callContext, call.allowProduction),
             resetStorage: () => persistence.storage.reset(), syncRulesAfterRestore,
-            reconcilePortSessions, restoreFirestoreSubscriptions: () => restoreFirestoreSubscriptions(ctx),
+            reconcilePortSessions: () => reconcileDeletedPortSessions(ctx),
+            restoreFirestoreSubscriptions: () => restoreFirestoreSubscriptions(ctx),
           });
         } else if (key === 'functions.fire') {
           // Suppress RTDB relay snapshots only to pre-existing background
@@ -903,40 +855,21 @@ export async function createHostedRuntime(
         } else {
           outcome = await callMethod(method, args, callContext, call.allowProduction);
         }
-        if (outcome.ok) {
-          if (key === 'rules.set') {
-            if (args.service === 'firestore' && typeof args.rules === 'string') {
-              let targetDb: string | undefined;
-              if (typeof args.database === 'string' && args.database !== '') {
-                targetDb = args.database;
-              }
-              deployFirestoreRulesToHost(ctx, args.rules, targetDb);
-              restoreFirestoreSubscriptions(ctx);
-              recorder?.note({ kind: 'rules', at: Date.now(), service: 'firestore', source: args.rules });
-            } else if (args.service === 'database') {
-              const dbSource = typeof args.rules === 'string' ? args.rules : args.rules === undefined ? null : JSON.stringify(args.rules);
-              const rawInstance = typeof args.instance === 'string' ? args.instance : undefined;
-              setDatabaseRules(ctx, rawInstance, dbSource);
-              const targetSelector = rtdbInstance(ctx, rawInstance).selector;
-              recorder?.note({
-                kind: 'rules',
-                at: Date.now(),
-                service: 'database',
-                ...(targetSelector === undefined ? {} : { instance: targetSelector }),
-                source: dbSource,
-              });
-            } else if (args.service === 'storage') {
-              recorder?.note({ kind: 'rules', at: Date.now(), service: 'storage', source: typeof args.rules === 'string' ? args.rules : null });
-            }
-          } else if (key === 'sandbox.seed' || key === 'sandbox.seedFromFixture' || key === 'sandbox.promote') {
-            syncFirestoreActiveRules(ctx);
-            syncDatabaseActiveRulesFromSandbox(key === 'sandbox.promote');
-            reconcilePortSessions();
-            restoreFirestoreSubscriptions(ctx);
-          }
-          // auth.deleteUser and a disable leave signed-in ports alone; their
-          // next refresh is refused and signs them out (#1950).
-        }
+        applyMethodAfterCall({
+          ctx,
+          key,
+          args,
+          outcome,
+          onRuleRecorded: (event) => {
+            recorder?.note({
+              kind: 'rules',
+              at: Date.now(),
+              service: event.service,
+              ...(event.instance === undefined ? {} : { instance: event.instance }),
+              source: event.source,
+            });
+          },
+        });
         if (changesDurableState) outcome = await persistMutationResult(outcome);
         const isRead = method.effect === 'read';
         if (isRead) return describeRead(outcome);

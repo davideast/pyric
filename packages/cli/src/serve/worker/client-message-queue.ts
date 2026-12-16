@@ -8,7 +8,7 @@ interface ClientQueue {
 
 interface ClientMessageQueueOptions {
   handle(message: InboundMessage): Promise<void>;
-  refuse(message: Extract<InboundMessage, { t: 'op' | 'tool' }>, error: { code: string; message: string }): void;
+  refuse(message: Extract<InboundMessage, { t: 'op' | 'tool' | 'method' }>, error: { code: string; message: string }): void;
 }
 
 /** Preserve each client's order without blocking other clients relayed by the same port. */
@@ -22,7 +22,7 @@ export function createClientMessageQueue(
     const clientId = message.clientSessionId || undefined;
     const client = clients.get(clientId) ?? { tail: portBarrier, budget: createOperationBudget() };
     let releaseOperation: (() => void) | undefined;
-    const isOperation = message.t === 'op' || message.t === 'tool';
+    const isOperation = message.t === 'op' || message.t === 'tool' || message.t === 'method';
     if (isOperation) {
       const reservation = client.budget.reserve(message);
       const isRefused = !reservation.accepted;

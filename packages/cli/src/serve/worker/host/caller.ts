@@ -102,7 +102,7 @@ export function pageIdFor(ctx: HostCtx, port: PortLike): string | undefined {
 export function callerFor(ctx: HostCtx, port: PortLike, msg: InboundMessage): EventCaller {
   const marks = msg as { issuer?: 'studio'; relaySource?: 'remote'; clientSessionId?: string; actAs?: { mode: string } };
   if (marks.issuer === 'studio') return { kind: 'studio' };
-  if (msg.t === 'tool') return { kind: 'mcp' };
+  if (msg.t === 'tool' || msg.t === 'method') return { kind: 'mcp' };
   const isRelayed = marks.relaySource === 'remote' || Boolean(marks.clientSessionId);
   if (isRelayed) {
     const namesClientLens = marks.actAs !== undefined && marks.actAs.mode !== 'admin';

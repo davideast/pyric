@@ -85,7 +85,7 @@ const REPLAY_APP_CHECK_TTL_SECONDS = 3600;
 /** Send one frame and wait for its result, or for the host to go quiet after a frame without one. */
 async function sendAndWait(plane: Plane, session: string, frame: InboundMessage, timeoutMs: number): Promise<OutboundMessage | undefined> {
   plane.send(session, frame);
-  const answers = frame.t === 'op' || frame.t === 'tool';
+  const answers = frame.t === 'op' || frame.t === 'tool' || frame.t === 'method';
   let result: OutboundMessage | undefined;
   if (answers) {
     const id = frame.id;
@@ -163,6 +163,7 @@ function describe(frame: InboundMessage | undefined): ReplayOperation {
   const operation: ReplayOperation = {};
   if (typeof record.method === 'string') operation.method = record.method;
   if (frame.t === 'tool') operation.method = `tool:${frame.name}`;
+  if (frame.t === 'method') operation.method = `method:${frame.key}`;
   if (typeof record.instance === 'string') operation.instance = record.instance;
   if (typeof record.path === 'string') operation.path = record.path;
   if (frame.t === 'sub') {
