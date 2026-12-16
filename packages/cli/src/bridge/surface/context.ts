@@ -11,6 +11,7 @@
  * path that tool always did, whichever half it lives in.
  */
 import type { ToolHandler } from 'pyric/sandbox/internal';
+import type { CrashlyticsBroker } from 'pyric/crashlytics/internal';
 import type { LocalSandbox } from 'pyric/sandbox';
 import type { CheckpointBackend } from 'pyric/sandbox/checkpoints';
 import type { SandboxDispatch } from '../client/dispatch.js';
@@ -53,6 +54,7 @@ export function createSurfaceContext(
   targetRouter?: SurfaceTargetRouter,
   checkpoints?: CheckpointBackend,
   branchObjects?: BranchObjectsStore,
+  liveCrashlyticsBroker?: CrashlyticsBroker,
 ): SurfaceContext {
   const base = createSandboxSurfaceContext(sandbox, () =>
     projectDatabaseInstances(context.sandbox, context.projectDir),
@@ -64,6 +66,7 @@ export function createSurfaceContext(
     targetRouter,
     checkpoints,
     branchObjects,
+    liveCrashlyticsBroker,
   };
   return context;
 }

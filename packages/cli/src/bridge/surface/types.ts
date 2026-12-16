@@ -8,6 +8,7 @@
  * audit log, the evaluation corpus, and the scorer share.
  */
 import type { LocalSandbox } from 'pyric/sandbox';
+import type { CrashlyticsBroker } from 'pyric/crashlytics/internal';
 import type { SandboxDispatch } from '../client/dispatch.js';
 import type { DatabaseInstanceCatalog } from './database-instance-catalog.js';
 import type { SurfaceIdentity } from './identity.js';
@@ -53,6 +54,11 @@ export interface SandboxSurfaceContext {
    * Storage rules simulation binds it as the bucket's name.
    */
   storageBucketName?: () => string | undefined;
+  /**
+   * Optional in-memory Crashlytics broker used during opt-in live-mode capture
+   * so observed telemetry stays detached from persisted sandbox state.
+   */
+  liveCrashlyticsBroker?: CrashlyticsBroker;
 }
 
 /** One Storage object hash pinned by a persisted branch on the Node host. */

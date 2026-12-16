@@ -5,10 +5,9 @@
  * iOS (`FirebaseCrashlytics`), and Flutter (`firebase_crashlytics`) clients
  * share one authoritative sandbox state.
  */
-import {
-  getCrashlyticsBroker,
-  type CrashlyticsBroker,
-} from 'pyric/crashlytics/internal';
+import type { LocalSandbox } from 'pyric/sandbox';
+import { emitSandboxEvent, makeServiceMutationEvent } from 'pyric/sandbox/internal';
+import { CrashlyticsBroker, getCrashlyticsBroker } from 'pyric/crashlytics/internal';
 import {
   bestEffortFlush,
   fail,
@@ -16,7 +15,35 @@ import {
   type HostCtx,
   type PortLike,
 } from './host-context.js';
-import type { OpMessage } from './protocol.js';
+import type { InboundMessage, OpMessage } from './protocol.js';
+
+const LIVE_CAPTURED_CRASHLYTICS_OPS = new Set<string>([
+  'crashlytics.recordError',
+  'crashlytics.log',
+  'crashlytics.flush',
+]);
+
+/** Initializes ephemeral in-memory live Crashlytics capture and event relay when opted in. */
+export function initLiveCrashlyticsCapture(
+  sandbox: LocalSandbox,
+  existingBroker?: CrashlyticsBroker,
+  captureEnabled?: boolean,
+): { readonly broker: CrashlyticsBroker | undefined; readonly unsubscribe: () => void } {
+  const broker = existingBroker ?? (captureEnabled === true ? new CrashlyticsBroker() : undefined);
+  const unsub = broker?.onChange(() => {
+    emitSandboxEvent(
+      sandbox,
+      makeServiceMutationEvent({ at: Date.now(), service: 'crashlytics', op: 'reports_flushed', path: 'live', auth: null }),
+      { service: 'crashlytics' },
+    );
+  });
+  return { broker, unsubscribe: () => { unsub?.(); } };
+}
+
+/** True when `message` is an allowed live-mode Crashlytics client telemetry op. */
+export function isLiveCapturedCrashlyticsOp(ctx: HostCtx, message: InboundMessage): boolean {
+  return ctx.liveCrashlyticsBroker !== undefined && message.t === 'op' && LIVE_CAPTURED_CRASHLYTICS_OPS.has(message.method);
+}
 
 const CRASHLYTICS_METHODS = new Set<string>([
   'crashlytics.recordError',
@@ -37,7 +64,16 @@ export function isCrashlyticsOp(method: string): boolean {
 }
 
 function broker(ctx: HostCtx): CrashlyticsBroker {
-  return getCrashlyticsBroker(ctx.sandbox);
+  return ctx.liveCrashlyticsBroker ?? getCrashlyticsBroker(ctx.sandbox);
+}
+
+async function flushCrashlyticsWrite(
+  ctx: HostCtx,
+  method: Parameters<typeof bestEffortFlush>[1],
+): Promise<void> {
+  // Live-mode local capture stays in host memory and never flushes into persisted sandbox state.
+  if (ctx.liveCrashlyticsBroker !== undefined) return;
+  await bestEffortFlush(ctx, method);
 }
 
 export async function handleCrashlyticsOp(
@@ -64,7 +100,7 @@ export async function handleCrashlyticsOp(
           sdkPlatform: msg.sdkPlatform,
           deferred: msg.deferred,
         });
-        await bestEffortFlush(ctx, msg.method);
+        await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {
         fail(port, msg.id, error);
@@ -80,7 +116,7 @@ export async function handleCrashlyticsOp(
           attributes: msg.attributes,
           timestampMs: msg.timestampMs,
         });
-        await bestEffortFlush(ctx, msg.method);
+        await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {
         fail(port, msg.id, error);
@@ -91,7 +127,7 @@ export async function handleCrashlyticsOp(
     case 'crashlytics.flush': {
       try {
         const result = broker(ctx).flush(msg.appId);
-        await bestEffortFlush(ctx, msg.method);
+        await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {
         fail(port, msg.id, error);
@@ -102,7 +138,7 @@ export async function handleCrashlyticsOp(
     case 'crashlytics.setUserId': {
       try {
         const result = broker(ctx).setUserId(msg.appId, msg.userId);
-        await bestEffortFlush(ctx, msg.method);
+        await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {
         fail(port, msg.id, error);
@@ -113,7 +149,7 @@ export async function handleCrashlyticsOp(
     case 'crashlytics.setCustomKeys': {
       try {
         const result = broker(ctx).setCustomKeys(msg.appId, msg.keys);
-        await bestEffortFlush(ctx, msg.method);
+        await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {
         fail(port, msg.id, error);
@@ -125,7 +161,7 @@ export async function handleCrashlyticsOp(
       try {
         const enabled = msg.enabled === undefined ? null : msg.enabled;
         const result = broker(ctx).setCollectionEnabled(msg.appId, enabled);
-        await bestEffortFlush(ctx, msg.method);
+        await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {
         fail(port, msg.id, error);
@@ -145,7 +181,7 @@ export async function handleCrashlyticsOp(
     case 'crashlytics.sendUnsentReports': {
       try {
         const result = broker(ctx).sendUnsentReports(msg.appId);
-        await bestEffortFlush(ctx, msg.method);
+        await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {
         fail(port, msg.id, error);
@@ -156,7 +192,7 @@ export async function handleCrashlyticsOp(
     case 'crashlytics.deleteUnsentReports': {
       try {
         const result = broker(ctx).deleteUnsentReports(msg.appId);
-        await bestEffortFlush(ctx, msg.method);
+        await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {
         fail(port, msg.id, error);

@@ -57,11 +57,20 @@ export interface SuppliedRowsInput {
    * and unobserved (`vite-supplied-rows.ts`). Any other entry throws.
    */
   readonly passThrough?: readonly string[];
+  /** How `@pyric/live` handles telemetry modules (`'noop'` when omitted). */
+  readonly telemetry?: 'noop' | 'capture' | 'refuse';
 }
 
 /** The plugin `pyric(options)` builds, with the live rows serving pages in place of the swap. */
 export function pyricWithSuppliedRows(options: PyricOptions, input: SuppliedRowsInput): Plugin & EnvironmentHooks {
-  return createPyricPlugin(options, suppliedRows(input.refusal, { liveRoot: input.liveRoot, passThrough: input.passThrough }));
+  return createPyricPlugin(
+    options,
+    suppliedRows(input.refusal, {
+      liveRoot: input.liveRoot,
+      passThrough: input.passThrough,
+      telemetry: input.telemetry,
+    }),
+  );
 }
 
 /**

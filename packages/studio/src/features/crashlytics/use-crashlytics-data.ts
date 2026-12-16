@@ -8,6 +8,7 @@ import type { WorkerLivePlane } from '../../clients/worker-live.js';
 import type { StudioWorkerRuntimeSnapshot } from '../../clients/worker-runtime.js';
 import { currentPath, pushPath, subscribeToLocation } from '../../shell/router.js';
 import {
+  fetchLiveCrashlytics,
   inspectCrashlyticsApp,
   listCrashlyticsApps,
   prependUniqueReports,
@@ -85,7 +86,22 @@ export function useWorkerRuntimeSnapshot(
   return useSyncExternalStore(subscribe, getSnapshot, () => null);
 }
 
-export function useCrashlyticsData(live: WorkerLivePlane) {
+export interface CrashlyticsLiveCaptureSource {
+  readonly kind: 'live-capture';
+  readonly projectId: string;
+  readonly feed: WorkerLivePlane['feed'];
+}
+
+export type CrashlyticsDataSource = WorkerLivePlane | CrashlyticsLiveCaptureSource;
+
+function isLiveCaptureSource(source: CrashlyticsDataSource): source is CrashlyticsLiveCaptureSource {
+  return 'kind' in source && source.kind === 'live-capture';
+}
+
+export function useCrashlyticsData(source: CrashlyticsDataSource) {
+  const readOnly = isLiveCaptureSource(source);
+  const db = readOnly ? null : source.db;
+  const feed = source.feed;
   const { toast } = useToast();
   const [routedApp, setRoutedApp] = useRoutedCrashlyticsApp();
   const [apps, setApps] = useState<CrashlyticsAppSummary[]>([]);
@@ -125,26 +141,41 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     inFlightRef.current = true;
     setRefreshing(true);
     try {
-      const nextApps = await listCrashlyticsApps(live.db);
       const requested = routedAppRef.current;
-      const requestedExists =
-        requested !== undefined && nextApps.some((a) => a.appId === requested);
-      const selected = requestedExists
-        ? requested
-        : requested !== undefined
-          ? undefined
-          : nextApps[0]?.appId;
       const activeServerFilter = serverFilterRef.current;
-      const nextDetail =
-        selected !== undefined
-          ? await inspectCrashlyticsApp(live.db, {
-              appId: selected,
-              fatalOnly: activeServerFilter.fatalOnly ? true : undefined,
-              query: activeServerFilter.query.length > 0 ? activeServerFilter.query : undefined,
-              limit: loadedLimitRef.current,
-              includeLogs: true,
-            })
-          : null;
+      let nextApps: CrashlyticsAppSummary[];
+      let nextDetail: CrashlyticsInspectData | null;
+      if (db === null) {
+        const snapshot = await fetchLiveCrashlytics({
+          appId: requested,
+          fatalOnly: activeServerFilter.fatalOnly ? true : undefined,
+          query: activeServerFilter.query.length > 0 ? activeServerFilter.query : undefined,
+          limit: loadedLimitRef.current,
+        });
+        nextApps = snapshot.apps;
+        const requestedExists =
+          requested !== undefined && nextApps.some((a) => a.appId === requested);
+        nextDetail = requested !== undefined && !requestedExists ? null : snapshot.detail;
+      } else {
+        nextApps = await listCrashlyticsApps(db);
+        const requestedExists =
+          requested !== undefined && nextApps.some((a) => a.appId === requested);
+        const selected = requestedExists
+          ? requested
+          : requested !== undefined
+            ? undefined
+            : nextApps[0]?.appId;
+        nextDetail =
+          selected !== undefined
+            ? await inspectCrashlyticsApp(db, {
+                appId: selected,
+                fatalOnly: activeServerFilter.fatalOnly ? true : undefined,
+                query: activeServerFilter.query.length > 0 ? activeServerFilter.query : undefined,
+                limit: loadedLimitRef.current,
+                includeLogs: true,
+              })
+            : null;
+      }
       if (!mountedRef.current) return;
       setApps(nextApps);
       setDetail(nextDetail);
@@ -163,7 +194,7 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
         void refresh();
       }
     }
-  }, [live.db]);
+  }, [db]);
 
   const activeAppSummary = useMemo(
     () => apps.find((entry) => entry.appId === (detail?.appId ?? routedApp ?? apps[0]?.appId)),
@@ -176,7 +207,8 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
   }, []);
 
   const actions = useCrashlyticsActions({
-    db: live.db,
+    db,
+    readOnly,
     activeAppId,
     detail,
     severity,
@@ -199,7 +231,7 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
   }, [actions.resetDialogs, refresh, routedApp]);
 
   useEffect(() => {
-    return live.feed.subscribe((event) => {
+    return feed.subscribe((event) => {
       if (
         (event.kind === 'service_mutation' && event.service === 'crashlytics') ||
         event.kind === 'session_boundary'
@@ -207,7 +239,7 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
         void refresh();
       }
     });
-  }, [live.feed, refresh]);
+  }, [feed, refresh]);
 
   const hasUnsent = (detail?.totalUnsentCount ?? 0) > 0;
   const activeSubView: CrashlyticsSubView =
@@ -335,7 +367,7 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     setLoadingOlder(true);
     try {
       const activeServerFilter = serverFilterRef.current;
-      const older = await inspectCrashlyticsApp(live.db, {
+      const inspectArgs = {
         appId: activeAppId,
         bucket: activeSubView,
         limit: STUDIO_PAGE_SIZE,
@@ -343,8 +375,12 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
         fatalOnly: activeServerFilter.fatalOnly ? true : undefined,
         query: activeServerFilter.query.length > 0 ? activeServerFilter.query : undefined,
         includeLogs: activeSubView === 'logs',
-      });
-      if (!mountedRef.current) return;
+      };
+      const older =
+        db === null
+          ? (await fetchLiveCrashlytics(inspectArgs)).detail
+          : await inspectCrashlyticsApp(db, inspectArgs);
+      if (!mountedRef.current || !older) return;
       setDetail((prev) => {
         if (!prev || prev.appId !== activeAppId) return prev;
         const prevPage = prev.page ?? {
@@ -387,7 +423,7 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
     } finally {
       if (mountedRef.current) setLoadingOlder(false);
     }
-  }, [activeAppId, activePage, activeSubView, detail, live.db, loadingOlder, toast]);
+  }, [activeAppId, activePage, activeSubView, db, detail, loadingOlder, toast]);
 
   const resetFilters = useCallback(() => {
     setSeverity('all');
@@ -395,6 +431,7 @@ export function useCrashlyticsData(live: WorkerLivePlane) {
   }, []);
 
   return {
+    readOnly,
     routedApp,
     setRoutedApp,
     apps,

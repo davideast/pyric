@@ -30,6 +30,7 @@ import {
   readObservedCall,
   type LiveHostStatus,
 } from 'pyric/sandbox/internal';
+import { CrashlyticsBroker } from 'pyric/crashlytics/internal';
 import type { ObservedCall } from 'pyric/sandbox';
 import type { BridgeMessage } from '../bridge/protocol.js';
 import type { FirebaseProjectSource } from '../cli/firebase-project.js';
@@ -84,6 +85,10 @@ export interface LiveHostState {
   readRulesFiles(read: () => LiveRulesFiles): void;
   /** Session-scoped observed Firestore/RTDB payloads kept strictly in host memory. */
   readonly sessionData: ObservedSessionDataStore;
+  /** How `@pyric/live` handles telemetry (`'noop'` | `'capture'` | `'refuse'`). */
+  readonly telemetry: 'noop' | 'capture' | 'refuse';
+  /** Ephemeral in-memory Crashlytics broker populated when `telemetry === 'capture'`. */
+  readonly crashlyticsData: CrashlyticsBroker | undefined;
 }
 
 export interface LiveHostStateInput {
@@ -111,6 +116,8 @@ export interface LiveHostStateInput {
   deployedRules?: boolean;
   /** Injectable token provider, fetch, or TTL overrides for deployed rules evaluation (tests). */
   deployedRulesOptions?: Omit<DeployedRulesStoreOptions, 'enabled' | 'projectId' | 'now'>;
+  /** How `@pyric/live` handles telemetry imports (`'noop'` by default). */
+  telemetry?: 'noop' | 'capture' | 'refuse';
 }
 
 /** Where the report reads the imports the app resolved to live rows. */
@@ -228,6 +235,8 @@ export function createLiveHostState(input: LiveHostStateInput): LiveHostState {
       return {};
     }
   };
+  const telemetry = input.telemetry ?? 'noop';
+  const crashlyticsData = telemetry === 'capture' ? new CrashlyticsBroker({ now: input.now }) : undefined;
   const sessionData = createObservedSessionDataStore({
     projectId: input.configProjectId,
     now: input.now ?? Date.now,
@@ -262,6 +271,7 @@ export function createLiveHostState(input: LiveHostStateInput): LiveHostState {
       ...observedField(input.observed),
       admin,
       ...clients.field(),
+      ...(telemetry !== 'noop' ? { telemetry } : {}),
     };
     const deployedStatus = deployedRulesStore.status();
     if (deployedStatus !== undefined) {
@@ -292,6 +302,8 @@ export function createLiveHostState(input: LiveHostStateInput): LiveHostState {
 
   return {
     report,
+    telemetry,
+    crashlyticsData,
     sessionData,
     inbound(message) {
       clients.inbound(message);

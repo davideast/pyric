@@ -89,6 +89,8 @@ export interface ViteSandboxGenerationOptions {
   livePassThrough?: readonly string[];
   /** The imports the page resolved to live rows, read at each report (`live-host-state.ts`). */
   liveObserved?: ObservedImportsSource;
+  /** How `@pyric/live` handles telemetry (`'noop'` | `'capture'` | `'refuse'`). */
+  liveTelemetry?: 'noop' | 'capture' | 'refuse';
   /**
    * Live mode's refusal of pyric's own writes, from the installed
    * `@pyric/live` when the live rows are open (`hosted/own-writes.ts`). With
@@ -268,6 +270,7 @@ export async function createViteSandboxGeneration(
         print: (block) => server.config.logger.warn(block),
         passThrough: options.livePassThrough,
         observed: options.liveObserved,
+        telemetry: options.liveTelemetry,
       })
       : undefined;
     let bridgeProjectId: string | null = functions.projectId;

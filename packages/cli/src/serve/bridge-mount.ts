@@ -59,7 +59,7 @@ import { createAppPorts, type AppPorts } from './app-ports.js';
 import { MAX_BRIDGE_FRAME_BYTES, MAX_MOUNTED_MCP_SESSIONS, STORAGE_BYTE_ROUTE_CAPABILITY, WORKER_PORT_CAPABILITY, WORKER_RELAY_CAPABILITY } from '../bridge/protocol.js';
 import type { BridgeMessage } from '../bridge/protocol.js';
 import type { LiveHostState } from './live-host-state.js';
-import { isLiveSessionRoute, serveLiveSessionRoute, withLiveObservedSession } from './live-session-routes.js';
+import { isLiveSessionRoute, liveSessionRouteContext, serveLiveSessionRoute, withLiveObservedSession } from './live-session-routes.js';
 import { STORAGE_ROUTE_PREFIX } from './worker/protocol/storage.js';
 import type { InitPayload, RulesDestination } from './init-payload.js';
 import type { createHostedRuntime, HostedRuntimeOptions } from './hosted/runtime.js';
@@ -412,7 +412,7 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
           bridge.handleSandboxMessage(message);
         };
         const hostOptions = {
-          ...withLiveObservedSession(ai, liveHost?.sessionData),
+          ...withLiveObservedSession(ai, liveHost?.sessionData, liveHost?.crashlyticsData),
           ownWriteRefusal: activeWriteRefusal,
           requireSessionToken: requiresSessionToken,
         };
@@ -660,8 +660,7 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
         return runtime.storageHttp(req, res, url);
       }
       if (isLiveRoute) {
-        const context = { sessionData: opts.liveHost?.sessionData, runtime: hostedRuntime, instanceId: bridge.instanceId };
-        return serveLiveSessionRoute(url.pathname, req, res, context);
+        return serveLiveSessionRoute(url.pathname, req, res, liveSessionRouteContext(opts.liveHost, hostedRuntime, bridge.instanceId));
       }
       if (isHostedRepro) {
         const runtime = hostedRuntime;

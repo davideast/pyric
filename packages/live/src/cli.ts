@@ -20,7 +20,11 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIVE_HOST_ENTRY, parseLiveHostArgs } from './host-args.js';
-import { LIVE_TELEMETRY_VARIABLE, telemetrySilencedLine } from './refusal.js';
+import {
+  LIVE_TELEMETRY_VARIABLE,
+  telemetryCapturedLine,
+  telemetrySilencedLine,
+} from './refusal.js';
 import { liveStartLine, passThroughLines } from './start-line.js';
 import { liveStartRefusal } from './start-checks.js';
 
@@ -93,6 +97,10 @@ async function main(argv: readonly string[]): Promise<number> {
   if (silenced !== null) {
     startLines.push(`${ENTRY}: ${silenced}`);
   }
+  const captured = telemetryCapturedLine(parsed.telemetry, parsed.passThrough);
+  if (captured !== null) {
+    startLines.push(`${ENTRY}: ${captured}`);
+  }
   if (parsed.deployedRules) {
     startLines.push(
       `${ENTRY}: deployed Security Rules inspection enabled (read-only via local CLI/ADC login; no credentials stored).`,
@@ -103,6 +111,7 @@ async function main(argv: readonly string[]): Promise<number> {
     liveRoot: LIVE_ROOT,
     allowRemotePeers: parsed.allowRemotePeers,
     deployedRules: parsed.deployedRules,
+    telemetry: parsed.telemetry,
     passThrough: parsed.passThrough,
   });
 }

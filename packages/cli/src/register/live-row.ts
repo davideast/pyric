@@ -34,6 +34,11 @@ export const REGISTER_TELEMETRY_NOOP_URLS: ReadonlyMap<ServedFirebaseSpecifier, 
   TELEMETRY_NOOP_SPECIFIERS.map((specifier) => [specifier, `${LIVE_ROWS_DIR}noop/${specifier}.js`]),
 );
 
+/** Fixed module id for each locally captured telemetry specifier (`telemetry: 'capture'`). */
+export const REGISTER_TELEMETRY_CAPTURE_URLS: ReadonlyMap<ServedFirebaseSpecifier, string> = new Map(
+  TELEMETRY_NOOP_SPECIFIERS.map((specifier) => [specifier, `${LIVE_ROWS_DIR}capture/${specifier}.js`]),
+);
+
 /** The id of the one observer module every row module imports. */
 export const REGISTER_OBSERVER_URL = `${LIVE_ROWS_DIR}observer.js`;
 
@@ -42,6 +47,7 @@ export function isRegisterLiveModule(url: string): boolean {
   return (
     url === REGISTER_OBSERVER_URL ||
     [...REGISTER_ROW_URLS.values()].includes(url) ||
-    [...REGISTER_TELEMETRY_NOOP_URLS.values()].includes(url)
+    [...REGISTER_TELEMETRY_NOOP_URLS.values()].includes(url) ||
+    [...REGISTER_TELEMETRY_CAPTURE_URLS.values()].includes(url)
   );
 }

@@ -8,6 +8,7 @@ export {
   liveCallRefusal,
   liveRefusal,
   liveWriteRefusal,
+  telemetryCapturedLine,
   telemetryOption,
   telemetrySilencedLine,
   type LiveClient,

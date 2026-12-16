@@ -16,6 +16,7 @@ import type { LocalSandbox, PersistenceBackend } from 'pyric/sandbox';
 import type { DatabaseInstanceRegistry } from 'pyric/sandbox/internal';
 import type { CheckpointBackend } from 'pyric/sandbox/checkpoints';
 import type { Auth, MintedSession } from 'pyric/auth';
+import type { CrashlyticsBroker } from 'pyric/crashlytics/internal';
 import type { FirebaseStorage } from 'pyric/storage';
 import type { SandboxDispatch } from '../../bridge/client/dispatch.js';
 import type { DatabaseTargetDeploy, PendingDatabaseTargets } from '../database-instance-rules-host.js';
@@ -156,6 +157,8 @@ export interface HostCtx {
   /** The host serves Storage bytes over its HTTP byte route, and refuses
    *  them as frames. A SharedWorker host has no route and takes frames. */
   storageByteRoute?: boolean;
+  /** Ephemeral in-memory Crashlytics broker used when live-mode opts into local capture. */
+  liveCrashlyticsBroker?: CrashlyticsBroker;
   /** Cached admin (rules-bypass) Storage handle for the `{ mode: 'admin' }`
    *  lens — `pyric/storage/internal`'s `getAdminStorageSandbox`, the handle
    *  the pyric-admin remote arm's storage ops resolve to. */

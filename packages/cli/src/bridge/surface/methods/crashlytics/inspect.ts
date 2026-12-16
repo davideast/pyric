@@ -116,128 +116,135 @@ export default {
   operation: 'inspect_crashlytics_app',
   example: {},
   async handler(args, ctx) {
-    const broker = crashlyticsBrokerFor(ctx);
-    const retention = broker.getRetention();
-    const resolved = resolveCrashlyticsTargetApp(broker, 'inspect', args.appId);
-    if (!resolved.ok) {
-      return resolved.response;
-    }
-    const targetAppId = resolved.appId;
-    if (targetAppId === null) {
-      return {
-        ok: true,
-        summary: 'No Crashlytics apps recorded.',
-        data: {
-          appId: null,
-          collectionEnabled: true,
-          userId: null,
-          customKeys: {},
-          appVersion: null,
-          region: null,
-          didCrashOnPreviousExecution: false,
-          reports: [],
-          unsentReports: [],
-          logs: [],
-          totalReportCount: 0,
-          totalUnsentCount: 0,
-          totalLogCount: 0,
-          matchedReportCount: 0,
-          matchedUnsentCount: 0,
-          matchedLogCount: 0,
-          reportsCap: retention.reportsCap,
-          logsCap: retention.logsCap,
-          maxRetentionCap: retention.maxCap,
-          evictedReports: 0,
-          evictedUnsentReports: 0,
-          evictedLogs: 0,
-          page: {
-            reports: emptyPageMeta(0),
-            unsent: emptyPageMeta(0),
-            logs: emptyPageMeta(0),
-          },
-        },
-      };
-    }
+    return inspectCrashlyticsBroker(crashlyticsBrokerFor(ctx), args);
+  },
+} satisfies MethodRecord;
 
-    const state = broker.getState(targetAppId);
-    const fatalOnly = args.fatalOnly === true;
-    const includeLogs = args.includeLogs !== false;
-    const bucket = (args.bucket as CrashlyticsPageBucket | undefined) ?? 'all';
-    const platform = args.platform as CrashlyticsSdkPlatform | undefined;
-    const query = typeof args.query === 'string' ? args.query : undefined;
-    const limit = typeof args.limit === 'number' ? args.limit : undefined;
-    const offset = typeof args.offset === 'number' ? args.offset : undefined;
-    const parsedCursor = parseCrashlyticsCursor(
-      typeof args.cursor === 'string' ? args.cursor : undefined,
-    );
-    const cursor = 'cursor' in parsedCursor ? parsedCursor.cursor : null;
-
-    const filteredReports = filterCrashlyticsReports(state.reports, {
-      fatalOnly,
-      platform,
-      query,
-    });
-    const filteredUnsent = filterCrashlyticsReports(state.unsentReports, {
-      fatalOnly,
-      platform,
-      query,
-    });
-    const filteredLogs = includeLogs
-      ? state.logs.filter((entry) => matchesCrashlyticsLogQuery(entry, query))
-      : [];
-
-    const wantReports = bucket === 'all' || bucket === 'reports';
-    const wantUnsent = bucket === 'all' || bucket === 'unsent';
-    const wantLogs = includeLogs && (bucket === 'all' || bucket === 'logs');
-
-    const reportsPage = wantReports
-      ? pageCrashlyticsReports(filteredReports, { limit, offset, cursor })
-      : { items: [], page: emptyPageMeta(filteredReports.length) };
-    const unsentPage = wantUnsent
-      ? pageCrashlyticsReports(filteredUnsent, { limit, offset, cursor })
-      : { items: [], page: emptyPageMeta(filteredUnsent.length) };
-    const logsPage = wantLogs
-      ? pageCrashlyticsLogs(filteredLogs, {
-          limit,
-          offset,
-          cursor: cursor?.kind === 'offset' ? cursor : null,
-        })
-      : { items: [], page: emptyPageMeta(filteredLogs.length) };
-
-    const fatalCount = reportsPage.items.filter((r) => r.fatal).length;
-    const summary = `${targetAppId}: ${plural(reportsPage.items.length, 'report', 'reports')} (${fatalCount} fatal), ${unsentPage.items.length} unsent, ${plural(logsPage.items.length, 'log', 'logs')}`;
+/** Inspects a {@link CrashlyticsBroker} with full filter, bucket, and cursor pagination. */
+export function inspectCrashlyticsBroker(
+  broker: import('pyric/crashlytics/internal').CrashlyticsBroker,
+  args: Record<string, unknown>,
+) {
+  const retention = broker.getRetention();
+  const resolved = resolveCrashlyticsTargetApp(broker, 'inspect', args.appId);
+  if (!resolved.ok) {
+    return resolved.response;
+  }
+  const targetAppId = resolved.appId;
+  if (targetAppId === null) {
     return {
       ok: true,
-      summary,
+      summary: 'No Crashlytics apps recorded.',
       data: {
-        appId: targetAppId,
-        collectionEnabled: state.collectionEnabled,
-        userId: state.userId,
-        customKeys: state.customKeys,
-        appVersion: state.appVersion,
-        region: state.region,
-        didCrashOnPreviousExecution: state.didCrashOnPreviousExecution,
-        reports: reportsPage.items,
-        unsentReports: unsentPage.items,
-        logs: logsPage.items,
-        totalReportCount: state.reports.length,
-        totalUnsentCount: state.unsentReports.length,
-        totalLogCount: state.logs.length,
-        matchedReportCount: filteredReports.length,
-        matchedUnsentCount: filteredUnsent.length,
-        matchedLogCount: filteredLogs.length,
+        appId: null,
+        collectionEnabled: true,
+        userId: null,
+        customKeys: {},
+        appVersion: null,
+        region: null,
+        didCrashOnPreviousExecution: false,
+        reports: [],
+        unsentReports: [],
+        logs: [],
+        totalReportCount: 0,
+        totalUnsentCount: 0,
+        totalLogCount: 0,
+        matchedReportCount: 0,
+        matchedUnsentCount: 0,
+        matchedLogCount: 0,
         reportsCap: retention.reportsCap,
         logsCap: retention.logsCap,
         maxRetentionCap: retention.maxCap,
-        evictedReports: state.evictedReports ?? 0,
-        evictedUnsentReports: state.evictedUnsentReports ?? 0,
-        evictedLogs: state.evictedLogs ?? 0,
+        evictedReports: 0,
+        evictedUnsentReports: 0,
+        evictedLogs: 0,
         page: {
-          reports: reportsPage.page,
-          unsent: unsentPage.page,
-          logs: logsPage.page,
+          reports: emptyPageMeta(0),
+          unsent: emptyPageMeta(0),
+          logs: emptyPageMeta(0),
         },
       },
     };
-  },
-} satisfies MethodRecord;
+  }
+
+  const state = broker.getState(targetAppId);
+  const fatalOnly = args.fatalOnly === true;
+  const includeLogs = args.includeLogs !== false;
+  const bucket = (args.bucket as CrashlyticsPageBucket | undefined) ?? 'all';
+  const platform = args.platform as CrashlyticsSdkPlatform | undefined;
+  const query = typeof args.query === 'string' ? args.query : undefined;
+  const limit = typeof args.limit === 'number' ? args.limit : undefined;
+  const offset = typeof args.offset === 'number' ? args.offset : undefined;
+  const parsedCursor = parseCrashlyticsCursor(
+    typeof args.cursor === 'string' ? args.cursor : undefined,
+  );
+  const cursor = 'cursor' in parsedCursor ? parsedCursor.cursor : null;
+
+  const filteredReports = filterCrashlyticsReports(state.reports, {
+    fatalOnly,
+    platform,
+    query,
+  });
+  const filteredUnsent = filterCrashlyticsReports(state.unsentReports, {
+    fatalOnly,
+    platform,
+    query,
+  });
+  const filteredLogs = includeLogs
+    ? state.logs.filter((entry) => matchesCrashlyticsLogQuery(entry, query))
+    : [];
+
+  const wantReports = bucket === 'all' || bucket === 'reports';
+  const wantUnsent = bucket === 'all' || bucket === 'unsent';
+  const wantLogs = includeLogs && (bucket === 'all' || bucket === 'logs');
+
+  const reportsPage = wantReports
+    ? pageCrashlyticsReports(filteredReports, { limit, offset, cursor })
+    : { items: [], page: emptyPageMeta(filteredReports.length) };
+  const unsentPage = wantUnsent
+    ? pageCrashlyticsReports(filteredUnsent, { limit, offset, cursor })
+    : { items: [], page: emptyPageMeta(filteredUnsent.length) };
+  const logsPage = wantLogs
+    ? pageCrashlyticsLogs(filteredLogs, {
+        limit,
+        offset,
+        cursor: cursor?.kind === 'offset' ? cursor : null,
+      })
+    : { items: [], page: emptyPageMeta(filteredLogs.length) };
+
+  const fatalCount = reportsPage.items.filter((r) => r.fatal).length;
+  const summary = `${targetAppId}: ${plural(reportsPage.items.length, 'report', 'reports')} (${fatalCount} fatal), ${unsentPage.items.length} unsent, ${plural(logsPage.items.length, 'log', 'logs')}`;
+  return {
+    ok: true,
+    summary,
+    data: {
+      appId: targetAppId,
+      collectionEnabled: state.collectionEnabled,
+      userId: state.userId,
+      customKeys: state.customKeys,
+      appVersion: state.appVersion,
+      region: state.region,
+      didCrashOnPreviousExecution: state.didCrashOnPreviousExecution,
+      reports: reportsPage.items,
+      unsentReports: unsentPage.items,
+      logs: logsPage.items,
+      totalReportCount: state.reports.length,
+      totalUnsentCount: state.unsentReports.length,
+      totalLogCount: state.logs.length,
+      matchedReportCount: filteredReports.length,
+      matchedUnsentCount: filteredUnsent.length,
+      matchedLogCount: filteredLogs.length,
+      reportsCap: retention.reportsCap,
+      logsCap: retention.logsCap,
+      maxRetentionCap: retention.maxCap,
+      evictedReports: state.evictedReports ?? 0,
+      evictedUnsentReports: state.evictedUnsentReports ?? 0,
+      evictedLogs: state.evictedLogs ?? 0,
+      page: {
+        reports: reportsPage.page,
+        unsent: unsentPage.page,
+        logs: logsPage.page,
+      },
+    },
+  };
+}

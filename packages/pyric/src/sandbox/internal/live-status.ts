@@ -51,6 +51,10 @@ export interface LiveHostStatus {
    */
   readonly passThrough?: readonly string[];
   /**
+   * How `@pyric/live` handles telemetry modules (`'noop'` when absent).
+   */
+  readonly telemetry?: 'noop' | 'capture' | 'refuse';
+  /**
    * The `firebase/*` imports the app resolved to live rows, whose calls the
    * host observes, in the order the app first imported them. Absent when
    * there are none.
@@ -235,6 +239,13 @@ function readAdmin(value: unknown): { admin?: LiveAdminStatus } {
   return isValid ? { admin: { ...LIVE_ADMIN_STATUS } } : {};
 }
 
+function readTelemetry(value: unknown): { telemetry?: 'noop' | 'capture' | 'refuse' } {
+  if (value === 'noop' || value === 'capture' || value === 'refuse') {
+    return { telemetry: value };
+  }
+  return {};
+}
+
 /** The live status in a `/__pyric/health` report, or null for a sandbox host. */
 export function readLiveHostStatus(health: unknown): LiveHostStatus | null {
   const isReport = typeof health === 'object' && health !== null;
@@ -254,7 +265,19 @@ export function readLiveHostStatus(health: unknown): LiveHostStatus | null {
   if (!hasFields || !hasLists) return null;
   const admin = readAdmin(Reflect.get(live, 'admin'));
   const clients = readClients(Reflect.get(live, 'clients'));
-  return { projectId, configProjectId, configSource, appProjectIds, billed, ...passThrough, ...observed, ...admin, ...clients };
+  const telemetry = readTelemetry(Reflect.get(live, 'telemetry'));
+  return {
+    projectId,
+    configProjectId,
+    configSource,
+    appProjectIds,
+    billed,
+    ...passThrough,
+    ...observed,
+    ...admin,
+    ...clients,
+    ...telemetry,
+  };
 }
 
 const FIRESTORE_KINDS: ReadonlyMap<string, BilledCallKind> = new Map<string, BilledCallKind>([

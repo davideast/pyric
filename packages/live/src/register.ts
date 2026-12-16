@@ -60,6 +60,7 @@ import {
   LIVE_TELEMETRY_VARIABLE,
   adminRowsNodeProblem,
   passThroughOption,
+  telemetryCapturedLine,
   telemetryOption,
   telemetrySilencedLine,
 } from './refusal.js';
@@ -156,6 +157,7 @@ await activateWithSuppliedRows({
   passThrough: seamPassThrough,
   adminRows,
   telemetryNoop: telemetry === 'noop',
+  telemetry,
 });
 pinInheritedVariables({ [LIVE_TELEMETRY_VARIABLE]: telemetry });
 // The seam records the project root only when the rows opened.
@@ -197,7 +199,9 @@ if (startsLive) {
   serveHostProject(projectId, configuredDatabaseInstances(projectRoot, projectId));
   const passing = passThroughLines(ENTRY, passThrough ?? [], livePassThroughLine);
   const silenced = telemetrySilencedLine(telemetry, passThrough ?? []);
-  const telemetryLines = silenced === null ? [] : [`${ENTRY}: ${silenced}`];
+  const captured = telemetryCapturedLine(telemetry, passThrough ?? []);
+  const telemetryStatusLine = silenced ?? captured;
+  const telemetryLines = telemetryStatusLine === null ? [] : [`${ENTRY}: ${telemetryStatusLine}`];
   const admin = hasAdmin ? adminLines(projectId, process.env) : [];
   const lines = [
     liveStartLine(ENTRY, projectId),

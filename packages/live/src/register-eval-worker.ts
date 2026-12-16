@@ -52,6 +52,7 @@ const installed = activateWithSuppliedRowsSync({
   passThrough,
   adminRows,
   telemetryNoop: telemetry === 'noop',
+  telemetry,
 });
 if (installed !== null) {
   pinInheritedVariables({ [LIVE_TELEMETRY_VARIABLE]: telemetry });

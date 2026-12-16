@@ -70,7 +70,7 @@ export function messagingBrokerFor(ctx: SandboxSurfaceContext): MessagingBroker 
  * holds local telemetry with no rules identity of its own.
  */
 export function crashlyticsBrokerFor(ctx: SandboxSurfaceContext): CrashlyticsBroker {
-  return getCrashlyticsBroker(ctx.sandbox);
+  return ctx.liveCrashlyticsBroker ?? getCrashlyticsBroker(ctx.sandbox);
 }
 
 /**

@@ -40,6 +40,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   OBSERVER_MODULE_ID,
+  OBSERVER_SPECIFIER,
   livePassThroughLine,
   liveProjectFor,
   pyricWithSuppliedRows,
@@ -53,12 +54,17 @@ import {
   liveRefusal,
   passThroughOption,
   refusedImportsLine,
+  telemetryCapturedLine,
   telemetryOption,
   telemetrySilencedLine,
   withPassThroughHint,
   type LiveTelemetryMode,
 } from './refusal.js';
 import { telemetryNoopModuleId, telemetrySpecifierOfModuleId } from './crashlytics-noop.js';
+import {
+  telemetryCaptureModuleId,
+  telemetryCaptureSpecifierOfModuleId,
+} from './crashlytics-capture.js';
 import { liveStartLine, passThroughLines } from './start-line.js';
 import { liveStartRefusal } from './start-checks.js';
 
@@ -129,6 +135,10 @@ function startLines(
   if (silenced !== null) {
     lines.push(`${ENTRY}: ${silenced}`);
   }
+  const captured = telemetryCapturedLine(telemetry, passThrough);
+  if (captured !== null) {
+    lines.push(`${ENTRY}: ${captured}`);
+  }
   if (deployedRules) {
     lines.push(
       `${ENTRY}: deployed Security Rules inspection enabled (read-only via local CLI/ADC login; no credentials stored).`,
@@ -166,7 +176,10 @@ export function pyricLive(options: PyricLiveOptions = {}): PyricPlugin {
   const passThroughLookup = new Set(passThrough);
   let logError: LogLine | undefined;
   const refusal = pageRefusal(() => logError);
-  const hosted = pyricWithSuppliedRows({ ...pyricOptions, hosted: true }, { refusal, liveRoot: LIVE_ROOT, passThrough });
+  const hosted = pyricWithSuppliedRows(
+    { ...pyricOptions, hosted: true },
+    { refusal, liveRoot: LIVE_ROOT, passThrough, telemetry },
+  );
   const configResolved = hosted.configResolved as ConfigResolvedHook | undefined;
   const configureServer = hosted.configureServer as ConfigureServerHook | undefined;
   const resolveId = hosted.resolveId as ResolveIdHook | undefined;
@@ -200,12 +213,32 @@ export function pyricLive(options: PyricLiveOptions = {}): PyricPlugin {
       ) {
         return telemetryNoopModuleId(source);
       }
+      if (
+        !isServer &&
+        telemetry === 'capture' &&
+        isTelemetrySpecifier(source) &&
+        !passThroughLookup.has(source)
+      ) {
+        return telemetryCaptureModuleId(source);
+      }
+      if (
+        !isServer &&
+        telemetry === 'capture' &&
+        source === OBSERVER_SPECIFIER &&
+        importer !== undefined &&
+        telemetryCaptureSpecifierOfModuleId(importer) !== undefined
+      ) {
+        return OBSERVER_MODULE_ID;
+      }
       return (
         resolveId as ((this: unknown, source: string, importer?: string, opts?: unknown) => unknown) | undefined
       )?.call(this, source, importer, resolveOptions);
     },
     async load(this: unknown, id: string, ...rest: unknown[]) {
       if (telemetry === 'noop' && telemetrySpecifierOfModuleId(id) !== undefined) {
+        return liveModuleSource(id, '', projectId || undefined);
+      }
+      if (telemetry === 'capture' && telemetryCaptureSpecifierOfModuleId(id) !== undefined) {
         return liveModuleSource(id, '', projectId || undefined);
       }
       const source = await (load as ((this: unknown, id: string, ...args: unknown[]) => unknown) | undefined)?.call(
