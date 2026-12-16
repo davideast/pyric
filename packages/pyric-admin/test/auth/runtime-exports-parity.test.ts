@@ -1,6 +1,6 @@
 /**
  * Runtime export, error-class, and nominal-constructor parity against the
- * installed `firebase-admin/auth` (`v14.5.1`) across local and worker-bridge
+ * installed `firebase-admin/auth` (`v14.x`) across local and worker-bridge
  * remote sandbox arms (`auth-admin#14`).
  */
 import { afterEach, describe, expect, it } from 'bun:test';
@@ -12,6 +12,7 @@ import {
   FirebaseAuthError as UpstreamFirebaseAuthError,
 } from 'firebase-admin/auth';
 import { initializeSandbox } from 'pyric/sandbox';
+import { resolvedAdminVersion } from '../../../conformance/src/package-version.ts';
 import pyricAdmin from '../../src/index.js';
 import { FirebaseError, PrefixedFirebaseError } from '../../src/app/firebase-error.js';
 import { deleteApp, getApps, initializeApp } from '../../src/app/index.js';
@@ -32,17 +33,48 @@ afterEach(async () => {
   await Promise.all(getApps().map((app) => deleteApp(app)));
 });
 
-describe('pyric-admin/auth runtime exports against firebase-admin/auth 14.5.1', () => {
+/**
+ * `AuthErrorCode` entries added in newer `firebase-admin` minor releases that
+ * `pyric-admin/auth` mirrors ahead of a locked baseline bump. When the
+ * installed `firebase-admin` is older than `since`, each entry is asserted
+ * absent upstream (so stale exceptions cannot linger) and exact in
+ * `pyric-admin/auth`; at `>= since`, `pyric-admin/auth` must match upstream 1:1.
+ */
+const FORWARD_COMPAT_AUTH_ERROR_CODES: ReadonlyArray<{
+  readonly key: string;
+  readonly value: string;
+  readonly since: string;
+}> = [{ key: 'TOO_MANY_REQUESTS', value: 'too-many-requests', since: '14.7.0' }];
+
+describe('pyric-admin/auth runtime exports against firebase-admin/auth', () => {
   it('matches every AuthErrorCode key and string entry in firebase-admin/auth', () => {
     expect(typeof AuthErrorCode).toBe('object');
     expect(typeof UpstreamAuthErrorCode).toBe('object');
+    const adminVersion = resolvedAdminVersion(import.meta.url);
+    const activeForwardCompat = FORWARD_COMPAT_AUTH_ERROR_CODES.filter(
+      (entry) => Bun.semver.order(adminVersion, entry.since) < 0,
+    );
+
     const upstreamKeys = Object.keys(UpstreamAuthErrorCode).sort();
     const pyricKeys = Object.keys(AuthErrorCode).sort();
-    expect(pyricKeys).toEqual(upstreamKeys);
-    expect(pyricKeys.length).toBe(96);
-
     const upstreamMap = UpstreamAuthErrorCode as Record<string, string>;
     const pyricMap = AuthErrorCode as Record<string, string>;
+
+    for (const entry of activeForwardCompat) {
+      expect(
+        Object.hasOwn(UpstreamAuthErrorCode, entry.key),
+        `${entry.key} should be absent in firebase-admin@${adminVersion} (< ${entry.since})`,
+      ).toBe(false);
+      expect(pyricMap[entry.key]).toBe(entry.value);
+    }
+
+    const expectedKeys = [
+      ...upstreamKeys,
+      ...activeForwardCompat.map((entry) => entry.key),
+    ].sort();
+    expect(pyricKeys).toEqual(expectedKeys);
+    expect(pyricKeys.length).toBe(97);
+
     for (const key of upstreamKeys) {
       expect(pyricMap[key]).toBe(upstreamMap[key]);
     }
@@ -98,6 +130,18 @@ describe('pyric-admin/auth runtime exports against firebase-admin/auth 14.5.1', 
     const pEmptyOverride = new FirebaseAuthError(userDisabledInfo, '');
     const uEmptyOverride = new UpstreamCtor(userDisabledInfo, '');
     expect(pEmptyOverride.message).toBe(uEmptyOverride.message);
+
+    const tooManyRequestsInfo: AuthErrorCodeInfo = {
+      code: AuthErrorCode.TOO_MANY_REQUESTS,
+      message: 'The request was rate limited due to too many attempts. Try again later.',
+    };
+    const uTooMany = new UpstreamCtor(tooManyRequestsInfo);
+    const pTooMany = new FirebaseAuthError(tooManyRequestsInfo);
+    expect(pTooMany.code).toBe('auth/too-many-requests');
+    expect(pTooMany.code).toBe(uTooMany.code);
+    expect(pTooMany.hasCode('too-many-requests')).toBe(true);
+    expect(pTooMany.hasCode('auth/too-many-requests')).toBe(true);
+    expect(pTooMany.toJSON()).toEqual(uTooMany.toJSON());
   });
 
   it('aligns Auth extends BaseAuth prototype inheritance and removes v8 root admin.auth', () => {
