@@ -81,6 +81,7 @@ come last because two surfaces can agree on the wrong answer.
 | Firestore and Storage rules verdicts | Rules Test API, nothing deployed | [references/oracle-rules-test-api.md](references/oracle-rules-test-api.md) |
 | SDK behavior: listeners, transactions, offline, error shapes | The real SDK against a real database with deployed rules | [references/oracle-sdk-runtime.md](references/oracle-sdk-runtime.md) |
 | A written contract: an ADR, JSDoc, a docs page | The contract's text, clause by clause | [references/contract-adr.md](references/contract-adr.md) |
+| Pyric's own attack surface (dev server, bridge, MCP, Node host) | Entry-point contract clauses and threat model | [references/attack-surface.md](references/attack-surface.md) |
 | Planes that must give the same result | The planes against each other | [references/differential-planes.md](references/differential-planes.md) |
 
 A domain skill adds its surface map and gates on top of this method.
