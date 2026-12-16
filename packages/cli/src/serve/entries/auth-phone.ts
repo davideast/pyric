@@ -1,6 +1,7 @@
 import { FirebaseError } from 'pyric/app';
 import * as inPage from 'pyric/auth';
 import * as wc from '../worker/client/auth.js';
+import { readWorkerMfaSession } from '../worker/client/auth-mfa.js';
 import * as workerPhone from '../worker/client/auth-phone.js';
 import { afterPageBackend } from './page-backend-wait.js';
 import { useWorker } from './worker-runtime.js';
@@ -31,11 +32,53 @@ class ServedWorkerPhoneAuthProvider {
       phoneNumber = phoneOptions;
     } else if (typeof phoneOptions === 'object' && phoneOptions !== null) {
       if ('session' in phoneOptions) {
-        return Promise.reject(
-          new FirebaseError(
-            'auth/operation-not-supported-in-this-environment',
-            'Multi-factor phone verification requires MFA session support.',
-          ),
+        const session = phoneOptions.session;
+        if (session === undefined || session === null) {
+          return Promise.reject(
+            new FirebaseError(
+              'auth/missing-multi-factor-session',
+              'A MultiFactorSession is required for multi-factor phone verification.',
+            ),
+          );
+        }
+        const sessionState = readWorkerMfaSession(session);
+        if (sessionState === undefined) {
+          return Promise.reject(
+            new FirebaseError(
+              'auth/invalid-multi-factor-session',
+              'The multi-factor session is invalid.',
+            ),
+          );
+        }
+        if ('phoneNumber' in phoneOptions) {
+          if (sessionState.kind !== 'enroll') {
+            return Promise.reject(
+              new FirebaseError(
+                'auth/invalid-multi-factor-session',
+                'Phone MFA enrollment requires a MultiFactorSession from multiFactor(user).getSession().',
+              ),
+            );
+          }
+          return workerPhone.verifyWorkerMfaEnrollPhoneNumber(
+            sessionState.user,
+            phoneOptions.phoneNumber,
+            applicationVerifier,
+          );
+        }
+        if (sessionState.kind !== 'signIn') {
+          return Promise.reject(
+            new FirebaseError(
+              'auth/invalid-multi-factor-session',
+              'Phone MFA sign-in requires a MultiFactorSession from getMultiFactorResolver().session.',
+            ),
+          );
+        }
+        const enrollmentId = phoneOptions.multiFactorHint?.uid ?? phoneOptions.multiFactorUid;
+        return workerPhone.verifyWorkerMfaSignInPhoneNumber(
+          auth as unknown as wc.ClientAuth,
+          sessionState.mfaPendingCredential,
+          enrollmentId,
+          applicationVerifier,
         );
       }
       if (typeof phoneOptions.phoneNumber === 'string') {
@@ -97,3 +140,32 @@ export const PhoneAuthProvider = (
 export const signInWithPhoneNumber = (
   useWorker ? workerSignInWithPhoneNumber : afterPageBackend(inPage.signInWithPhoneNumber)
 ) as typeof inPage.signInWithPhoneNumber;
+
+export const linkWithPhoneNumber = (
+  useWorker
+    ? (user: inPage.User, phoneNumber: string, appVerifier?: inPage.ApplicationVerifier) =>
+        workerPhone.linkWorkerWithPhoneNumber(
+          user as unknown as wc.ClientUser,
+          phoneNumber,
+          appVerifier,
+        )
+    : afterPageBackend(inPage.linkWithPhoneNumber)
+) as typeof inPage.linkWithPhoneNumber;
+
+export const reauthenticateWithPhoneNumber = (
+  useWorker
+    ? (user: inPage.User, phoneNumber: string, appVerifier?: inPage.ApplicationVerifier) =>
+        workerPhone.reauthenticateWorkerWithPhoneNumber(
+          user as unknown as wc.ClientUser,
+          phoneNumber,
+          appVerifier,
+        )
+    : afterPageBackend(inPage.reauthenticateWithPhoneNumber)
+) as typeof inPage.reauthenticateWithPhoneNumber;
+
+export const initializeRecaptchaConfig = (
+  useWorker
+    ? (auth: inPage.Auth) =>
+        workerPhone.initializeWorkerRecaptchaConfig(auth as unknown as wc.ClientAuth)
+    : afterPageBackend(inPage.initializeRecaptchaConfig)
+) as typeof inPage.initializeRecaptchaConfig;

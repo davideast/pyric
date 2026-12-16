@@ -13,8 +13,9 @@ import {
   type MultiFactorResolver,
   type MultiFactorSession,
   type MultiFactorUser,
+  type PhoneAuthCredential,
+  type PhoneMultiFactorAssertion,
   type TotpMultiFactorAssertion,
-  type TotpMultiFactorInfo,
 } from 'pyric/auth';
 import type { SerializedTotpStartResponse, SerializedUser, SerializedUserCredential } from '../protocol.js';
 import { hydrateCred, type ClientAuth, type ClientUser, type ClientUserCredential } from './auth.js';
@@ -43,7 +44,18 @@ type WorkerTotpAssertionPayload =
 const workerSessions = new WeakMap<MultiFactorSession, WorkerEnrollSessionState | WorkerSignInSessionState>();
 const secretSessionInfos = new WeakMap<TotpSecret, { sessionInfo: string; defaultAccountName: string; defaultIssuer: string }>();
 const workerAssertions = new WeakMap<TotpMultiFactorAssertion, WorkerTotpAssertionPayload>();
+const workerPhoneAssertions = new WeakMap<
+  PhoneMultiFactorAssertion,
+  { readonly verificationId: string; readonly verificationCode: string }
+>();
 const workerMultiFactorUsers = new WeakMap<ClientUser, MultiFactorUser>();
+
+/** Read internal session metadata for a worker `MultiFactorSession`. */
+export function readWorkerMfaSession(
+  session: MultiFactorSession,
+): WorkerEnrollSessionState | WorkerSignInSessionState | undefined {
+  return workerSessions.get(session);
+}
 
 function authError(code: string, message: string): FirebaseError {
   return new FirebaseError(code, `Firebase: ${message} (${code}).`);
@@ -154,6 +166,34 @@ export class TotpMultiFactorGenerator {
   }
 }
 
+export class PhoneMultiFactorGenerator {
+  static readonly FACTOR_ID = FactorId.PHONE;
+
+  private constructor() {}
+
+  static assertion(credential: PhoneAuthCredential): PhoneMultiFactorAssertion {
+    if (
+      typeof credential !== 'object' ||
+      credential === null ||
+      credential.providerId !== FactorId.PHONE ||
+      typeof (credential as { toJSON?: unknown }).toJSON !== 'function'
+    ) {
+      throw authError(
+        'auth/argument-error',
+        'PhoneMultiFactorGenerator.assertion: credential must be a PhoneAuthCredential instance.',
+      );
+    }
+    const serialized = (credential as { toJSON: () => Record<string, unknown> }).toJSON();
+    const verificationId =
+      typeof serialized.verificationId === 'string' ? serialized.verificationId : '';
+    const verificationCode =
+      typeof serialized.verificationCode === 'string' ? serialized.verificationCode : '';
+    const assertion: PhoneMultiFactorAssertion = { factorId: FactorId.PHONE };
+    workerPhoneAssertions.set(assertion, { verificationId, verificationCode });
+    return assertion;
+  }
+}
+
 export function multiFactor(user: ClientUser): MultiFactorUser {
   const port = requireUserPort(user, 'multiFactor');
   const existing = workerMultiFactorUsers.get(user);
@@ -162,12 +202,13 @@ export function multiFactor(user: ClientUser): MultiFactorUser {
   }
 
   const mfUser: MultiFactorUser = {
-    get enrolledFactors(): TotpMultiFactorInfo[] {
+    get enrolledFactors(): MultiFactorInfo[] {
       return readClientUserMfaInfo(user).map((entry) => ({
         uid: entry.uid,
         displayName: entry.displayName,
         enrollmentTime: entry.enrollmentTime,
         factorId: entry.factorId,
+        ...(entry.phoneNumber !== undefined ? { phoneNumber: entry.phoneNumber } : {}),
       }));
     },
     async getSession(): Promise<MultiFactorSession> {
@@ -184,11 +225,33 @@ export function multiFactor(user: ClientUser): MultiFactorUser {
       return session;
     },
     async enroll(assertion: MultiFactorAssertion, displayName?: string | null): Promise<void> {
+      if (assertion?.factorId === FactorId.PHONE) {
+        const phonePayload = workerPhoneAssertions.get(assertion as PhoneMultiFactorAssertion);
+        if (phonePayload === undefined) {
+          throw authError(
+            'auth/argument-error',
+            'multiFactor.enroll: a PhoneMultiFactorGenerator.assertion(...) assertion is required.',
+          );
+        }
+        const rawUser = (await rpc(
+          port,
+          attachHeldUserIdentity(user, {
+            t: 'op',
+            id: nextId(),
+            method: 'auth.mfaEnrollPhone',
+            verificationId: phonePayload.verificationId,
+            verificationCode: phonePayload.verificationCode,
+            displayName,
+          }),
+        )) as SerializedUser;
+        syncClientUserFromWire(port, user, rawUser);
+        return;
+      }
       const payload = workerAssertions.get(assertion as TotpMultiFactorAssertion);
       if (payload === undefined || payload.kind !== 'enroll' || assertion.factorId !== FactorId.TOTP) {
         throw authError(
           'auth/argument-error',
-          'multiFactor.enroll: a TotpMultiFactorGenerator.assertionForEnrollment(...) assertion is required.',
+          'multiFactor.enroll: a valid MultiFactorAssertion is required.',
         );
       }
       const sessionInfo = secretSessionInfos.get(payload.secret)?.sessionInfo;
@@ -237,7 +300,16 @@ export function getMultiFactorResolver(
   const rawCustomData = (error as { customData?: Record<string, unknown> } | null)?.customData;
   const operationType = rawCustomData?.operationType;
   const serverResponse = rawCustomData?._serverResponse as
-    | { mfaPendingCredential?: string; mfaInfo?: Array<{ mfaEnrollmentId: string; displayName?: string | null; enrolledAt: string; factorId: string }> }
+    | {
+        mfaPendingCredential?: string;
+        mfaInfo?: Array<{
+          mfaEnrollmentId: string;
+          displayName?: string | null;
+          enrolledAt: string;
+          factorId: string;
+          phoneInfo?: string;
+        }>;
+      }
     | undefined;
   const mfaPendingCredential = serverResponse?.mfaPendingCredential;
   if (
@@ -256,6 +328,9 @@ export function getMultiFactorResolver(
     displayName: entry.displayName ?? null,
     enrollmentTime: entry.enrolledAt,
     factorId: entry.factorId as (typeof FactorId)[keyof typeof FactorId],
+    ...(entry.factorId === FactorId.PHONE && typeof entry.phoneInfo === 'string'
+      ? { phoneNumber: entry.phoneInfo }
+      : {}),
   }));
   const session: MultiFactorSession = {};
   workerSessions.set(session, { kind: 'signIn', mfaPendingCredential });
@@ -268,11 +343,31 @@ export function getMultiFactorResolver(
       if (state?.kind !== 'signIn') {
         throw authError('auth/invalid-multi-factor-session', 'Invalid multi-factor sign-in session.');
       }
+      if (assertion?.factorId === FactorId.PHONE) {
+        const phonePayload = workerPhoneAssertions.get(assertion as PhoneMultiFactorAssertion);
+        if (phonePayload === undefined) {
+          throw authError(
+            'auth/argument-error',
+            'MultiFactorResolver.resolveSignIn: a PhoneMultiFactorGenerator.assertion(...) assertion is required.',
+          );
+        }
+        const raw = (await rpc(auth.port, {
+          t: 'op',
+          id: nextId(),
+          method: 'auth.mfaResolveSignIn',
+          factorId: FactorId.PHONE,
+          mfaPendingCredential: state.mfaPendingCredential,
+          verificationId: phonePayload.verificationId,
+          verificationCode: phonePayload.verificationCode,
+          tenantId: auth.tenantId,
+        })) as SerializedUserCredential;
+        return hydrateCred(auth, raw);
+      }
       const payload = workerAssertions.get(assertion as TotpMultiFactorAssertion);
       if (payload === undefined || payload.kind !== 'signIn' || assertion.factorId !== FactorId.TOTP) {
         throw authError(
           'auth/argument-error',
-          'MultiFactorResolver.resolveSignIn: a TotpMultiFactorGenerator.assertionForSignIn(...) assertion is required.',
+          'MultiFactorResolver.resolveSignIn: a valid MultiFactorAssertion is required.',
         );
       }
       const raw = (await rpc(auth.port, {

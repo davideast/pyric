@@ -401,6 +401,14 @@ export async function signInWithCredential(
       stageForCurrentUser: true,
     });
     if (resolved !== null) {
+      assertNoPendingMfaChallenge({
+        auth,
+        uid: resolved.user.uid,
+        tenantId: resolved.user.tenantId ?? backend.getTenantId(),
+        operationType: OperationType.SIGN_IN,
+        signInProvider: ProviderId.PHONE,
+        providerId: ProviderId.PHONE,
+      });
       await backend.transitionCurrentUser(resolved.user, ProviderId.PHONE);
       return {
         user: resolved.user,

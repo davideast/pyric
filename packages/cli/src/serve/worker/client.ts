@@ -52,7 +52,13 @@ export * from './client/admin-firestore.js';
 export * from './client/studio.js';
 export * from './client/presence.js';
 export * from './client/auth.js';
-export * from './client/auth-mfa.js';
+export {
+  getMultiFactorResolver,
+  multiFactor,
+  PhoneMultiFactorGenerator,
+  TotpMultiFactorGenerator,
+  TotpSecret,
+} from './client/auth-mfa.js';
 export { linkWithCredential, unlink } from './client/auth-linking.js';
 export { reauthenticateWithCredential } from './client/auth-reauthentication.js';
 export * from './client/auth-action-codes.js';

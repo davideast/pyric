@@ -37,7 +37,9 @@ export type HeldUserOp = Extract<
       | 'auth.mfaGetSession'
       | 'auth.mfaStartTotpEnrollment'
       | 'auth.mfaEnrollTotp'
-      | 'auth.mfaUnenroll';
+      | 'auth.mfaEnrollPhone'
+      | 'auth.mfaUnenroll'
+      | 'auth.verifyPhoneNumber';
   }
 >;
 
@@ -73,6 +75,18 @@ export function stampClientUserMetadata(
 
 export function readClientUserMfaInfo(user: ClientUser): ReadonlyArray<SerializedMfaInfo> {
   return (user as { [CLIENT_USER_MFA_INFO]?: ReadonlyArray<SerializedMfaInfo> })[CLIENT_USER_MFA_INFO] ?? [];
+}
+
+/** Return true if any Auth handle on `port` has disabled app verification for testing. */
+export function readPortAppVerificationDisabled(port: ClientPort): boolean {
+  const handles = authHandlesByPort.get(port);
+  if (handles === undefined) return false;
+  for (const authHandle of handles) {
+    if (authHandle.settings?.appVerificationDisabledForTesting === true) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Update a `ClientUser`'s worker session key when present on a wire reply. */

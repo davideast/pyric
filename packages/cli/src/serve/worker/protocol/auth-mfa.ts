@@ -7,6 +7,7 @@ export interface SerializedMfaInfo {
   readonly displayName?: string | null;
   readonly enrollmentTime: string;
   readonly factorId: 'totp' | 'phone';
+  readonly phoneNumber?: string;
 }
 
 export interface SerializedTotpStartResponse {
@@ -51,6 +52,17 @@ export type AuthMfaOpMessage =
   | {
       t: 'op';
       id: string;
+      method: 'auth.mfaEnrollPhone';
+      uid?: string;
+      tenantId?: string | null;
+      sessionKey?: string;
+      verificationId: string;
+      verificationCode: string;
+      displayName?: string | null;
+    }
+  | {
+      t: 'op';
+      id: string;
       method: 'auth.mfaUnenroll';
       uid?: string;
       tenantId?: string | null;
@@ -62,7 +74,9 @@ export type AuthMfaOpMessage =
       id: string;
       method: 'auth.mfaResolveSignIn';
       mfaPendingCredential: string;
-      mfaEnrollmentId: string;
+      mfaEnrollmentId?: string;
+      factorId?: 'totp' | 'phone';
+      verificationId?: string;
       verificationCode: string;
       tenantId?: string | null;
     };

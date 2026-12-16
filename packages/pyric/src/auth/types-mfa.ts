@@ -3,10 +3,9 @@
  * `pyric/auth`, mirroring `@firebase/auth` (`1.13.6`).
  *
  * Runtime classes whose runtime symbols carry deferred dispositions in
- * `packages/conformance/surfaces/auth.json` (`PhoneMultiFactorGenerator`,
- * `TotpMultiFactorGenerator`, `TotpSecret`) are exported as pure TypeScript
- * interfaces so consumers receive exact instance type checking without
- * introducing stubbed runtime constructors.
+ * `packages/conformance/surfaces/auth.json` (`TotpMultiFactorGenerator`,
+ * `TotpSecret` — now implemented; see `phone-mfa.ts` and `totp.ts` for runtime
+ * classes). Kept pure types for interfaces mirroring `@firebase/auth`.
  */
 import type { OperationType } from './enums.js';
 import type { FactorId } from './factor-id.js';
@@ -89,9 +88,6 @@ export type PhoneInfoOptions =
 
 /** Second-factor assertion for a phone factor (`@firebase/auth`). */
 export interface PhoneMultiFactorAssertion extends MultiFactorAssertion {}
-
-/** Instance shape of `PhoneMultiFactorGenerator` (`@firebase/auth`). */
-export interface PhoneMultiFactorGenerator {}
 
 /** Enrolled second-factor info for a phone number (`@firebase/auth`). */
 export interface PhoneMultiFactorInfo extends MultiFactorInfo {

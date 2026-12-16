@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 const cases = [
-  ['auth', 'linkWithPhoneNumber'],
+  ['auth', 'fetchSignInMethodsForEmail'],
   ['firestore', 'queryEqual'],
   ['storage', 'getStream'],
   ['ai', 'getLiveGenerativeModel'],

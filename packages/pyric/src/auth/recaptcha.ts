@@ -7,7 +7,11 @@
  * auto-resolves deterministic sandbox tokens so phone auth flows run without
  * external reCAPTCHA infrastructure.
  */
+import { getClock } from '../sandbox/clock.js';
 import { makeAuthError } from './auth-errors.js';
+import { SandboxBackend } from './sandbox-backend.js';
+import type { AuthProjectStore } from './sandbox/project-store.js';
+import { targetOf } from './target.js';
 import type { Auth } from './types.js';
 import type { ApplicationVerifier, RecaptchaParameters } from './types-mfa.js';
 
@@ -31,6 +35,7 @@ interface RecaptchaVerifierState {
 }
 
 const RECAPTCHA_STATES = new WeakMap<RecaptchaVerifier, RecaptchaVerifierState>();
+const RECAPTCHA_CONFIGS = new WeakMap<AuthProjectStore, { initializedAtMs: number }>();
 let nextWidgetId = 1;
 
 function assertValidAuthHandle(auth: Auth): void {
@@ -204,4 +209,21 @@ export class RecaptchaVerifier implements ApplicationVerifier {
       state.renderedNode = null;
     }
   }
+}
+
+/**
+ * Initialize and cache sandbox reCAPTCHA configuration for `auth` (`@firebase/auth` parity).
+ */
+export async function initializeRecaptchaConfig(auth: Auth): Promise<void> {
+  assertValidAuthHandle(auth);
+  const target = targetOf(auth);
+  const store = SandboxBackend.projectStoreOf(target.backend);
+  RECAPTCHA_CONFIGS.set(store, { initializedAtMs: getClock(target.sandbox).now() });
+}
+
+/** Return whether `initializeRecaptchaConfig(auth)` has populated sandbox reCAPTCHA config. */
+export function hasInitializedRecaptchaConfig(auth: Auth): boolean {
+  const target = targetOf(auth);
+  const store = SandboxBackend.projectStoreOf(target.backend);
+  return RECAPTCHA_CONFIGS.has(store);
 }

@@ -249,10 +249,20 @@ export type AuthPhoneOpMessage =
       t: 'op';
       id: string;
       method: 'auth.verifyPhoneNumber';
-      phoneNumber: string;
+      phoneNumber?: string;
+      uid?: string;
+      sessionKey?: string;
+      mfaEnrollSession?: boolean;
+      mfaPendingCredential?: string;
+      mfaEnrollmentId?: string;
       recaptchaToken?: string;
       appVerificationDisabledForTesting?: boolean;
       tenantId?: string | null;
+    }
+  | {
+      t: 'op';
+      id: string;
+      method: 'auth.initializeRecaptchaConfig';
     }
   | {
       t: 'op';

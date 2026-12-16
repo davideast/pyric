@@ -111,6 +111,7 @@ const NON_PERSISTED_LIVE_WRITE: Readonly<Record<NonPersistedOperationMethod, boo
   'auth.restorePortSession': true,
   'auth.mockSignInResult': true,
   'auth.verifyPhoneNumber': true,
+  'auth.initializeRecaptchaConfig': true,
   'auth.setTestPhoneNumber': true,
   'auth.mockPhoneVerificationCode': true,
   'auth.mfaGetSession': true,

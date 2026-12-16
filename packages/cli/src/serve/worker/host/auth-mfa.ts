@@ -50,6 +50,11 @@ import {
 } from '../host-auth.js';
 import { credentialFromWirePayload, type CredentialPayload } from './auth-credential-sign-in.js';
 import { replaceHeldSession, requireHeldUserSession } from './auth-held-sessions.js';
+import {
+  handleEnrollPhoneMfaOp,
+  resolvePhoneMfaChallengeOp,
+  tryPhoneCredentialMfaPrecheck,
+} from './auth-mfa-phone.js';
 import { credReply, remintSessionWithClaims, serializeSessionUser } from './auth-session-seeder.js';
 
 function notifyPortIdToken(ctx: HostCtx, port: PortLike, serializedUser: ReturnType<typeof serializeSessionUser>): void {
@@ -272,6 +277,10 @@ function trySignInMfaPrecheck(
       return finishCredentialPasswordMfa(port, auth, msg.id, parsed, tenantId);
     }
 
+    if (cred.providerId === 'phone') {
+      return tryPhoneCredentialMfaPrecheck(port, auth, msg.id, cred, tenantId);
+    }
+
     if (!isFederatedProviderId(cred.providerId)) return null;
     if (cred.signInMethod !== undefined && cred.signInMethod !== cred.providerId) return null;
     const staged = stagedSignInResultsFor(ctx).take(port, cred.providerId);
@@ -366,13 +375,54 @@ function trySignInMfaPrecheck(
   return null;
 }
 
+async function finishResolvedMfaChallenge(
+  ctx: HostCtx,
+  port: PortLike,
+  auth: Auth,
+  msg: Extract<OpMessage, { method: 'auth.mfaResolveSignIn' }>,
+  resolved: Awaited<ReturnType<typeof resolveTotpMfaChallengeOnBackend>>,
+  factorId: 'totp' | 'phone',
+): Promise<void> {
+  const backend = targetOf(auth).backend;
+  setSessionSecondFactor(backend, resolved.uid, factorId);
+  if (resolved.operationType === 'reauthenticate') {
+    const current = portSession(ctx, port);
+    if (current !== null && current.user.uid === resolved.uid) {
+      const freshSession = authSandboxOps.mintSession(auth, {
+        kind: 'provider',
+        uid: resolved.uid,
+        providerId: resolved.signInProvider,
+        tenantId: current.user.tenantId ?? null,
+        ...portOriginScope(port),
+      });
+      const token = await freshSession.user.getIdTokenResult();
+      freshSession.state.token = rulesTokenFromIdToken(token.claims);
+      replaceHeldSession(ctx, port, current, freshSession);
+      setPortSession(ctx, port, freshSession);
+      ok(port, msg.id, { ...credReply(freshSession, resolved.providerId), operationType: 'reauthenticate' });
+      return;
+    }
+  }
+  const tenantId = resolveSignInTenant(ctx, port, msg.tenantId ?? resolved.tenantId);
+  const session = authSandboxOps.mintSession(auth, {
+    kind: 'provider',
+    uid: resolved.uid,
+    providerId: resolved.signInProvider,
+    tenantId,
+    ...portOriginScope(port),
+  });
+  setPortSession(ctx, port, session);
+  await bestEffortFlush(ctx, msg.method);
+  ok(port, msg.id, credReply(session, resolved.providerId, false));
+}
+
 async function handleExplicitMfaOp(
   ctx: HostCtx,
   port: PortLike,
   auth: Auth,
   msg: Extract<
     OpMessage,
-    { method: 'auth.mfaGetSession' | 'auth.mfaStartTotpEnrollment' | 'auth.mfaEnrollTotp' | 'auth.mfaUnenroll' | 'auth.mfaResolveSignIn' }
+    { method: 'auth.mfaGetSession' | 'auth.mfaStartTotpEnrollment' | 'auth.mfaEnrollTotp' | 'auth.mfaEnrollPhone' | 'auth.mfaUnenroll' | 'auth.mfaResolveSignIn' }
   >,
 ): Promise<boolean> {
   switch (msg.method) {
@@ -415,6 +465,9 @@ async function handleExplicitMfaOp(
       return true;
     }
 
+    case 'auth.mfaEnrollPhone':
+      return handleEnrollPhoneMfaOp(ctx, port, auth, msg);
+
     case 'auth.mfaUnenroll': {
       try {
         const { session, isCurrent } = requireHeldUserSession(ctx, port, portSession(ctx, port), msg, msg.method);
@@ -434,43 +487,17 @@ async function handleExplicitMfaOp(
 
     case 'auth.mfaResolveSignIn': {
       try {
+        if (msg.factorId === 'phone') {
+          await resolvePhoneMfaChallengeOp(ctx, port, auth, msg, finishResolvedMfaChallenge);
+          return true;
+        }
         const resolved = await resolveTotpMfaChallengeOnBackend({
           auth,
           mfaPendingCredential: msg.mfaPendingCredential,
-          enrollmentId: msg.mfaEnrollmentId,
+          enrollmentId: msg.mfaEnrollmentId ?? '',
           verificationCode: msg.verificationCode,
         });
-        const backend = targetOf(auth).backend;
-        setSessionSecondFactor(backend, resolved.uid, 'totp');
-        if (resolved.operationType === 'reauthenticate') {
-          const current = portSession(ctx, port);
-          if (current !== null && current.user.uid === resolved.uid) {
-            const freshSession = authSandboxOps.mintSession(auth, {
-              kind: 'provider',
-              uid: resolved.uid,
-              providerId: resolved.signInProvider,
-              tenantId: current.user.tenantId ?? null,
-              ...portOriginScope(port),
-            });
-            const token = await freshSession.user.getIdTokenResult();
-            freshSession.state.token = rulesTokenFromIdToken(token.claims);
-            replaceHeldSession(ctx, port, current, freshSession);
-            setPortSession(ctx, port, freshSession);
-            ok(port, msg.id, { ...credReply(freshSession, resolved.providerId), operationType: 'reauthenticate' });
-            return true;
-          }
-        }
-        const tenantId = resolveSignInTenant(ctx, port, msg.tenantId ?? resolved.tenantId);
-        const session = authSandboxOps.mintSession(auth, {
-          kind: 'provider',
-          uid: resolved.uid,
-          providerId: resolved.signInProvider,
-          tenantId,
-          ...portOriginScope(port),
-        });
-        setPortSession(ctx, port, session);
-        await bestEffortFlush(ctx, msg.method);
-        ok(port, msg.id, credReply(session, resolved.providerId, false));
+        await finishResolvedMfaChallenge(ctx, port, auth, msg, resolved, 'totp');
       } catch (e) { fail(port, msg.id, e); }
       return true;
     }
@@ -490,6 +517,7 @@ export function tryHandleAuthMfaOp(
     case 'auth.mfaGetSession':
     case 'auth.mfaStartTotpEnrollment':
     case 'auth.mfaEnrollTotp':
+    case 'auth.mfaEnrollPhone':
     case 'auth.mfaUnenroll':
     case 'auth.mfaResolveSignIn':
       return handleExplicitMfaOp(ctx, port, ensureAuth(ctx), msg);

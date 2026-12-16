@@ -27,6 +27,8 @@ import { normalizeTenantScope } from './tenant-isolation.js';
 const DEFAULT_VERIFICATION_TTL_MS = 15 * 60 * 1000;
 const E164_PHONE_PATTERN = /^\+[1-9]\d{4,14}$/;
 
+export type PhoneVerificationKind = 'singleFactor' | 'mfa-enroll' | 'mfa-signIn' | 'any';
+
 export interface PendingPhoneVerification {
   readonly verificationId: string;
   readonly phoneNumber: string;
@@ -36,6 +38,10 @@ export interface PendingPhoneVerification {
   readonly expiresAtMs: number;
   consumed: boolean;
   readonly expired: boolean;
+  readonly kind?: PhoneVerificationKind;
+  readonly uid?: string;
+  readonly enrollmentId?: string;
+  readonly mfaPendingCredential?: string;
 }
 
 export interface MockPhoneVerificationSpec {
@@ -86,7 +92,7 @@ export function validatePhoneNumber(phoneNumber: unknown): string {
   return phoneNumber;
 }
 
-function assertNonEmptyVerificationCode(code: unknown): string {
+export function assertNonEmptyVerificationCode(code: unknown): string {
   if (typeof code !== 'string' || code.trim() === '') {
     throw makeAuthError(
       'auth/missing-verification-code',
@@ -96,7 +102,7 @@ function assertNonEmptyVerificationCode(code: unknown): string {
   return code;
 }
 
-function assertNonEmptyVerificationId(verificationId: unknown): string {
+export function assertNonEmptyVerificationId(verificationId: unknown): string {
   if (typeof verificationId !== 'string' || verificationId.trim() === '') {
     throw makeAuthError(
       'auth/missing-verification-id',
@@ -106,7 +112,7 @@ function assertNonEmptyVerificationId(verificationId: unknown): string {
   return verificationId;
 }
 
-async function resolveApplicationVerifierToken(
+export async function resolveApplicationVerifierToken(
   auth: Auth,
   applicationVerifier: ApplicationVerifier | undefined,
 ): Promise<void> {
@@ -197,7 +203,146 @@ export function stagePhoneVerificationCode(
     expiresAtMs: nowMs + ttlMs,
     consumed: false,
     expired: spec.expired === true,
+    kind: 'any',
   });
+}
+
+/** Read-only lookup of a pending phone verification session's phone number and tenant. */
+export function peekPhoneVerification(
+  auth: Auth,
+  verificationId: string | undefined,
+): { phoneNumber: string; tenantId: string | null; kind: PhoneVerificationKind } | null {
+  if (typeof verificationId !== 'string' || verificationId.trim() === '') {
+    return null;
+  }
+  const { store } = phoneStoreFor(auth);
+  const entry = store.verifications.get(verificationId);
+  if (entry === undefined) {
+    return null;
+  }
+  return {
+    phoneNumber: entry.phoneNumber,
+    tenantId: entry.tenantId,
+    kind: entry.kind ?? 'singleFactor',
+  };
+}
+
+/** Issue and store a pending phone verification session (single-factor or MFA). */
+export async function issuePhoneVerificationCode(
+  auth: Auth,
+  params: {
+    phoneNumber: string;
+    smsType: 'SIGN_IN_OR_SIGN_UP' | 'MULTI_FACTOR_ENROLLMENT' | 'MULTI_FACTOR_SIGN_IN';
+    kind: PhoneVerificationKind;
+    applicationVerifier?: ApplicationVerifier;
+    explicitTenantId?: string | null;
+    uid?: string;
+    enrollmentId?: string;
+    mfaPendingCredential?: string;
+    requirePhoneProvider?: boolean;
+  },
+): Promise<string> {
+  const phoneNumber = validatePhoneNumber(params.phoneNumber);
+  const { store, backend, nowMs } = phoneStoreFor(auth);
+  if (params.requirePhoneProvider !== false) {
+    backend.assertProviderEnabled(ProviderId.PHONE);
+  }
+  await resolveApplicationVerifierToken(auth, params.applicationVerifier);
+
+  const effectiveTenant = normalizeTenantScope(
+    params.explicitTenantId === undefined ? backend.getTenantId() : params.explicitTenantId,
+  );
+  const fixedTestCode = store.testPhoneNumbers.get(phoneNumber);
+
+  let verificationId: string;
+  let code: string;
+  if (fixedTestCode !== undefined) {
+    verificationId = `sandbox-phone-test-${store.nextSerial++}`;
+    code = fixedTestCode;
+  } else {
+    const sms = await sendBlockedAuthSms(auth, {
+      phoneNumber,
+      smsType: params.smsType,
+      uid: params.uid,
+      tenantId: effectiveTenant,
+    });
+    verificationId = sms.verificationId;
+    code = sms.code;
+  }
+
+  store.verifications.set(verificationId, {
+    verificationId,
+    phoneNumber,
+    code,
+    tenantId: effectiveTenant,
+    createdAtMs: nowMs,
+    expiresAtMs: nowMs + DEFAULT_VERIFICATION_TTL_MS,
+    consumed: false,
+    expired: false,
+    kind: params.kind,
+    uid: params.uid,
+    enrollmentId: params.enrollmentId,
+    mfaPendingCredential: params.mfaPendingCredential,
+  });
+  return verificationId;
+}
+
+/** Verify `(verificationId, verificationCode)` against pending phone verifications without mutating users. */
+export function verifyPhoneVerificationCode(
+  auth: Auth,
+  params: {
+    verificationId?: string;
+    verificationCode?: string;
+    tenantId?: string | null;
+    allowedKinds?: readonly PhoneVerificationKind[];
+    requirePhoneProvider?: boolean;
+  },
+): PendingPhoneVerification | null {
+  const { store, backend, nowMs } = phoneStoreFor(auth);
+  if (params.requirePhoneProvider !== false) {
+    backend.assertProviderEnabled(ProviderId.PHONE);
+  }
+  const verificationId = assertNonEmptyVerificationId(params.verificationId);
+  const verificationCode = assertNonEmptyVerificationCode(params.verificationCode);
+
+  const entry = store.verifications.get(verificationId);
+  if (entry === undefined) {
+    return null;
+  }
+  const entryKind = entry.kind ?? 'singleFactor';
+  if (
+    params.allowedKinds !== undefined &&
+    entryKind !== 'any' &&
+    !params.allowedKinds.includes(entryKind)
+  ) {
+    throw makeAuthError(
+      'auth/invalid-verification-id',
+      'The verification ID used to create the phone auth credential is invalid.',
+    );
+  }
+  if (entry.expired || entry.consumed || nowMs > entry.expiresAtMs) {
+    throw makeAuthError(
+      'auth/code-expired',
+      'The SMS verification code has expired. Please re-send the verification code to try again.',
+    );
+  }
+  if (verificationCode !== entry.code) {
+    throw makeAuthError(
+      'auth/invalid-verification-code',
+      'The SMS verification code used to create the phone auth credential is invalid.',
+    );
+  }
+  const effectiveTenant = normalizeTenantScope(
+    params.tenantId === undefined ? backend.getTenantId() : params.tenantId,
+  );
+  if (entry.tenantId !== effectiveTenant) {
+    throw makeAuthError(
+      'auth/tenant-id-mismatch',
+      "The provided tenant ID does not match the verification session's tenant ID.",
+    );
+  }
+  entry.consumed = true;
+  return entry;
 }
 
 /**
@@ -224,41 +369,14 @@ export async function startPhoneVerification(
     rawPhone = options.phoneNumber;
   }
   const phoneNumber = validatePhoneNumber(rawPhone);
-  const { store, backend, nowMs } = phoneStoreFor(auth);
-  backend.assertProviderEnabled(ProviderId.PHONE);
-  await resolveApplicationVerifierToken(auth, applicationVerifier);
-
-  const effectiveTenant = normalizeTenantScope(
-    explicitTenantId === undefined ? backend.getTenantId() : explicitTenantId,
-  );
-  const fixedTestCode = store.testPhoneNumbers.get(phoneNumber);
-
-  let verificationId: string;
-  let code: string;
-  if (fixedTestCode !== undefined) {
-    verificationId = `sandbox-phone-test-${store.nextSerial++}`;
-    code = fixedTestCode;
-  } else {
-    const sms = await sendBlockedAuthSms(auth, {
-      phoneNumber,
-      smsType: 'SIGN_IN_OR_SIGN_UP',
-      tenantId: effectiveTenant,
-    });
-    verificationId = sms.verificationId;
-    code = sms.code;
-  }
-
-  store.verifications.set(verificationId, {
-    verificationId,
+  return await issuePhoneVerificationCode(auth, {
     phoneNumber,
-    code,
-    tenantId: effectiveTenant,
-    createdAtMs: nowMs,
-    expiresAtMs: nowMs + DEFAULT_VERIFICATION_TTL_MS,
-    consumed: false,
-    expired: false,
+    smsType: 'SIGN_IN_OR_SIGN_UP',
+    kind: 'singleFactor',
+    applicationVerifier,
+    explicitTenantId,
+    requirePhoneProvider: true,
   });
-  return verificationId;
 }
 
 export interface VerifiedPhoneSignInOutcome {
@@ -282,40 +400,18 @@ export async function verifyPhoneCodeAndResolveUser(
     stageForCurrentUser?: boolean;
   },
 ): Promise<VerifiedPhoneSignInOutcome | null> {
-  const { store, backend, nowMs } = phoneStoreFor(auth);
-  backend.assertProviderEnabled(ProviderId.PHONE);
-
-  const verificationId = assertNonEmptyVerificationId(params.verificationId);
-  const verificationCode = assertNonEmptyVerificationCode(params.verificationCode);
-
-  const entry = store.verifications.get(verificationId);
-  if (entry === undefined) {
+  const entry = verifyPhoneVerificationCode(auth, {
+    verificationId: params.verificationId,
+    verificationCode: params.verificationCode,
+    tenantId: params.tenantId,
+    allowedKinds: ['singleFactor', 'any'],
+    requirePhoneProvider: true,
+  });
+  if (entry === null) {
     return null;
   }
-  if (entry.expired || entry.consumed || nowMs > entry.expiresAtMs) {
-    throw makeAuthError(
-      'auth/code-expired',
-      'The SMS verification code has expired. Please re-send the verification code to try again.',
-    );
-  }
-  if (verificationCode !== entry.code) {
-    throw makeAuthError(
-      'auth/invalid-verification-code',
-      'The SMS verification code used to create the phone auth credential is invalid.',
-    );
-  }
-
-  const effectiveTenant = normalizeTenantScope(
-    params.tenantId === undefined ? backend.getTenantId() : params.tenantId,
-  );
-  if (entry.tenantId !== effectiveTenant) {
-    throw makeAuthError(
-      'auth/tenant-id-mismatch',
-      "The provided tenant ID does not match the verification session's tenant ID.",
-    );
-  }
-
-  entry.consumed = true;
+  const { backend, nowMs } = phoneStoreFor(auth);
+  const effectiveTenant = entry.tenantId;
   const projectStore = SandboxBackend.projectStoreOf(backend);
   const existing = [...projectStore.usersByUid.values()].find(
     (candidate) =>

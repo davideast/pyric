@@ -1,15 +1,21 @@
-import type { ApplicationVerifier } from 'pyric/auth';
+import { initializeRecaptchaConfig, type ApplicationVerifier } from 'pyric/auth';
 import {
+  createEnrollMfaSession,
   setTestPhoneNumber,
   stagePhoneVerificationCode,
+  startPhoneMfaSignInVerification,
+  startPhoneMfaVerification,
   startPhoneVerification,
+  targetOf,
 } from 'pyric/auth/internal';
 import type { OpMessage } from '../protocol.js';
-import { ensureAuth, portTenant, resolveSignInTenant } from '../host-auth.js';
+import { ensureAuth, portSession, portTenant, resolveSignInTenant } from '../host-auth.js';
 import { fail, ok, type HostCtx, type PortLike } from '../host-context.js';
+import { requireHeldUserSession } from './auth-held-sessions.js';
 
 const methods = [
   'auth.verifyPhoneNumber',
+  'auth.initializeRecaptchaConfig',
   'auth.setTestPhoneNumber',
   'auth.mockPhoneVerificationCode',
 ] as const;
@@ -49,20 +55,60 @@ export async function handleAuthPhoneOp(
   try {
     switch (message.method) {
       case 'auth.verifyPhoneNumber': {
-        const tenantId = resolveSignInTenant(ctx, port, message.tenantId);
         const verifier = makeWireApplicationVerifier(
           message.recaptchaToken,
           message.appVerificationDisabledForTesting,
         );
+        if (message.mfaEnrollSession === true) {
+          const { session } = requireHeldUserSession(
+            ctx,
+            port,
+            portSession(ctx, port),
+            message as typeof message & { uid?: string; tenantId?: string | null },
+            message.method,
+          );
+          const tenantId =
+            message.tenantId === undefined ? (session.user.tenantId ?? portTenant(ctx, port)) : message.tenantId;
+          const verificationId = await startPhoneMfaVerification(
+            auth,
+            {
+              phoneNumber: message.phoneNumber ?? '',
+              session: createEnrollMfaSession(session.user, targetOf(auth)),
+            },
+            verifier,
+            tenantId,
+          );
+          ok(port, message.id, verificationId);
+          return;
+        }
+        if (typeof message.mfaPendingCredential === 'string') {
+          const tenantId = resolveSignInTenant(ctx, port, message.tenantId);
+          const verificationId = await startPhoneMfaSignInVerification(auth, {
+            mfaPendingCredential: message.mfaPendingCredential,
+            enrollmentId: message.mfaEnrollmentId ?? '',
+            applicationVerifier: verifier,
+            explicitTenantId: tenantId,
+          });
+          ok(port, message.id, verificationId);
+          return;
+        }
+        const tenantId =
+          message.uid !== undefined
+            ? (message.tenantId === undefined ? portTenant(ctx, port) : message.tenantId)
+            : resolveSignInTenant(ctx, port, message.tenantId);
         const verificationId = await startPhoneVerification(
           auth,
-          message.phoneNumber,
+          message.phoneNumber ?? '',
           verifier,
           tenantId,
         );
         ok(port, message.id, verificationId);
         return;
       }
+      case 'auth.initializeRecaptchaConfig':
+        await initializeRecaptchaConfig(auth);
+        ok(port, message.id, null);
+        return;
       case 'auth.setTestPhoneNumber':
         setTestPhoneNumber(auth, message.phoneNumber, message.verificationCode);
         ok(port, message.id, null);

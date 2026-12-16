@@ -473,10 +473,24 @@ export {
 } from 'pyric/auth';
 
 export { linkWithCredential, linkWithPopup, linkWithRedirect, unlink } from './auth-linking.js';
-export { getMultiFactorResolver, multiFactor, TotpMultiFactorGenerator, TotpSecret } from './auth-mfa.js';
+export {
+  getMultiFactorResolver,
+  multiFactor,
+  PhoneMultiFactorGenerator,
+  TotpMultiFactorGenerator,
+  TotpSecret,
+} from './auth-mfa.js';
 export { reauthenticateWithCredential, reauthenticateWithPopup, reauthenticateWithRedirect } from './auth-reauthentication.js';
 export { sendPasswordResetEmail, sendEmailVerification, verifyBeforeUpdateEmail, applyActionCode,
   checkActionCode, verifyPasswordResetCode, confirmPasswordReset, sendSignInLinkToEmail,
   signInWithEmailLink, isSignInWithEmailLink } from './auth-action-codes.js';
-export { PhoneAuthCredential, PhoneAuthProvider, RecaptchaVerifier, signInWithPhoneNumber } from './auth-phone.js';
+export {
+  initializeRecaptchaConfig,
+  linkWithPhoneNumber,
+  PhoneAuthCredential,
+  PhoneAuthProvider,
+  reauthenticateWithPhoneNumber,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+} from './auth-phone.js';
 export * from './unsupported/auth.js';

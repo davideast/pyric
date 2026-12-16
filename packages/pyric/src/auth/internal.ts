@@ -103,23 +103,35 @@ export { readPhoneCredentialData, type PhoneCredentialData } from './credentials
 export {
   clearTestPhoneNumbers,
   listTestPhoneNumbers,
+  peekPhoneVerification,
   removeTestPhoneNumber,
   setTestPhoneNumber,
   stagePhoneVerificationCode,
   startPhoneVerification,
   validatePhoneNumber,
   verifyPhoneCodeAndResolveUser,
+  verifyPhoneVerificationCode,
   type MockPhoneVerificationSpec,
 } from './sandbox/phone-verification.js';
+export {
+  finalizePhoneMfaEnrollmentOnBackend,
+  resolvePhoneMfaChallengeOnBackend,
+  startPhoneMfaSignInVerification,
+  startPhoneMfaVerification,
+} from './sandbox/phone-mfa-verification.js';
+export { readPhoneAssertionPayload } from './phone-mfa.js';
+export { hasInitializedRecaptchaConfig } from './recaptcha.js';
 export { generateTotpCode, verifyTotpCode } from './totp-crypto.js';
 export {
   buildMfaRequiredError,
   createPendingMfaChallenge,
   createPendingMfaChallengeForTarget,
   getPublicEnrolledFactorsForUid,
+  readBackendAuthHandle,
   setSessionSecondFactor,
 } from './mfa-store.js';
 export {
+  createEnrollMfaSession,
   createTotpSecretFromInit,
   readMfaSessionState,
   readTotpAssertionPayload,
@@ -133,6 +145,7 @@ export {
   enrolledFactorsForUser,
   finalizeTotpEnrollmentOnBackend,
   findUserByEmailForAuth,
+  findUserByPhoneForAuth,
   findUserByUidForAuth,
   mfaInfoForUser,
   resolveTotpMfaChallengeOnBackend,

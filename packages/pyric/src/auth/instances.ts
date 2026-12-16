@@ -7,7 +7,7 @@ import {
   type ClientAppRuntime,
 } from '../sandbox/internal/client-app.js';
 import { makeAuthError } from './auth-errors.js';
-import { recordBackendAppName } from './mfa-store.js';
+import { recordBackendAppName, recordBackendAuthHandle } from './mfa-store.js';
 import { SandboxBackend } from './sandbox-backend.js';
 import { registerAuthPersistence } from './sandbox/persistence.js';
 import {
@@ -333,6 +333,7 @@ function makeAuthHandle(target: Target, app?: FirebaseApp): Auth {
     recordBackendAppName(target.backend, app.name);
   }
   const handle = base as unknown as Auth;
+  recordBackendAuthHandle(target.backend, handle);
   Object.defineProperty(handle, 'currentUser', {
     enumerable: true,
     get(): User | null {
