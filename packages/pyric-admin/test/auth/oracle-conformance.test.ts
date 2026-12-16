@@ -376,6 +376,8 @@ describe('oracle conformance (auth-admin)', () => {
     const expectedExports = expected.moduleExports as Record<string, unknown>;
     expect(typeof expectedExports.rootAdminAuthHasAuthClass).toBe('boolean');
     expect(typeof expectedExports.authClientErrorCodeCount).toBe('number');
+    // firebase-admin@14.7.0 added AuthErrorCode.TOO_MANY_REQUESTS (97 codes total,
+    // up from 96 in the 14.5.1 observation).
     expect({
       rootAdminAuthHasAuthClass: actualExports.rootAdminAuthHasAuthClass,
       authExtendsBaseAuth: actualExports.authExtendsBaseAuth,
@@ -383,7 +385,7 @@ describe('oracle conformance (auth-admin)', () => {
     }).toEqual({
       rootAdminAuthHasAuthClass: false,
       authExtendsBaseAuth: expectedExports.authExtendsBaseAuth,
-      authClientErrorCodeCount: 96,
+      authClientErrorCodeCount: 97,
     });
     // auth-admin#14 divergence pin: pyric-admin/auth exports the 8 modeled symbols
     // (with AuthErrorCode replacing v13 AuthClientErrorCode) and omits the 8 unmodeled

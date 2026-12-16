@@ -1,5 +1,5 @@
 /**
- * `firebase-admin/auth` client error code catalog (`lib/auth/error.js`, v14.5.1).
+ * `firebase-admin/auth` client error code catalog (`lib/auth/error.js`, v14.7.0).
  *
  * `AuthErrorCode` is the public constant object mapping each error key to its
  * unprefixed string code (`Record<Key, string>`). `AUTH_CLIENT_ERROR_INFO`
@@ -96,6 +96,7 @@ export const AuthErrorCode = {
   SESSION_COOKIE_EXPIRED: 'session-cookie-expired',
   SESSION_COOKIE_REVOKED: 'session-cookie-revoked',
   TENANT_NOT_FOUND: 'tenant-not-found',
+  TOO_MANY_REQUESTS: 'too-many-requests',
   UID_ALREADY_EXISTS: 'uid-already-exists',
   UNAUTHORIZED_DOMAIN: 'unauthorized-continue-uri',
   UNSUPPORTED_FIRST_FACTOR: 'unsupported-first-factor',
