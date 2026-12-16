@@ -1,5 +1,6 @@
 /** Pyric-only Auth driver for fixtures, host UI, and worker administration. */
 import { SandboxError } from 'pyric/sandbox';
+import { runInAuthSeedScope } from '../../sandbox/tab-sync/seed-state.js';
 import type { AuthActionCode, AuthMailResolver, OutboundAuthMail } from '../sandbox-auth-flow.js';
 import {
   listAuthSms as listAuthSmsFromStore,
@@ -204,7 +205,10 @@ export const sandbox = {
   },
 
   seedUsers(auth: Auth, users: ReadonlyArray<SeedUser>): void {
-    requireSandbox(auth).backend.seedUsers(users);
+    const target = requireSandbox(auth);
+    runInAuthSeedScope(target.sandbox, () => {
+      target.backend.seedUsers(users);
+    });
   },
 
   exportUsers(auth: Auth): SeedUser[] {

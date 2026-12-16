@@ -15,6 +15,7 @@ import {
 import type { SandboxEvent } from '../sandbox/types/events.js';
 import type { LocalSandbox } from 'pyric/sandbox';
 import { getInternalEnv } from '../sandbox/internal/sandbox-impl.js';
+import { notifySandboxSeeded } from '../sandbox/tab-sync/seed-state.js';
 import { ensureFirestoreBackendRegistered } from './sandbox/register-backend.js';
 import { runFirestoreRulesLinter } from './sandbox/rules-linter-registry.js';
 import { markUserWriteValue, stripUnescapedUserMapTag } from './sandbox/unescaped-map.js';
@@ -112,11 +113,13 @@ export function seedDocuments(
       configurable: true,
     });
   }
-  return env.seed({
+  const result = env.seed({
     rules: env.getRules(),
     documents: markedDocuments,
     explicitRules: env.hasExplicitRules(),
   });
+  notifySandboxSeeded(sandbox, 'firestore');
+  return result;
 }
 
 /** Snapshot only Firestore documents without traversing other sandbox services. */

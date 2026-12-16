@@ -5,6 +5,7 @@ import { getOrCreateBackend } from './sandbox/backend-for.js';
 import type { RtdbBackend } from './sandbox/backend.js';
 import type { JsonValue } from './sandbox/data-tree.js';
 import { TARGET_SYMBOL, targetOf } from './routing.js';
+import { notifySandboxSeeded } from '../sandbox/tab-sync/seed-state.js';
 
 export { stripJsonComments, toStrictRulesJson } from '@pyric/rules/internal/rtdb-runtime';
 
@@ -46,7 +47,12 @@ export function setData(
   target: RtdbTarget,
   data: Record<string, unknown>,
 ): void {
-  backendOf(target).setData(data as Record<string, JsonValue>);
+  const backend = backendOf(target);
+  backend.setData(data as Record<string, JsonValue>);
+  const sandbox = backend.persistenceBackendState().sandbox;
+  if (sandbox !== undefined) {
+    notifySandboxSeeded(sandbox, 'rtdb');
+  }
 }
 
 /** Snapshot the complete RTDB tree without applying security rules. */

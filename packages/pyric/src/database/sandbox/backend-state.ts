@@ -86,8 +86,12 @@ export class BackendState {
    * operation-event stamps. A backend with no sandbox keeps its own wall clock.
    */
   readonly clock: SandboxClock;
+  readonly sandbox?: Sandbox;
+  readonly instance?: string;
 
   constructor(sandbox?: Sandbox, instance?: string) {
+    this.sandbox = sandbox;
+    this.instance = instance;
     this.events = new OperationEvents(sandbox, instance);
     let baseClock: SandboxClock;
     if (sandbox !== undefined) {

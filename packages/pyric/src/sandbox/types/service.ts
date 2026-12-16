@@ -5,7 +5,7 @@
 
 import type { SandboxPersistenceOptions } from '../persistence/types.js';
 import type { LOCAL_SANDBOX } from '../internal/local-brand.js';
-import type { TabSyncOptions } from '../tab-sync/index.js';
+import type { TabSyncHandle, TabSyncOptions } from '../tab-sync/index.js';
 import type { AuthState } from './auth-state.js';
 import type { SandboxContext } from './context.js';
 import type { EventProvenance, SandboxEvent } from './events.js';
@@ -303,17 +303,21 @@ export interface Sandbox {
    * - **Cloud Storage stays per page**: binary objects and Storage metadata
    *   are intentionally not replicated over `BroadcastChannel`.
    *
-   * **Opt-in, OFF by default.** Late-joining pages receive Firestore,
-   * Realtime Database (all named instances), and the Auth user pool in the
-   * `hello` / `state` handshake without touching the joining page's active
-   * signed-in session.
+   * **Opt-in, OFF by default.** Concurrent writes converge deterministically
+   * via per-key Lamport LWW (`(lamport, origin)`). Late-joining pages —
+   * including pages that already ran startup seeds (`seedDocuments`,
+   * `databaseSandbox.setData`, `auth.sandbox.seedUsers`) — adopt live peer
+   * state cleanly during the `hello` / `state` handshake without touching
+   * `currentUser`. Teardown automatically detaches and closes the channel on
+   * `pagehide` for safe iframe remounts.
    *
-   * Returns a disable function. Calling it removes all local subscriptions,
-   * detaches the channel message listener, and closes the channel (when
-   * created internally). After disable, no further propagation occurs in
-   * either direction.
+   * Returns a callable {@link TabSyncHandle} (`() => void` with a lazy
+   * `.ready: Promise<boolean>` getter). Calling it removes all local
+   * subscriptions, detaches the channel and `pagehide` listeners, and closes
+   * internally created channels. After disable, no further propagation occurs
+   * in either direction.
    *
-   * @see {@link TabSyncOptions} for channel injection (tests) and originId.
+   * @see {@link TabSyncOptions} for channel injection (tests), originId, and waitForPeerMs.
    *
    * @example
    * ```ts
@@ -324,7 +328,7 @@ export interface Sandbox {
    * disableSync();
    * ```
    */
-  enableTabSync(options?: TabSyncOptions): () => void;
+  enableTabSync(options?: TabSyncOptions): TabSyncHandle;
 
   /**
    * Persist the sandbox's data to a backend and restore it on next

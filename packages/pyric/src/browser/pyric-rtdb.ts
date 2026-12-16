@@ -15,6 +15,9 @@ export type {
   SandboxContext,
   SandboxEvent,
   SandboxSnapshot,
+  TabSyncHandle,
+  TabSyncOptions,
+  WriteStamp,
 } from '../sandbox/index.js';
 
 export * as app from '../app/index.js';

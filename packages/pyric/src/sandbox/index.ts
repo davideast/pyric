@@ -186,8 +186,13 @@ export {
 } from './persistence/index.js';
 
 // Tab sync — opt-in cross-tab realtime via BroadcastChannel.
-export type { BroadcastChannelLike, TabSyncOptions } from './tab-sync/index.js';
-export { attachTabSync } from './tab-sync/index.js';
+export type {
+  BroadcastChannelLike,
+  TabSyncHandle,
+  TabSyncOptions,
+  WriteStamp,
+} from './tab-sync/index.js';
+export { attachTabSync, compareStamps, SEED_STAMP } from './tab-sync/index.js';
 
 /**
  * Create a sandbox.

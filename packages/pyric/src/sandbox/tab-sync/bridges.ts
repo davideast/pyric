@@ -33,7 +33,8 @@ export interface RemoteFirestoreWrite {
 
 export interface FirestoreTabSyncBridge {
   hasDocuments(sandbox: LocalSandbox): boolean;
-  snapshotState(sandbox: LocalSandbox): FirestoreStatePayload | undefined;
+  listDocumentPaths(sandbox: LocalSandbox): string[];
+  snapshotState(sandbox: LocalSandbox, includeEmpty?: boolean): FirestoreStatePayload | undefined;
   applyRemoteWrites(sandbox: LocalSandbox, writes: readonly RemoteFirestoreWrite[]): void;
 }
 
@@ -42,17 +43,19 @@ export interface FirestoreTabSyncBridge {
 export interface RtdbTabSyncBridge {
   buildMutation(sandbox: LocalSandbox, event: SandboxCommitEvent): RtdbSyncMutation | null;
   applyMutation(sandbox: LocalSandbox, instance: string | undefined, mutation: RtdbSyncMutation): void;
-  snapshotState(sandbox: LocalSandbox): DatabaseStatePayload | undefined;
-  hydrateState(sandbox: LocalSandbox, state: DatabaseStatePayload): void;
+  readSubtree(sandbox: LocalSandbox, instance: string | undefined, path: string): unknown;
+  getPriority(sandbox: LocalSandbox, instance: string | undefined, path: string): string | number | null;
+  snapshotState(sandbox: LocalSandbox, includeEmpty?: boolean): DatabaseStatePayload | undefined;
+  hydrateState(sandbox: LocalSandbox, state: DatabaseStatePayload, replace?: boolean): void;
 }
 
 // ─── Auth bridge ──────────────────────────────────────────────────────────
 
 export interface AuthTabSyncBridge {
   hasUsers(sandbox: LocalSandbox): boolean;
-  snapshotUsers(sandbox: LocalSandbox): AuthUsersStatePayload | undefined;
+  snapshotUsers(sandbox: LocalSandbox, includeEmpty?: boolean): AuthUsersStatePayload | undefined;
   applyRemoteDelta(sandbox: LocalSandbox, delta: AuthUsersDelta): void;
-  hydrateUsers(sandbox: LocalSandbox, state: AuthUsersStatePayload): void;
+  hydrateUsers(sandbox: LocalSandbox, state: AuthUsersStatePayload, replace?: boolean): void;
 }
 
 // ─── Global cross-module registries ───────────────────────────────────────
@@ -146,8 +149,8 @@ export function notifyFirestoreWriteGroupEnd(sandbox: Sandbox, groupId: string):
 }
 
 /** Subscribe to Auth user-pool mutations on `sandbox` (survives lazy `getAuth()` init). */
-export function onAuthUsersChanged(sandbox: Sandbox, cb: () => void): () => void {
-  const map = listenerMap<() => void>(AUTH_USERS_LISTENERS_KEY);
+export function onAuthUsersChanged(sandbox: Sandbox, cb: (isSeed: boolean) => void): () => void {
+  const map = listenerMap<(isSeed: boolean) => void>(AUTH_USERS_LISTENERS_KEY);
   let set = map.get(sandbox);
   if (!set) {
     set = new Set();
@@ -161,12 +164,12 @@ export function onAuthUsersChanged(sandbox: Sandbox, cb: () => void): () => void
 }
 
 /** Notify tab-sync adapters that `sandbox`'s Auth user pool changed. */
-export function notifyAuthUsersChanged(sandbox: Sandbox): void {
-  const set = listenerMap<() => void>(AUTH_USERS_LISTENERS_KEY).get(sandbox);
+export function notifyAuthUsersChanged(sandbox: Sandbox, isSeed = false): void {
+  const set = listenerMap<(isSeed: boolean) => void>(AUTH_USERS_LISTENERS_KEY).get(sandbox);
   if (!set || set.size === 0) return;
   for (const cb of [...set]) {
     try {
-      cb();
+      cb(isSeed);
     } catch {
       // Observational — never break Auth mutations.
     }
