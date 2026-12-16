@@ -260,6 +260,18 @@
       "types": "./dist/browser/pyric-rtdb.d.ts",
       "import": "./dist/browser/pyric-rtdb.esm.min.js"
     },
+    "./dist/browser/pyric-rules.iife.min.js": {
+      "types": "./dist/browser/pyric-rules-iife.d.ts",
+      "import": "./dist/browser/pyric-rules.iife.min.js"
+    },
+    "./dist/browser/pyric-core.iife.min.js": {
+      "types": "./dist/browser/pyric-core-iife.d.ts",
+      "import": "./dist/browser/pyric-core.iife.min.js"
+    },
+    "./dist/browser/pyric-auth-rtdb.iife.min.js": {
+      "types": "./dist/browser/pyric-auth-rtdb-iife.d.ts",
+      "import": "./dist/browser/pyric-auth-rtdb.iife.min.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

@@ -73,6 +73,18 @@ export const NON_USER_FACING_EXPORTS: ReadonlyMap<string, string> = new Map([
     'pyric:./dist/browser/pyric-rtdb.esm.min.js',
     'Direct static-CDN ESM file alias; API surface documented under pyric/browser/rtdb.',
   ],
+  [
+    'pyric:./dist/browser/pyric-rules.iife.min.js',
+    'Split classic-script IIFE runtime (part 1 of 3); API surface documented under pyric/browser.',
+  ],
+  [
+    'pyric:./dist/browser/pyric-core.iife.min.js',
+    'Split classic-script IIFE runtime (part 2 of 3); API surface documented under pyric/browser.',
+  ],
+  [
+    'pyric:./dist/browser/pyric-auth-rtdb.iife.min.js',
+    'Split classic-script IIFE runtime (part 3 of 3); API surface documented under pyric/browser.',
+  ],
 ]);
 
 type ExportTarget = string | { [condition: string]: ExportTarget | undefined };
