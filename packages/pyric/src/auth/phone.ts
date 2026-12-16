@@ -8,6 +8,7 @@
 import type { FirebaseError } from '../sandbox/internal/firebase-error.js';
 import { AuthCredential, PhoneAuthCredential } from './credentials.js';
 import { ProviderId, SignInMethod } from './enums.js';
+import { startPhoneMfaVerification } from './sandbox/phone-mfa-verification.js';
 import { startPhoneVerification } from './sandbox/phone-verification.js';
 import { signInWithCredential } from './sign-in.js';
 import type { Auth, UserCredential } from './types.js';
@@ -66,6 +67,9 @@ export class PhoneAuthProvider {
     const auth = PHONE_PROVIDER_AUTH.get(this);
     if (auth === undefined) {
       return Promise.reject(new Error('PhoneAuthProvider: missing Auth instance.'));
+    }
+    if (typeof phoneOptions === 'object' && phoneOptions !== null && 'session' in phoneOptions) {
+      return startPhoneMfaVerification(auth, phoneOptions, applicationVerifier);
     }
     return startPhoneVerification(auth, phoneOptions, applicationVerifier);
   }

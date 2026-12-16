@@ -392,6 +392,7 @@ export function assertOperationArguments(message: Record<string, unknown>): void
     case 'auth.sendSmsVerification':
     case 'auth.takeSms':
     case 'auth.verifyPhoneNumber':
+    case 'auth.initializeRecaptchaConfig':
     case 'auth.setTestPhoneNumber':
     case 'auth.mockPhoneVerificationCode':
       assertAuthPhoneArguments(method, message);
@@ -569,7 +570,7 @@ export function assertOperationArguments(message: Record<string, unknown>): void
       assertAuthBlockingRespondArguments(message);
       return;
     case 'auth.mfaGetSession': case 'auth.mfaStartTotpEnrollment': case 'auth.mfaEnrollTotp':
-    case 'auth.mfaUnenroll': case 'auth.mfaResolveSignIn':
+    case 'auth.mfaEnrollPhone': case 'auth.mfaUnenroll': case 'auth.mfaResolveSignIn':
       assertAuthMfaArguments(method, message);
       return;
     case 'crashlytics.recordError': case 'crashlytics.log': case 'crashlytics.flush':

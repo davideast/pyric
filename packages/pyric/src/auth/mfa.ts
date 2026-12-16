@@ -15,11 +15,16 @@ import {
   addStoredTotpFactor,
   getProjectMfaState,
   getPublicEnrolledFactorsForUid,
+  getStoredMfaFactors,
   getStoredTotpFactors,
-  removeStoredTotpFactor,
+  removeStoredMfaFactor,
   setSessionSecondFactor,
-  toPublicTotpInfo,
 } from './mfa-store.js';
+import { readPhoneAssertionPayload } from './phone-mfa.js';
+import {
+  finalizePhoneMfaEnrollmentOnBackend,
+  resolvePhoneMfaChallengeOnBackend,
+} from './sandbox/phone-mfa-verification.js';
 import { SandboxBackend } from './sandbox-backend.js';
 import { revokeTokensAt } from './sandbox/project-store.js';
 import { targetOf, type SandboxTarget } from './target.js';
@@ -39,7 +44,6 @@ import type {
   MultiFactorResolver,
   MultiFactorSession,
   MultiFactorUser,
-  TotpMultiFactorInfo,
 } from './types-mfa.js';
 
 const multiFactorUserCache = new WeakMap<User, MultiFactorUser>();
@@ -83,7 +87,7 @@ export async function finalizeTotpEnrollmentOnBackend(args: {
     );
   }
   target.backend.assertRecentLogin(user.uid);
-  if (getStoredTotpFactors(stored).length >= MAX_MFA_FACTORS) {
+  if (getStoredMfaFactors(stored).length >= MAX_MFA_FACTORS) {
     throw makeAuthError(
       'auth/maximum-second-factor-count-exceeded',
       'The maximum allowed number of second factors on a user has been exceeded.',
@@ -140,7 +144,7 @@ export function unenrollMfaFactorOnBackend(args: {
   }
   const { stored } = requireActiveStoredUser(target, user.uid);
   target.backend.assertRecentLogin(user.uid);
-  const removed = removeStoredTotpFactor(stored, enrollmentId);
+  const removed = removeStoredMfaFactor(stored, enrollmentId);
   if (!removed) {
     throw makeAuthError(
       'auth/multi-factor-info-not-found',
@@ -230,11 +234,30 @@ export function multiFactor(user: User): MultiFactorUser {
       return createEnrollMfaSession(user, target);
     },
     async enroll(assertion: MultiFactorAssertion, displayName?: string | null): Promise<void> {
+      if (assertion?.factorId === FactorId.PHONE) {
+        const phonePayload = readPhoneAssertionPayload(assertion);
+        if (phonePayload === undefined) {
+          throw makeAuthError(
+            'auth/argument-error',
+            'multiFactor.enroll: a PhoneMultiFactorGenerator.assertion(...) assertion is required.',
+          );
+        }
+        await user.getIdToken();
+        await finalizePhoneMfaEnrollmentOnBackend({
+          user,
+          target,
+          verificationId: phonePayload.verificationId ?? '',
+          verificationCode: phonePayload.verificationCode ?? '',
+          displayName,
+        });
+        await internal.reload();
+        return;
+      }
       const payload = readTotpAssertionPayload(assertion);
       if (payload === undefined || payload.kind !== 'enroll' || assertion.factorId !== FactorId.TOTP) {
         throw makeAuthError(
           'auth/argument-error',
-          'multiFactor.enroll: a TotpMultiFactorGenerator.assertionForEnrollment(...) assertion is required.',
+          'multiFactor.enroll: a valid MultiFactorAssertion is required.',
         );
       }
       const sessionInfo = readTotpSecretSessionInfo(payload.secret);
@@ -272,7 +295,16 @@ export function getMultiFactorResolver(auth: Auth, error: MultiFactorError): Mul
   const rawCustomData = (error as { customData?: Record<string, unknown> } | null)?.customData;
   const operationType = rawCustomData?.operationType;
   const serverResponse = rawCustomData?._serverResponse as
-    | { mfaPendingCredential?: string; mfaInfo?: Array<{ mfaEnrollmentId: string; displayName?: string | null; enrolledAt: string; factorId: string }> }
+    | {
+        mfaPendingCredential?: string;
+        mfaInfo?: Array<{
+          mfaEnrollmentId: string;
+          displayName?: string | null;
+          enrolledAt: string;
+          factorId: string;
+          phoneInfo?: string;
+        }>;
+      }
     | undefined;
   const mfaPendingCredential = serverResponse?.mfaPendingCredential;
   if (
@@ -291,6 +323,9 @@ export function getMultiFactorResolver(auth: Auth, error: MultiFactorError): Mul
     displayName: entry.displayName ?? null,
     enrollmentTime: entry.enrolledAt,
     factorId: entry.factorId as (typeof FactorId)[keyof typeof FactorId],
+    ...(entry.factorId === FactorId.PHONE && typeof entry.phoneInfo === 'string'
+      ? { phoneNumber: entry.phoneInfo }
+      : {}),
   }));
   const session = createSignInMfaSession(mfaPendingCredential);
 
@@ -302,19 +337,36 @@ export function getMultiFactorResolver(auth: Auth, error: MultiFactorError): Mul
       if (sessionState?.kind !== 'signIn') {
         throw makeAuthError('auth/invalid-multi-factor-session', 'Invalid multi-factor sign-in session.');
       }
-      const payload = readTotpAssertionPayload(assertion);
-      if (payload === undefined || payload.kind !== 'signIn' || assertion.factorId !== FactorId.TOTP) {
-        throw makeAuthError(
-          'auth/argument-error',
-          'MultiFactorResolver.resolveSignIn: a TotpMultiFactorGenerator.assertionForSignIn(...) assertion is required.',
-        );
+      let resolved: Awaited<ReturnType<typeof resolveTotpMfaChallengeOnBackend>>;
+      if (assertion?.factorId === FactorId.PHONE) {
+        const phonePayload = readPhoneAssertionPayload(assertion);
+        if (phonePayload === undefined) {
+          throw makeAuthError(
+            'auth/argument-error',
+            'MultiFactorResolver.resolveSignIn: a PhoneMultiFactorGenerator.assertion(...) assertion is required.',
+          );
+        }
+        resolved = await resolvePhoneMfaChallengeOnBackend({
+          auth,
+          mfaPendingCredential: sessionState.mfaPendingCredential,
+          verificationId: phonePayload.verificationId ?? '',
+          verificationCode: phonePayload.verificationCode ?? '',
+        });
+      } else {
+        const payload = readTotpAssertionPayload(assertion);
+        if (payload === undefined || payload.kind !== 'signIn' || assertion.factorId !== FactorId.TOTP) {
+          throw makeAuthError(
+            'auth/argument-error',
+            'MultiFactorResolver.resolveSignIn: a valid MultiFactorAssertion is required.',
+          );
+        }
+        resolved = await resolveTotpMfaChallengeOnBackend({
+          auth,
+          mfaPendingCredential: sessionState.mfaPendingCredential,
+          enrollmentId: payload.enrollmentId,
+          verificationCode: payload.oneTimePassword,
+        });
       }
-      const resolved = await resolveTotpMfaChallengeOnBackend({
-        auth,
-        mfaPendingCredential: sessionState.mfaPendingCredential,
-        enrollmentId: payload.enrollmentId,
-        verificationCode: payload.oneTimePassword,
-      });
       const stored = target.backend.findByUid(resolved.uid);
       if (stored === undefined) {
         throw makeAuthError('auth/user-not-found', `No user found for uid ${resolved.uid}.`);
@@ -361,7 +413,7 @@ export function enrolledFactorsForUser(auth: Auth, uid: string): MultiFactorInfo
 }
 
 /** Read enrolled MFA factors directly from a sandbox `User` handle (host-only). */
-export function mfaInfoForUser(user: User): TotpMultiFactorInfo[] {
+export function mfaInfoForUser(user: User): MultiFactorInfo[] {
   const internal = (user as { [USER_INTERNAL]?: { target?: SandboxTarget } })[USER_INTERNAL];
   if (internal?.target === undefined) return [];
   const store = SandboxBackend.projectStoreOf(internal.target.backend);
@@ -392,6 +444,26 @@ export function findUserByEmailForAuth(
 /** Look up a stored user by uid (host-only). */
 export function findUserByUidForAuth(auth: Auth, uid: string): StoredUser | undefined {
   return targetOf(auth).backend.findByUid(uid);
+}
+
+/** Look up a stored user by E.164 phone number in `tenantId` (host-only). */
+export function findUserByPhoneForAuth(
+  auth: Auth,
+  phoneNumber: string,
+  tenantId: string | null,
+): StoredUser | undefined {
+  const store = SandboxBackend.projectStoreOf(targetOf(auth).backend);
+  const normalizedTenant = typeof tenantId === 'string' && tenantId.length > 0 ? tenantId : null;
+  for (const candidate of store.usersByUid.values()) {
+    const candidateTenant =
+      typeof candidate.tenantId === 'string' && candidate.tenantId.length > 0
+        ? candidate.tenantId
+        : null;
+    if (candidateTenant === normalizedTenant && candidate.phoneNumber === phoneNumber) {
+      return candidate;
+    }
+  }
+  return undefined;
 }
 
 /** Assert a stored user is allowed to sign in (not disabled) (host-only). */

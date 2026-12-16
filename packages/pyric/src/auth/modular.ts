@@ -43,7 +43,6 @@ export type {
   PhoneInfoOptions,
   PhoneMultiFactorAssertion,
   PhoneMultiFactorEnrollInfoOptions,
-  PhoneMultiFactorGenerator,
   PhoneMultiFactorInfo,
   PhoneMultiFactorSignInInfoOptions,
   PhoneSingleFactorInfoOptions,
@@ -86,7 +85,7 @@ export {
   type AdditionalUserInfo,
 } from './credentials.js';
 export { PhoneAuthProvider, signInWithPhoneNumber } from './phone.js';
-export { RecaptchaVerifier } from './recaptcha.js';
+export { initializeRecaptchaConfig, RecaptchaVerifier } from './recaptcha.js';
 export {
   ActionCodeOperation,
   AuthErrorCodes,
@@ -158,6 +157,11 @@ export {
   useDeviceLanguage,
 } from './user-lifecycle.js';
 export { getMultiFactorResolver, multiFactor } from './mfa.js';
+export {
+  PhoneMultiFactorGenerator,
+  linkWithPhoneNumber,
+  reauthenticateWithPhoneNumber,
+} from './phone-mfa.js';
 export { TotpMultiFactorGenerator, TotpSecret } from './totp.js';
 export { sandbox } from './sandbox/driver.js';
 export type { AuthLens } from '../sandbox/types/operation.js';

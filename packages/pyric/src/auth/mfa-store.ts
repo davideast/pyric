@@ -17,7 +17,7 @@ import type { StoredUser } from './sandbox-backend-types.js';
 import type { AuthProjectStore } from './sandbox/project-store.js';
 import { targetOf, type SandboxTarget } from './target.js';
 import type { Auth, User } from './types.js';
-import type { MultiFactorError, TotpMultiFactorInfo } from './types-mfa.js';
+import type { MultiFactorError, MultiFactorInfo, PhoneMultiFactorInfo } from './types-mfa.js';
 
 export interface StoredTotpFactor {
   readonly uid: string;
@@ -29,6 +29,16 @@ export interface StoredTotpFactor {
   readonly codeLength: number;
   readonly codeIntervalSeconds: number;
 }
+
+export interface StoredPhoneFactor {
+  readonly uid: string;
+  readonly displayName: string | null;
+  readonly enrollmentTime: string;
+  readonly factorId: typeof FactorId.PHONE;
+  readonly phoneNumber: string;
+}
+
+export type StoredMfaFactor = StoredTotpFactor | StoredPhoneFactor;
 
 interface PendingTotpEnrollment {
   readonly sessionInfo: string;
@@ -47,7 +57,7 @@ interface PendingMfaChallenge {
   readonly operationType: (typeof OperationType)[keyof typeof OperationType];
   readonly signInProvider: string;
   readonly providerId: string | null;
-  readonly hints: TotpMultiFactorInfo[];
+  readonly hints: MultiFactorInfo[];
   readonly expiresAtMs: number;
   readonly user?: User;
 }
@@ -61,10 +71,19 @@ interface ProjectMfaState {
   readonly pendingChallenges: Map<string, PendingMfaChallenge>;
 }
 
-const enrolledFactorsByStored = new WeakMap<StoredUser, StoredTotpFactor[]>();
+const enrolledFactorsByStored = new WeakMap<StoredUser, StoredMfaFactor[]>();
 const projectMfaStates = new WeakMap<AuthProjectStore, ProjectMfaState>();
 const sessionSecondFactorByBackend = new WeakMap<SandboxBackend, Map<string, string>>();
 const appNamesByBackend = new WeakMap<SandboxBackend, string>();
+const authHandlesByBackend = new WeakMap<SandboxBackend, Auth>();
+
+export function recordBackendAuthHandle(backend: SandboxBackend, auth: Auth): void {
+  authHandlesByBackend.set(backend, auth);
+}
+
+export function readBackendAuthHandle(backend: SandboxBackend): Auth | undefined {
+  return authHandlesByBackend.get(backend);
+}
 
 export function recordBackendAppName(backend: SandboxBackend, appName: string): void {
   if (typeof appName === 'string' && appName.length > 0) {
@@ -88,11 +107,23 @@ export function getProjectMfaState(store: AuthProjectStore): ProjectMfaState {
   return state;
 }
 
-export function getStoredTotpFactors(stored: StoredUser): StoredTotpFactor[] {
+export function getStoredMfaFactors(stored: StoredUser): StoredMfaFactor[] {
   return enrolledFactorsByStored.get(stored) ?? [];
 }
 
-export function addStoredTotpFactor(stored: StoredUser, factor: StoredTotpFactor): void {
+export function getStoredTotpFactors(stored: StoredUser): StoredTotpFactor[] {
+  return getStoredMfaFactors(stored).filter(
+    (factor): factor is StoredTotpFactor => factor.factorId === FactorId.TOTP,
+  );
+}
+
+export function getStoredPhoneFactors(stored: StoredUser): StoredPhoneFactor[] {
+  return getStoredMfaFactors(stored).filter(
+    (factor): factor is StoredPhoneFactor => factor.factorId === FactorId.PHONE,
+  );
+}
+
+export function addStoredMfaFactor(stored: StoredUser, factor: StoredMfaFactor): void {
   const existing = enrolledFactorsByStored.get(stored);
   if (existing !== undefined) {
     existing.push(factor);
@@ -101,7 +132,11 @@ export function addStoredTotpFactor(stored: StoredUser, factor: StoredTotpFactor
   }
 }
 
-export function removeStoredTotpFactor(stored: StoredUser, enrollmentId: string): boolean {
+export function addStoredTotpFactor(stored: StoredUser, factor: StoredTotpFactor): void {
+  addStoredMfaFactor(stored, factor);
+}
+
+export function removeStoredMfaFactor(stored: StoredUser, enrollmentId: string): boolean {
   const existing = enrolledFactorsByStored.get(stored);
   if (existing === undefined) return false;
   const idx = existing.findIndex((entry) => entry.uid === enrollmentId);
@@ -113,7 +148,17 @@ export function removeStoredTotpFactor(stored: StoredUser, enrollmentId: string)
   return true;
 }
 
-export function toPublicTotpInfo(factor: StoredTotpFactor): TotpMultiFactorInfo {
+function toPublicMfaInfo(factor: StoredMfaFactor): MultiFactorInfo {
+  if (factor.factorId === FactorId.PHONE) {
+    const info: PhoneMultiFactorInfo = {
+      uid: factor.uid,
+      displayName: factor.displayName,
+      enrollmentTime: factor.enrollmentTime,
+      factorId: factor.factorId,
+      phoneNumber: factor.phoneNumber,
+    };
+    return info;
+  }
   return {
     uid: factor.uid,
     displayName: factor.displayName,
@@ -125,10 +170,10 @@ export function toPublicTotpInfo(factor: StoredTotpFactor): TotpMultiFactorInfo 
 export function getPublicEnrolledFactorsForUid(
   store: AuthProjectStore,
   uid: string,
-): TotpMultiFactorInfo[] {
+): MultiFactorInfo[] {
   const stored = store.usersByUid.get(uid);
   if (stored === undefined) return [];
-  return getStoredTotpFactors(stored).map(toPublicTotpInfo);
+  return getStoredMfaFactors(stored).map(toPublicMfaInfo);
 }
 
 export function setSessionSecondFactor(
@@ -170,10 +215,10 @@ export function createPendingMfaChallengeForTarget(args: {
   const store = SandboxBackend.projectStoreOf(target.backend);
   const stored = store.usersByUid.get(args.uid);
   if (stored === undefined) return null;
-  const factors = getStoredTotpFactors(stored);
+  const factors = getStoredMfaFactors(stored);
   if (factors.length === 0) return null;
 
-  const hints = factors.map(toPublicTotpInfo);
+  const hints = factors.map(toPublicMfaInfo);
   const mfaPendingCredential = `mfa-pending-${randomUuid()}`;
   const nowMs = getClock(target.sandbox).now();
   const state = getProjectMfaState(store);
@@ -213,19 +258,30 @@ export function buildMfaRequiredError(
   appName: string,
   operationType: (typeof OperationType)[keyof typeof OperationType],
   mfaPendingCredential: string,
-  hints: readonly TotpMultiFactorInfo[],
+  hints: readonly MultiFactorInfo[],
 ): MultiFactorError {
   const base = makeAuthError(
     'auth/multi-factor-auth-required',
     'Proof of ownership of a second factor is required to complete sign-in.',
   );
-  const mfaInfo = hints.map((hint) => ({
-    mfaEnrollmentId: hint.uid,
-    displayName: hint.displayName ?? null,
-    enrolledAt: hint.enrollmentTime,
-    factorId: hint.factorId,
-    totpInfo: {},
-  }));
+  const mfaInfo = hints.map((hint) => {
+    if (hint.factorId === FactorId.PHONE) {
+      return {
+        mfaEnrollmentId: hint.uid,
+        displayName: hint.displayName ?? null,
+        enrolledAt: hint.enrollmentTime,
+        factorId: hint.factorId,
+        phoneInfo: (hint as PhoneMultiFactorInfo).phoneNumber,
+      };
+    }
+    return {
+      mfaEnrollmentId: hint.uid,
+      displayName: hint.displayName ?? null,
+      enrolledAt: hint.enrollmentTime,
+      factorId: hint.factorId,
+      totpInfo: {},
+    };
+  });
   const customData = {
     appName,
     operationType,

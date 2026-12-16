@@ -41,11 +41,15 @@
 
 import { makeAuthError } from './auth-errors.js';
 import { requireSandboxUser, userInternal } from './action-codes.js';
-import { AuthCredential, EmailAuthCredential } from './credentials.js';
+import { AuthCredential, EmailAuthCredential, PhoneAuthCredential, readPhoneCredentialData } from './credentials.js';
+import { ProviderId } from './enums.js';
+import { readBackendAuthHandle } from './mfa-store.js';
 import type { AuthProvider } from './providers.js';
 import { SandboxBackend } from './sandbox-backend.js';
+import { verifyPhoneVerificationCode } from './sandbox/phone-verification.js';
+import { normalizeTenantScope } from './sandbox/tenant-isolation.js';
 import type { SandboxTarget } from './target.js';
-import type { AuthFlowRequest, AuthFlowResolver, User, UserCredential } from './types.js';
+import { TARGET_SYMBOL, type Auth, type AuthFlowRequest, type AuthFlowResolver, type User, type UserCredential } from './types.js';
 
 /**
  * `linkWithCredential(user, credential)` — mirror of `firebase/auth`.
@@ -89,6 +93,57 @@ export async function linkWithCredential(
       emailVerified,
     });
     return completeLink(target, stored.uid, credential.providerId, wasAnonymous);
+  }
+
+  if (credential instanceof PhoneAuthCredential) {
+    const stored = target.backend.findByUid(user.uid);
+    if (!stored) {
+      throw makeAuthError('auth/user-not-found', `linkWithCredential: no identity with uid ${user.uid}.`);
+    }
+    if (stored.disabled) {
+      throw makeAuthError('auth/user-disabled', 'The user account has been disabled by an administrator.');
+    }
+    if (stored.providerUserInfo.some((p) => p.providerId === ProviderId.PHONE)) {
+      throw makeAuthError(
+        'auth/provider-already-linked',
+        `User can only be linked to one identity for the given provider (${ProviderId.PHONE}).`,
+      );
+    }
+    const phoneData = readPhoneCredentialData(credential);
+    const authHandle =
+      readBackendAuthHandle(target.backend) ??
+      ({ [TARGET_SYMBOL]: target, settings: { appVerificationDisabledForTesting: false } } as unknown as Auth);
+    const verified = verifyPhoneVerificationCode(authHandle, {
+      verificationId: phoneData?.verificationId,
+      verificationCode: phoneData?.verificationCode,
+      tenantId: user.tenantId ?? target.backend.getTenantId(),
+      allowedKinds: ['singleFactor', 'any'],
+      requirePhoneProvider: true,
+    });
+    if (verified === null) {
+      throw makeAuthError(
+        'auth/invalid-verification-id',
+        'The verification ID used to create the phone auth credential is invalid.',
+      );
+    }
+    const projectStore = SandboxBackend.projectStoreOf(target.backend);
+    const effectiveTenant = normalizeTenantScope(stored.tenantId);
+    const conflict = [...projectStore.usersByUid.values()].find(
+      (candidate) =>
+        candidate.uid !== stored.uid &&
+        normalizeTenantScope(candidate.tenantId) === effectiveTenant &&
+        candidate.phoneNumber === verified.phoneNumber,
+    );
+    if (conflict !== undefined) {
+      throw makeAuthError(
+        'auth/credential-already-in-use',
+        'This credential is already associated with a different user account.',
+      );
+    }
+    const wasAnonymous = stored.isAnonymous === true;
+    stored.phoneNumber = verified.phoneNumber;
+    const linked = target.backend.linkProvider(user.uid, ProviderId.PHONE);
+    return completeLink(target, linked.uid, ProviderId.PHONE, wasAnonymous);
   }
 
   // OAuth (or any non-email) credential: the sandbox cannot verify the

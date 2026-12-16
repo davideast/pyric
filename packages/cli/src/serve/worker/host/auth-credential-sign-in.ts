@@ -1,5 +1,5 @@
 import { FirebaseError } from 'pyric/app';
-import { AuthCredential, EmailAuthCredential, sandbox, type Auth, type MintedSession } from 'pyric/auth';
+import { AuthCredential, EmailAuthCredential, PhoneAuthCredential, sandbox, type Auth, type MintedSession } from 'pyric/auth';
 import {
   extractBlockingCredentialContext,
   hasBeforeCreateHook,
@@ -84,6 +84,14 @@ export function credentialFromWirePayload(
   }
   const providerId = payload['providerId'];
   const signInMethod = payload['signInMethod'];
+  if (providerId === PHONE_PROVIDER_ID && (signInMethod === undefined || signInMethod === PHONE_PROVIDER_ID)) {
+    return new PhoneAuthCredential({
+      verificationId: typeof payload['verificationId'] === 'string' ? payload['verificationId'] : undefined,
+      verificationCode: typeof payload['verificationCode'] === 'string' ? payload['verificationCode'] : undefined,
+      phoneNumber: typeof payload['phoneNumber'] === 'string' ? payload['phoneNumber'] : undefined,
+      temporaryProof: typeof payload['temporaryProof'] === 'string' ? payload['temporaryProof'] : undefined,
+    });
+  }
   if (providerId !== EMAIL_PROVIDER_ID || typeof signInMethod !== 'string') {
     return null;
   }

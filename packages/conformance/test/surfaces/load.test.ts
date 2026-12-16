@@ -21,7 +21,7 @@ describe('machine-readable surface contracts', () => {
     expect(surfaceContracts.every(({ record }) => !('order' in record))).toBe(true);
     expect(surfaceDescriptors).toHaveLength(49);
     expect(loadCensusPairs()).toHaveLength(11);
-    expect(loadSurfaceDispositions()).toHaveLength(21);
+    expect(loadSurfaceDispositions()).toHaveLength(17);
   });
 
   it('models the service-worker census-only surface as a contract, not code', () => {
@@ -156,13 +156,13 @@ describe('machine-readable surface contracts', () => {
     const auth = surfaceContracts.find(({ key }) => key === 'auth')?.record;
     expect(auth?.kind).toBe('mirror');
     if (auth?.kind !== 'mirror') throw new Error('expected Auth mirror contract');
-    expect(auth.dispositions.flatMap(({ symbols }) => symbols)).toContain('PhoneMultiFactorGenerator');
-    expect(loadSurfaceDispositions().find(({ surface, symbol }) => surface === 'auth' && symbol === 'PhoneMultiFactorGenerator'))
+    expect(auth.dispositions.flatMap(({ symbols }) => symbols)).toContain('updatePhoneNumber');
+    expect(loadSurfaceDispositions().find(({ surface, symbol }) => surface === 'auth' && symbol === 'updatePhoneNumber'))
       .toMatchObject({
-        dispositionId: 'auth.mfa-phone-recaptcha',
+        dispositionId: 'auth.phone-mutation',
         availability: 'deferred',
         reasonCode: 'implementation-deferred',
-        evidenceRefs: expect.arrayContaining(['registry:auth#180']),
+        evidenceRefs: expect.arrayContaining(['registry:auth#181']),
       });
   });
 

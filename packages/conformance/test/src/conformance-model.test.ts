@@ -357,8 +357,8 @@ describe('multi-axis conformance model', () => {
   it('preserves stable disposition identities in the central census', () => {
     const disposition = model.census
       .flatMap(({ runtime }) => runtime.dispositioned)
-      .find(({ symbol }) => symbol === 'PhoneMultiFactorGenerator');
-    expect(disposition?.dispositionId).toBe('auth.mfa-phone-recaptcha');
+      .find(({ symbol }) => symbol === 'updatePhoneNumber');
+    expect(disposition?.dispositionId).toBe('auth.phone-mutation');
   });
 
   it('returns stable candidates for ambiguous or fuzzy names', () => {

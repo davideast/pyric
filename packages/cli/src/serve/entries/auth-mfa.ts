@@ -14,6 +14,10 @@ export const TotpMultiFactorGenerator = (
   useWorker ? workerMfa.TotpMultiFactorGenerator : ipAuth.TotpMultiFactorGenerator
 ) as unknown as typeof ipAuth.TotpMultiFactorGenerator;
 
+export const PhoneMultiFactorGenerator = (
+  useWorker ? workerMfa.PhoneMultiFactorGenerator : ipAuth.PhoneMultiFactorGenerator
+) as unknown as typeof ipAuth.PhoneMultiFactorGenerator;
+
 export const TotpSecret = (
   useWorker ? workerMfa.TotpSecret : ipAuth.TotpSecret
 ) as unknown as typeof ipAuth.TotpSecret;

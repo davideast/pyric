@@ -25,12 +25,13 @@
 
 import { makeAuthError } from './auth-errors.js';
 import { requireSandboxUser, userInternal } from './action-codes.js';
-import { AuthCredential, EmailAuthCredential } from './credentials.js';
-import { OperationType } from './enums.js';
-import { assertNoPendingMfaChallengeForTarget } from './mfa-store.js';
+import { AuthCredential, EmailAuthCredential, PhoneAuthCredential, readPhoneCredentialData } from './credentials.js';
+import { OperationType, ProviderId } from './enums.js';
+import { assertNoPendingMfaChallengeForTarget, readBackendAuthHandle } from './mfa-store.js';
 import type { AuthProvider } from './providers.js';
 import { SandboxBackend } from './sandbox-backend.js';
-import type { AuthFlowRequest, AuthFlowResolver, User, UserCredential } from './types.js';
+import { verifyPhoneVerificationCode } from './sandbox/phone-verification.js';
+import { TARGET_SYMBOL, type Auth, type AuthFlowRequest, type AuthFlowResolver, type User, type UserCredential } from './types.js';
 
 /**
  * `reauthenticateWithCredential(user, credential)` — mirror of
@@ -78,6 +79,39 @@ export async function reauthenticateWithCredential(
     // Same password check as signInWithEmailAndPassword (`auth/invalid-credential` / `auth/user-disabled`).
     target.backend.validatePassword(credential.email, password, userTenant);
     return completeReauth(user, target, null, credential.providerId);
+  }
+
+  if (credential instanceof PhoneAuthCredential) {
+    const phoneData = readPhoneCredentialData(credential);
+    const authHandle =
+      readBackendAuthHandle(target.backend) ??
+      ({ [TARGET_SYMBOL]: target, settings: { appVerificationDisabledForTesting: false } } as unknown as Auth);
+    const verified = verifyPhoneVerificationCode(authHandle, {
+      verificationId: phoneData?.verificationId,
+      verificationCode: phoneData?.verificationCode,
+      tenantId: user.tenantId ?? target.backend.getTenantId(),
+      allowedKinds: ['singleFactor', 'any'],
+      requirePhoneProvider: true,
+    });
+    if (verified === null) {
+      throw makeAuthError(
+        'auth/invalid-verification-id',
+        'The verification ID used to create the phone auth credential is invalid.',
+      );
+    }
+    const stored = target.backend.findByUid(user.uid);
+    if (
+      stored === undefined ||
+      !stored.providerUserInfo.some((p) => p.providerId === ProviderId.PHONE) ||
+      stored.phoneNumber !== verified.phoneNumber
+    ) {
+      throw makeAuthError(
+        'auth/user-mismatch',
+        'The supplied credentials do not correspond to the previously signed in user.',
+      );
+    }
+    target.backend.assertSignInAllowed(stored.uid);
+    return completeReauth(user, target, ProviderId.PHONE);
   }
 
   // OAuth credential: the sandbox cannot verify an IdP token, so the only

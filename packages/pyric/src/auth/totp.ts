@@ -11,7 +11,7 @@ import {
   MAX_MFA_FACTORS,
   TOTP_ENROLLMENT_TTL_MS,
   getProjectMfaState,
-  getStoredTotpFactors,
+  getStoredMfaFactors,
   readBackendAppName,
 } from './mfa-store.js';
 import { SandboxBackend } from './sandbox-backend.js';
@@ -164,7 +164,7 @@ export function startTotpEnrollmentOnBackend(
     );
   }
   target.backend.assertRecentLogin(user.uid);
-  if (getStoredTotpFactors(stored).length >= MAX_MFA_FACTORS) {
+  if (getStoredMfaFactors(stored).length >= MAX_MFA_FACTORS) {
     throw makeAuthError(
       'auth/maximum-second-factor-count-exceeded',
       'The maximum allowed number of second factors on a user has been exceeded.',

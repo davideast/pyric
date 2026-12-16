@@ -3,6 +3,7 @@ import { assertAuthSendSmsArguments, assertAuthTakeSmsArguments } from './auth-b
 
 export type AuthPhoneValidatedMethod =
   | 'auth.verifyPhoneNumber'
+  | 'auth.initializeRecaptchaConfig'
   | 'auth.setTestPhoneNumber'
   | 'auth.mockPhoneVerificationCode'
   | 'auth.sendSmsVerification'
@@ -14,9 +15,18 @@ export function assertAuthPhoneArguments(
 ): void {
   switch (method) {
     case 'auth.verifyPhoneNumber':
-      requireString(message.phoneNumber, 'phoneNumber');
+      if (typeof message.mfaPendingCredential === 'string') {
+        requireString(message.mfaPendingCredential, 'mfaPendingCredential');
+        requireOptionalString(message.mfaEnrollmentId, 'mfaEnrollmentId');
+      } else {
+        requireString(message.phoneNumber, 'phoneNumber');
+        requireOptionalBoolean(message.mfaEnrollSession, 'mfaEnrollSession');
+        requireOptionalString(message.uid, 'uid');
+      }
       requireOptionalString(message.recaptchaToken, 'recaptchaToken');
       requireOptionalBoolean(message.appVerificationDisabledForTesting, 'appVerificationDisabledForTesting');
+      return;
+    case 'auth.initializeRecaptchaConfig':
       return;
     case 'auth.setTestPhoneNumber':
       requireString(message.phoneNumber, 'phoneNumber');
