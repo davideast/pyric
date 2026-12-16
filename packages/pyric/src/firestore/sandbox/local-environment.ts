@@ -210,14 +210,14 @@ export class LocalEnvironment {
     return this.events.request.subscribe(cb);
   }
 
-  /** Subscribe to committed-write events (fires after keyspace apply). */
+  /**
+   * Subscribe to committed-write events. Internal — bridged to the
+   * public `Sandbox.onEvent` channel by SandboxImpl. Fires AFTER the
+   * keyspace applies the write; denied / rolled-back writes don't
+   * emit here.
+   */
   onWrite(cb: (event: WriteSandboxEvent) => void): () => void {
     return this.events.write.subscribe(cb);
-  }
-
-  /** Internal — fires synchronously after all writes of a batch/transaction group emit. */
-  onWriteGroupEnd(cb: (groupId: string) => void): () => void {
-    return this.events.writeGroupEnd.subscribe(cb);
   }
 
   /** Internal — bridge for sandbox-level `onEvent` to receive
@@ -240,7 +240,21 @@ export class LocalEnvironment {
 
 
 
-  /** Subscribe to snapshot-listener stream errors (Slice 7). */
+  /**
+   * Subscribe to snapshot-listener stream errors (Slice 7). Returns an
+   * unsubscribe fn. Fires every time a snapshot listener is marked
+   * errored — initial fire denial, change-driven re-read denial, or
+   * `deployRules` re-evaluation flipping a listener allowed → denied.
+   *
+   * The callback receives the structured `FirestoreSimError` plus the
+   * listener's `SnapshotTarget` so the host UI can attribute the error
+   * to a specific watch (e.g. "listener on `games/g1` errored").
+   *
+   * Per source survey section 9, this is the playground-side channel: stream
+   * errors fan out to both the listener's own `errorCallback` AND every
+   * env-level subscriber here. Subscriber throws are swallowed so a
+   * faulty UI handler can't destabilize the simulator.
+   */
   onSnapshotError(
     cb: (err: FirestoreSimError, target: SnapshotTarget, listenerId: string) => void,
   ): () => void {
@@ -481,7 +495,12 @@ export class LocalEnvironment {
 
   // ═══ Write operations (bypass rules — admin access) ═══
 
-  /** Replace a document at `path` (admin, no rules) and wake active listeners. */
+  /**
+   * Replace a document at `path` (admin, no rules). `set` semantics —
+   * creates if absent, overwrites if present, no merge. Wakes any
+   * active listeners attached to `path` so subscriptions see the
+   * change live, mirroring what a rule-allowed `set` would do.
+   */
   adminSetDocument(path: string, data: DocumentData): void {
     this.state.set(path, data ?? {});
     this.listeners.notifyListenersForPaths(new Set([path]), {
@@ -491,7 +510,12 @@ export class LocalEnvironment {
     });
   }
 
-  /** Delete a document at `path` (admin, no rules) and wake active listeners. */
+  /**
+   * Delete a document at `path` (admin, no rules). Returns
+   * `{ deleted }` reflecting whether a doc was actually removed
+   * (`false` if the path didn't exist). Idempotent — a no-op on a
+   * missing path does not throw. Wakes listeners on `path`.
+   */
   adminDeleteDocument(path: string): { deleted: boolean } {
     const r = this.state.delete(path);
     if (r.success) {
@@ -502,24 +526,6 @@ export class LocalEnvironment {
       });
     }
     return { deleted: r.success };
-  }
-
-  /** Apply multiple admin sets/deletes atomically before notifying listeners once. */
-  adminApplyWrites(
-    writes: ReadonlyArray<{ readonly method: 'set' | 'delete'; readonly path: string; readonly data?: DocumentData }>,
-  ): void {
-    const touched = new Set<string>();
-    for (const write of writes) {
-      if (write.method === 'delete') {
-        if (this.state.delete(write.path).success) touched.add(write.path);
-      } else {
-        this.state.set(write.path, write.data ?? {});
-        touched.add(write.path);
-      }
-    }
-    if (touched.size > 0) {
-      this.listeners.notifyListenersForPaths(touched, { method: 'admin', paths: [...touched], bypassRules: true });
-    }
   }
 
 

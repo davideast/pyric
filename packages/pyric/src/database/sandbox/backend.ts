@@ -17,11 +17,6 @@ import { PersistenceState } from './persistence-state.js';
 import type { PriorityRecord } from './priority-state.js';
 import { generatePushId } from './push-id.js';
 import type { Priority, QueryReadResult, QueryRow, QuerySpec } from '../internal/query-projection.js';
-import {
-  applyRemoteSetOnState,
-  applyRemoteSetPriorityOnState,
-  applyRemoteUpdateOnState,
-} from './remote-apply.js';
 import { Transactions } from './transactions.js';
 import { ValueListeners } from './value-listeners.js';
 import { WritePlane } from './write-plane.js';
@@ -79,7 +74,6 @@ export class RtdbBackend {
 
   getPriority(path: string): Priority { return this.state.priorities.get(path); }
   readPath(path: string): JsonValue { return this.state.tree.read(path); }
-  readSubtreeWithPriorities(path: string): JsonValue { return this.state.rulesSnapshotAt(path); }
   snapshotPriorities(): Map<string, Exclude<Priority, null>> {
     return this.pendingWrites.readCommitted(() => this.state.priorities.snapshotMap());
   }
@@ -123,28 +117,6 @@ export class RtdbBackend {
   adminSetPriority(path: string, priority: Priority): void {
     assertWritable(path);
     this.pendingWrites.runAgainstServer([path], () => this.writes.adminSetPriority(path, priority));
-  }
-
-  /** Quietly apply a replicated `set`/`remove`/`transaction` from a peer tab (no commit event). */
-  applyRemoteSet(path: string, value: JsonValue): void {
-    assertWritable(path);
-    this.pendingWrites.runAgainstServer([path], () =>
-      applyRemoteSetOnState(this.state, this.children, this.writes, path, value));
-  }
-
-  /** Quietly apply a replicated atomic `update` from a peer tab (no commit event). */
-  applyRemoteUpdate(path: string, entries: Record<string, JsonValue>, multiPath: boolean): void {
-    const touched = Object.keys(entries).map((p) => (p.endsWith('/.priority') ? p.slice(0, -10) || '/' : p));
-    if (touched.length === 0) return;
-    this.pendingWrites.runAgainstServer(touched, () =>
-      applyRemoteUpdateOnState(this.state, this.children, this.writes, path, entries, multiPath));
-  }
-
-  /** Quietly apply a replicated `setPriority` from a peer tab (no commit event). */
-  applyRemoteSetPriority(path: string, priority: Priority): void {
-    assertWritable(path);
-    this.pendingWrites.runAgainstServer([path], () =>
-      applyRemoteSetPriorityOnState(this.state, this.children, this.writes, path, priority));
   }
 
   get(auth: AuthState, path: string): JsonValue {

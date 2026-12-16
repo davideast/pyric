@@ -15,7 +15,6 @@ import {
 import { RtdbBackend } from './backend.js';
 import type { JsonValue } from './data-tree.js';
 import { ChangedRtdbRecords } from './persistence-records.js';
-import { ensureRtdbTabSyncBridgeRegistered } from './remote-apply.js';
 
 const registryBySandbox = new WeakMap<Sandbox, DatabaseInstanceRegistry<RtdbBackend>>();
 const fullStateRestoreDepth = new WeakMap<Sandbox, number>();
@@ -44,7 +43,6 @@ export function getOrCreateBackend(sandbox: Sandbox, instance?: DatabaseInstance
 }
 
 function backendsFor(sandbox: Sandbox): DatabaseInstanceRegistry<RtdbBackend> {
-  registerRtdbBridge();
   const existing = registryBySandbox.get(sandbox);
   if (existing) return existing;
 
@@ -162,12 +160,3 @@ export function heldDatabaseInstances(sandbox: Sandbox): string[] {
     .filter(([key, backend]) => key !== registry.defaultKey && !backend.isDormant())
     .map(([key]) => key);
 }
-
-function registerRtdbBridge(): void {
-  ensureRtdbTabSyncBridgeRegistered({
-    existingRegistry: (sandbox) => registryBySandbox.get(sandbox),
-    getOrCreate: (sandbox, instance) => getOrCreateBackend(sandbox, instance),
-  });
-}
-
-registerRtdbBridge();

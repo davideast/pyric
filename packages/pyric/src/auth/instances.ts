@@ -18,8 +18,6 @@ import {
 // one module instance `pyric-admin` reads.
 import { getClock } from '../sandbox/clock.js';
 import { registerAuthAccounts } from '../sandbox/internal/auth-accounts.js';
-import { notifyAuthUsersChanged } from '../sandbox/tab-sync/bridges.js';
-import { ensureAuthTabSyncBridgeRegistered } from './sandbox/tab-sync-bridge.js';
 import {
   getProjectEmailEnumerationProtection,
   setProjectEmailEnumerationProtection,
@@ -123,13 +121,11 @@ export function assertOrRecordAuthInitOptions(owner: object, deps: unknown): boo
 }
 
 function projectStoreFor(sandbox: Sandbox): AuthProjectStore {
-  registerAuthBridge();
   let store = projectStores.get(sandbox);
   if (!store) {
     const created = createAuthProjectStore();
     store = created;
     projectStores.set(sandbox, created);
-    created.userDbSubscribers.add(() => notifyAuthUsersChanged(sandbox));
     sandboxProjectIdReaders().set(sandbox, () => created.projectId());
     // Admin adapters answer about these accounts through the shared foundation.
     registerAuthAccounts(sandbox, {
@@ -367,12 +363,3 @@ export function connectAuthEmulator(
   void url;
   void options;
 }
-
-function registerAuthBridge(): void {
-  ensureAuthTabSyncBridgeRegistered((sandbox) => ({
-    backend: backendFor(sandbox),
-    store: projectStoreFor(sandbox),
-  }));
-}
-
-registerAuthBridge();

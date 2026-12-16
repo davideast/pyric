@@ -373,7 +373,6 @@ export class AtomicWritePipeline {
     for (const input of inputs) {
       opCounts.set(input.path, (opCounts.get(input.path) ?? 0) + 1);
     }
-    let emittedGroupWrite = false;
     for (const [index, outcome] of outcomes.entries()) {
       const input = inputs[index];
       const committed = decision.allowed && outcome.allowed;
@@ -421,11 +420,7 @@ export class AtomicWritePipeline {
         }
         if (context.provenance !== undefined) write.provenance = context.provenance;
         this.runtime.emitWrite(write);
-        emittedGroupWrite = true;
       }
-    }
-    if (emittedGroupWrite) {
-      this.runtime.emitWriteGroupEnd(context.groupId);
     }
   }
 

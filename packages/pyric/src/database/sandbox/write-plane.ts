@@ -208,10 +208,9 @@ export class WritePlane {
     const detail = multiPath
       ? { admin: true, multiPath: true, paths: Object.keys(expanded), ...rewindDetail }
       : { admin: true, multiPath: false, keys: Object.keys(patch), ...rewindDetail };
-    const groupId = this.state.events.nextGroupId('update');
     this.state.events.commit(null, 'update', path, {
       data: patch, priorState: before, nextState: this.state.tree.read(path),
-      groupId, groupKind: 'batch', replay: { requestTime: now }, detail,
+      replay: { requestTime: now }, detail,
     });
     this.state.notifyWrite();
   }
