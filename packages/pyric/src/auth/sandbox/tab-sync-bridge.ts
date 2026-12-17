@@ -8,6 +8,7 @@
 
 import type { Sandbox } from 'pyric/sandbox';
 import { registerAuthTabSyncBridge } from '../../sandbox/tab-sync/bridges.js';
+import { runInAuthRemoteApplyScope } from '../../sandbox/tab-sync/seed-state.js';
 import type {
   AuthSyncUser,
   AuthUsersDelta,
@@ -45,7 +46,10 @@ function notifyStoreUserSubscribers(store: AuthProjectStore): void {
   }
 }
 
-function snapshotAuthPool(binding: AuthStoreBinding): AuthUsersStatePayload | undefined {
+function snapshotAuthPool(
+  binding: AuthStoreBinding,
+  includeEmpty = false,
+): AuthUsersStatePayload | undefined {
   const users = binding.backend.exportUsers() as AuthSyncUser[];
   const deletedUids = [...binding.store.deletedUids].sort();
   const tokensValidAfterMs: Record<string, number> = {};
@@ -55,13 +59,44 @@ function snapshotAuthPool(binding: AuthStoreBinding): AuthUsersStatePayload | un
   }
   const hasRevocations = Object.keys(tokensValidAfterMs).length > 0;
   if (users.length === 0 && deletedUids.length === 0 && !hasRevocations) {
-    return undefined;
+    return includeEmpty ? { users: [] } : undefined;
   }
   return {
     users,
     ...(deletedUids.length > 0 ? { deletedUids } : {}),
     ...(hasRevocations ? { tokensValidAfterMs } : {}),
   };
+}
+
+function replaceUsersOnBinding(binding: AuthStoreBinding, state: AuthUsersStatePayload): void {
+  const { backend, store } = binding;
+  const incomingUids = new Set(state.users.map((u) => u.uid));
+
+  for (const [uid, stored] of [...store.usersByUid.entries()]) {
+    if (!incomingUids.has(uid)) {
+      store.usersByUid.delete(uid);
+      unindexStoredUserEmail(store.usersByEmail, stored);
+      store.photoOriginByUid.delete(uid);
+    }
+  }
+  store.deletedUids.clear();
+  for (const uid of state.deletedUids ?? []) {
+    if (!incomingUids.has(uid)) {
+      store.deletedUids.add(uid);
+    }
+  }
+  store.tokensValidAfterMs.clear();
+  for (const [uid, ms] of Object.entries(state.tokensValidAfterMs ?? {})) {
+    if (typeof ms === 'number' && Number.isFinite(ms)) {
+      store.tokensValidAfterMs.set(uid, ms);
+    }
+  }
+
+  if (state.users.length > 0) {
+    backend.seedUsers(state.users as SeedUser[]);
+  } else {
+    notifyStoreUserSubscribers(store);
+  }
 }
 
 function applyDeltaToBinding(binding: AuthStoreBinding, delta: AuthUsersDelta): void {
@@ -115,23 +150,31 @@ export function ensureAuthTabSyncBridgeRegistered(
       const binding = bindingsBySandbox.get(sandbox);
       return binding !== undefined && binding.store.usersByUid.size > 0;
     },
-    snapshotUsers(sandbox) {
+    snapshotUsers(sandbox, includeEmpty = false) {
       const binding = bindingsBySandbox.get(sandbox);
       if (binding === undefined) return undefined;
-      return snapshotAuthPool(binding);
+      return snapshotAuthPool(binding, includeEmpty);
     },
     applyRemoteDelta(sandbox, delta) {
       const binding = bindingsBySandbox.get(sandbox) ?? ensureBinding(sandbox);
-      applyDeltaToBinding(binding, delta);
+      runInAuthRemoteApplyScope(sandbox, () => {
+        applyDeltaToBinding(binding, delta);
+      });
     },
-    hydrateUsers(sandbox, state) {
+    hydrateUsers(sandbox, state, replace = false) {
       const binding = bindingsBySandbox.get(sandbox) ?? ensureBinding(sandbox);
-      applyDeltaToBinding(binding, {
-        upserted: state.users,
-        deletedUids: state.deletedUids ?? [],
-        ...(state.tokensValidAfterMs !== undefined
-          ? { revokedTokens: state.tokensValidAfterMs }
-          : {}),
+      runInAuthRemoteApplyScope(sandbox, () => {
+        if (replace) {
+          replaceUsersOnBinding(binding, state);
+          return;
+        }
+        applyDeltaToBinding(binding, {
+          upserted: state.users,
+          deletedUids: state.deletedUids ?? [],
+          ...(state.tokensValidAfterMs !== undefined
+            ? { revokedTokens: state.tokensValidAfterMs }
+            : {}),
+        });
       });
     },
   });

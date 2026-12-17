@@ -1,6 +1,7 @@
 /**
  * Firestore tab-sync adapter — handles single writes, atomic batch/transaction
- * group framing (`groupId` / `groupKind`), and late-join state hydration.
+ * group framing (`groupId` / `groupKind`), per-document Lamport LWW conflict
+ * resolution, and seed-aware late-join state hydration/replacement.
  *
  * Uses {@link getFirestoreTabSyncBridge} so RTDB-only bundles never import
  * `LocalEnvironment`, while falling back safely to `SandboxImpl` when needed.
@@ -16,11 +17,13 @@ import {
   onFirestoreWriteGroupEnd,
   type RemoteFirestoreWrite,
 } from './bridges.js';
+import { firestoreStampKey, type TabSyncClock } from './clock.js';
 import type {
   FirestoreGroupMessage,
   FirestoreStatePayload,
   FirestoreWriteMessage,
   TabSyncGuard,
+  WriteStamp,
 } from './protocol.js';
 
 interface PendingFirestoreGroup {
@@ -31,15 +34,27 @@ interface PendingFirestoreGroup {
 }
 
 export interface FirestoreTabSyncAdapter {
+  hasLocalData(): boolean;
+  stampInitialState(
+    preAttachLivePaths: ReadonlyArray<{ readonly path: string; readonly databaseId?: string }>,
+    initialLiveStamp?: WriteStamp,
+  ): void;
+  stampSeededDocs(): void;
   handleLocalWrite(event: WriteSandboxEvent): void;
-  applyRemoteWrite(event: WriteSandboxEvent): void;
+  applyRemoteWrite(message: FirestoreWriteMessage): void;
   applyRemoteGroup(message: FirestoreGroupMessage): void;
-  captureState(): FirestoreStatePayload | undefined;
+  captureState(includeEmpty?: boolean): FirestoreStatePayload | undefined;
   hydrateState(
     payload: FirestoreStatePayload | undefined,
-    legacySnapshot?: SandboxSnapshot,
+    legacySnapshot: SandboxSnapshot | undefined,
+    replace: boolean,
   ): void;
   dispose(): void;
+}
+
+function eventDatabaseId(event: WriteSandboxEvent): string | undefined {
+  const raw = (event as { database?: unknown }).database;
+  return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
 }
 
 function toRemoteWrite(event: WriteSandboxEvent): RemoteFirestoreWrite | null {
@@ -91,14 +106,33 @@ function hasLocalFirestoreDocuments(sandbox: LocalSandbox): boolean {
   return false;
 }
 
+function listLocalFirestorePaths(sandbox: LocalSandbox): string[] {
+  const bridge = getFirestoreTabSyncBridge();
+  if (bridge !== undefined && typeof bridge.listDocumentPaths === 'function') {
+    return bridge.listDocumentPaths(sandbox);
+  }
+  if (isSandboxImpl(sandbox)) {
+    return Object.keys(sandbox.rawFirestoreSnapshot());
+  }
+  return [];
+}
+
 export function createFirestoreTabSyncAdapter(
   sandbox: LocalSandbox,
   originId: string,
   guard: TabSyncGuard,
+  clock: TabSyncClock,
+  markLiveMutation: () => void,
   post: (msg: FirestoreWriteMessage | FirestoreGroupMessage) => void,
 ): FirestoreTabSyncAdapter {
   let pendingGroup: PendingFirestoreGroup | null = null;
   let disposed = false;
+
+  const stampSeededDocs = (): void => {
+    for (const path of listLocalFirestorePaths(sandbox)) {
+      clock.recordSeedIfMissing(firestoreStampKey(path));
+    }
+  };
 
   const flushPendingGroup = (): void => {
     const group = pendingGroup;
@@ -106,9 +140,15 @@ export function createFirestoreTabSyncAdapter(
     group.flushed = true;
     pendingGroup = null;
     if (disposed || group.events.length === 0) return;
+    markLiveMutation();
+    const stamp = clock.next();
+    for (const ev of group.events) {
+      clock.record(firestoreStampKey(ev.path, eventDatabaseId(ev)), stamp);
+    }
     post({
       kind: 'firestore-group',
       origin: originId,
+      stamp,
       groupId: group.groupId,
       groupKind: group.groupKind,
       events: group.events,
@@ -122,12 +162,33 @@ export function createFirestoreTabSyncAdapter(
   });
 
   return {
+    hasLocalData(): boolean {
+      return hasLocalFirestoreDocuments(sandbox);
+    },
+
+    stampInitialState(
+      preAttachLivePaths: ReadonlyArray<{ readonly path: string; readonly databaseId?: string }>,
+      initialLiveStamp?: WriteStamp,
+    ): void {
+      if (initialLiveStamp !== undefined) {
+        for (const item of preAttachLivePaths) {
+          clock.record(firestoreStampKey(item.path, item.databaseId), initialLiveStamp);
+        }
+      }
+      stampSeededDocs();
+    },
+
+    stampSeededDocs,
+
     handleLocalWrite(event: WriteSandboxEvent): void {
       if (disposed || guard.isApplying()) return;
 
       if (event.groupId === undefined) {
         flushPendingGroup();
-        post({ kind: 'write', origin: originId, event });
+        markLiveMutation();
+        const stamp = clock.next();
+        clock.record(firestoreStampKey(event.path, eventDatabaseId(event)), stamp);
+        post({ kind: 'write', origin: originId, stamp, event });
         return;
       }
 
@@ -153,35 +214,64 @@ export function createFirestoreTabSyncAdapter(
       pendingGroup.events.push(event);
     },
 
-    applyRemoteWrite(event: WriteSandboxEvent): void {
-      const write = toRemoteWrite(event);
+    applyRemoteWrite(message: FirestoreWriteMessage): void {
+      // Advance Lamport clock BEFORE checking whether this write wins so our
+      // next local write strictly orders after everything we have observed.
+      const stamp = clock.resolveIncoming(message.stamp, message.origin);
+      const key = firestoreStampKey(message.event.path, eventDatabaseId(message.event));
+      if (!clock.shouldAccept(key, stamp)) return;
+      const write = toRemoteWrite(message.event);
       if (write === null) return;
+      clock.record(key, stamp);
+      if (stamp.lamport > 0) markLiveMutation();
       guard.run(() => {
         applyWritesQuietly(sandbox, [write]);
       });
     },
 
     applyRemoteGroup(message: FirestoreGroupMessage): void {
+      // Advance Lamport clock BEFORE checking per-key acceptance.
+      const stamp = clock.resolveIncoming(message.stamp, message.origin);
       if (!Array.isArray(message.events) || message.events.length === 0) return;
-      const writes: RemoteFirestoreWrite[] = [];
+
+      // Coalesce multiple writes to the same document within one group to its
+      // final post-commit write while preserving deterministic order.
+      const finalByKey = new Map<string, RemoteFirestoreWrite>();
       for (const event of message.events) {
         const write = toRemoteWrite(event);
-        if (write !== null) writes.push(write);
+        if (write === null) continue;
+        const key = firestoreStampKey(event.path, eventDatabaseId(event));
+        finalByKey.delete(key);
+        finalByKey.set(key, write);
       }
-      if (writes.length === 0) return;
+
+      const winningKeys: string[] = [];
+      const winningWrites: RemoteFirestoreWrite[] = [];
+      for (const [key, write] of finalByKey.entries()) {
+        if (!clock.shouldAccept(key, stamp)) continue;
+        winningKeys.push(key);
+        winningWrites.push(write);
+      }
+      if (winningWrites.length === 0) return;
+
+      for (const key of winningKeys) {
+        clock.record(key, stamp);
+      }
+      if (stamp.lamport > 0) markLiveMutation();
       guard.run(() => {
-        applyWritesQuietly(sandbox, writes);
+        applyWritesQuietly(sandbox, winningWrites);
       });
     },
 
-    captureState(): FirestoreStatePayload | undefined {
+    captureState(includeEmpty = false): FirestoreStatePayload | undefined {
+      const wantEmpty = includeEmpty || clock.hasKeyWithPrefix('fs:');
       const bridge = getFirestoreTabSyncBridge();
       if (bridge !== undefined) {
-        return bridge.snapshotState(sandbox);
+        return bridge.snapshotState(sandbox, wantEmpty);
       }
       if (isSandboxImpl(sandbox)) {
         const documents = sandbox.rawFirestoreSnapshot();
-        if (Object.keys(documents).length === 0) return undefined;
+        if (Object.keys(documents).length === 0 && !wantEmpty) return undefined;
         return { documents };
       }
       return undefined;
@@ -189,7 +279,8 @@ export function createFirestoreTabSyncAdapter(
 
     hydrateState(
       payload: FirestoreStatePayload | undefined,
-      legacySnapshot?: SandboxSnapshot,
+      legacySnapshot: SandboxSnapshot | undefined,
+      replace: boolean,
     ): void {
       const effective: FirestoreStatePayload | undefined =
         payload ??
@@ -206,20 +297,33 @@ export function createFirestoreTabSyncAdapter(
           : undefined);
       if (effective === undefined) return;
       const entries = Object.entries(effective.documents);
-      if (entries.length === 0) return;
-      if (hasLocalFirestoreDocuments(sandbox)) return;
+      if (!replace) {
+        if (entries.length === 0) return;
+        if (hasLocalFirestoreDocuments(sandbox)) return;
+      }
 
-      const writes: RemoteFirestoreWrite[] = entries.map(([path, data]) => ({
-        method: 'set',
-        path,
-        data,
-        ...(effective.wrappers?.[path] !== undefined
-          ? { wrapperPaths: effective.wrappers[path] }
-          : {}),
-        ...(effective.unescapedMaps?.[path] !== undefined
-          ? { unescapedMapPaths: effective.unescapedMaps[path] }
-          : {}),
-      }));
+      const writes: RemoteFirestoreWrite[] = [];
+      if (replace) {
+        for (const existingPath of listLocalFirestorePaths(sandbox)) {
+          if (!Object.hasOwn(effective.documents, existingPath)) {
+            writes.push({ method: 'delete', path: existingPath });
+          }
+        }
+      }
+      for (const [path, data] of entries) {
+        writes.push({
+          method: 'set',
+          path,
+          data,
+          ...(effective.wrappers?.[path] !== undefined
+            ? { wrapperPaths: effective.wrappers[path] }
+            : {}),
+          ...(effective.unescapedMaps?.[path] !== undefined
+            ? { unescapedMapPaths: effective.unescapedMaps[path] }
+            : {}),
+        });
+      }
+      if (writes.length === 0) return;
       guard.run(() => {
         applyWritesQuietly(sandbox, writes);
       });

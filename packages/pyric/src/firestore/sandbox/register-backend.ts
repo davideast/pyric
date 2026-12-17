@@ -132,10 +132,14 @@ export function ensureFirestoreBackendRegistered(): void {
       if (!isSandboxImpl(sandbox)) return false;
       return Object.keys(sandbox.rawFirestoreSnapshot()).length > 0;
     },
-    snapshotState(sandbox) {
+    listDocumentPaths(sandbox) {
+      if (!isSandboxImpl(sandbox)) return [];
+      return Object.keys(sandbox.rawFirestoreSnapshot());
+    },
+    snapshotState(sandbox, includeEmpty = false) {
       if (!isSandboxImpl(sandbox)) return undefined;
       const raw = sandbox.rawFirestoreSnapshot();
-      if (Object.keys(raw).length === 0) return undefined;
+      if (Object.keys(raw).length === 0 && !includeEmpty) return undefined;
       const encoded = snapshotFirestoreState(raw);
       return {
         documents: encoded.firestore,

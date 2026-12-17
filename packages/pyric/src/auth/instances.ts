@@ -19,6 +19,7 @@ import {
 import { getClock } from '../sandbox/clock.js';
 import { registerAuthAccounts } from '../sandbox/internal/auth-accounts.js';
 import { notifyAuthUsersChanged } from '../sandbox/tab-sync/bridges.js';
+import { isInAuthSeedScope, recordAuthUserPoolActivity } from '../sandbox/tab-sync/seed-state.js';
 import { ensureAuthTabSyncBridgeRegistered } from './sandbox/tab-sync-bridge.js';
 import {
   getProjectEmailEnumerationProtection,
@@ -129,7 +130,11 @@ function projectStoreFor(sandbox: Sandbox): AuthProjectStore {
     const created = createAuthProjectStore();
     store = created;
     projectStores.set(sandbox, created);
-    created.userDbSubscribers.add(() => notifyAuthUsersChanged(sandbox));
+    created.userDbSubscribers.add(() => {
+      const isSeed = isInAuthSeedScope(sandbox);
+      recordAuthUserPoolActivity(sandbox, isSeed);
+      notifyAuthUsersChanged(sandbox, isSeed);
+    });
     sandboxProjectIdReaders().set(sandbox, () => created.projectId());
     // Admin adapters answer about these accounts through the shared foundation.
     registerAuthAccounts(sandbox, {

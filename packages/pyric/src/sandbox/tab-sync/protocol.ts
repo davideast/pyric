@@ -1,9 +1,11 @@
 /**
  * Wire protocol and public options for cross-tab sandbox sync (`BroadcastChannel`).
  *
- * Every message extends {@link TabSyncEnvelope} (`kind` + `origin`) so future
- * causal-ordering metadata (e.g. Lamport clock stamps) can be added in one place
- * without reshaping individual service payloads.
+ * Every message extends {@link TabSyncEnvelope} (`kind` + `origin`). Mutation
+ * messages carry a per-sandbox Lamport {@link WriteStamp} (`{ lamport, origin }`)
+ * for deterministic last-writer-wins convergence across concurrent writers, and
+ * late-join `state` replies carry `{ lamport, stamps, hasLiveMutation }` so
+ * startup-seeded peers cleanly adopt live peer state.
  *
  * Cloud Storage is intentionally omitted from this protocol and stays per-page.
  */
@@ -39,6 +41,19 @@ export interface BroadcastChannelLike {
 }
 
 /**
+ * Logical clock stamp attached to every replicated mutation and tracked per
+ * key for deterministic concurrent-writer convergence.
+ *
+ * Higher `lamport` wins; ties break lexicographically on `origin`.
+ * Seeded fixture data carries `{ lamport: 0, origin: '' }`, which is strictly
+ * older than every live mutation (`lamport >= 1`).
+ */
+export interface WriteStamp {
+  readonly lamport: number;
+  readonly origin: string;
+}
+
+/**
  * Options for `sandbox.enableTabSync(options?)`. All fields are optional;
  * the defaults provide a ready-to-use configuration for browser environments.
  */
@@ -55,12 +70,40 @@ export interface TabSyncOptions {
   /**
    * A string that uniquely identifies this tab's sandbox instance.
    * Used for echo suppression (messages with `origin === originId` are
-   * silently dropped) and for directing `state` replies to the requesting tab.
+   * silently dropped), for deterministic LWW tie-breaking when two peers
+   * write concurrently at the same Lamport clock value, and for directing
+   * `state` replies to the requesting tab.
    *
    * Defaults to `crypto.randomUUID()` when available, otherwise a
    * counter + timestamp fallback.
    */
   originId?: string;
+
+  /**
+   * Optional timeout in milliseconds for `handle.ready` to wait for an
+   * existing peer's `state` reply before resolving with `false` (no peer
+   * adopted). Defaults to `50` when `.ready` is accessed.
+   */
+  waitForPeerMs?: number;
+}
+
+/**
+ * Callable handle returned by `sandbox.enableTabSync(options?)`.
+ *
+ * Backward-compatible with `() => void`: invoke directly to detach all local
+ * subscriptions, remove channel and `pagehide` listeners, and close internally
+ * created channels. Optionally await `.ready` when you want to wait briefly
+ * for a peer `state` reply before running custom startup logic.
+ */
+export interface TabSyncHandle {
+  /** Detach tab sync and stop propagating writes in either direction. */
+  (): void;
+  /**
+   * Resolves to `true` once a peer `state` reply is adopted, or `false` after
+   * `waitForPeerMs` elapses without a peer reply (or immediately if disabled
+   * or `BroadcastChannel` is unavailable).
+   */
+  readonly ready: Promise<boolean>;
 }
 
 // ─── Shared envelope & service payloads ───────────────────────────────────
@@ -153,12 +196,14 @@ export interface DatabaseStatePayload {
 /** Single committed Firestore write (preserved for backward compatibility). */
 export interface FirestoreWriteMessage extends TabSyncEnvelope {
   readonly kind: 'write';
+  readonly stamp?: WriteStamp;
   readonly event: WriteSandboxEvent;
 }
 
 /** Atomic Firestore batch or transaction commit — broadcast and applied as one unit. */
 export interface FirestoreGroupMessage extends TabSyncEnvelope {
   readonly kind: 'firestore-group';
+  readonly stamp?: WriteStamp;
   readonly groupId: string;
   readonly groupKind: 'batch' | 'transaction';
   readonly events: readonly WriteSandboxEvent[];
@@ -167,6 +212,7 @@ export interface FirestoreGroupMessage extends TabSyncEnvelope {
 /** Committed RTDB mutation targeting either the default instance or a named instance. */
 export interface RtdbCommitMessage extends TabSyncEnvelope {
   readonly kind: 'rtdb-commit';
+  readonly stamp?: WriteStamp;
   readonly instance?: string;
   readonly mutation: RtdbSyncMutation;
 }
@@ -174,6 +220,9 @@ export interface RtdbCommitMessage extends TabSyncEnvelope {
 /** Incremental Auth user-pool update (signed-in `currentUser` stays strictly per page). */
 export interface AuthUsersMessage extends TabSyncEnvelope {
   readonly kind: 'auth-users';
+  readonly stamp?: WriteStamp;
+  /** True when produced by `auth.sandbox.seedUsers()` (stamped at `lamport: 0`, never overwrites live writes). */
+  readonly seed?: boolean;
   readonly delta: AuthUsersDelta;
 }
 
@@ -182,7 +231,7 @@ export interface HelloMessage extends TabSyncEnvelope {
   readonly kind: 'hello';
 }
 
-/** Reply to a `hello`: carries Firestore, RTDB (all named instances), and Auth user pool. */
+/** Reply to a `hello`: carries Firestore, RTDB (all named instances), Auth user pool, and clock/stamps. */
 export interface StateMessage extends TabSyncEnvelope {
   readonly kind: 'state';
   /** The `originId` of the tab that sent `hello` — only that tab applies this reply. */
@@ -195,6 +244,12 @@ export interface StateMessage extends TabSyncEnvelope {
   readonly database?: DatabaseStatePayload;
   /** Auth user pool snapshot (never carries active `currentUser` sessions). */
   readonly authUsers?: AuthUsersStatePayload;
+  /** Sender's current Lamport logical clock value. */
+  readonly lamport?: number;
+  /** Per-key LWW write stamps across Firestore, RTDB, and Auth user pool. */
+  readonly stamps?: Readonly<Record<string, WriteStamp>>;
+  /** True when the sender has executed or observed at least one non-seed mutation. */
+  readonly hasLiveMutation?: boolean;
 }
 
 export type TabSyncMessage =

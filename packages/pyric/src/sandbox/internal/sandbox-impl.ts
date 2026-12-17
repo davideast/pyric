@@ -62,7 +62,7 @@ import {
   type PersistenceController,
 } from '../persistence/controller.js';
 import type { SandboxPersistenceOptions } from '../persistence/types.js';
-import { attachTabSync, type TabSyncOptions } from '../tab-sync/index.js';
+import { attachTabSync, type TabSyncHandle, type TabSyncOptions } from '../tab-sync/index.js';
 import { notifyFirestoreWriteGroupEnd } from '../tab-sync/bridges.js';
 import {
   mergeAmbientProvenance,
@@ -676,7 +676,7 @@ export class SandboxImpl implements LocalSandbox {
   }
 
   /** Enable cross-tab realtime sync via `attachTabSync`. */
-  enableTabSync(options?: TabSyncOptions): () => void {
+  enableTabSync(options?: TabSyncOptions): TabSyncHandle {
     return attachTabSync(this, options);
   }
 

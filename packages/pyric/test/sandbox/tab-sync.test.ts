@@ -319,7 +319,7 @@ describe('sandbox.enableTabSync', () => {
     expect(bEnv.getDocument('users/bob')).toEqual({ role: 'user' });
   });
 
-  it('late join: B with existing data ignores the state response', () => {
+  it('late join: B with existing live mutations ignores the state response', () => {
     const hub = new TestHub();
     const { sandbox: sbA, env: envA } = makeSandbox();
     const { sandbox: sbB, env: envB } = makeSandbox();
@@ -330,20 +330,36 @@ describe('sandbox.enableTabSync', () => {
     sbA.enableTabSync({ channel: epA, originId: 'tab-A' });
     envA.execute({ method: 'set', path: 'users/alice', auth: null, data: { role: 'admin' } });
 
-    // B already has its own data.
-    envB.seed({ rules: OPEN_RULES, documents: { 'users/local': { owned: true } } });
+    // B already performed its own live write before attaching tab sync.
+    envB.execute({ method: 'set', path: 'users/local', auth: null, data: { owned: true } });
 
     const epB = hub.createEndpoint();
     sbB.enableTabSync({ channel: epB, originId: 'tab-B' });
 
-    // B's hello triggered a state reply from A. But B had existing data,
-    // so it must NOT have overwritten its local store with A's snapshot.
+    // B's hello triggered a state reply from A. Because B already has live
+    // mutations, it keeps its own data rather than being clobbered by state.
     expect(envB.getDocument('users/local')).toEqual({ owned: true });
-    // A's doc should NOT be in B (B's data was not clobbered by state).
-    // Note: if A's write arrived after B's join as a write-broadcast,
-    // it WOULD be in B. But A wrote BEFORE B joined, so the only way
-    // B sees it is via the state message — which we declined.
     expect(envB.getDocument('users/alice')).toBeNull();
+  });
+
+  it('late join: B with seed-only data adopts A live state cleanly', () => {
+    const hub = new TestHub();
+    const { sandbox: sbA, env: envA } = makeSandbox();
+    const { sandbox: sbB, env: envB } = makeSandbox();
+
+    const epA = hub.createEndpoint();
+    sbA.enableTabSync({ channel: epA, originId: 'tab-A' });
+    envA.execute({ method: 'set', path: 'users/alice', auth: null, data: { role: 'admin' } });
+
+    // B only ran startup seeding (no live mutations).
+    envB.seed({ rules: OPEN_RULES, documents: { 'users/seed': { seeded: true } } });
+
+    const epB = hub.createEndpoint();
+    sbB.enableTabSync({ channel: epB, originId: 'tab-B' });
+
+    // Seed-only B replaces its seed with A's live state.
+    expect(envB.getDocument('users/alice')).toEqual({ role: 'admin' });
+    expect(envB.getDocument('users/seed')).toBeNull();
   });
 
   // ── 5. Disable ───────────────────────────────────────────────────────

@@ -205,13 +205,16 @@ function buildMutation(
 function snapshotAllInstances(
   access: RtdbRegistryAccess,
   sandbox: Sandbox,
+  includeEmpty = false,
 ): DatabaseStatePayload | undefined {
   const registry = access.existingRegistry(sandbox);
   if (registry === undefined) return undefined;
   let defaultTree: JsonValue | undefined;
+  let hasDefaultBackend = false;
   const instances: Record<string, unknown> = {};
   for (const [key, backend] of registry.entries()) {
     if (key === registry.defaultKey) {
+      hasDefaultBackend = true;
       const tree = backend.snapshotState({ includePriorities: true });
       if (!isEmptyRtdbTree(tree)) defaultTree = tree;
       continue;
@@ -221,9 +224,12 @@ function snapshotAllInstances(
     if (!isEmptyRtdbTree(tree)) instances[key] = tree;
   }
   const hasInstances = Object.keys(instances).length > 0;
-  if (defaultTree === undefined && !hasInstances) return undefined;
+  if (defaultTree === undefined && !hasInstances) {
+    if (!includeEmpty || !hasDefaultBackend) return undefined;
+    return { default: null };
+  }
   return {
-    ...(defaultTree !== undefined ? { default: defaultTree } : {}),
+    ...(defaultTree !== undefined ? { default: defaultTree } : includeEmpty ? { default: null } : {}),
     ...(hasInstances ? { instances } : {}),
   };
 }
@@ -232,21 +238,46 @@ function hydrateAllInstances(
   access: RtdbRegistryAccess,
   sandbox: Sandbox,
   state: DatabaseStatePayload,
+  replace = false,
 ): void {
+  const existingDefault = findBackend(access, sandbox, undefined);
   if (state.default !== undefined && !isEmptyRtdbTree(state.default as JsonValue)) {
-    const existingDefault = findBackend(access, sandbox, undefined);
     const alreadyPopulated =
       existingDefault !== undefined && !isEmptyRtdbTree(existingDefault.snapshotState());
-    if (!alreadyPopulated) {
+    if (replace || !alreadyPopulated) {
       access.getOrCreate(sandbox).setData({ '/': state.default as JsonValue });
     }
+  } else if (replace && existingDefault !== undefined && !isEmptyRtdbTree(existingDefault.snapshotState())) {
+    existingDefault.setData({});
   }
-  for (const [name, tree] of Object.entries(state.instances ?? {})) {
-    if (tree === undefined || isEmptyRtdbTree(tree as JsonValue)) continue;
+
+  const incomingInstances = state.instances ?? {};
+  if (replace) {
+    const registry = access.existingRegistry(sandbox);
+    if (registry !== undefined) {
+      for (const [key, backend] of registry.entries()) {
+        if (key === registry.defaultKey) continue;
+        if (!Object.hasOwn(incomingInstances, key) && !isEmptyRtdbTree(backend.snapshotState())) {
+          backend.setData({});
+        }
+      }
+    }
+  }
+
+  for (const [name, tree] of Object.entries(incomingInstances)) {
+    if (tree === undefined || isEmptyRtdbTree(tree as JsonValue)) {
+      if (replace) {
+        const existingNamed = findBackend(access, sandbox, name);
+        if (existingNamed !== undefined && !isEmptyRtdbTree(existingNamed.snapshotState())) {
+          existingNamed.setData({});
+        }
+      }
+      continue;
+    }
     const existingNamed = findBackend(access, sandbox, name);
     const alreadyPopulated =
       existingNamed !== undefined && !isEmptyRtdbTree(existingNamed.snapshotState());
-    if (!alreadyPopulated) {
+    if (replace || !alreadyPopulated) {
       access.getOrCreate(sandbox, databaseInstanceNamed(name)).setData({ '/': tree as JsonValue });
     }
   }
@@ -276,7 +307,11 @@ export function ensureRtdbTabSyncBridgeRegistered(access: RtdbRegistryAccess): v
         backend.applyRemoteSet(mutation.path, (mutation.value ?? null) as JsonValue);
       }
     },
-    snapshotState: (sandbox) => snapshotAllInstances(access, sandbox),
-    hydrateState: (sandbox, state) => hydrateAllInstances(access, sandbox, state),
+    readSubtree: (sandbox, instance, path) =>
+      findBackend(access, sandbox, instance)?.readSubtreeWithPriorities(path) ?? null,
+    getPriority: (sandbox, instance, path) =>
+      findBackend(access, sandbox, instance)?.getPriority(path) ?? null,
+    snapshotState: (sandbox, includeEmpty) => snapshotAllInstances(access, sandbox, includeEmpty),
+    hydrateState: (sandbox, state, replace) => hydrateAllInstances(access, sandbox, state, replace),
   });
 }

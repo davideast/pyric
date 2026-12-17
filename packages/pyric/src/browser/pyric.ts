@@ -17,6 +17,9 @@ export type {
   SandboxContext,
   SandboxEvent,
   SandboxSnapshot,
+  TabSyncHandle,
+  TabSyncOptions,
+  WriteStamp,
 } from '../sandbox/index.js';
 
 import type * as firestoreSandboxTypes from '../firestore/sandbox-controls.js';
