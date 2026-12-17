@@ -61,6 +61,7 @@ const CORE_SHARED_MODULES = [
   'sandbox/attribution/owner-frames.js',
   'sandbox/persistence/chunk-format.js',
   'sandbox/persistence/rtdb-records.js',
+  'sandbox/tab-sync/bridges.js',
 ] as const;
 
 const CORE_SANDBOX_BARREL_PARTS = [
