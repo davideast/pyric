@@ -19,7 +19,8 @@ const NOT_INSTALLED = ['pyric', 'firebase', 'firebase-admin', 'typescript'];
 const INSTALLED = ['@pyric/rules', 'ohm-js', 'zod'];
 /** A literal dynamic import, which the resolve hook sees only when it runs. */
 const DYNAMIC_IMPORT = /\bimport\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
-const USER_TESTS = 12;
+const POLICY_SUBPATH = '@pyric/rules/experimental/policy';
+const USER_TESTS = 14;
 
 /** A test that expects ALLOW for a request the rules deny: it must fail. */
 const WRONG_EXPECTATION = `import { test } from 'node:test';
@@ -44,7 +45,7 @@ test('another user reads the note', () => assertCase(rules, {
  * `node:` URL. `process.getBuiltinModule`, which the package uses for its
  * file-reading helpers, is a call, not an import, so it is not listed.
  */
-const IMPORT_GRAPH = `import { registerHooks } from 'node:module';
+const importGraphScript = (entry: string) => `import { registerHooks } from 'node:module';
 const imports = [];
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -53,7 +54,7 @@ registerHooks({
     return resolved;
   },
 });
-await import('${PACKAGE}');
+await import('${entry}');
 console.log(JSON.stringify(imports));
 `;
 
@@ -137,7 +138,7 @@ export default scenario(async (app) => {
   });
 
   await app.step('no module the root entry reaches imports a Node built-in', async () => {
-    const { code, output } = await app.command('node', ['--input-type=module', '-e', IMPORT_GRAPH], { timeoutMs: 60_000 });
+    const { code, output } = await app.command('node', ['--input-type=module', '-e', importGraphScript(PACKAGE)], { timeoutMs: 60_000 });
     assert.equal(code, 0, output);
     const imports = JSON.parse(output.trim().split('\n').at(-1) ?? '[]') as ResolvedImport[];
     const fromInstall = imports.filter((entry) => entry.parent.includes('/node_modules/'));
@@ -153,5 +154,20 @@ export default scenario(async (app) => {
     const installedUrls = new Set(imports.map((entry) => entry.url).filter((url) => url.startsWith('file:') && url.includes('/node_modules/')));
     const files = [...installedUrls].map((url) => fileURLToPath(url));
     assert.deepEqual(files.flatMap(lazyBuiltinImports), []);
+  });
+
+  await app.step('experimental/policy stays free of Node built-ins and direct zod imports', async () => {
+    const { code, output } = await app.command('node', ['--input-type=module', '-e', importGraphScript(POLICY_SUBPATH)], { timeoutMs: 60_000 });
+    assert.equal(code, 0, output);
+    const imports = JSON.parse(output.trim().split('\n').at(-1) ?? '[]') as ResolvedImport[];
+    const fromInstall = imports.filter((entry) => entry.parent.includes('/node_modules/'));
+    const builtins = fromInstall.filter((entry) => entry.url.startsWith('node:'));
+    assert.deepEqual(builtins.map((entry) => `${entry.specifier} imported by ${entry.parent}`), []);
+    const directPolicyZod = fromInstall.filter(
+      (entry) => entry.parent.includes('/node_modules/@pyric/rules/dist/policy/') && entry.specifier === 'zod',
+    );
+    assert.deepEqual(directPolicyZod, []);
+    const installedUrls = new Set(imports.map((entry) => entry.url).filter((url) => url.startsWith('file:') && url.includes('/node_modules/')));
+    assert.deepEqual([...installedUrls].map((url) => fileURLToPath(url)).flatMap(lazyBuiltinImports), []);
   });
 });

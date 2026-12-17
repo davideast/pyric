@@ -575,9 +575,10 @@ export {
 } from './ir.js';
 export {
   detectPolicyKind, instantiateStandaloneModule, provePolicy, verifySplitEnforcement,
-  type PolicyPlacementRow, type PolicyProofReport, type ProveDivergence, type ProvePolicyFuzzOptions,
-  type ProvePolicyOptions, type ProvePolicyScenario, type ProveScenarioResult,
-  type VerifySplitOptions, type VerifySplitReport,
+  type ExportFuzzCoverage, type PolicyPlacementRow, type PolicyProofReport,
+  type PolicyValueSchema, type ProveDivergence, type ProveFuzzCoverage,
+  type ProvePolicyFuzzOptions, type ProvePolicyOptions, type ProvePolicyScenario,
+  type ProvePolicySchema, type ProveScenarioResult, type VerifySplitOptions, type VerifySplitReport,
 } from './prove.js';
 export {
   type PolicyTargetName, type SplitCaseOutcome, type SplitDivergence, type SplitEnforcementMode,

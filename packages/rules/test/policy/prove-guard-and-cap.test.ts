@@ -59,8 +59,11 @@ describe('provePolicy multi-export fuzzing, coverage diagnostics, and default bu
     expect(cov!.byExport!.doubleIt!.cases).toBe(6);
     expect(cov!.byExport!.negateIt!.cases).toBe(6);
     expect(cov!.byExport!.needsRecord!.cases).toBe(6);
-    expect(cov!.byExport!.needsRecord!.ok).toBe(0);
-    expect(cov!.byExport!.needsRecord!.evalError).toBe(6);
+    // IR-guided fuzzing synthesizes { nested: { score } } on guided slots while
+    // adversarial slots still exercise malformed scalars (evalError).
+    expect(cov!.byExport!.needsRecord!.ok).toBeGreaterThan(0);
+    expect(cov!.byExport!.needsRecord!.evalError).toBeGreaterThan(0);
+    expect(cov!.byExport!.needsRecord!.ok + cov!.byExport!.needsRecord!.evalError).toBe(6);
     expect(cov!.okCount).toBeGreaterThan(0);
     expect(cov!.warnings).toEqual([]);
   });
@@ -72,13 +75,13 @@ describe('provePolicy multi-export fuzzing, coverage diagnostics, and default bu
     expect(report.ok).toBe(true);
     expect(report.fuzz.coverage!.fuzzedExports).toEqual(['addOne', 'doubleIt']);
     expect(report.fuzz.coverage!.unfuzzedExports).toEqual(['negateIt', 'needsRecord']);
-    expect(report.fuzz.coverage!.warnings.some((w) => w.includes('Unfuzzed exports'))).toBe(true);
+    expect(report.fuzz.coverage!.warnings.some((w) => w.includes('Unfuzzed exports') && w.includes('max 2000'))).toBe(true);
   });
 
   test('warns when module fuzzing produces zero successful calls', () => {
     const src = `
       use extension bounded;
-      export function readNested(s) { return s.a.b + 1; }
+      export function alwaysErrors(s) { return (s is int ? 1 : 2) / 0; }
     `;
     const report = provePolicy(src, { fuzz: { cases: 8, seed: 1 } });
     expect(report.ok).toBe(true);
@@ -114,10 +117,23 @@ describe('provePolicy multi-export fuzzing, coverage diagnostics, and default bu
     const txReport = provePolicy(SCALAR_EQ_TRANSITION, { fuzz: { cases: 16, seed: 9 } });
     expect(txReport.ok).toBe(true);
     expect(txReport.staticCheck.expressionLimit).toBe(8192);
-    expect(txReport.fuzz.coverage!.allowCount).toBe(0);
-    expect(txReport.fuzz.coverage!.warnings.some((w) => w.includes('No fuzz transition cases returned ALLOW'))).toBe(true);
-    expect(txReport.fuzz.coverage!.unexercisedRequirements).toContain('exact_secret');
-    expect(txReport.fuzz.coverage!.warnings.some((w) => w.includes('Unexercised requirements'))).toBe(true);
+    expect(txReport.fuzz.coverage!.allowCount).toBeGreaterThan(0);
+
+    const denyAllReport = provePolicy(
+      `
+      transition Blocked {
+        require always_deny { return false; }
+        require unreachable_step { return after.code == 'ok'; }
+      }
+      `,
+      { fuzz: { cases: 16, seed: 9 } },
+    );
+    expect(denyAllReport.ok).toBe(true);
+    expect(denyAllReport.staticCheck.expressionLimit).toBe(8192);
+    expect(denyAllReport.fuzz.coverage!.allowCount).toBe(0);
+    expect(denyAllReport.fuzz.coverage!.warnings.some((w) => w.includes('No fuzz transition cases returned ALLOW'))).toBe(true);
+    expect(denyAllReport.fuzz.coverage!.unexercisedRequirements).toContain('unreachable_step');
+    expect(denyAllReport.fuzz.coverage!.warnings.some((w) => w.includes('Unexercised requirements'))).toBe(true);
   });
 });
 
