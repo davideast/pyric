@@ -6,6 +6,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import com.google.firebase.crashlytics.CustomKeysAndValues
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.crashlytics.crashlytics
@@ -16,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
@@ -61,12 +63,15 @@ class CrashlyticsLiveHostConformanceTest {
     @DisplayName("crashlytics-kotlin: FIFO log, custom keys, recordException cause chains, disabled collection unsent queue, multi-app isolation, and App Check attachment against live HostedRuntime")
     fun `proves all 10 crashlytics wire ops unsent report lifecycle multi-app isolation and App Check attachment against live HostedRuntime`() = runBlocking {
         val bridgeUrl = liveBridgeUrl ?: return@runBlocking
-        val bridge = PyricBridgeClient(url = bridgeUrl)
-        bridges.add(bridge)
-        bridge.connect()
+        val defaultBridge = PyricBridgeClient(url = bridgeUrl)
+        val appBridge = PyricBridgeClient(url = bridgeUrl)
+        bridges.add(defaultBridge)
+        bridges.add(appBridge)
+        defaultBridge.connect()
+        appBridge.connect()
 
         val defaultApp = FirebaseApp.getInstance()
-        defaultApp.getOrCreateBridgeClient(bridge)
+        defaultApp.getOrCreateBridgeClient(defaultBridge)
 
         val appName = "kt-live-crashlytics-${System.nanoTime()}"
         val app = FirebaseApp.initializeApp(
@@ -77,7 +82,7 @@ class CrashlyticsLiveHostConformanceTest {
                 .setApplicationId("1:777777777777:android:kotlincrashlytics")
                 .build()
         )
-        app.getOrCreateBridgeClient(bridge)
+        app.getOrCreateBridgeClient(appBridge)
 
         val appCheck = FirebaseAppCheck.getInstance(app)
         appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance(), false)
@@ -187,5 +192,91 @@ class CrashlyticsLiveHostConformanceTest {
         Tasks.await(crashlytics.flush(), 10, TimeUnit.SECONDS)
 
         println("PYRIC_KT_CRASHLYTICS_LIVE_VERIFIED=1")
+    }
+
+    @Test
+    @DisplayName("crashlytics-kotlin#jvm-abi-primitive-and-boxed-overloads: Java bytecode primitive/boxed setCrashlyticsCollectionEnabled and FirebaseCrashlyticsKt against live HostedRuntime")
+    fun `invokes primitive boolean and boxed Boolean setCrashlyticsCollectionEnabled overloads and FirebaseCrashlyticsKt from Java against live HostedRuntime`() = runBlocking {
+        val bridgeUrl = liveBridgeUrl ?: return@runBlocking
+        FirebaseCrashlyticsJavaAbiSmokeHelper.assertJvmAbiBytecodeSignatures()
+
+        val defaultBridge = PyricBridgeClient(url = bridgeUrl)
+        val abiBridge = PyricBridgeClient(url = bridgeUrl)
+        bridges.add(defaultBridge)
+        bridges.add(abiBridge)
+        defaultBridge.connect()
+        abiBridge.connect()
+
+        val defaultApp = FirebaseApp.getInstance()
+        defaultApp.getOrCreateBridgeClient(defaultBridge)
+        assertSame(Firebase.crashlytics, FirebaseCrashlyticsJavaAbiSmokeHelper.resolveDefaultFromJava())
+
+        val appName = "kt-live-crash-jvmabi-${System.nanoTime()}"
+        val app = FirebaseApp.initializeApp(
+            appName,
+            FirebaseOptions.Builder()
+                .setProjectId("demo-kotlin-crashlytics")
+                .setApiKey("demo-crashlytics-key")
+                .setApplicationId("1:777777777777:android:kotlincrashlytics")
+                .build()
+        )
+        app.getOrCreateBridgeClient(abiBridge)
+
+        // Resolve via FirebaseCrashlyticsKt before installing App Check to prove late provider binding too.
+        val crashlytics = FirebaseCrashlyticsJavaAbiSmokeHelper.resolveAppFromJava(app)
+        assertSame(Firebase.crashlytics(app), crashlytics)
+        FirebaseAppCheck.getInstance(app)
+            .installAppCheckProviderFactory(PlayIntegrityAppCheckProviderFactory.getInstance(), false)
+
+        // 1. Primitive boolean false defers reports into unsent queue.
+        FirebaseCrashlyticsJavaAbiSmokeHelper.setCollectionEnabledPrimitiveFromJava(crashlytics, false)
+        assertFalse(crashlytics.isCrashlyticsCollectionEnabled())
+        crashlytics.recordException(RuntimeException("jvm-abi-deferred"))
+        assertTrue(Tasks.await(crashlytics.checkForUnsentReports(), 10, TimeUnit.SECONDS))
+        crashlytics.deleteUnsentReports()
+        assertFalse(Tasks.await(crashlytics.checkForUnsentReports(), 10, TimeUnit.SECONDS))
+
+        // 2. Boxed java.lang.Boolean TRUE, FALSE, primitive true, and boxed null reset.
+        FirebaseCrashlyticsJavaAbiSmokeHelper.setCollectionEnabledBoxedFromJava(crashlytics, java.lang.Boolean.TRUE)
+        assertTrue(crashlytics.isCrashlyticsCollectionEnabled())
+
+        FirebaseCrashlyticsJavaAbiSmokeHelper.setCollectionEnabledBoxedFromJava(crashlytics, java.lang.Boolean.FALSE)
+        assertFalse(crashlytics.isCrashlyticsCollectionEnabled())
+
+        FirebaseCrashlyticsJavaAbiSmokeHelper.setCollectionEnabledPrimitiveFromJava(crashlytics, true)
+        assertTrue(crashlytics.isCrashlyticsCollectionEnabled())
+
+        FirebaseCrashlyticsJavaAbiSmokeHelper.setCollectionEnabledBoxedFromJava(crashlytics, null)
+        assertTrue(crashlytics.isCrashlyticsCollectionEnabled())
+
+        // 3. Exercise FirebaseCrashlyticsKt setCustomKeys / recordException / recordFatalException from Java.
+        FirebaseCrashlyticsJavaAbiSmokeHelper.setCustomKeysAndRecordViaKtxFromJava(crashlytics)
+        Tasks.await(crashlytics.flush(), 10, TimeUnit.SECONDS)
+
+        val liveState = Tasks.await(crashlytics.getState(), 10, TimeUnit.SECONDS)
+        assertEquals(true, liveState["collectionEnabled"])
+        assertEquals(true, liveState["didCrashOnPreviousExecution"])
+        assertTrue(crashlytics.didCrashOnPreviousExecution())
+
+        @Suppress("UNCHECKED_CAST")
+        val storedKeys = liveState["customKeys"] as Map<String, Any?>
+        assertEquals("users/u-java-abi", storedKeys["scope"])
+        assertEquals(true, storedKeys["javaAbi"])
+
+        @Suppress("UNCHECKED_CAST")
+        val reports = liveState["reports"] as List<Map<String, Any?>>
+        assertEquals(2, reports.size)
+        assertEquals("java-abi-nonfatal", reports[0]["message"])
+        assertEquals(false, reports[0]["fatal"])
+        assertEquals("java-abi-fatal", reports[1]["message"])
+        assertEquals(true, reports[1]["fatal"])
+
+        // 4. Verify boxed null overload restores app.isDataCollectionDefaultEnabled = false fallback.
+        app.isDataCollectionDefaultEnabled = false
+        FirebaseCrashlyticsJavaAbiSmokeHelper.setCollectionEnabledBoxedFromJava(crashlytics, null)
+        assertFalse(crashlytics.isCrashlyticsCollectionEnabled())
+        Tasks.await(crashlytics.flush(), 10, TimeUnit.SECONDS)
+
+        println("PYRIC_KT_CRASHLYTICS_JVM_ABI_VERIFIED=1")
     }
 }
