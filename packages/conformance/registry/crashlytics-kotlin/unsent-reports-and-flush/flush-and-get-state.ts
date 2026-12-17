@@ -7,10 +7,11 @@ export default row({
   behavior: "Awaits all preceding serialized Crashlytics coroutine operations via flush() and retrieves inspectable per-app broker state via getState().",
   featureKeys: ["FirebaseCrashlytics.flush", "FirebaseCrashlytics.getState"],
   status: "conforms",
-  evidence: "Verified in `packages/kt-client/src/test/kotlin/dev/pyric/crashlytics/FirebaseCrashlyticsTest.kt` and `packages/kt-client/src/test/kotlin/dev/pyric/e2e/CrashlyticsLiveHostConformanceTest.kt`.",
+  evidence: "Verified in `packages/kt-client/src/test/kotlin/dev/pyric/crashlytics/FirebaseCrashlyticsTest.kt`, `packages/kt-client/src/test/kotlin/dev/pyric/e2e/CrashlyticsLiveHostConformanceTest.kt`, and `packages/kt-client/src/test/kotlin/dev/pyric/e2e/CrashlyticsLiveHostUnsentQueueAndStateConformanceTest.kt` (`flushAwaitsSerializedOperationsAndGetStateInspectsPerAppBrokerStateAgainstLiveHost`).",
   tests: [
     "packages/kt-client/src/test/kotlin/dev/pyric/crashlytics/FirebaseCrashlyticsTest.kt",
     "packages/kt-client/src/test/kotlin/dev/pyric/e2e/CrashlyticsLiveHostConformanceTest.kt",
+    "packages/kt-client/src/test/kotlin/dev/pyric/e2e/CrashlyticsLiveHostUnsentQueueAndStateConformanceTest.kt",
     LIVE_HOST_CONFORMANCE_TEST,
   ],
   hostConformanceTests: [LIVE_HOST_CONFORMANCE_TEST],

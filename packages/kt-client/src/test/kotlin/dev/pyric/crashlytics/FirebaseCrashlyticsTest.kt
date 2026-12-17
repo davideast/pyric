@@ -40,6 +40,7 @@ class FirebaseCrashlyticsTest {
     private class MockAppBucket(
         var collectionEnabled: Boolean = true,
         var userId: String? = null,
+        var didCrashOnPreviousExecution: Boolean = false,
         val customKeys: MutableMap<String, Any?> = LinkedHashMap(),
         val logs: MutableList<Map<String, Any?>> = ArrayList(),
         val reports: MutableList<Map<String, Any?>> = ArrayList(),
@@ -119,6 +120,9 @@ class FirebaseCrashlyticsTest {
                 "crashlytics.recordError" -> {
                     val reportId = "rep-${reportSeq.incrementAndGet()}"
                     val deferred = (op["deferred"] as? Boolean) == true || !bucket.collectionEnabled
+                    if ((op["fatal"] as? Boolean) == true) {
+                        bucket.didCrashOnPreviousExecution = true
+                    }
                     val entry = LinkedHashMap<String, Any?>(op).apply {
                         put("reportId", reportId)
                     }
@@ -157,7 +161,7 @@ class FirebaseCrashlyticsTest {
                         "customKeys" to LinkedHashMap(bucket.customKeys),
                         "appVersion" to null,
                         "region" to null,
-                        "didCrashOnPreviousExecution" to false,
+                        "didCrashOnPreviousExecution" to bucket.didCrashOnPreviousExecution,
                         "logs" to ArrayList(bucket.logs),
                         "reports" to ArrayList(bucket.reports),
                         "unsentReports" to ArrayList(bucket.unsentReports)
@@ -357,10 +361,28 @@ class FirebaseCrashlyticsTest {
         assertTrue(lastSetEnabled.containsKey("enabled"))
         assertNull(lastSetEnabled["enabled"])
 
-        // didCrashOnPreviousExecution + simulatePreviousCrashForTest
+        // didCrashOnPreviousExecution + simulatePreviousCrashForTest + getState sync
         assertFalse(crashlytics.didCrashOnPreviousExecution())
         crashlytics.simulatePreviousCrashForTest(true)
         assertTrue(crashlytics.didCrashOnPreviousExecution())
+        crashlytics.simulatePreviousCrashForTest(false)
+        assertFalse(crashlytics.didCrashOnPreviousExecution())
+        crashlytics.simulatePreviousCrashForTest()
+        assertTrue(crashlytics.didCrashOnPreviousExecution())
+        // Broker has no fatal crash yet, so getState() syncs local flag back to false.
+        val syncedCleanState = Tasks.await(crashlytics.getState(), 5, TimeUnit.SECONDS)
+        assertEquals(false, syncedCleanState["didCrashOnPreviousExecution"])
+        assertFalse(crashlytics.didCrashOnPreviousExecution())
+
+        crashlytics.recordFatalException(RuntimeException("fatal-unit-crash"))
+        assertTrue(crashlytics.didCrashOnPreviousExecution())
+        Tasks.await(crashlytics.flush(), 5, TimeUnit.SECONDS)
+        FirebaseCrashlytics.clearInstancesForTest()
+        val restarted = FirebaseCrashlytics.getInstance(app, bridgeClient)
+        assertFalse(restarted.didCrashOnPreviousExecution())
+        val restartedState = Tasks.await(restarted.getState(), 5, TimeUnit.SECONDS)
+        assertEquals(true, restartedState["didCrashOnPreviousExecution"])
+        assertTrue(restarted.didCrashOnPreviousExecution())
     }
 
     @Test

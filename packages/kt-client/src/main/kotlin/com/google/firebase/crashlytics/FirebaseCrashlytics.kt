@@ -238,6 +238,9 @@ class FirebaseCrashlytics internal constructor(
         val extraSnapshot = if (extraKeys.isEmpty()) emptyMap() else LinkedHashMap(extraKeys)
 
         synchronized(stateLock) {
+            if (closed.get()) {
+                return
+            }
             if (fatal) {
                 previousExecutionCrashed = true
             }
@@ -299,6 +302,7 @@ class FirebaseCrashlytics internal constructor(
         previousExecutionCrashed = didCrash
     }
 
+    @JvmOverloads
     fun simulatePreviousCrashForTest(didCrash: Boolean = true) {
         simulatePreviousCrashForTesting(didCrash)
     }
