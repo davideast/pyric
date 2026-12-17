@@ -9,6 +9,7 @@ import type { FirestoreBindings } from './firestore.js';
 import type { ProvePolicySchema } from './fuzz-schema.js';
 import type { SnapshotBindings, Transition } from './index.js';
 import type { PolicyProgramKind } from './ir.js';
+import type { PolicyModelCheckReport, ProvePolicyModelOptions } from './model-check-helpers.js';
 import type { ProveFuzzCoverage, StorageSimMethod } from './prove-helpers.js';
 import type {
   PolicyTargetName,
@@ -57,7 +58,7 @@ export interface ProvePolicyFuzzOptions {
   requireFullCoverage?: boolean;
 }
 
-export interface ProvePolicyOptions {
+export interface ProvePolicyOptions<TState = unknown, TAction = unknown> {
   kind?: PolicyProgramKind;
   expressionLimit?: number;
   firestore?: FirestoreBindings;
@@ -69,6 +70,8 @@ export interface ProvePolicyOptions {
   schema?: ProvePolicySchema;
   scenarios?: readonly ProvePolicyScenario[];
   fuzz?: ProvePolicyFuzzOptions;
+  /** Optional bounded-exhaustive BFS model checker for transition policies. */
+  model?: ProvePolicyModelOptions<TState, TAction>;
 }
 
 export interface ProveScenarioResult {
@@ -149,6 +152,8 @@ export interface PolicyProofReport {
     divergences: ProveDivergence[];
     coverage?: ProveFuzzCoverage;
   };
+  /** Present only when `options.model` is supplied. */
+  model?: PolicyModelCheckReport;
 }
 
 export interface VerifySplitOptions {

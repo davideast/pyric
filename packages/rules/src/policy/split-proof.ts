@@ -62,7 +62,7 @@ export interface SplitCaseOutcome {
 }
 
 export interface SplitDivergence {
-  readonly source: 'scenario' | 'fuzz';
+  readonly source: 'scenario' | 'fuzz' | 'model';
   readonly nameOrIndex: string | number;
   readonly input: unknown;
   readonly outcome: SplitCaseOutcome;
@@ -404,7 +404,7 @@ export class SplitProofAccumulator {
   constructor(readonly harness: SplitTargetHarness) {}
 
   record(
-    source: 'scenario' | 'fuzz',
+    source: 'scenario' | 'fuzz' | 'model',
     nameOrIndex: string | number,
     transition: Transition,
     outcome: SplitCaseOutcome,
