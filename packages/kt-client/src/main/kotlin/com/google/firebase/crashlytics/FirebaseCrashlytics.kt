@@ -13,6 +13,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.util.ArrayDeque
@@ -29,6 +31,11 @@ class FirebaseCrashlytics internal constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val serialDispatcher = dispatcher.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + serialDispatcher)
+    // limitedParallelism(1) only caps active threads, not suspended coroutines;
+    // opMutex keeps bridgeClient.op calls strictly FIFO across suspensions such
+    // as App Check token attachment so flush() and recordError never overtake
+    // earlier state mutations.
+    private val opMutex = Mutex()
     private val stateLock = Any()
 
     private var collectionOverride: Boolean? = null
@@ -98,18 +105,12 @@ class FirebaseCrashlytics internal constructor(
     }
 
     private fun applyCollectionEnabled(enabled: Boolean?) {
-        val resolved = synchronized(stateLock) {
+        synchronized(stateLock) {
             collectionOverride = enabled
-            enabled ?: app.isDataCollectionDefaultEnabled
-        }
-        scope.launch {
-            val params = baseParams()
-            // Send explicit boolean or null override matching shared contract { appId?, enabled: boolean | null }
-            params["enabled"] = enabled ?: resolved
-            if (enabled == null) {
-                params["enabled"] = null
-            }
-            runCatching {
+            enqueueOpLocked {
+                val params = baseParams()
+                // Send explicit boolean or null override matching shared contract { appId?, enabled: boolean | null }
+                params["enabled"] = enabled
                 bridgeClient.op("crashlytics.setCollectionEnabled", params)
             }
         }
@@ -122,22 +123,20 @@ class FirebaseCrashlytics internal constructor(
                 breadcrumbs.removeFirst()
             }
             breadcrumbs.addLast(BreadcrumbEntry(message = message, timestampMs = ts))
-        }
-        scope.launch {
-            val params = baseParams()
-            params["message"] = message
-            params["timestampMs"] = ts
-            runCatching {
+            enqueueOpLocked {
+                val params = baseParams()
+                params["message"] = message
+                params["timestampMs"] = ts
                 bridgeClient.op("crashlytics.log", params)
             }
         }
     }
 
     fun setUserId(identifier: String) {
-        scope.launch {
-            val params = baseParams()
-            params["userId"] = identifier
-            runCatching {
+        synchronized(stateLock) {
+            enqueueOpLocked {
+                val params = baseParams()
+                params["userId"] = identifier
                 bridgeClient.op("crashlytics.setUserId", params)
             }
         }
@@ -152,8 +151,7 @@ class FirebaseCrashlytics internal constructor(
     }
 
     fun setCustomKey(key: String, value: Float) {
-        val normalized: Any = if (value.isFinite()) value.toString().toDouble() else value.toString()
-        putSingleCustomKey(key, normalized)
+        putSingleCustomKey(key, CustomKeysAndValues.Builder.normalizeFiniteFloat(value))
     }
 
     fun setCustomKey(key: String, value: Int) {
@@ -171,8 +169,8 @@ class FirebaseCrashlytics internal constructor(
     private fun putSingleCustomKey(key: String, value: Any) {
         synchronized(stateLock) {
             sessionCustomKeys[key] = value
+            dispatchCustomKeysLocked(mapOf(key to value))
         }
-        dispatchCustomKeys(mapOf(key to value))
     }
 
     fun setCustomKeys(keysAndValues: CustomKeysAndValues) {
@@ -182,17 +180,15 @@ class FirebaseCrashlytics internal constructor(
         val snapshot = LinkedHashMap(keysAndValues.keysAndValues)
         synchronized(stateLock) {
             sessionCustomKeys.putAll(snapshot)
+            dispatchCustomKeysLocked(snapshot)
         }
-        dispatchCustomKeys(snapshot)
     }
 
-    private fun dispatchCustomKeys(keys: Map<String, Any>) {
-        scope.launch {
+    private fun dispatchCustomKeysLocked(keys: Map<String, Any>) {
+        enqueueOpLocked {
             val params = baseParams()
             params["keys"] = LinkedHashMap<String, Any?>(keys)
-            runCatching {
-                bridgeClient.op("crashlytics.setCustomKeys", params)
-            }
+            bridgeClient.op("crashlytics.setCustomKeys", params)
         }
     }
 
@@ -235,42 +231,40 @@ class FirebaseCrashlytics internal constructor(
         fatal: Boolean
     ) {
         val ts = clockMillis()
-        val (enabledNow, mergedAttributes, breadcrumbSnapshot) = synchronized(stateLock) {
-            if (fatal) {
-                previousExecutionCrashed = true
-            }
-            val enabled = collectionOverride ?: app.isDataCollectionDefaultEnabled
-            val attrs = LinkedHashMap<String, Any?>()
-            attrs.putAll(sessionCustomKeys)
-            attrs.putAll(extraKeys)
-            val crumbs = breadcrumbs.map { it.toWireMap() }
-            Triple(enabled, attrs, crumbs)
-        }
-
         val errorName = throwable.javaClass.name
         val errorMessage = throwable.message ?: errorName
         val stackString = formatStackTrace(throwable)
-        val causeSummary = formatCauseChain(throwable.cause)
+        val causeSummary = formatCauseChain(throwable.cause, owner = throwable)
+        val extraSnapshot = if (extraKeys.isEmpty()) emptyMap() else LinkedHashMap(extraKeys)
 
-        scope.launch {
-            val params = baseParams()
-            params["name"] = errorName
-            params["message"] = errorMessage
-            params["stack"] = stackString
-            if (causeSummary != null) {
-                params["cause"] = causeSummary
+        synchronized(stateLock) {
+            if (fatal) {
+                previousExecutionCrashed = true
             }
-            params["fatal"] = fatal
-            if (mergedAttributes.isNotEmpty()) {
-                params["attributes"] = mergedAttributes
-            }
-            if (breadcrumbSnapshot.isNotEmpty()) {
-                params["breadcrumbs"] = breadcrumbSnapshot
-            }
-            params["timestampMs"] = ts
-            params["sdkPlatform"] = SDK_PLATFORM_ANDROID
-            params["deferred"] = !enabledNow
-            runCatching {
+            val enabledNow = collectionOverride ?: app.isDataCollectionDefaultEnabled
+            val mergedAttributes = LinkedHashMap<String, Any?>()
+            mergedAttributes.putAll(sessionCustomKeys)
+            mergedAttributes.putAll(extraSnapshot)
+            val breadcrumbSnapshot = breadcrumbs.map { it.toWireMap() }
+
+            enqueueOpLocked {
+                val params = baseParams()
+                params["name"] = errorName
+                params["message"] = errorMessage
+                params["stack"] = stackString
+                if (causeSummary != null) {
+                    params["cause"] = causeSummary
+                }
+                params["fatal"] = fatal
+                if (mergedAttributes.isNotEmpty()) {
+                    params["attributes"] = mergedAttributes
+                }
+                if (breadcrumbSnapshot.isNotEmpty()) {
+                    params["breadcrumbs"] = breadcrumbSnapshot
+                }
+                params["timestampMs"] = ts
+                params["sdkPlatform"] = SDK_PLATFORM_ANDROID
+                params["deferred"] = !enabledNow
                 bridgeClient.op("crashlytics.recordError", params)
             }
         }
@@ -283,16 +277,16 @@ class FirebaseCrashlytics internal constructor(
     }
 
     fun sendUnsentReports() {
-        scope.launch {
-            runCatching {
+        synchronized(stateLock) {
+            enqueueOpLocked {
                 bridgeClient.op("crashlytics.sendUnsentReports", baseParams())
             }
         }
     }
 
     fun deleteUnsentReports() {
-        scope.launch {
-            runCatching {
+        synchronized(stateLock) {
+            enqueueOpLocked {
                 bridgeClient.op("crashlytics.deleteUnsentReports", baseParams())
             }
         }
@@ -325,18 +319,38 @@ class FirebaseCrashlytics internal constructor(
         raw
     }
 
-    private fun <T> launchTask(block: suspend () -> T): Task<T> {
+    private fun enqueueOpLocked(block: suspend () -> Unit) {
         if (closed.get()) {
-            return Tasks.forException(IllegalStateException(CLOSED_MESSAGE))
+            return
         }
+        scope.launch {
+            opMutex.withLock {
+                try {
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Fire-and-forget telemetry failures must not abort subsequent ops.
+                }
+            }
+        }
+    }
+
+    private fun <T> launchTask(block: suspend () -> T): Task<T> {
         val tcs = TaskCompletionSource<T>()
-        val job = scope.launch {
-            try {
-                tcs.trySetResult(block())
-            } catch (e: CancellationException) {
-                tcs.trySetException(IllegalStateException(CLOSED_MESSAGE, e))
-            } catch (e: Exception) {
-                tcs.trySetException(e)
+        val job = synchronized(stateLock) {
+            if (closed.get()) {
+                return Tasks.forException(IllegalStateException(CLOSED_MESSAGE))
+            }
+            scope.launch {
+                try {
+                    val result = opMutex.withLock { block() }
+                    tcs.trySetResult(result)
+                } catch (e: CancellationException) {
+                    tcs.trySetException(IllegalStateException(CLOSED_MESSAGE, e))
+                } catch (e: Exception) {
+                    tcs.trySetException(e)
+                }
             }
         }
         job.invokeOnCompletion { cause ->
@@ -359,8 +373,8 @@ class FirebaseCrashlytics internal constructor(
     }
 
     fun close() {
-        closed.set(true)
         val owned = synchronized(stateLock) {
+            closed.set(true)
             val prev = overrideBridgeClient
             overrideBridgeClient = null
             prev
@@ -447,17 +461,26 @@ class FirebaseCrashlytics internal constructor(
             return sw.toString().trimEnd()
         }
 
-        internal fun formatCauseChain(rootCause: Throwable?): String? {
+        internal fun formatCauseChain(
+            rootCause: Throwable?,
+            owner: Throwable? = null
+        ): String? {
             if (rootCause == null) {
                 return null
             }
             val seen = IdentityHashMap<Throwable, Boolean>()
+            if (owner != null) {
+                seen[owner] = true
+            }
             val parts = ArrayList<String>()
             var current: Throwable? = rootCause
             var depth = 0
-            while (current != null && depth < MAX_CAUSE_DEPTH) {
+            while (current != null) {
                 if (seen.put(current, true) != null) {
                     parts.add("[CIRCULAR REFERENCE: ${current.javaClass.name}]")
+                    break
+                }
+                if (depth >= MAX_CAUSE_DEPTH) {
                     break
                 }
                 val msg = current.message

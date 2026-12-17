@@ -22,11 +22,7 @@ class CustomKeysAndValues internal constructor(
         }
 
         fun putFloat(key: String, value: Float): Builder {
-            entries[key] = if (value.isFinite()) {
-                value.toString().toDouble()
-            } else {
-                value.toString()
-            }
+            entries[key] = normalizeFiniteFloat(value)
             return this
         }
 
@@ -45,6 +41,9 @@ class CustomKeysAndValues internal constructor(
         companion object {
             internal fun normalizeFiniteDouble(value: Double): Any =
                 if (value.isFinite()) value else value.toString()
+
+            internal fun normalizeFiniteFloat(value: Float): Any =
+                if (value.isFinite()) value.toString().toDouble() else value.toString()
         }
     }
 }

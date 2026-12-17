@@ -58,6 +58,57 @@ function makeInMemoryHostedPersistence(): HostedPersistence {
 
 interface ObservedCrashlyticsTraffic {
   attachedAppCheckMethods: Set<string>;
+  protocolErrorCloses: number[];
+  failedCrashlyticsOps: Array<{ method: string; error: unknown }>;
+  recordErrorOps: Array<Record<string, unknown>>;
+  setCustomKeysOps: Array<Record<string, unknown>>;
+  methodsByAppId: Map<string, string[]>;
+}
+
+function recordCrashlyticsInboundOp(
+  traffic: ObservedCrashlyticsTraffic,
+  pendingMethods: Map<string, string>,
+  id: string,
+  opRecord: Record<string, unknown>,
+): void {
+  const method = opRecord.method;
+  if (typeof method !== 'string' || !method.startsWith('crashlytics.')) {
+    return;
+  }
+  pendingMethods.set(id, method);
+  const attached = opRecord.appCheckToken;
+  if (typeof attached === 'string' && attached.length > 0) {
+    traffic.attachedAppCheckMethods.add(method);
+  }
+  const appId = typeof opRecord.appId === 'string' ? opRecord.appId : 'default';
+  const existing = traffic.methodsByAppId.get(appId);
+  if (existing === undefined) {
+    traffic.methodsByAppId.set(appId, [method]);
+  } else {
+    existing.push(method);
+  }
+  if (method === 'crashlytics.recordError') {
+    traffic.recordErrorOps.push(opRecord);
+  } else if (method === 'crashlytics.setCustomKeys') {
+    traffic.setCustomKeysOps.push(opRecord);
+  }
+}
+
+function assertCleanJUnitXml(fileName: string, expectedMinTests: number): string {
+  const xmlPath = resolve(KT_CLIENT_DIR, 'build/test-results/test', fileName);
+  expect(existsSync(xmlPath)).toBe(true);
+  const xml = readFileSync(xmlPath, 'utf8');
+  const testsMatch = /\btests="(\d+)"/.exec(xml);
+  expect(testsMatch).not.toBeNull();
+  let executedTests = 0;
+  if (testsMatch !== null && testsMatch[1] !== undefined) {
+    executedTests = Number.parseInt(testsMatch[1], 10);
+  }
+  expect(executedTests).toBeGreaterThanOrEqual(expectedMinTests);
+  expect(xml).toContain('skipped="0"');
+  expect(xml).toContain('failures="0"');
+  expect(xml).toContain('errors="0"');
+  return xml;
 }
 
 async function startLiveCrashlyticsBridgeHost() {
@@ -65,8 +116,14 @@ async function startLiveCrashlyticsBridgeHost() {
   const sockets = new Set<Socket>();
   const wss = new WebSocketServer({ noServer: true });
   let baseOrigin = 'http://127.0.0.1:0';
+  const pendingMethods = new Map<string, string>();
   const traffic: ObservedCrashlyticsTraffic = {
     attachedAppCheckMethods: new Set(),
+    protocolErrorCloses: [],
+    failedCrashlyticsOps: [],
+    recordErrorOps: [],
+    setCustomKeysOps: [],
+    methodsByAppId: new Map(),
   };
 
   const hostedRuntime = await createHostedRuntime(
@@ -86,6 +143,15 @@ async function startLiveCrashlyticsBridgeHost() {
     },
     () => baseOrigin,
     (message) => {
+      if (message.type === 'worker-res') {
+        const method = pendingMethods.get(message.id);
+        if (method !== undefined) {
+          pendingMethods.delete(message.id);
+          if (!message.ok) {
+            traffic.failedCrashlyticsOps.push({ method, error: message.error });
+          }
+        }
+      }
       bridge.handleSandboxMessage(message);
     },
     REPO_ROOT,
@@ -99,16 +165,7 @@ async function startLiveCrashlyticsBridgeHost() {
     (inbound) => {
       if (inbound.type === 'worker-op') {
         const opRecord = inbound.op as Record<string, unknown>;
-        const method = opRecord.method;
-        const attached = opRecord.appCheckToken;
-        if (
-          typeof method === 'string' &&
-          method.startsWith('crashlytics.') &&
-          typeof attached === 'string' &&
-          attached.length > 0
-        ) {
-          traffic.attachedAppCheckMethods.add(method);
-        }
+        recordCrashlyticsInboundOp(traffic, pendingMethods, inbound.id, opRecord);
       }
       hostedRuntime.receive(inbound);
     },
@@ -127,6 +184,11 @@ async function startLiveCrashlyticsBridgeHost() {
   server.on('upgrade', (req, socket, head) => {
     if (req.url === '/__pyric/sandbox') {
       wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.on('close', (code) => {
+          if (code === 1002 || code === 1008) {
+            traffic.protocolErrorCloses.push(code);
+          }
+        });
         attachPeer(bridge, ws, false);
       });
       return;
@@ -197,46 +259,51 @@ const hasCompatibleJdk =
   detectedJavaMajor !== null && detectedJavaMajor >= 11 && detectedJavaMajor <= 24;
 const shouldSkipGradleRun = !requireKotlinLive && (isGenericCiShard || !hasCompatibleJdk);
 
+async function openAttachedClient(bridgeUrl: string, idPrefix: string) {
+  const ws = new WebSocket(bridgeUrl);
+  const replies = new Map<string, (frame: WorkerResFrame) => void>();
+  await once(ws, 'open');
+  await new Promise<void>((resolveAck) => {
+    const onMsg = (raw: WebSocket.RawData) => {
+      const frame = JSON.parse(String(raw)) as BridgeMessage;
+      if (frame.type === 'attach-ack') {
+        ws.off('message', onMsg);
+        resolveAck();
+      }
+    };
+    ws.on('message', onMsg);
+    ws.send(JSON.stringify({ type: 'attach', protocol: 1, capabilities: [] }));
+  });
+  ws.on('message', (raw) => {
+    const frame = JSON.parse(String(raw)) as BridgeMessage;
+    if (frame.type === 'worker-res') {
+      const handler = replies.get(frame.id);
+      if (handler !== undefined) {
+        replies.delete(frame.id);
+        handler(frame);
+      }
+    }
+  });
+  let seq = 0;
+  const sendOp = (op: Record<string, unknown>): Promise<WorkerResFrame> => {
+    seq += 1;
+    const id = `${idPrefix}-${seq}`;
+    return new Promise((resolveRes) => {
+      replies.set(id, resolveRes);
+      ws.send(JSON.stringify({ type: 'worker-op', id, op }));
+    });
+  };
+  return { ws, sendOp };
+}
+
 describe('native Kotlin Crashlytics live-host conformance', () => {
   test('routes Crashlytics logs, reports, custom keys, and unsent queue over HostedRuntime WebSocket bridge', async () => {
     const host = await startLiveCrashlyticsBridgeHost();
-    const ws = new WebSocket(host.bridgeUrl);
+    let ws: WebSocket | undefined;
     try {
-      const replies = new Map<string, (frame: WorkerResFrame) => void>();
-
-      await once(ws, 'open');
-      await new Promise<void>((resolveAck) => {
-        const onMsg = (raw: WebSocket.RawData) => {
-          const frame = JSON.parse(String(raw)) as BridgeMessage;
-          if (frame.type === 'attach-ack') {
-            ws.off('message', onMsg);
-            resolveAck();
-          }
-        };
-        ws.on('message', onMsg);
-        ws.send(JSON.stringify({ type: 'attach', protocol: 1, capabilities: [] }));
-      });
-
-      ws.on('message', (raw) => {
-        const frame = JSON.parse(String(raw)) as BridgeMessage;
-        if (frame.type === 'worker-res') {
-          const handler = replies.get(frame.id);
-          if (handler !== undefined) {
-            replies.delete(frame.id);
-            handler(frame);
-          }
-        }
-      });
-
-      let seq = 0;
-      const sendOp = (op: Record<string, unknown>): Promise<WorkerResFrame> => {
-        seq += 1;
-        const id = `crash-smoke-${seq}`;
-        return new Promise((resolveRes) => {
-          replies.set(id, resolveRes);
-          ws.send(JSON.stringify({ type: 'worker-op', id, op }));
-        });
-      };
+      const client = await openAttachedClient(host.bridgeUrl, 'crash-smoke');
+      ws = client.ws;
+      const { sendOp } = client;
 
       expect((await sendOp({ method: 'crashlytics.setUserId', userId: 'u-smoke' })).ok).toBe(true);
       expect(
@@ -293,13 +360,100 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
         expect(val.unsentReports.length).toBe(0);
       }
     } finally {
-      ws.terminate();
+      ws?.terminate();
+      await host.close();
+    }
+  });
+
+  test('preserves circular-cause markers, normalized non-finite strings, and large finite floats while rejecting raw NaN JSON', async () => {
+    const host = await startLiveCrashlyticsBridgeHost();
+    let ws: WebSocket | undefined;
+    try {
+      const client = await openAttachedClient(host.bridgeUrl, 'crash-err');
+      ws = client.ws;
+      const { sendOp } = client;
+
+      const expectedKeys = {
+        scope: 'users/u-1',
+        nanVal: 'NaN',
+        posInf: 'Infinity',
+        negInf: '-Infinity',
+        largePos: 1e20,
+        largeNeg: -1e20,
+      };
+      const keysRes = await sendOp({
+        method: 'crashlytics.setCustomKeys',
+        appId: 'items-app',
+        keys: expectedKeys,
+      });
+      expect(keysRes.ok).toBe(true);
+
+      const cycleCause =
+        'java.io.IOException: inner <- [CIRCULAR REFERENCE: java.lang.IllegalStateException]';
+      expect(
+        (
+          await sendOp({
+            method: 'crashlytics.recordError',
+            appId: 'items-app',
+            name: 'java.lang.IllegalStateException',
+            message: 'outer',
+            cause: cycleCause,
+            stack: 'java.lang.IllegalStateException: outer\nCaused by: [CIRCULAR REFERENCE: java.lang.IllegalStateException: outer]',
+            sdkPlatform: 'android',
+            fatal: false,
+            attributes: { scope: 'items/item-1', perNan: 'NaN' },
+          })
+        ).ok,
+      ).toBe(true);
+      expect(
+        (
+          await sendOp({
+            method: 'crashlytics.recordError',
+            appId: 'items-app',
+            name: 'java.lang.RuntimeException',
+            message: '',
+            sdkPlatform: 'android',
+            fatal: false,
+          })
+        ).ok,
+      ).toBe(true);
+
+      const stateRes = await sendOp({ method: 'crashlytics.getState', appId: 'items-app' });
+      expect(stateRes.ok).toBe(true);
+      if (stateRes.ok) {
+        const val = stateRes.value as {
+          customKeys: Record<string, unknown>;
+          reports: Array<{
+            message: string;
+            cause: string | null;
+            sdkPlatform: string;
+            attributes: Record<string, unknown>;
+            customKeys: Record<string, unknown>;
+          }>;
+        };
+        expect(val.customKeys).toEqual(expectedKeys);
+        expect(val.reports.length).toBe(2);
+        expect(val.reports[0]?.cause).toBe(cycleCause);
+        expect(val.reports[0]?.sdkPlatform).toBe('android');
+        expect(val.reports[0]?.attributes).toEqual({ scope: 'items/item-1', perNan: 'NaN' });
+        expect(val.reports[0]?.customKeys.scope).toBe('users/u-1');
+        expect(val.reports[1]?.message).toBe('');
+        expect(val.reports[1]?.cause).toBeNull();
+        expect(val.reports[1]?.attributes).toEqual({});
+      }
+
+      const closePromise = once(ws, 'close') as Promise<[number, Buffer]>;
+      ws.send('{"type":"worker-op","id":"bad-nan","op":{"method":"crashlytics.setCustomKeys","keys":{"x":NaN}}}');
+      const [closeCode] = await closePromise;
+      expect(closeCode).toBe(1002);
+    } finally {
+      ws?.terminate();
       await host.close();
     }
   });
 
   test.skipIf(shouldSkipGradleRun)(
-    'runs CrashlyticsLiveHostConformanceTest over OkHttp WebSocket against live HostedRuntime',
+    'runs CrashlyticsLiveHostConformanceTest and error-recording suite over OkHttp WebSocket against live HostedRuntime',
     async () => {
       if (!hasCompatibleJdk) {
         throw new Error(
@@ -319,6 +473,8 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
             ':test',
             '--tests',
             'dev.pyric.e2e.CrashlyticsLiveHostConformanceTest',
+            '--tests',
+            'dev.pyric.e2e.CrashlyticsLiveHostErrorRecordingConformanceTest',
             '--stacktrace',
             '--no-daemon',
           ],
@@ -344,23 +500,72 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
           );
         }
 
-        const xmlPath = resolve(
-          KT_CLIENT_DIR,
-          'build/test-results/test/TEST-dev.pyric.e2e.CrashlyticsLiveHostConformanceTest.xml',
+        const coreXml = assertCleanJUnitXml(
+          'TEST-dev.pyric.e2e.CrashlyticsLiveHostConformanceTest.xml',
+          1,
         );
-        expect(existsSync(xmlPath)).toBe(true);
-        const xml = readFileSync(xmlPath, 'utf8');
-        const testsMatch = /\btests="(\d+)"/.exec(xml);
-        expect(testsMatch).not.toBeNull();
-        let executedTests = 0;
-        if (testsMatch !== null && testsMatch[1] !== undefined) {
-          executedTests = Number.parseInt(testsMatch[1], 10);
+        expect(coreXml).toContain('PYRIC_KT_CRASHLYTICS_LIVE_VERIFIED=1');
+
+        const errorXml = assertCleanJUnitXml(
+          'TEST-dev.pyric.e2e.CrashlyticsLiveHostErrorRecordingConformanceTest.xml',
+          5,
+        );
+        for (const marker of [
+          'PYRIC_KT_CRASHLYTICS_CYCLES_VERIFIED=1',
+          'PYRIC_KT_CRASHLYTICS_NONFINITE_VERIFIED=1',
+          'PYRIC_KT_CRASHLYTICS_LARGEFLOAT_VERIFIED=1',
+          'PYRIC_KT_CRASHLYTICS_RECORD_VERIFIED=1',
+          'PYRIC_KT_CRASHLYTICS_ORDER_VERIFIED=1',
+        ]) {
+          expect(errorXml).toContain(marker);
         }
-        expect(executedTests).toBeGreaterThanOrEqual(1);
-        expect(xml).toContain('skipped="0"');
-        expect(xml).toContain('failures="0"');
-        expect(xml).toContain('errors="0"');
-        expect(xml).toContain('PYRIC_KT_CRASHLYTICS_LIVE_VERIFIED=1');
+
+        expect(host.traffic.protocolErrorCloses).toEqual([]);
+        expect(host.traffic.failedCrashlyticsOps).toEqual([]);
+
+        const cycleOps = host.traffic.recordErrorOps.filter(
+          (op) => typeof op.appId === 'string' && op.appId.startsWith('kt-live-crash-cycle-'),
+        );
+        expect(cycleOps.length).toBe(9);
+        const cycleCauses = cycleOps
+          .map((op) => op.cause)
+          .filter((cause): cause is string => typeof cause === 'string' && cause.includes('[CIRCULAR REFERENCE: '));
+        expect(cycleCauses.length).toBe(6);
+
+        const nonFiniteKeyOps = host.traffic.setCustomKeysOps.filter(
+          (op) => typeof op.appId === 'string' && op.appId.startsWith('kt-live-crash-nonfinite-'),
+        );
+        const observedNonFiniteValues = new Set<string>();
+        for (const op of nonFiniteKeyOps) {
+          const keys = op.keys as Record<string, unknown>;
+          for (const value of Object.values(keys)) {
+            if (value === 'NaN' || value === 'Infinity' || value === '-Infinity') {
+              observedNonFiniteValues.add(value);
+            }
+            expect(value).not.toBeNull();
+          }
+        }
+        expect([...observedNonFiniteValues].sort()).toEqual(['-Infinity', 'Infinity', 'NaN']);
+
+        const bareOps = host.traffic.recordErrorOps.filter(
+          (op) => typeof op.appId === 'string' && op.appId.startsWith('kt-live-crash-bare-'),
+        );
+        expect(bareOps.length).toBe(1);
+        expect('cause' in bareOps[0]!).toBe(false);
+        expect('attributes' in bareOps[0]!).toBe(false);
+        expect(bareOps[0]?.sdkPlatform).toBe('android');
+
+        const orderEntries = [...host.traffic.methodsByAppId.entries()].filter(([appId]) =>
+          appId.startsWith('kt-live-crash-order-'),
+        );
+        expect(orderEntries.length).toBe(1);
+        expect(orderEntries[0]?.[1]).toEqual([
+          'crashlytics.setCustomKeys',
+          'crashlytics.recordError',
+          'crashlytics.recordError',
+          'crashlytics.flush',
+          'crashlytics.getState',
+        ]);
 
         for (const expectedMethod of [
           'crashlytics.setUserId',
