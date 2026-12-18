@@ -14,15 +14,30 @@ import {
 } from './diagnostics.js';
 import { interpretModule } from './eval-ir.js';
 import type { FirestoreBindings } from './firestore.js';
-import { parsePolicyIR, type PolicyProgramKind } from './ir.js';
+import {
+  createPolicyFuzzGenerator,
+  type FunctionSeedInput,
+  type TransitionSeedInput,
+} from './fuzz-gen.js';
+import { parsePolicyIR } from './ir.js';
 import { compileFunction, compilePolicy, type SnapshotBindings, type Transition, type Verdict } from './index.js';
 import {
+  applyFuzzCoverageGates,
   createFirestoreEvaluator, createFunctionCoverageTracker, createRtdbEvaluator,
   createStorageEvaluator, createTransitionCoverageTracker, detectPolicyKind,
   generateStorageTransitionCase, generateTransitionCase, instantiateStandaloneModule,
   mulberry32, normalizeError, normalizeVerdict, outcomesEqual, randomScalar,
-  type NormalizedOutcome, type ProveFuzzCoverage, type StorageSimMethod,
+  resolveFuzzBudget, type NormalizedOutcome, type ProveFuzzCoverage,
 } from './prove-helpers.js';
+import type {
+  PolicyPlacementRow,
+  PolicyProofReport,
+  ProveDivergence,
+  ProvePolicyOptions,
+  ProveScenarioResult,
+  VerifySplitOptions,
+  VerifySplitReport,
+} from './prove-types.js';
 import {
   classifyVerdictOrThrow,
   createSplitTargetHarness,
@@ -34,141 +49,24 @@ import {
 import { isSupportedFirestoreBindings } from './target-evaluators.js';
 import type { StorageBindings } from './storage.js';
 
-export { detectPolicyKind, instantiateStandaloneModule } from './prove-helpers.js';
-
-export interface PolicyPlacementRow {
-  requirement: string;
-  enforcement: string;
-  reason: string;
-  diagnostics: PlacementProblemDetail[];
-  cost: ExpressionCostBreakdown;
-  completeReason?: string;
-}
-
-export interface ProvePolicyScenario {
-  name: string;
-  transition?: Transition;
-  functionName?: string;
-  args?: unknown[];
-  expectOk?: boolean;
-  expectRequirement?: string;
-  expectValue?: unknown;
-  expectError?: boolean;
-}
-
-export interface ProvePolicyFuzzOptions {
-  enabled?: boolean;
-  seed?: number;
-  cases?: number;
-  includeAdversarial?: boolean;
-  maxDurationMs?: number;
-}
-
-export interface ProvePolicyOptions {
-  kind?: PolicyProgramKind;
-  expressionLimit?: number;
-  firestore?: FirestoreBindings;
-  rtdb?: SnapshotBindings;
-  storage?: StorageBindings;
-  storageMethod?: StorageSimMethod;
-  verifySplit?: boolean;
-  scenarios?: readonly ProvePolicyScenario[];
-  fuzz?: ProvePolicyFuzzOptions;
-}
-
-export interface ProveScenarioResult {
-  name: string;
-  ok: boolean;
-  parityOk: boolean;
-  interpreter: unknown;
-  standalone: unknown;
-  firestore?: string;
-  rtdb?: string;
-  storage?: string;
-  split?: Partial<Record<PolicyTargetName, SplitCaseOutcome>>;
-  mismatch?: string;
-}
-
-export interface ProveDivergence {
-  caseIndex: number;
-  functionName?: string;
-  input: unknown;
-  interpreter: unknown;
-  standalone: unknown;
-  firestore?: string;
-  rtdb?: string;
-  storage?: string;
-  split?: Partial<Record<PolicyTargetName, SplitCaseOutcome>>;
-}
-
-export interface PolicyProofReport {
-  ok: boolean;
-  kind: PolicyProgramKind;
-  staticCheck: {
-    ok: boolean;
-    error?: string;
-    extensions: string[];
-    functions: string[];
-    topoOrder: string[];
-    exports: string[];
-    requirements: string[];
-    hasDerive: boolean;
-    acyclic: boolean;
-    expressionLimit: number;
-  };
-  standalone: {
-    ok: boolean;
-    exports: string[];
-    moduleBytes: number;
-    error?: string;
-  };
-  placement: {
-    firestore?: PolicyPlacementRow[];
-    rtdb?: PolicyPlacementRow[];
-    storage?: PolicyPlacementRow[];
-    functions?: Array<{
-      name: string;
-      exported: boolean;
-      estimatedUnits: number;
-      boundedOps: BoundedOpCostDetail[];
-      firestoreLowerable?: boolean;
-      firestoreReason?: string;
-    }>;
-  };
-  split?: Partial<Record<PolicyTargetName, SplitTargetProofSummary>>;
-  targetErrors?: Partial<Record<PolicyTargetName, string>>;
-  scenarios: {
-    total: number;
-    passed: number;
-    failed: number;
-    results: ProveScenarioResult[];
-  };
-  fuzz: {
-    enabled: boolean;
-    seed: number;
-    casesRun: number;
-    passed: number;
-    divergences: ProveDivergence[];
-    coverage?: ProveFuzzCoverage;
-  };
-}
-
-export interface VerifySplitOptions {
-  expressionLimit?: number;
-  firestore?: FirestoreBindings;
-  rtdb?: SnapshotBindings;
-  storage?: StorageBindings;
-  storageMethod?: StorageSimMethod;
-  scenarios?: readonly ProvePolicyScenario[];
-  fuzz?: ProvePolicyFuzzOptions;
-}
-
-export interface VerifySplitReport {
-  ok: boolean;
-  targets: Partial<Record<PolicyTargetName, SplitTargetProofSummary>>;
-  scenarios: PolicyProofReport['scenarios'];
-  fuzz: PolicyProofReport['fuzz'];
-}
+export {
+  detectPolicyKind,
+  instantiateStandaloneModule,
+  type ExportFuzzCoverage,
+  type ProveFuzzCoverage,
+} from './prove-helpers.js';
+export type { PolicyValueSchema, ProvePolicySchema } from './fuzz-schema.js';
+export type {
+  PolicyPlacementRow,
+  PolicyProofReport,
+  ProveDivergence,
+  ProvePolicyFuzzOptions,
+  ProvePolicyOptions,
+  ProvePolicyScenario,
+  ProveScenarioResult,
+  VerifySplitOptions,
+  VerifySplitReport,
+} from './prove-types.js';
 
 function summarizeRow(r: {
   requirement: string;
@@ -189,19 +87,25 @@ function summarizeRow(r: {
 }
 
 /**
- * Prove a policy via static IR checks, placement/budget classification across
- * Firestore, unified RTDB, and Storage v2, split-enforcement composition verification,
- * scenario replay, and deterministic seeded differential fuzzing.
+ * Verify a policy via static IR checks, placement/budget classification across
+ * Firestore, unified RTDB, and Storage v2, split-enforcement composition parity,
+ * caller-supplied scenario replay, and deterministic seeded differential fuzzing
+ * (schema-guided, IR-guided, scenario-seed-mutated, and adversarial).
+ *
+ * This checks engine parity and supplied expectations; it does not prove
+ * arbitrary business-logic intent without caller-supplied invariants or model checks.
  */
 export function provePolicy(source: string, options: ProvePolicyOptions = {}): PolicyProofReport {
   const kind = options.kind ?? detectPolicyKind(source);
   const expressionLimit = options.expressionLimit ?? (kind === 'module' ? 1000000 : 8192);
   const fuzzEnabled = options.fuzz?.enabled ?? true;
   const fuzzSeed = options.fuzz?.seed ?? 1337;
-  const fuzzCases = Math.min(Math.max(0, options.fuzz?.cases ?? 64), 2000);
+  const budget = resolveFuzzBudget(options.fuzz);
+  const { casesRequested, fuzzCases, casesClamped, maxDurationMs } = budget;
   const includeAdversarial = options.fuzz?.includeAdversarial ?? true;
-  const maxDurationMs = Math.min(Math.max(100, options.fuzz?.maxDurationMs ?? 10000), 60000);
-  const fuzzDeadline = Date.now() + maxDurationMs;
+  const requireAllow = options.fuzz?.requireAllow ?? false;
+  const requireOk = options.fuzz?.requireOk ?? false;
+  const requireFullCoverage = options.fuzz?.requireFullCoverage ?? false;
   const verifySplit = options.verifySplit ?? true;
 
   let checked: CheckedPolicyIR;
@@ -226,7 +130,15 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
       standalone: { ok: false, exports: [], moduleBytes: 0, error: 'Skipped due to static check failure' },
       placement: {},
       scenarios: { total: 0, passed: 0, failed: 0, results: [] },
-      fuzz: { enabled: fuzzEnabled, seed: fuzzSeed, casesRun: 0, passed: 0, divergences: [] },
+      fuzz: {
+        enabled: fuzzEnabled,
+        seed: fuzzSeed,
+        casesRequested,
+        casesRun: 0,
+        passed: 0,
+        ...(casesClamped ? { clamped: true } : {}),
+        divergences: [],
+      },
     };
   }
 
@@ -256,6 +168,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
   const splitAccumulators: SplitProofAccumulator[] = [];
   let fuzzRun = 0;
   let fuzzPassed = 0;
+  let fuzzTimedOut = false;
   let fuzzCoverage: ProveFuzzCoverage | undefined;
   const nextRand = mulberry32(fuzzSeed);
 
@@ -359,6 +272,8 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
       return { rawInterp, interp, stand, fsDecision, rtdbDecision, storageDecision, splitMap, parityOk };
     };
 
+    const transitionSeeds: TransitionSeedInput[] = [];
+    let hasPassingScenario = false;
     for (const sc of options.scenarios ?? []) {
       const t = sc.transition ?? { before: {}, after: {}, input: {} };
       const run = runTransition(t, 'scenario', sc.name);
@@ -388,6 +303,10 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
           mismatch = `Expected requirement=${sc.expectRequirement}`;
         }
       }
+      if (ok && rawVerdict?.ok) hasPassingScenario = true;
+      if (sc.transition) {
+        transitionSeeds.push({ transition: sc.transition, passed: ok, allowed: Boolean(rawVerdict?.ok) });
+      }
       scenarioResults.push({
         name: sc.name,
         ok,
@@ -403,15 +322,33 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
     }
 
     if (fuzzEnabled && standaloneMod?.judge) {
-      const cov = createTransitionCoverageTracker([...checked.requirementNames]);
+      const cov = createTransitionCoverageTracker([...checked.requirementNames], { hasPassingScenario });
+      const gen = options.storage
+        ? undefined
+        : createPolicyFuzzGenerator({
+            checked,
+            schema: options.schema,
+            includeAdversarial,
+            next: nextRand,
+            transitionSeeds,
+          });
+      const fuzzDeadline = Date.now() + maxDurationMs;
       for (let i = 0; i < fuzzCases; i++) {
-        if (i > 0 && Date.now() > fuzzDeadline) break;
-        const useStorageGen = Boolean(options.storage) && (!includeAdversarial || i % 4 !== 3);
-        const t = useStorageGen
-          ? generateStorageTransitionCase(checked, options.storage!, nextRand, (rng) =>
-              randomScalar(rng, includeAdversarial),
-            )
-          : generateTransitionCase(checked, nextRand, includeAdversarial);
+        if (i > 0 && Date.now() > fuzzDeadline) {
+          fuzzTimedOut = true;
+          break;
+        }
+        let t: Transition;
+        if (options.storage) {
+          const useStorageGen = !includeAdversarial || i % 4 !== 3;
+          t = useStorageGen
+            ? generateStorageTransitionCase(checked, options.storage, nextRand, (rng) =>
+                randomScalar(rng, includeAdversarial),
+              )
+            : generateTransitionCase(checked, nextRand, includeAdversarial);
+        } else {
+          t = gen!.nextTransition(i);
+        }
         const run = runTransition(t, 'fuzz', i);
         cov.record(run.rawInterp, run.interp);
         fuzzRun++;
@@ -474,6 +411,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
     };
 
     const defaultFnName = kind === 'function' ? fnList[0]!.fn.name : checked.exports[0]!;
+    const functionSeeds: FunctionSeedInput[] = [];
     for (const sc of options.scenarios ?? []) {
       const targetName = sc.functionName ?? defaultFnName;
       const run = invokePair(targetName, sc.args ?? []);
@@ -491,6 +429,14 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
           mismatch = `Expected ${expectedNorm}, got ${actualNorm ?? run.interp.kind}`;
         }
       }
+      if (sc.args) {
+        functionSeeds.push({
+          functionName: targetName,
+          args: sc.args,
+          passed: ok,
+          returnedOk: run.interp.kind === 'ok',
+        });
+      }
       scenarioResults.push({
         name: sc.name,
         ok,
@@ -506,15 +452,23 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
       // Avoid -0 on plain non-loop compileFunction (pinned legacy int semantics in for-of.test.ts:208).
       const skipNegZero = kind === 'function' && !checked.extensions.has('loops');
       const cov = createFunctionCoverageTracker(targetNames);
+      const gen = createPolicyFuzzGenerator({
+        checked,
+        schema: options.schema,
+        includeAdversarial,
+        next: nextRand,
+        functionSeeds,
+      });
+      const fuzzDeadline = Date.now() + maxDurationMs;
       for (let i = 0; i < fuzzCases; i++) {
-        if (i > 0 && Date.now() > fuzzDeadline) break;
+        if (i > 0 && Date.now() > fuzzDeadline) {
+          fuzzTimedOut = true;
+          break;
+        }
         const fnName = targetNames[i % targetNames.length]!;
+        const perExportIndex = Math.floor(i / targetNames.length);
         const targetFn = checked.functions.get(fnName)!.fn;
-        const args = targetFn.parameters.map(() => {
-          let v = randomScalar(nextRand, includeAdversarial);
-          if (skipNegZero && typeof v === 'number' && Object.is(v, -0)) v = 0;
-          return v;
-        });
+        const args = gen.nextArgs(fnName, targetFn.parameters.length, perExportIndex, skipNegZero);
         const run = invokePair(fnName, args);
         cov.record(fnName, run.interp);
         fuzzRun++;
@@ -544,10 +498,23 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
     }
   }
 
+  const coverageOk = fuzzCoverage
+    ? applyFuzzCoverageGates({
+        ...budget, kind, coverage: fuzzCoverage, casesRun: fuzzRun, timedOut: fuzzTimedOut,
+        allRequirements: checked.requirementNames, requireAllow, requireOk, requireFullCoverage,
+      })
+    : true;
+
   const hasTargetErrors = Object.keys(targetErrors).length > 0;
   const scenariosPassed = scenarioResults.filter((r) => r.ok).length;
   const scenariosFailed = scenarioResults.length - scenariosPassed;
-  const allOk = standaloneInfo.ok && splitAllOk && !hasTargetErrors && scenariosFailed === 0 && divergences.length === 0;
+  const allOk =
+    standaloneInfo.ok &&
+    splitAllOk &&
+    !hasTargetErrors &&
+    scenariosFailed === 0 &&
+    divergences.length === 0 &&
+    coverageOk;
 
   return {
     ok: allOk,
@@ -568,7 +535,17 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
     ...(splitReport ? { split: splitReport } : {}),
     ...(hasTargetErrors ? { targetErrors } : {}),
     scenarios: { total: scenarioResults.length, passed: scenariosPassed, failed: scenariosFailed, results: scenarioResults },
-    fuzz: { enabled: fuzzEnabled, seed: fuzzSeed, casesRun: fuzzRun, passed: fuzzPassed, divergences, ...(fuzzCoverage ? { coverage: fuzzCoverage } : {}) },
+    fuzz: {
+      enabled: fuzzEnabled,
+      seed: fuzzSeed,
+      casesRequested,
+      casesRun: fuzzRun,
+      passed: fuzzPassed,
+      ...(casesClamped ? { clamped: true } : {}),
+      ...(fuzzTimedOut ? { timedOut: true } : {}),
+      divergences,
+      ...(fuzzCoverage ? { coverage: fuzzCoverage } : {}),
+    },
   };
 }
 

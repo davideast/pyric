@@ -93,6 +93,34 @@ export function normalizeGuardVerdict(verdict: Verdict, reqSources: ReadonlyMap<
   return verdict.reason === canonical ? verdict : { ...verdict, reason: canonical };
 }
 
+/** Default number of deterministic fuzz cases when `options.fuzz.cases` is omitted. */
+const DEFAULT_FUZZ_CASES = 64;
+/** Hard upper bound on `options.fuzz.cases` so fuzz runs stay bounded within `MAX_FUZZ_DURATION_MS`. */
+export const MAX_FUZZ_CASES = 2000;
+/** Default wall-clock budget (ms) for the fuzz loop when `options.fuzz.maxDurationMs` is omitted. */
+const DEFAULT_FUZZ_DURATION_MS = 10000;
+/** Minimum wall-clock budget (ms) accepted for `options.fuzz.maxDurationMs`. */
+const MIN_FUZZ_DURATION_MS = 100;
+/** Maximum wall-clock budget (ms) accepted for `options.fuzz.maxDurationMs`. */
+const MAX_FUZZ_DURATION_MS = 60000;
+
+/** Clamp and normalize caller-supplied fuzz case count and wall-clock deadline. */
+export function resolveFuzzBudget(fuzz?: { cases?: number; maxDurationMs?: number }) {
+  const rawCases = fuzz?.cases ?? DEFAULT_FUZZ_CASES;
+  const casesRequested = Number.isFinite(rawCases) ? rawCases : rawCases > 0 ? Number.MAX_SAFE_INTEGER : 0;
+  const fuzzCases = Number.isFinite(rawCases)
+    ? Math.min(Math.max(0, Math.trunc(rawCases)), MAX_FUZZ_CASES)
+    : rawCases > 0 ? MAX_FUZZ_CASES : 0;
+  const casesClamped = fuzz?.cases !== undefined && fuzzCases !== rawCases;
+  const rawDurationMs = fuzz?.maxDurationMs;
+  const effDuration = rawDurationMs ?? DEFAULT_FUZZ_DURATION_MS;
+  const maxDurationMs = Number.isFinite(effDuration)
+    ? Math.min(Math.max(MIN_FUZZ_DURATION_MS, effDuration), MAX_FUZZ_DURATION_MS)
+    : effDuration > 0 ? MAX_FUZZ_DURATION_MS : MIN_FUZZ_DURATION_MS;
+  const durationClamped = rawDurationMs !== undefined && maxDurationMs !== rawDurationMs;
+  return { casesRequested, fuzzCases, casesClamped, rawDurationMs, maxDurationMs, durationClamped };
+}
+
 export interface ExportFuzzCoverage {
   cases: number;
   ok: number;
@@ -105,8 +133,18 @@ export interface ProveFuzzCoverage {
   allowCount?: number;
   denyCount?: number;
   boundaryErrorCount?: number;
+  /**
+   * Requirements that produced any non-ok verdict during fuzzing (union of
+   * `deniedRequirements` and `evalErrorRequirements`). Kept for backwards
+   * compatibility; inspect `deniedRequirements` to exclude eval-error/fatal hits.
+   */
   exercisedRequirements?: string[];
+  /** Requirements that never produced a non-ok verdict during fuzzing. */
   unexercisedRequirements?: string[];
+  /** Requirements that produced at least one clean boolean deny (`false`) during fuzzing. */
+  deniedRequirements?: string[];
+  /** Requirements that produced at least one `eval-error` or `fatal` resource-limit verdict during fuzzing. */
+  evalErrorRequirements?: string[];
   okCount?: number;
   evalErrorCount: number;
   resourceLimitCount: number;
@@ -117,7 +155,15 @@ export interface ProveFuzzCoverage {
   warnings: string[];
 }
 
-export function createTransitionCoverageTracker(allRequirements: readonly string[]) {
+function formatNamePreview(names: readonly string[]): string {
+  const preview = names.slice(0, 8).join(', ');
+  return names.length > 8 ? `${preview} (+${names.length - 8} more)` : preview;
+}
+
+export function createTransitionCoverageTracker(
+  allRequirements: readonly string[],
+  options?: { hasPassingScenario?: boolean },
+) {
   let cases = 0;
   let allowCount = 0;
   let denyCount = 0;
@@ -125,6 +171,8 @@ export function createTransitionCoverageTracker(allRequirements: readonly string
   let resourceLimitCount = 0;
   let boundaryErrorCount = 0;
   const exercised = new Set<string>();
+  const denied = new Set<string>();
+  const evalErrored = new Set<string>();
   return {
     record(rawVerdict: Verdict | undefined, outcome: NormalizedOutcome): void {
       cases++;
@@ -133,9 +181,16 @@ export function createTransitionCoverageTracker(allRequirements: readonly string
           allowCount++;
         } else {
           exercised.add(rawVerdict.requirement);
-          if (rawVerdict.fatal) resourceLimitCount++;
-          else if (rawVerdict.trace?.outcome === 'eval-error') evalErrorCount++;
-          else denyCount++;
+          if (rawVerdict.fatal || rawVerdict.trace?.outcome === 'resource-limit') {
+            resourceLimitCount++;
+            evalErrored.add(rawVerdict.requirement);
+          } else if (rawVerdict.trace?.outcome === 'eval-error') {
+            evalErrorCount++;
+            evalErrored.add(rawVerdict.requirement);
+          } else {
+            denyCount++;
+            denied.add(rawVerdict.requirement);
+          }
         }
         return;
       }
@@ -146,17 +201,25 @@ export function createTransitionCoverageTracker(allRequirements: readonly string
     finish(): ProveFuzzCoverage {
       const exercisedRequirements = allRequirements.filter((r) => exercised.has(r));
       const unexercisedRequirements = allRequirements.filter((r) => !exercised.has(r));
+      const deniedRequirements = allRequirements.filter((r) => denied.has(r));
+      const evalErrorRequirements = allRequirements.filter((r) => evalErrored.has(r));
+      const evalErrorOnly = evalErrorRequirements.filter((r) => !denied.has(r));
       const warnings: string[] = [];
       if (cases > 0 && allowCount === 0) {
         warnings.push(
-          `No fuzz transition cases returned ALLOW (0/${cases}); supply scenarios or targeted inputs for positive-path coverage.`,
+          options?.hasPassingScenario
+            ? `No fuzz transition cases returned ALLOW (0/${cases}) despite passing scenarios; supply a schema or broader scenarios for positive-path fuzz coverage.`
+            : `No fuzz transition cases returned ALLOW (0/${cases}); supply scenarios or targeted inputs for positive-path coverage.`,
         );
       }
       if (cases > 0 && unexercisedRequirements.length > 0) {
-        const preview = unexercisedRequirements.slice(0, 8).join(', ');
-        const suffix = unexercisedRequirements.length > 8 ? ` (+${unexercisedRequirements.length - 8} more)` : '';
         warnings.push(
-          `Unexercised requirements during fuzzing (${unexercisedRequirements.length}/${allRequirements.length}): ${preview}${suffix}`,
+          `Unexercised requirements during fuzzing (${unexercisedRequirements.length}/${allRequirements.length}): ${formatNamePreview(unexercisedRequirements)}`,
+        );
+      }
+      if (cases > 0 && evalErrorOnly.length > 0) {
+        warnings.push(
+          `Requirements hit only by eval-error/fatal outcomes (no boolean deny) (${evalErrorOnly.length}/${allRequirements.length}): ${formatNamePreview(evalErrorOnly)}`,
         );
       }
       return {
@@ -167,6 +230,8 @@ export function createTransitionCoverageTracker(allRequirements: readonly string
         boundaryErrorCount,
         exercisedRequirements,
         unexercisedRequirements,
+        deniedRequirements,
+        evalErrorRequirements,
         warnings,
       };
     },
@@ -209,14 +274,12 @@ export function createFunctionCoverageTracker(targetExports: readonly string[]) 
       const warnings: string[] = [];
       if (cases > 0 && okCount === 0) {
         warnings.push(
-          `No fuzz calls returned a value (0/${cases}); scalar generator may not satisfy expected input shapes.`,
+          `No fuzz calls returned a value (0/${cases}); generated inputs may not satisfy expected input shapes (supply schema or scenarios).`,
         );
       }
       if (cases > 0 && unfuzzedExports.length > 0) {
-        const preview = unfuzzedExports.slice(0, 8).join(', ');
-        const suffix = unfuzzedExports.length > 8 ? ` (+${unfuzzedExports.length - 8} more)` : '';
         warnings.push(
-          `Unfuzzed exports (${unfuzzedExports.length}/${targetExports.length}); increase fuzz.cases: ${preview}${suffix}`,
+          `Unfuzzed exports (${unfuzzedExports.length}/${targetExports.length}); increase fuzz.cases (max ${MAX_FUZZ_CASES}): ${formatNamePreview(unfuzzedExports)}`,
         );
       }
       return {
@@ -231,6 +294,78 @@ export function createFunctionCoverageTracker(targetExports: readonly string[]) 
       };
     },
   };
+}
+
+/** Append clamping/timeout warnings and evaluate opt-in fuzz coverage gates. */
+export function applyFuzzCoverageGates(params: {
+  kind: PolicyProgramKind;
+  coverage: ProveFuzzCoverage;
+  casesRequested: number;
+  fuzzCases: number;
+  casesRun: number;
+  casesClamped: boolean;
+  rawDurationMs: number | undefined;
+  maxDurationMs: number;
+  durationClamped: boolean;
+  timedOut: boolean;
+  allRequirements: readonly string[];
+  requireAllow: boolean;
+  requireOk: boolean;
+  requireFullCoverage: boolean;
+}): boolean {
+  const { coverage, kind } = params;
+  if (params.casesClamped) {
+    coverage.warnings.push(
+      `Requested fuzz.cases (${params.casesRequested}) was clamped to ${params.fuzzCases} (allowed range 0..${MAX_FUZZ_CASES}).`,
+    );
+  }
+  if (params.durationClamped) {
+    coverage.warnings.push(
+      `Requested fuzz.maxDurationMs (${String(params.rawDurationMs)}) was clamped to ${params.maxDurationMs} ms (allowed range ${MIN_FUZZ_DURATION_MS}..${MAX_FUZZ_DURATION_MS}).`,
+    );
+  }
+  if (params.timedOut) {
+    coverage.warnings.push(
+      `Fuzzing stopped early after ${params.casesRun}/${params.fuzzCases} cases because maxDurationMs (${params.maxDurationMs} ms) was reached.`,
+    );
+  }
+  let ok = true;
+  if (kind === 'transition') {
+    if (params.requireAllow && (coverage.allowCount ?? 0) === 0) {
+      ok = false;
+      coverage.warnings.push(
+        `Coverage gate failed (requireAllow): expected at least one ALLOW fuzz case, got 0/${params.casesRun}.`,
+      );
+    }
+    if (params.requireFullCoverage) {
+      const deniedSet = new Set(coverage.deniedRequirements ?? []);
+      const missing = params.allRequirements.filter((r) => !deniedSet.has(r));
+      if (missing.length > 0) {
+        ok = false;
+        coverage.warnings.push(
+          `Coverage gate failed (requireFullCoverage): ${missing.length}/${params.allRequirements.length} requirement(s) had no clean boolean deny: ${formatNamePreview(missing)}`,
+        );
+      }
+    }
+  } else {
+    if (params.requireOk && (coverage.okCount ?? 0) === 0) {
+      ok = false;
+      coverage.warnings.push(
+        `Coverage gate failed (requireOk): expected at least one ok fuzz call, got 0/${params.casesRun}.`,
+      );
+    }
+    if (params.requireFullCoverage) {
+      const unfuzzed = coverage.unfuzzedExports ?? [];
+      if (unfuzzed.length > 0) {
+        ok = false;
+        const total = (coverage.fuzzedExports?.length ?? 0) + unfuzzed.length;
+        coverage.warnings.push(
+          `Coverage gate failed (requireFullCoverage): ${unfuzzed.length}/${total} export(s) were not fuzzed: ${formatNamePreview(unfuzzed)}`,
+        );
+      }
+    }
+  }
+  return ok;
 }
 
 export type NormalizedOutcome =
@@ -300,7 +435,13 @@ const ADVERSARIAL_SCALARS: readonly unknown[] = [
   [1, 2, 3, 4, 5],
 ];
 
-const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+export const FORBIDDEN_PATH_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Define an enumerable data property while skipping forbidden prototype-pollution keys. */
+export function defineSafeProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (!key || FORBIDDEN_PATH_KEYS.has(key)) return;
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
 
 export function setNestedPath(target: Record<string, unknown>, segments: readonly string[], value: unknown): void {
   let cur = target;
@@ -310,16 +451,14 @@ export function setNestedPath(target: Record<string, unknown>, segments: readonl
     const existing = Object.hasOwn(cur, seg) ? cur[seg] : undefined;
     if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
       const next: Record<string, unknown> = {};
-      Object.defineProperty(cur, seg, { value: next, enumerable: true, writable: true, configurable: true });
+      defineSafeProperty(cur, seg, next);
       cur = next;
     } else {
       cur = existing as Record<string, unknown>;
     }
   }
   const last = segments[segments.length - 1];
-  if (last && !FORBIDDEN_PATH_KEYS.has(last)) {
-    Object.defineProperty(cur, last, { value, enumerable: true, writable: true, configurable: true });
-  }
+  if (last) defineSafeProperty(cur, last, value);
 }
 
 export function randomScalar(next: () => number, includeAdversarial: boolean): unknown {
