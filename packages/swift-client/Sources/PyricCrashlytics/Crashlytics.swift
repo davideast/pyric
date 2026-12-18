@@ -175,7 +175,7 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
         let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
         precondition(!trimmed.isEmpty, "Invalid host argument: Cannot connect to empty host.")
         precondition(port >= 0 && port <= 65535, "Invalid port argument: Port must be between 0 and 65535.")
-        let normalizedHost = trimmed == "10.0.2.2" ? "127.0.0.1" : trimmed
+        let normalizedHost = Self.normalizeEmulatorHost(trimmed)
         let resolved = FirebaseBridgeEndpointResolver.emulatorEndpoint(
             host: normalizedHost,
             port: port,
@@ -185,11 +185,18 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
             endpoint: resolved.endpoint,
             headers: ["Host": resolved.hostHeader]
         )
-        let staleOverride: PyricBridgeClient? = stateLock.withLock {
+        let (installed, staleOverride): (Bool, PyricBridgeClient?) = stateLock.withLock {
+            if _isDisposed {
+                return (false, nil)
+            }
             let previousOverride = _ownedOverrideClient
             _ownedOverrideClient = dedicated
             _bridgeClient = dedicated
-            return previousOverride
+            return (true, previousOverride)
+        }
+        if !installed {
+            Task { await dedicated.disconnect() }
+            return
         }
         if let staleOverride {
             Task { await staleOverride.disconnect() }
@@ -366,5 +373,51 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
             guard !_isDisposed, _ownedOverrideClient == nil else { return }
             _bridgeClient = nextClient
         }
+    }
+
+    private static func normalizeEmulatorHost(_ rawHost: String) -> String {
+        let strippedScheme: String
+        if let range = rawHost.range(of: "://") {
+            strippedScheme = String(rawHost[range.upperBound...])
+        } else {
+            strippedScheme = rawHost
+        }
+        let hostOnly = strippedScheme
+            .split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true)
+            .first
+            .map(String.init) ?? rawHost
+        let unbracketed: String
+        if hostOnly.hasPrefix("[") && hostOnly.hasSuffix("]") && hostOnly.count >= 2 {
+            unbracketed = String(hostOnly.dropFirst().dropLast())
+        } else {
+            unbracketed = hostOnly
+        }
+        var clean = unbracketed.lowercased()
+        while clean.hasSuffix(".") {
+            clean.removeLast()
+        }
+        if clean == "10.0.2.2" || isWildcardEmulatorHost(clean) {
+            return "127.0.0.1"
+        }
+        return rawHost
+    }
+
+    private static func isWildcardEmulatorHost(_ lowercasedHost: String) -> Bool {
+        if lowercasedHost == "*" || lowercasedHost == "0" || lowercasedHost == "0.0.0.0" {
+            return true
+        }
+        if lowercasedHost == "::ffff:0.0.0.0" || lowercasedHost == "::ffff:0:0" {
+            return true
+        }
+        if lowercasedHost.contains(":") {
+            let hasNonZeroHexDigit = lowercasedHost.contains { $0 != "0" && $0 != ":" }
+            if !hasNonZeroHexDigit && lowercasedHost.contains("::") {
+                return true
+            }
+            if !hasNonZeroHexDigit && lowercasedHost.split(separator: ":", omittingEmptySubsequences: false).count == 8 {
+                return true
+            }
+        }
+        return false
     }
 }

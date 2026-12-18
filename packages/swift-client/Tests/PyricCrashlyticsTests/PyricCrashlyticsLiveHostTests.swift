@@ -238,4 +238,179 @@ struct PyricCrashlyticsLiveHostTests {
             await defaultApp.delete()
         }
     }
+
+    @Test("Proves emulator host normalization, Crashlytics.reset(), [DEFAULT] appId omission, collection toggle isolation, and session teardown against live HostedRuntime")
+    func instanceScopingEmulatorHostOverrideAndCollectionToggle() async throws {
+        let requireLive = Self.trimmedEnv("PYRIC_REQUIRE_CRASHLYTICS_LIVE") == "1"
+        guard let rawBridgeURL = Self.trimmedEnv("PYRIC_LIVE_CRASHLYTICS_BRIDGE_URL") else {
+            if requireLive {
+                Issue.record("PYRIC_REQUIRE_CRASHLYTICS_LIVE=1 requires PYRIC_LIVE_CRASHLYTICS_BRIDGE_URL")
+            }
+            return
+        }
+
+        let projectID = Self.trimmedEnv("PYRIC_LIVE_PROJECT_ID") ?? "demo-swift-crashlytics-live"
+        let bridgeURI = try #require(URL(string: rawBridgeURL))
+        let bridgePort = try #require(bridgeURI.port)
+        let bridgeHost = try #require(bridgeURI.host)
+
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            let previousFactory = AppCheck.providerFactory
+            AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
+            defer {
+                AppCheck.setAppCheckProviderFactory(previousFactory)
+            }
+
+            // 1. Named apps without app.useEmulator: route via Crashlytics.useEmulator with wildcard + 10.0.2.2 normalization
+            let appAName = "live-swift-scope-a-\(UUID().uuidString)"
+            let appBName = "live-swift-scope-b-\(UUID().uuidString)"
+            let sharedOptions = FirebaseOptions(
+                projectID: projectID,
+                apiKey: "sandbox-crashlytics-key",
+                googleAppID: "1:888888888888:ios:sharedoptions"
+            )
+            FirebaseApp.configure(name: appAName, options: sharedOptions)
+            FirebaseApp.configure(name: appBName, options: sharedOptions)
+            let appA = try #require(FirebaseApp.app(name: appAName))
+            let appB = try #require(FirebaseApp.app(name: appBName))
+            _ = AppCheck.appCheck(app: appA)
+            _ = AppCheck.appCheck(app: appB)
+
+            let crashA1 = Crashlytics.crashlytics(app: appA)
+            let crashA2 = Crashlytics.crashlytics(app: appA)
+            let crashB1 = Crashlytics.crashlytics(app: appB)
+            #expect(crashA1 === crashA2)
+            #expect(crashA1 !== crashB1)
+
+            crashA1.useEmulator(withHost: "0.0.0.0", port: bridgePort)
+            #expect(crashA1.bridgeClient.endpoint.scheme == "ws")
+            #expect(crashA1.bridgeClient.endpoint.host == "127.0.0.1")
+            #expect(crashA1.bridgeClient.endpoint.port == bridgePort)
+            #expect(crashA1.bridgeClient.headers["Host"] == "127.0.0.1:\(bridgePort)")
+
+            crashA1.setUserID("wildcard-ipv4-user")
+            crashA1.setCustomValue("ipv4-wildcard", forKey: "hostMode")
+            try await crashA1.flush()
+            let stateA1 = try await crashA1.getState()
+            #expect(stateA1.userID == "wildcard-ipv4-user")
+            #expect(stateA1.customKeys["hostMode"] == .string("ipv4-wildcard"))
+
+            crashA1.useEmulator(withHost: "[::]", port: bridgePort)
+            #expect(crashA1.bridgeClient.endpoint.host == "127.0.0.1")
+            #expect(crashA1.bridgeClient.headers["Host"] == "127.0.0.1:\(bridgePort)")
+            crashA1.log("reconfigured-ipv6-wildcard")
+            try await crashA1.flush()
+
+            crashA1.useEmulator(withHost: "10.0.2.2", port: bridgePort)
+            #expect(crashA1.bridgeClient.endpoint.host == "127.0.0.1")
+            #expect(crashA1.bridgeClient.headers["Host"] == "127.0.0.1:\(bridgePort)")
+            crashA1.log("reconfigured-android-loopback")
+            try await crashA1.flush()
+            let stateA2 = try await crashA1.getState()
+            #expect(stateA2.logs.map(\.message) == [
+                "reconfigured-ipv6-wildcard",
+                "reconfigured-android-loopback",
+            ])
+
+            // 2. Collection-enabled isolation + nullable reset across named apps on live CrashlyticsBroker
+            crashB1.useEmulator(withHost: "::", port: bridgePort)
+            #expect(crashB1.bridgeClient.endpoint.host == "127.0.0.1")
+
+            crashB1.setCrashlyticsCollectionEnabled(false)
+            #expect(crashB1.isCrashlyticsCollectionEnabled() == false)
+            crashB1.record(
+                error: NSError(
+                    domain: "dev.pyric.scope",
+                    code: 412,
+                    userInfo: [NSLocalizedDescriptionKey: "Deferred only on appB"]
+                )
+            )
+            let stateBDisabled = try await crashB1.getState()
+            #expect(stateBDisabled.collectionEnabled == false)
+            #expect(stateBDisabled.unsentReports.count == 1)
+            #expect(stateBDisabled.reports.isEmpty)
+            #expect(stateBDisabled.customKeys.isEmpty)
+            #expect(stateBDisabled.userID == nil)
+
+            let stateAStillEnabled = try await crashA1.getState()
+            #expect(stateAStillEnabled.collectionEnabled == true)
+            #expect(stateAStillEnabled.unsentReports.isEmpty)
+
+            crashB1.setCrashlyticsCollectionEnabled(nil)
+            #expect(crashB1.isCrashlyticsCollectionEnabled() == true)
+            crashB1.deleteUnsentReports()
+            try await crashB1.flush()
+            let stateBReset = try await crashB1.getState()
+            #expect(stateBReset.collectionEnabled == true)
+            #expect(stateBReset.unsentReports.isEmpty)
+
+            // 3. Crashlytics.reset() clears all cached instances and disconnects evicted sessions
+            Crashlytics.reset()
+            let crashAAfterReset = Crashlytics.crashlytics(app: appA)
+            let crashBAfterReset = Crashlytics.crashlytics(app: appB)
+            #expect(crashAAfterReset !== crashA1)
+            #expect(crashBAfterReset !== crashB1)
+
+            await crashA1.disconnect()
+            crashA1.log("ignored-after-disconnect")
+            do {
+                try await crashA1.flush()
+                Issue.record("Expected disconnected Crashlytics.flush() to fail")
+            } catch let error as CrashlyticsError {
+                #expect(error.code == .cancelled)
+            }
+
+            crashAAfterReset.useEmulator(withHost: "127.0.0.1", port: bridgePort)
+            let reattachedState = try await crashAAfterReset.getState()
+            #expect(reattachedState.userID == "wildcard-ipv4-user")
+            #expect(reattachedState.customKeys["hostMode"] == .string("ipv4-wildcard"))
+
+            await Crashlytics.evictInstance(for: appA)
+            let crashAAfterEvict = Crashlytics.crashlytics(app: appA)
+            #expect(crashAAfterEvict !== crashAAfterReset)
+            await Crashlytics.evictInstance(for: appA)
+            await Crashlytics.evictInstance(for: appB)
+
+            // 4. [DEFAULT] without googleAppID omits appId on wire and routes to "default" bucket
+            let defaultNoAppIDOptions = FirebaseOptions(projectID: projectID)
+            FirebaseApp.configure(options: defaultNoAppIDOptions)
+            let defaultApp = try #require(FirebaseApp.app())
+            defaultApp.useEmulator(withHost: bridgeHost, port: bridgePort)
+            _ = AppCheck.appCheck(app: defaultApp)
+
+            let defaultCrash1 = Crashlytics.crashlytics()
+            let defaultCrash2 = Crashlytics.crashlytics()
+            #expect(defaultCrash1 === defaultCrash2)
+            #expect(defaultCrash1.wireAppID == nil)
+
+            defaultCrash1.setUserID("default-omitted-appid-user")
+            defaultCrash1.setCustomValue("omitted", forKey: "wireAppIdState")
+            defaultCrash1.record(
+                error: NSError(
+                    domain: "dev.pyric.defaultbucket",
+                    code: 77,
+                    userInfo: [NSLocalizedDescriptionKey: "Routed without appId"]
+                )
+            )
+            try await defaultCrash1.flush()
+            let defaultState = try await defaultCrash1.getState()
+            #expect(defaultState.userID == "default-omitted-appid-user")
+            #expect(defaultState.customKeys["wireAppIdState"] == .string("omitted"))
+            #expect(defaultState.reports.count == 1)
+            #expect(defaultState.reports[0].appID == "default")
+
+            // Verify sslEnabled: true produces wss:// endpoint override before teardown
+            defaultCrash1.useEmulator(withHost: "0.0.0.0", port: bridgePort, sslEnabled: true)
+            #expect(defaultCrash1.bridgeClient.endpoint.scheme == "wss")
+            #expect(defaultCrash1.bridgeClient.endpoint.host == "127.0.0.1")
+            #expect(defaultCrash1.bridgeClient.headers["Host"] == "127.0.0.1:\(bridgePort)")
+
+            print("PYRIC_SWIFT_CRASHLYTICS_INSTANCE_SCOPING_VERIFIED=1")
+
+            await Crashlytics.evictInstance(for: defaultApp)
+            await appA.delete()
+            await appB.delete()
+            await defaultApp.delete()
+        }
+    }
 }

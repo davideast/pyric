@@ -250,15 +250,40 @@ struct PyricCrashlyticsUnitTests {
         #expect(cachedA1.wireAppID == appA.name)
 
         cachedA1.useEmulator(withHost: "10.0.2.2", port: 9444)
-        let endpoint = await cachedA1.bridgeClient.endpoint
+        let endpoint = cachedA1.bridgeClient.endpoint
+        #expect(endpoint.scheme == "ws")
         #expect(endpoint.host == "127.0.0.1")
         #expect(endpoint.port == 9444)
+        #expect(cachedA1.bridgeClient.headers["Host"] == "127.0.0.1:9444")
+
+        for wildcardHost in ["0.0.0.0", "0", "*", "::", "[::]", "::0", "0:0:0:0:0:0:0:0", "::ffff:0.0.0.0", "::ffff:0:0"] {
+            cachedA1.useEmulator(withHost: wildcardHost, port: 9445, sslEnabled: true)
+            let normalizedEndpoint = cachedA1.bridgeClient.endpoint
+            #expect(normalizedEndpoint.scheme == "wss")
+            #expect(normalizedEndpoint.host == "127.0.0.1")
+            #expect(normalizedEndpoint.port == 9445)
+            #expect(cachedA1.bridgeClient.headers["Host"] == "127.0.0.1:9445")
+        }
+
+        cachedA1.useEmulator(withHost: "localhost", port: 9446)
+        #expect(cachedA1.bridgeClient.endpoint.scheme == "ws")
+        #expect(cachedA1.bridgeClient.endpoint.host == "localhost")
+        #expect(cachedA1.bridgeClient.endpoint.port == 9446)
+        #expect(cachedA1.bridgeClient.headers["Host"] == "localhost:9446")
 
         await Crashlytics.evictInstance(for: appA)
         let cachedA3 = Crashlytics.crashlytics(app: appA)
         #expect(cachedA3 !== cachedA1)
-        await Crashlytics.evictInstance(for: appA)
-        await Crashlytics.evictInstance(for: appB)
+
+        await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            Crashlytics.reset()
+            let cachedAAfterReset = Crashlytics.crashlytics(app: appA)
+            let cachedBAfterReset = Crashlytics.crashlytics(app: appB)
+            #expect(cachedAAfterReset !== cachedA3)
+            #expect(cachedBAfterReset !== cachedB)
+            await Crashlytics.evictInstance(for: appA)
+            await Crashlytics.evictInstance(for: appB)
+        }
 
         // Verify [DEFAULT] app with placeholder/empty googleAppID omits appId on wire,
         // while [DEFAULT] app with a real googleAppID routes under that googleAppID.
