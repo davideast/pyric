@@ -1,8 +1,5 @@
 package dev.pyric.bridge
 
-import com.google.firebase.appcheck.FirebaseAppCheck
-import kotlinx.coroutines.CancellationException
-
 internal object BridgeAppCheckAttachment {
     private val INTERNAL_METHODS = setOf(
         "sandbox.clock",
@@ -30,10 +27,8 @@ internal object BridgeAppCheckAttachment {
         if (params.containsKey("appCheckToken")) return params
         val token = try {
             tokenProvider.invoke()
-        } catch (e: CancellationException) {
-            throw e
         } catch (_: Throwable) {
-            FirebaseAppCheck.APP_CHECK_PLACEHOLDER_TOKEN
+            null
         }
         if (token.isNullOrEmpty()) return params
         val copy = LinkedHashMap<String, Any?>(params.size + 1)
@@ -53,10 +48,8 @@ internal object BridgeAppCheckAttachment {
         if (isInternalSubscriptionTarget(target)) return null
         val token = try {
             tokenProvider.invoke()
-        } catch (e: CancellationException) {
-            throw e
         } catch (_: Throwable) {
-            FirebaseAppCheck.APP_CHECK_PLACEHOLDER_TOKEN
+            null
         }
         if (token.isNullOrEmpty()) return null
         return token
