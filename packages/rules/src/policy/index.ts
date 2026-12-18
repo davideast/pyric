@@ -575,9 +575,11 @@ export {
 } from './ir.js';
 export {
   detectPolicyKind, instantiateStandaloneModule, provePolicy, verifySplitEnforcement,
-  type ExportFuzzCoverage, type PolicyPlacementRow, type PolicyProofReport,
-  type PolicyValueSchema, type ProveDivergence, type ProveFuzzCoverage,
-  type ProvePolicyFuzzOptions, type ProvePolicyOptions, type ProvePolicyScenario,
+  type ExportFuzzCoverage, type PolicyModelCheckReport, type PolicyModelCounterexample,
+  type PolicyPlacementRow, type PolicyProofReport, type PolicyValueSchema,
+  type ProveDivergence, type ProveFuzzCoverage, type ProvePolicyDeriveInvariant,
+  type ProvePolicyFuzzOptions, type ProvePolicyModelInvariant, type ProvePolicyModelOptions,
+  type ProvePolicyModelOracleVerdict, type ProvePolicyOptions, type ProvePolicyScenario,
   type ProvePolicySchema, type ProveScenarioResult, type VerifySplitOptions, type VerifySplitReport,
 } from './prove.js';
 export {

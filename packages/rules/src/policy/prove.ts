@@ -29,14 +29,13 @@ import {
   mulberry32, normalizeError, normalizeVerdict, outcomesEqual, randomScalar,
   resolveFuzzBudget, type NormalizedOutcome, type ProveFuzzCoverage,
 } from './prove-helpers.js';
+import {
+  createModelConfigErrorReport, evaluateModelParitySample, runModelCheck,
+  type PolicyModelCheckReport,
+} from './model-check.js';
 import type {
-  PolicyPlacementRow,
-  PolicyProofReport,
-  ProveDivergence,
-  ProvePolicyOptions,
-  ProveScenarioResult,
-  VerifySplitOptions,
-  VerifySplitReport,
+  PolicyPlacementRow, PolicyProofReport, ProveDivergence, ProvePolicyOptions,
+  ProveScenarioResult, VerifySplitOptions, VerifySplitReport,
 } from './prove-types.js';
 import {
   classifyVerdictOrThrow,
@@ -57,15 +56,13 @@ export {
 } from './prove-helpers.js';
 export type { PolicyValueSchema, ProvePolicySchema } from './fuzz-schema.js';
 export type {
-  PolicyPlacementRow,
-  PolicyProofReport,
-  ProveDivergence,
-  ProvePolicyFuzzOptions,
-  ProvePolicyOptions,
-  ProvePolicyScenario,
-  ProveScenarioResult,
-  VerifySplitOptions,
-  VerifySplitReport,
+  PolicyModelCheckReport, PolicyModelCounterexample, ProvePolicyDeriveInvariant,
+  ProvePolicyModelInvariant, ProvePolicyModelOptions, ProvePolicyModelOracleVerdict,
+} from './model-check.js';
+export type {
+  PolicyPlacementRow, PolicyProofReport, ProveDivergence, ProvePolicyFuzzOptions,
+  ProvePolicyOptions, ProvePolicyScenario, ProveScenarioResult,
+  VerifySplitOptions, VerifySplitReport,
 } from './prove-types.js';
 
 function summarizeRow(r: {
@@ -92,10 +89,13 @@ function summarizeRow(r: {
  * caller-supplied scenario replay, and deterministic seeded differential fuzzing
  * (schema-guided, IR-guided, scenario-seed-mutated, and adversarial).
  *
- * This checks engine parity and supplied expectations; it does not prove
- * arbitrary business-logic intent without caller-supplied invariants or model checks.
+ * This checks engine parity, supplied expectations, and optional bounded model
+ * checks (`options.model`); it does not prove unstated business-logic intent.
  */
-export function provePolicy(source: string, options: ProvePolicyOptions = {}): PolicyProofReport {
+export function provePolicy<TState = unknown, TAction = unknown>(
+  source: string,
+  options: ProvePolicyOptions<TState, TAction> = {},
+): PolicyProofReport {
   const kind = options.kind ?? detectPolicyKind(source);
   const expressionLimit = options.expressionLimit ?? (kind === 'module' ? 1000000 : 8192);
   const fuzzEnabled = options.fuzz?.enabled ?? true;
@@ -139,6 +139,15 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
         ...(casesClamped ? { clamped: true } : {}),
         divergences: [],
       },
+      ...(options.model
+        ? {
+            model: createModelConfigErrorReport(
+              kind === 'transition' ? 'static-check-failed' : 'unsupported-kind',
+              kind === 'transition' ? 'Skipped due to static check failure.' : `options.model requires a transition policy, received ${kind}.`,
+              options.model.includeDurationMs,
+            ),
+          }
+        : {}),
     };
   }
 
@@ -170,6 +179,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
   let fuzzPassed = 0;
   let fuzzTimedOut = false;
   let fuzzCoverage: ProveFuzzCoverage | undefined;
+  let modelReport: PolicyModelCheckReport | undefined;
   const nextRand = mulberry32(fuzzSeed);
 
   if (kind === 'transition') {
@@ -222,7 +232,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
       addSplit('storage', stRows, options.storage);
     }
 
-    const runTransition = (t: Transition, sourceKind: 'scenario' | 'fuzz', id: string | number) => {
+    const runTransition = (t: Transition, sourceKind: 'scenario' | 'fuzz' | 'model', id: string | number) => {
       let rawInterp: Verdict | undefined;
       let interp: NormalizedOutcome;
       try {
@@ -368,6 +378,21 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
       }
       fuzzCoverage = cov.finish();
     }
+
+    if (options.model) {
+      const hasDerive = Boolean(checked.program.transition?.derivation);
+      modelReport = runModelCheck(options.model, {
+        hasDerive,
+        judge: standaloneMod?.judge ? (t) => standaloneMod!.judge!(t) : undefined,
+        derive: standaloneMod?.derive ? (s) => standaloneMod!.derive!(s) : undefined,
+        traceJudge: (t) => policy.judge(t),
+        checkParity: (t, sampleIndex) =>
+          evaluateModelParitySample({
+            transition: t, sampleIndex, run: runTransition(t, 'model', sampleIndex), divergences,
+            ...(hasDerive ? { interpDerive: (s) => policy.derive(s), standDerive: (s) => standaloneMod!.derive!(s) } : {}),
+          }),
+      });
+    }
   } else {
     const fnList = [...checked.functions.values()];
     const compiledFn = kind === 'function' ? compileFunction(source, { expressionLimit }) : undefined;
@@ -485,6 +510,13 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
       }
       fuzzCoverage = cov.finish();
     }
+    if (options.model) {
+      modelReport = createModelConfigErrorReport(
+        'unsupported-kind',
+        `options.model requires a transition policy, received ${kind}.`,
+        options.model.includeDurationMs,
+      );
+    }
   }
 
   let splitReport: Partial<Record<PolicyTargetName, SplitTargetProofSummary>> | undefined;
@@ -514,7 +546,8 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
     !hasTargetErrors &&
     scenariosFailed === 0 &&
     divergences.length === 0 &&
-    coverageOk;
+    coverageOk &&
+    (modelReport ? modelReport.ok : true);
 
   return {
     ok: allOk,
@@ -546,6 +579,7 @@ export function provePolicy(source: string, options: ProvePolicyOptions = {}): P
       divergences,
       ...(fuzzCoverage ? { coverage: fuzzCoverage } : {}),
     },
+    ...(modelReport ? { model: modelReport } : {}),
   };
 }
 

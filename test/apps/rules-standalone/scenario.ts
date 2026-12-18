@@ -20,7 +20,7 @@ const INSTALLED = ['@pyric/rules', 'ohm-js', 'zod'];
 /** A literal dynamic import, which the resolve hook sees only when it runs. */
 const DYNAMIC_IMPORT = /\bimport\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
 const POLICY_SUBPATH = '@pyric/rules/experimental/policy';
-const USER_TESTS = 14;
+const USER_TESTS = 15;
 
 /** A test that expects ALLOW for a request the rules deny: it must fail. */
 const WRONG_EXPECTATION = `import { test } from 'node:test';
