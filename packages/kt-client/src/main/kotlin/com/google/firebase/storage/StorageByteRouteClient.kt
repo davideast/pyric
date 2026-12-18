@@ -1,7 +1,9 @@
 package com.google.firebase.storage
 
+import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.firestore.FirebaseFirestoreException
 import dev.pyric.bridge.PyricBridgeClient
+import kotlinx.coroutines.CancellationException
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -363,8 +365,10 @@ internal object StorageByteRouteClient {
         }
         val appCheckToken = try {
             reference.storage.app.appCheckTokenProvider?.invoke()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
-            null
+            FirebaseAppCheck.APP_CHECK_PLACEHOLDER_TOKEN
         }
         if (!appCheckToken.isNullOrEmpty()) {
             builder.header("X-Firebase-AppCheck", appCheckToken)
