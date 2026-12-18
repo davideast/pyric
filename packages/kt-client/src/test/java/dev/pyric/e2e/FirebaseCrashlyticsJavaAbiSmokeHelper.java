@@ -54,6 +54,17 @@ public final class FirebaseCrashlyticsJavaAbiSmokeHelper {
                 || !void.class.equals(boxedSetEnabled.getReturnType())) {
             throw new AssertionError("Expected void return type on setCrashlyticsCollectionEnabled");
         }
+
+        Method didCrashMethod = FirebaseCrashlytics.class.getMethod("didCrashOnPreviousExecution");
+        if (!boolean.class.equals(didCrashMethod.getReturnType())) {
+            throw new AssertionError("Expected primitive boolean return type on didCrashOnPreviousExecution");
+        }
+        Method simNoArg = FirebaseCrashlytics.class.getMethod("simulatePreviousCrashForTest");
+        Method simBoolArg = FirebaseCrashlytics.class.getMethod("simulatePreviousCrashForTest", boolean.class);
+        if (!void.class.equals(simNoArg.getReturnType())
+                || !void.class.equals(simBoolArg.getReturnType())) {
+            throw new AssertionError("Expected void return type on simulatePreviousCrashForTest");
+        }
     }
 
     public static FirebaseCrashlytics resolveDefaultFromJava() {

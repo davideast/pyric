@@ -28,6 +28,37 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
       ws = client.ws;
       const { sendOp } = client;
 
+      const cleanState = await sendOp({ method: 'crashlytics.getState' });
+      expect(cleanState.ok).toBe(true);
+      if (cleanState.ok) {
+        expect(cleanState.value).toMatchObject({
+          collectionEnabled: true,
+          userId: null,
+          customKeys: {},
+          appVersion: null,
+          region: null,
+          didCrashOnPreviousExecution: false,
+          logs: [],
+          reports: [],
+          unsentReports: [],
+        });
+      }
+      const emptyFlush = await sendOp({ method: 'crashlytics.flush' });
+      expect(emptyFlush.ok).toBe(true);
+      if (emptyFlush.ok) {
+        expect(emptyFlush.value).toEqual({ flushedCount: 0 });
+      }
+      const emptySend = await sendOp({ method: 'crashlytics.sendUnsentReports' });
+      expect(emptySend.ok).toBe(true);
+      if (emptySend.ok) {
+        expect(emptySend.value).toEqual({ sentCount: 0 });
+      }
+      const emptyDelete = await sendOp({ method: 'crashlytics.deleteUnsentReports' });
+      expect(emptyDelete.ok).toBe(true);
+      if (emptyDelete.ok) {
+        expect(emptyDelete.value).toEqual({ deletedCount: 0 });
+      }
+
       expect((await sendOp({ method: 'crashlytics.setUserId', userId: 'u-smoke' })).ok).toBe(true);
       expect(
         (await sendOp({ method: 'crashlytics.setCustomKeys', keys: { env: 'ci', step: 1 } })).ok,
@@ -46,6 +77,18 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
       });
       expect(recRes.ok).toBe(true);
 
+      const preFlushState = await sendOp({ method: 'crashlytics.getState' });
+      expect(preFlushState.ok).toBe(true);
+      if (preFlushState.ok) {
+        const val = preFlushState.value as {
+          didCrashOnPreviousExecution: boolean;
+          reports: Array<{ flushed: boolean }>;
+        };
+        expect(val.didCrashOnPreviousExecution).toBe(false);
+        expect(val.reports.length).toBe(1);
+        expect(val.reports[0]?.flushed).toBe(false);
+      }
+
       expect(
         (await sendOp({ method: 'crashlytics.setCollectionEnabled', enabled: false })).ok,
       ).toBe(true);
@@ -61,13 +104,47 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
         ).ok,
       ).toBe(true);
 
+      // Flush marks reports[0] flushed without promoting unsentReports.
+      const firstFlush = await sendOp({ method: 'crashlytics.flush' });
+      expect(firstFlush.ok).toBe(true);
+      if (firstFlush.ok) {
+        expect(firstFlush.value).toEqual({ flushedCount: 1 });
+      }
+      const idempotentFlush = await sendOp({ method: 'crashlytics.flush' });
+      expect(idempotentFlush.ok).toBe(true);
+      if (idempotentFlush.ok) {
+        expect(idempotentFlush.value).toEqual({ flushedCount: 0 });
+      }
+
       const unsentCheck = await sendOp({ method: 'crashlytics.checkForUnsentReports' });
       expect(unsentCheck.ok).toBe(true);
       if (unsentCheck.ok) {
-        expect((unsentCheck.value as { hasUnsentReports: boolean }).hasUnsentReports).toBe(true);
+        expect(unsentCheck.value).toEqual({ hasUnsentReports: true, count: 1 });
       }
 
-      expect((await sendOp({ method: 'crashlytics.sendUnsentReports' })).ok).toBe(true);
+      const sendRes = await sendOp({ method: 'crashlytics.sendUnsentReports' });
+      expect(sendRes.ok).toBe(true);
+      if (sendRes.ok) {
+        expect(sendRes.value).toEqual({ sentCount: 1 });
+      }
+
+      expect(
+        (
+          await sendOp({
+            method: 'crashlytics.recordError',
+            name: 'java.lang.IllegalStateException',
+            message: 'fatal-deferred',
+            sdkPlatform: 'android',
+            fatal: true,
+            deferred: true,
+          })
+        ).ok,
+      ).toBe(true);
+      const deleteRes = await sendOp({ method: 'crashlytics.deleteUnsentReports' });
+      expect(deleteRes.ok).toBe(true);
+      if (deleteRes.ok) {
+        expect(deleteRes.value).toEqual({ deletedCount: 1 });
+      }
       expect((await sendOp({ method: 'crashlytics.flush' })).ok).toBe(true);
 
       const stateRes = await sendOp({ method: 'crashlytics.getState' });
@@ -75,11 +152,14 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
       if (stateRes.ok) {
         const val = stateRes.value as {
           userId: string;
-          reports: unknown[];
+          didCrashOnPreviousExecution: boolean;
+          reports: Array<{ flushed: boolean }>;
           unsentReports: unknown[];
         };
         expect(val.userId).toBe('u-smoke');
+        expect(val.didCrashOnPreviousExecution).toBe(true);
         expect(val.reports.length).toBe(2);
+        expect(val.reports.every((r) => r.flushed)).toBe(true);
         expect(val.unsentReports.length).toBe(0);
       }
     } finally {
@@ -203,6 +283,8 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
             'dev.pyric.e2e.CrashlyticsLiveHostConformanceTest',
             '--tests',
             'dev.pyric.e2e.CrashlyticsLiveHostErrorRecordingConformanceTest',
+            '--tests',
+            'dev.pyric.e2e.CrashlyticsLiveHostUnsentQueueAndStateConformanceTest',
             '--stacktrace',
             '--no-daemon',
           ],
@@ -247,6 +329,18 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
           'PYRIC_KT_CRASHLYTICS_ORDER_VERIFIED=1',
         ]) {
           expect(errorXml).toContain(marker);
+        }
+
+        const unsentAndStateXml = assertCleanJUnitXml(
+          'TEST-dev.pyric.e2e.CrashlyticsLiveHostUnsentQueueAndStateConformanceTest.xml',
+          3,
+        );
+        for (const marker of [
+          'PYRIC_KT_CRASHLYTICS_PREV_CRASH_VERIFIED=1',
+          'PYRIC_KT_CRASHLYTICS_FLUSH_STATE_VERIFIED=1',
+          'PYRIC_KT_CRASHLYTICS_UNSENT_QUEUE_VERIFIED=1',
+        ]) {
+          expect(unsentAndStateXml).toContain(marker);
         }
 
         expect(host.traffic.protocolErrorCloses).toEqual([]);
@@ -295,6 +389,37 @@ describe('native Kotlin Crashlytics live-host conformance', () => {
           'crashlytics.flush',
           'crashlytics.getState',
         ]);
+
+        const flushEntries = [...host.traffic.methodsByAppId.entries()].filter(([appId]) =>
+          appId.startsWith('kt-live-crash-flush-'),
+        );
+        expect(flushEntries.length).toBe(1);
+        expect(flushEntries[0]?.[1]).toEqual([
+          'crashlytics.getState',
+          'crashlytics.setUserId',
+          'crashlytics.setCustomKeys',
+          'crashlytics.log',
+          'crashlytics.recordError',
+          'crashlytics.setCollectionEnabled',
+          'crashlytics.recordError',
+          'crashlytics.sendUnsentReports',
+          'crashlytics.setCollectionEnabled',
+          'crashlytics.flush',
+          'crashlytics.getState',
+        ]);
+
+        const prevEntries = [...host.traffic.methodsByAppId.entries()].filter(([appId]) =>
+          appId.startsWith('kt-live-crash-prev-'),
+        );
+        expect(prevEntries.length).toBe(2);
+
+        const unsentEntries = [...host.traffic.methodsByAppId.entries()].filter(([appId]) =>
+          appId.startsWith('kt-live-crash-unsent-a-'),
+        );
+        expect(unsentEntries.length).toBe(1);
+        expect(unsentEntries[0]?.[1]).toContain('crashlytics.checkForUnsentReports');
+        expect(unsentEntries[0]?.[1]).toContain('crashlytics.sendUnsentReports');
+        expect(unsentEntries[0]?.[1]).toContain('crashlytics.deleteUnsentReports');
 
         // Verify primitive/boxed setCollectionEnabled overloads and FirebaseCrashlyticsKt wire ops.
         const jvmAbiEntries = [...host.traffic.setCollectionEnabledOpsByAppId.entries()].filter(([appId]) =>
