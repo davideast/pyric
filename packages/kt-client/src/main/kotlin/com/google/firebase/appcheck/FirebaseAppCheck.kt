@@ -9,7 +9,6 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import dev.pyric.appcheck.BridgeAppCheckProvider
 import dev.pyric.bridge.PyricBridgeClient
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -17,9 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -184,9 +181,6 @@ open class FirebaseAppCheck internal constructor(
         }
         return try {
             getOrMintToken(forceRefresh = false).token
-        } catch (e: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            APP_CHECK_PLACEHOLDER_TOKEN
         } catch (_: Throwable) {
             APP_CHECK_PLACEHOLDER_TOKEN
         }
@@ -254,14 +248,6 @@ open class FirebaseAppCheck internal constructor(
                 notifyTokenChanged(minted)
             }
             return minted
-        } catch (e: CancellationException) {
-            synchronized(stateLock) {
-                if (inFlightMint === deferredToAwait) {
-                    inFlightMint = null
-                }
-            }
-            deferredToAwait.cancel(e)
-            throw e
         } catch (e: Throwable) {
             val wrapped = BridgeAppCheckProvider.toFirebaseException(e)
             synchronized(stateLock) {

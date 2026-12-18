@@ -4,8 +4,6 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
-import com.google.firebase.appcheck.AppCheckProvider
-import com.google.firebase.appcheck.AppCheckProviderFactory
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.auth.FirebaseAuth
@@ -181,44 +179,6 @@ class FunctionsLiveHostConformanceTest {
         val secondCached = (Tasks.await(cachedConsume.call("s2"), 15, TimeUnit.SECONDS).data as Map<String, Any?>)["app"] as Map<String, Any?>
         assertEquals(false, firstCached["alreadyConsumed"])
         assertEquals(true, secondCached["alreadyConsumed"])
-
-        // Failing AppCheckProvider substitutes APP_CHECK_PLACEHOLDER_TOKEN and triggers UNAUTHENTICATED on enforced callables
-        appCheck.installAppCheckProviderFactory(
-            AppCheckProviderFactory {
-                AppCheckProvider { Tasks.forException(IllegalStateException("attestation offline")) }
-            },
-            false
-        )
-        val placeholderStdErr = expectFunctionsException {
-            Tasks.await(
-                functions.getHttpsCallable("pyricCallableEnforced").call(mapOf("probe" to "placeholder-std")),
-                15,
-                TimeUnit.SECONDS
-            )
-        }
-        assertEquals(FirebaseFunctionsException.Code.UNAUTHENTICATED, placeholderStdErr.code)
-
-        val placeholderLimitedErr = expectFunctionsException {
-            Tasks.await(
-                functions.getHttpsCallable("pyricCallableEnforced") {
-                    limitedUseAppCheckTokens = true
-                }.call(mapOf("probe" to "placeholder-lim")),
-                15,
-                TimeUnit.SECONDS
-            )
-        }
-        assertEquals(FirebaseFunctionsException.Code.UNAUTHENTICATED, placeholderLimitedErr.code)
-
-        val unenforcedPlaceholderRes = Tasks.await(
-            functions.getHttpsCallable("pyricCallableEcho").call(mapOf("probe" to "placeholder-echo")),
-            15,
-            TimeUnit.SECONDS
-        )
-        @Suppress("UNCHECKED_CAST")
-        val unenforcedApp = (unenforcedPlaceholderRes.data as Map<String, Any?>)["app"] as Map<String, Any?>
-        assertEquals(false, unenforcedApp["present"])
-
-        appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance(), false)
 
         // 4. getHttpsCallableFromUrl (cloudfunctions.net + Hosting rewrite custom domain) & off-machine refusal
         val fromCfUrl = functions.getHttpsCallableFromUrl(

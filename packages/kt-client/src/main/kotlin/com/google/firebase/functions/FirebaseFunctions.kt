@@ -8,7 +8,6 @@ import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.auth.FirebaseAuth
 import dev.pyric.auth.AuthLens
 import dev.pyric.codecs.JsonCodec
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -160,18 +159,10 @@ class FirebaseFunctions internal constructor(
     private suspend fun resolveAppCheckToken(limitedUse: Boolean): String? {
         val sharedProvider = app.appCheckTokenProvider ?: return null
         if (!limitedUse) {
-            return try {
-                sharedProvider.invoke()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                FirebaseAppCheck.APP_CHECK_PLACEHOLDER_TOKEN
-            }
+            return sharedProvider.invoke()
         }
         return try {
             FirebaseAppCheck.getInstance(app).getLimitedUseAppCheckToken().await().token
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Throwable) {
             if (e.message == FirebaseAppCheck.NO_PROVIDER_INSTALLED_MESSAGE) {
                 null
