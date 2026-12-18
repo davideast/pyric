@@ -23,8 +23,11 @@ import type { RtdbRulesJson } from '../../src/serve/init-payload.js';
 const REPO_ROOT = resolve(import.meta.dir, '../../../..');
 const KT_CLIENT_DIR = resolve(REPO_ROOT, 'packages/kt-client');
 const PROJECT_ID = 'demo-kotlin-appcheck';
+const FAULT_PROJECT_ID = 'demo-fault-appcheck-throttled';
 const ANDROID_APP_ID = '1:424242424242:android:kotlinliveapp';
 const SHARED_SERVICES_APP_ID = '1:424242424242:android:sharedservices';
+const PLACEHOLDER_APP_ID = '1:424242424242:android:placeholderapp';
+const APP_CHECK_PLACEHOLDER_TOKEN = 'eyJlcnJvciI6IlVOS05PV05fRVJST1IifQ==';
 
 function makeInMemoryHostedPersistence() {
   const storageStub = {
@@ -75,6 +78,17 @@ interface ObservedAppCheckTraffic {
   mintedStandardTokens: string[];
   mintedLimitedUseTokens: string[];
   attachedTokensByMethod: Map<string, string[]>;
+  aiAppCheckClaimsByMethod: Map<string, string[]>;
+  injectedFaults: string[];
+}
+
+function recordObservedToken(target: Map<string, string[]>, method: string, token: string): void {
+  let existing = target.get(method);
+  if (existing === undefined) {
+    existing = [];
+    target.set(method, existing);
+  }
+  existing.push(token);
 }
 
 async function startLiveAppCheckBridgeHost() {
@@ -87,6 +101,8 @@ async function startLiveAppCheckBridgeHost() {
     mintedStandardTokens: [],
     mintedLimitedUseTokens: [],
     attachedTokensByMethod: new Map(),
+    aiAppCheckClaimsByMethod: new Map(),
+    injectedFaults: [],
   };
   const pendingMintKindById = new Map<string, 'standard' | 'limited'>();
 
@@ -146,6 +162,22 @@ async function startLiveAppCheckBridgeHost() {
       if (inbound.type === 'worker-op') {
         const opRecord = inbound.op as Record<string, unknown>;
         const method = opRecord.method;
+        if (
+          (method === 'appCheck.getToken' || method === 'appCheck.getLimitedUseToken') &&
+          opRecord.projectId === FAULT_PROJECT_ID
+        ) {
+          traffic.injectedFaults.push(`${method}:${FAULT_PROJECT_ID}`);
+          bridge.handleSandboxMessage({
+            type: 'worker-res',
+            id: inbound.id,
+            ok: false,
+            error: {
+              code: 'appCheck/throttled',
+              message: 'Too many attestation attempts.',
+            },
+          });
+          return;
+        }
         if (method === 'appCheck.getToken') {
           pendingMintKindById.set(inbound.id, 'standard');
         } else if (method === 'appCheck.getLimitedUseToken') {
@@ -153,12 +185,34 @@ async function startLiveAppCheckBridgeHost() {
         }
         const attached = opRecord.appCheckToken;
         if (typeof method === 'string' && typeof attached === 'string') {
-          let existing = traffic.attachedTokensByMethod.get(method);
-          if (existing === undefined) {
-            existing = [];
-            traffic.attachedTokensByMethod.set(method, existing);
+          recordObservedToken(traffic.attachedTokensByMethod, method, attached);
+        }
+        if (typeof method === 'string' && method.startsWith('ai.')) {
+          const claim = opRecord.appCheck as { token?: unknown } | undefined;
+          let aiToken: string | undefined;
+          if (typeof claim?.token === 'string') {
+            aiToken = claim.token;
+          } else if (typeof attached === 'string') {
+            aiToken = attached;
           }
-          existing.push(attached);
+          if (aiToken !== undefined) {
+            recordObservedToken(traffic.aiAppCheckClaimsByMethod, method, aiToken);
+          }
+        }
+      } else if (inbound.type === 'worker-sub') {
+        const subRecord = inbound.sub as Record<string, unknown>;
+        const target = subRecord.target as { service?: unknown; op?: unknown } | undefined;
+        if (target?.service === 'ai' && target?.op === 'streamGenerateContent') {
+          const claim = subRecord.appCheck as { token?: unknown } | undefined;
+          let streamToken: string | undefined;
+          if (typeof claim?.token === 'string') {
+            streamToken = claim.token;
+          } else if (typeof subRecord.appCheckToken === 'string') {
+            streamToken = subRecord.appCheckToken;
+          }
+          if (streamToken !== undefined) {
+            recordObservedToken(traffic.aiAppCheckClaimsByMethod, 'ai.streamGenerateContent', streamToken);
+          }
         }
       }
       hostedRuntime.receive(inbound);
@@ -438,17 +492,22 @@ describe('native Kotlin App Check live-host conformance', () => {
         );
         expect(existsSync(xmlReport)).toBe(true);
         const xml = readFileSync(xmlReport, 'utf8');
-        expect(xml).toContain('tests="2"');
+        expect(xml).toContain('tests="4"');
         expect(xml).toContain('skipped="0"');
         expect(xml).toContain('failures="0"');
         expect(xml).toContain('errors="0"');
 
+        expect(host.traffic.injectedFaults).toContain(`appCheck.getToken:${FAULT_PROJECT_ID}`);
+        expect(host.traffic.injectedFaults).toContain(`appCheck.getLimitedUseToken:${FAULT_PROJECT_ID}`);
+
         // Verify every JWT minted by the Kotlin client with pyric-admin getAppCheck().verifyToken().
         const adminAppCheck = getAppCheck(adminApp);
-        expect(host.traffic.mintedStandardTokens.length).toBeGreaterThanOrEqual(4);
+        expect(host.traffic.mintedStandardTokens.length).toBeGreaterThanOrEqual(6);
         for (const jwt of host.traffic.mintedStandardTokens) {
           const verified = await adminAppCheck.verifyToken(jwt);
-          expect([ANDROID_APP_ID, SHARED_SERVICES_APP_ID]).toContain(verified.appId);
+          expect([ANDROID_APP_ID, SHARED_SERVICES_APP_ID, PLACEHOLDER_APP_ID]).toContain(
+            verified.appId,
+          );
           expect(verified.token.aud).toContain(`projects/${PROJECT_ID}`);
         }
 
@@ -476,10 +535,30 @@ describe('native Kotlin App Check live-host conformance', () => {
           if (attachedList === undefined || attachedList.length === 0) {
             throw new Error(`Expected non-empty attached token list on ${expectedMethod}`);
           }
-          for (const attachedJwt of attachedList) {
+          const jwtList = attachedList.filter((tok) => tok !== APP_CHECK_PLACEHOLDER_TOKEN);
+          expect(jwtList.length).toBeGreaterThanOrEqual(1);
+          for (const attachedJwt of jwtList) {
             const verifiedAttached = await adminAppCheck.verifyToken(attachedJwt);
             expect(verifiedAttached.appId).toBe(SHARED_SERVICES_APP_ID);
           }
+        }
+
+        // Verify placeholder fallback substituted APP_CHECK_PLACEHOLDER_TOKEN across Auth, Firestore, RTDB, and AI.
+        for (const expectedMethod of [
+          'auth.signInAnonymously',
+          'setDoc',
+          'rtdb.set',
+        ]) {
+          const attachedList = host.traffic.attachedTokensByMethod.get(expectedMethod) ?? [];
+          expect(attachedList).toContain(APP_CHECK_PLACEHOLDER_TOKEN);
+        }
+        for (const aiMethod of [
+          'ai.generateContent',
+          'ai.countTokens',
+          'ai.streamGenerateContent',
+        ]) {
+          const aiTokens = host.traffic.aiAppCheckClaimsByMethod.get(aiMethod) ?? [];
+          expect(aiTokens).toContain(APP_CHECK_PLACEHOLDER_TOKEN);
         }
       } finally {
         await deleteApp(adminApp);

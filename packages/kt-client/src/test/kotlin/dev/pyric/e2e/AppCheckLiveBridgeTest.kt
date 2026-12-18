@@ -5,6 +5,13 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.ai.FirebaseAI
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.appcheck.AppCheckProvider
+import com.google.firebase.appcheck.AppCheckProviderFactory
+import com.google.firebase.appcheck.AppCheckToken
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.appCheck
 import com.google.firebase.appcheck.component1
@@ -17,6 +24,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import dev.pyric.bridge.PyricBridgeClient
 import dev.pyric.codecs.Base64Url
 import dev.pyric.codecs.JsonCodec
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -27,6 +36,7 @@ import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
 
@@ -214,5 +224,188 @@ class AppCheckLiveBridgeTest {
         // Confirm the cached token on FirebaseAppCheck matches what shared services triggered.
         val currentToken = Tasks.await(appCheck.getAppCheckToken(false))
         assertEquals(appId, decodeJwtPayload(currentToken.token)["sub"])
+    }
+
+    @Test
+    fun normalizesBridgeTransportHostAndCustomProviderFailuresIntoFirebaseException() {
+        // 1. Live bridge host error on appCheck.getToken and appCheck.getLimitedUseToken
+        val faultOptions = FirebaseOptions.Builder()
+            .setProjectId("demo-fault-appcheck-throttled")
+            .setApiKey("sandbox-api-key")
+            .setApplicationId("1:424242424242:android:faultapp")
+            .build()
+        val faultApp = FirebaseApp.initializeApp("live-appcheck-fault-host", faultOptions)
+        val faultBridge = newBridge()
+        val faultCheck = FirebaseAppCheck.getInstance(faultApp, faultBridge)
+        faultCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance(), false)
+
+        val hostGetErr = assertThrows<ExecutionException> {
+            Tasks.await(faultCheck.getAppCheckToken(false))
+        }.cause
+        assertTrue(hostGetErr is FirebaseException)
+        assertTrue(hostGetErr!!.message!!.contains("Too many attestation attempts."))
+
+        val hostLimitedErr = assertThrows<ExecutionException> {
+            Tasks.await(faultCheck.getLimitedUseAppCheckToken())
+        }.cause
+        assertTrue(hostLimitedErr is FirebaseException)
+        assertTrue(hostLimitedErr!!.message!!.contains("Too many attestation attempts."))
+
+        // 2. Unreachable bridge transport failure normalizes into FirebaseException
+        val closedPort = ServerSocket(0).use { it.localPort }
+        val unreachableBridge = PyricBridgeClient(
+            url = "ws://127.0.0.1:$closedPort/__pyric/sandbox",
+            attachTimeoutMs = 1_500L
+        ).also { bridges.add(it) }
+        val transportApp = FirebaseApp.initializeApp(
+            "live-appcheck-unreachable-transport",
+            FirebaseOptions.Builder()
+                .setProjectId("demo-kotlin-appcheck")
+                .setApiKey("sandbox-api-key")
+                .setApplicationId("1:424242424242:android:unreachableapp")
+                .build()
+        )
+        val transportCheck = FirebaseAppCheck.getInstance(transportApp, unreachableBridge)
+        transportCheck.installAppCheckProviderFactory(PlayIntegrityAppCheckProviderFactory.getInstance(), false)
+
+        val transportGetErr = assertThrows<ExecutionException> {
+            Tasks.await(transportCheck.getAppCheckToken(false))
+        }.cause
+        assertTrue(transportGetErr is FirebaseException)
+
+        val transportLimitedErr = assertThrows<ExecutionException> {
+            Tasks.await(transportCheck.getLimitedUseAppCheckToken())
+        }.cause
+        assertTrue(transportLimitedErr is FirebaseException)
+
+        // 3. Failing custom AppCheckProvider (non-FirebaseException and null-message errors)
+        val customApp = FirebaseApp.initializeApp(
+            "live-appcheck-failing-custom",
+            FirebaseOptions.Builder()
+                .setProjectId("demo-kotlin-appcheck")
+                .setApiKey("sandbox-api-key")
+                .setApplicationId("1:424242424242:android:customfailapp")
+                .build()
+        )
+        val customCheck = FirebaseAppCheck.getInstance(customApp, newBridge())
+        customCheck.installAppCheckProviderFactory(
+            AppCheckProviderFactory {
+                AppCheckProvider { Tasks.forException(IllegalStateException("attestation offline")) }
+            },
+            false
+        )
+
+        val customGetErr = assertThrows<ExecutionException> {
+            Tasks.await(customCheck.getAppCheckToken(false))
+        }.cause
+        assertTrue(customGetErr is FirebaseException)
+        assertEquals("attestation offline", customGetErr?.message)
+        assertTrue(customGetErr?.cause is IllegalStateException)
+
+        val customLimitedErr = assertThrows<ExecutionException> {
+            Tasks.await(customCheck.getLimitedUseAppCheckToken())
+        }.cause
+        assertTrue(customLimitedErr is FirebaseException)
+        assertEquals("attestation offline", customLimitedErr?.message)
+
+        customCheck.installAppCheckProviderFactory(
+            AppCheckProviderFactory {
+                AppCheckProvider { throw RuntimeException() }
+            },
+            false
+        )
+        val blankGetErr = assertThrows<ExecutionException> {
+            Tasks.await(customCheck.getAppCheckToken(false))
+        }.cause
+        assertTrue(blankGetErr is FirebaseException)
+        assertEquals("App Check token request failed.", blankGetErr?.message)
+    }
+
+    @Test
+    fun substitutesPlaceholderTokenWhenProviderFailsAndSurfacesStructuredAttestationErrors() = runBlocking {
+        val projectId = "demo-kotlin-appcheck"
+        val appId = "1:424242424242:android:placeholderapp"
+        val options = FirebaseOptions.Builder()
+            .setProjectId(projectId)
+            .setApiKey("sandbox-api-key")
+            .setApplicationId(appId)
+            .setDatabaseUrl("https://$projectId-default-rtdb.firebaseio.com")
+            .build()
+        val app = FirebaseApp.initializeApp("live-appcheck-placeholder", options)
+        val bridge = newBridge()
+
+        val appCheck = FirebaseAppCheck.getInstance(app, bridge)
+        appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance(), false)
+
+        // Warm a valid token and verify live AI succeeds first.
+        val aiModel = Firebase.ai(app).generativeModel("gemini-2.5-flash")
+        val initialReply = aiModel.generateContent("placeholder-warmup")
+        assertFalse(initialReply.text.isNullOrBlank())
+
+        // Re-install a failing provider: cached token clears and shared requests emit APP_CHECK_PLACEHOLDER_TOKEN.
+        appCheck.installAppCheckProviderFactory(
+            AppCheckProviderFactory {
+                AppCheckProvider { Tasks.forException(FirebaseException("attestation offline")) }
+            },
+            false
+        )
+
+        val unaryErr = assertThrows<ServerException> {
+            runBlocking { aiModel.generateContent("placeholder-unary") }
+        }
+        assertTrue(unaryErr.message!!.contains("Firebase App Check token is invalid."))
+
+        val countErr = assertThrows<ServerException> {
+            runBlocking { aiModel.countTokens("placeholder-count") }
+        }
+        assertTrue(countErr.message!!.contains("Firebase App Check token is invalid."))
+
+        val streamErr = assertThrows<ServerException> {
+            runBlocking { aiModel.generateContentStream("placeholder-stream").toList() }
+        }
+        assertTrue(streamErr.message!!.contains("Firebase App Check token is invalid."))
+
+        val limitedAiModel = FirebaseAI.getInstance(
+            app = app,
+            backend = GenerativeBackend.googleAI(),
+            useLimitedUseAppCheckTokens = true
+        ).generativeModel("gemini-2.5-flash")
+        val limitedErr = assertThrows<ServerException> {
+            runBlocking { limitedAiModel.generateContent("placeholder-limited") }
+        }
+        assertTrue(limitedErr.message!!.contains("Firebase App Check token is invalid."))
+
+        // Shared Firestore, RTDB, and Auth operations also receive APP_CHECK_PLACEHOLDER_TOKEN.
+        val auth = FirebaseAuth.getInstance(app, bridge)
+        val firestore = FirebaseFirestore.getInstance(app, bridge)
+        val database = FirebaseDatabase.getInstance(app, bridge)
+        val anonRes = Tasks.await(auth.signInAnonymously())
+        val anonUid = anonRes.user!!.uid
+        Tasks.await(firestore.document("items/placeholder-check").set(mapOf("ownerUid" to anonUid)))
+        Tasks.await(database.getReference("users/$anonUid/profile").setValue(mapOf("placeholder" to true)))
+
+        // Failing BridgeAppCheckProvider also falls back to APP_CHECK_PLACEHOLDER_TOKEN and triggers 401 on AI.
+        val faultApp = FirebaseApp.initializeApp(
+            "live-appcheck-fault-placeholder",
+            FirebaseOptions.Builder()
+                .setProjectId("demo-fault-appcheck-throttled")
+                .setApiKey("sandbox-api-key")
+                .setApplicationId("1:424242424242:android:faultplaceholder")
+                .build()
+        )
+        FirebaseAppCheck.getInstance(faultApp, bridge)
+            .installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance(), false)
+        val faultAiErr = assertThrows<ServerException> {
+            runBlocking {
+                Firebase.ai(faultApp).generativeModel("gemini-2.5-flash")
+                    .generateContent("fault-placeholder")
+            }
+        }
+        assertTrue(faultAiErr.message!!.contains("Firebase App Check token is invalid."))
+
+        // Recovery: installing a working provider restores valid JWT minting on the same FirebaseApp.
+        appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance(), false)
+        val recoveredReply = aiModel.generateContent("placeholder-recovered")
+        assertFalse(recoveredReply.text.isNullOrBlank())
     }
 }
