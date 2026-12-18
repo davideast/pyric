@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+### Added
+
+- Schema- and IR-guided fuzzing, safe deterministic scenario-seed mutation, explicit `casesRequested`/`clamped`/`timedOut` reporting, separated `deniedRequirements` and `evalErrorRequirements`, opt-in `requireAllow`/`requireOk`/`requireFullCoverage` gates, and re-exported coverage/schema types in `provePolicy` (`@pyric/rules/experimental/policy`, #3695, #3697).
+- Optional built-in bounded-exhaustive BFS model checking (`options.model` -> `report.model`) in `provePolicy` with multiple `initialStates`, gated/ungated actions, state invariants, optional reference oracles, `deriveInvariants`, `requireLiveness`, `requireExhaustive`, deterministic `paritySample`, fail-closed error handling, and generic `provePolicy<TState, TAction>` inference (#3696, #3698).
+
 ## 0.1.4
 
 ### Fixed
