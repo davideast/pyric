@@ -26,6 +26,7 @@ import {
 } from '../../src/bridge/protocol.js';
 import { createBridge } from '../../src/bridge/server/bridge.js';
 import { attachPeer } from '../../src/bridge/server/peer.js';
+import { isLoopbackHostHeader } from '../../src/serve/guard-policy.js';
 import type { HostedPersistence } from '../../src/serve/hosted/persistence.js';
 import { createHostedRuntime } from '../../src/serve/hosted/runtime.js';
 import {
@@ -83,6 +84,9 @@ function makeInMemoryHostedPersistence(): HostedPersistence {
 interface ObservedSwiftCrashlyticsTraffic {
   observedMethods: string[];
   attachedAppCheckMethods: Set<string>;
+  observedHostHeaders: string[];
+  sawOmittedAppIdOp: boolean;
+  sawConfiguredAppIdOp: boolean;
 }
 
 interface LiveSwiftCrashlyticsHost {
@@ -104,6 +108,9 @@ async function startLiveSwiftCrashlyticsHost(): Promise<LiveSwiftCrashlyticsHost
   const traffic: ObservedSwiftCrashlyticsTraffic = {
     observedMethods: [],
     attachedAppCheckMethods: new Set<string>(),
+    observedHostHeaders: [],
+    sawOmittedAppIdOp: false,
+    sawConfiguredAppIdOp: false,
   };
 
   const hostedRuntime = await createHostedRuntime(
@@ -148,6 +155,13 @@ async function startLiveSwiftCrashlyticsHost(): Promise<LiveSwiftCrashlyticsHost
         const method = opRecord.method;
         if (typeof method === 'string') {
           traffic.observedMethods.push(method);
+          if (method.startsWith('crashlytics.')) {
+            if (opRecord.appId === undefined) {
+              traffic.sawOmittedAppIdOp = true;
+            } else if (opRecord.appId === IOS_APP_ID) {
+              traffic.sawConfiguredAppIdOp = true;
+            }
+          }
           const token = opRecord.appCheckToken;
           if (typeof token === 'string' && token.length > 0) {
             traffic.attachedAppCheckMethods.add(method);
@@ -174,6 +188,14 @@ async function startLiveSwiftCrashlyticsHost(): Promise<LiveSwiftCrashlyticsHost
   });
   server.on('upgrade', (req, socket, head) => {
     if (req.url === '/__pyric/sandbox') {
+      if (!isLoopbackHostHeader(req.headers.host)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (typeof req.headers.host === 'string') {
+        traffic.observedHostHeaders.push(req.headers.host);
+      }
       wss.handleUpgrade(req, socket, head, (ws) => {
         attachPeer(bridge, ws, false);
       });
@@ -470,6 +492,15 @@ describe('native Swift Crashlytics live-host conformance', () => {
         expect(testResult.exitCode, testDetails).toBe(0);
         expect(combined, testDetails).not.toContain('with 0 tests');
         expect(combined, testDetails).toContain('PYRIC_SWIFT_CRASHLYTICS_LIVE_VERIFIED=1');
+        expect(combined, testDetails).toContain(
+          'PYRIC_SWIFT_CRASHLYTICS_INSTANCE_SCOPING_VERIFIED=1',
+        );
+        expect(host.traffic.sawOmittedAppIdOp).toBe(true);
+        expect(host.traffic.sawConfiguredAppIdOp).toBe(true);
+        expect(host.traffic.observedHostHeaders.length).toBeGreaterThan(0);
+        for (const hostHeader of host.traffic.observedHostHeaders) {
+          expect(isLoopbackHostHeader(hostHeader)).toBe(true);
+        }
 
         for (const expectedMethod of ALL_CRASHLYTICS_METHODS) {
           expect(host.traffic.observedMethods).toContain(expectedMethod);
