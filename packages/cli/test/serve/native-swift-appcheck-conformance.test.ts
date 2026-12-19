@@ -34,6 +34,27 @@ const PROJECT_ID = 'demo-swift-appcheck';
 const IOS_APP_ID = '1:424242424242:ios:swiftliveapp';
 const SHARED_SERVICES_IOS_APP_ID = '1:424242424242:ios:sharedservices';
 
+const FAULT_ERROR_BY_PROJECT_ID: ReadonlyMap<string, { code: string; message: string }> = new Map([
+  ['demo-fault-appcheck-throttled', { code: 'appCheck/throttled', message: 'Too many attestation attempts.' }],
+  ['demo-fault-appcheck-unreachable', { code: 'unavailable', message: 'App Check backend unavailable.' }],
+  [
+    'demo-fault-appcheck-invalid-config',
+    { code: 'appCheck/invalid-configuration', message: 'Invalid App Check project configuration.' },
+  ],
+  ['demo-fault-appcheck-keychain', { code: 'appCheck/keychain', message: 'Keychain store locked.' }],
+  ['demo-fault-appcheck-unsupported', { code: 'appCheck/unsupported', message: 'Attestation provider unsupported on host.' }],
+]);
+
+async function reserveClosedLoopbackWsUrl(): Promise<string> {
+  const probe = createServer();
+  await new Promise<void>((resolveListen) => {
+    probe.listen(0, '127.0.0.1', () => resolveListen());
+  });
+  const port = (probe.address() as AddressInfo).port;
+  await new Promise<void>((resolveClose) => probe.close(() => resolveClose()));
+  return `ws://127.0.0.1:${port}/__pyric/sandbox`;
+}
+
 function makeInMemoryHostedPersistence() {
   const storageStub = {
     scoped: () => storageStub,
@@ -83,6 +104,7 @@ interface ObservedSwiftAppCheckTraffic {
   mintedStandardTokens: string[];
   mintedLimitedUseTokens: string[];
   attachedTokensByMethod: Map<string, string[]>;
+  injectedFaults: string[];
 }
 
 async function startLiveSwiftAppCheckBridgeHost() {
@@ -95,6 +117,7 @@ async function startLiveSwiftAppCheckBridgeHost() {
     mintedStandardTokens: [],
     mintedLimitedUseTokens: [],
     attachedTokensByMethod: new Map(),
+    injectedFaults: [],
   };
   const pendingMintKindById = new Map<string, 'standard' | 'limited'>();
 
@@ -154,6 +177,22 @@ async function startLiveSwiftAppCheckBridgeHost() {
       if (inbound.type === 'worker-op') {
         const opRecord = inbound.op as Record<string, unknown>;
         const method = opRecord.method;
+        if (
+          (method === 'appCheck.getToken' || method === 'appCheck.getLimitedUseToken') &&
+          typeof opRecord.projectId === 'string'
+        ) {
+          const fault = FAULT_ERROR_BY_PROJECT_ID.get(opRecord.projectId);
+          if (fault !== undefined) {
+            traffic.injectedFaults.push(`${method}:${opRecord.projectId}`);
+            bridge.handleSandboxMessage({
+              type: 'worker-res',
+              id: inbound.id,
+              ok: false,
+              error: fault,
+            });
+            return;
+          }
+        }
         if (method === 'appCheck.getToken') {
           pendingMintKindById.set(inbound.id, 'standard');
         } else if (method === 'appCheck.getLimitedUseToken') {
@@ -359,6 +398,18 @@ describe('native Swift App Check live-host conformance', () => {
 
       const secondConsume = await adminAppCheck.verifyToken(limitedVal.token, { consume: true });
       expect(secondConsume.alreadyConsumed).toBe(true);
+
+      const faultRes = await sendOp({
+        method: 'appCheck.getToken',
+        appId: IOS_APP_ID,
+        projectId: 'demo-fault-appcheck-unsupported',
+        provider: 'device-check',
+        forceRefresh: false,
+      });
+      expect(faultRes.ok).toBe(false);
+      if (!faultRes.ok) {
+        expect(faultRes.error.code).toBe('appCheck/unsupported');
+      }
     } finally {
       socket.terminate();
       await deleteApp(adminApp);
@@ -387,6 +438,7 @@ describe('native Swift App Check live-host conformance', () => {
       expect(buildRun.result.exitCode, buildDetails).toBe(0);
 
       const host = await startLiveSwiftAppCheckBridgeHost();
+      const closedUrl = await reserveClosedLoopbackWsUrl();
       const verifySandbox = initializeSandbox({ projectId: PROJECT_ID });
       const adminApp = initializeApp(
         { sandbox: verifySandbox, projectId: PROJECT_ID },
@@ -397,6 +449,7 @@ describe('native Swift App Check live-host conformance', () => {
         const childEnv: Record<string, string> = {
           ...baseEnv,
           PYRIC_LIVE_APPCHECK_BRIDGE_URL: host.bridgeUrl,
+          PYRIC_LIVE_APPCHECK_CLOSED_URL: closedUrl,
         };
 
         const testResult = await runManagedSubprocess({
@@ -447,7 +500,7 @@ describe('native Swift App Check live-host conformance', () => {
         const consumeReplay = await adminAppCheck.verifyToken(limitedJwt, { consume: true });
         expect(consumeReplay.alreadyConsumed).toBe(true);
 
-        // Verify AI operations dispatched through opWithAppCheck carried valid App Check JWTs.
+        // Verify AI and shared Auth/Firestore/RTDB operations carried valid App Check JWTs.
         const aiAttached = host.traffic.attachedTokensByMethod.get('ai.generateContent');
         expect(aiAttached).toBeDefined();
         if (aiAttached === undefined || aiAttached.length < 2) {
@@ -456,6 +509,19 @@ describe('native Swift App Check live-host conformance', () => {
         for (const attachedJwt of aiAttached) {
           const verifiedAttached = await adminAppCheck.verifyToken(attachedJwt);
           expect([IOS_APP_ID, SHARED_SERVICES_IOS_APP_ID]).toContain(verifiedAttached.appId);
+        }
+
+        for (const sharedMethod of ['auth.createUser', 'setDoc', 'getDoc', 'rtdb.set', 'rtdb.get']) {
+          const tokens = host.traffic.attachedTokensByMethod.get(sharedMethod) ?? [];
+          expect(tokens.length).toBeGreaterThanOrEqual(1);
+          const verifiedShared = await adminAppCheck.verifyToken(tokens[0]!);
+          expect(verifiedShared.appId).toBe(SHARED_SERVICES_IOS_APP_ID);
+        }
+
+        // Verify live host error bridging exercised every injected fault project ID.
+        for (const faultProjectId of FAULT_ERROR_BY_PROJECT_ID.keys()) {
+          expect(host.traffic.injectedFaults).toContain(`appCheck.getToken:${faultProjectId}`);
+          expect(host.traffic.injectedFaults).toContain(`appCheck.getLimitedUseToken:${faultProjectId}`);
         }
       } finally {
         await deleteApp(adminApp);

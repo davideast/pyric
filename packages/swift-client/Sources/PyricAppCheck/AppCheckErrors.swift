@@ -103,7 +103,7 @@ public struct AppCheckErrorCode: Error, LocalizedError, CustomNSError, CustomStr
             return existing
         }
         if let bridgeError = error as? PyricBridgeError {
-            let mappedCode = mapBridgeCode(bridgeError.code)
+            let mappedCode = mapBridgeError(bridgeError)
             return AppCheckErrorCode(
                 code: mappedCode,
                 message: bridgeError.message,
@@ -123,6 +123,38 @@ public struct AppCheckErrorCode: Error, LocalizedError, CustomNSError, CustomStr
             message: error.localizedDescription,
             underlyingDescription: String(describing: error)
         )
+    }
+
+    private static func mapBridgeError(_ bridgeError: PyricBridgeError) -> Code {
+        if let rawMapped = mapBridgeRawCode(bridgeError.rawCode) {
+            return rawMapped
+        }
+        return mapBridgeCode(bridgeError.code)
+    }
+
+    private static func mapBridgeRawCode(_ rawCode: String) -> Code? {
+        let trimmed = rawCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let unprefixed: String
+        if trimmed.hasPrefix("appcheck/") {
+            unprefixed = String(trimmed.dropFirst("appcheck/".count))
+        } else if trimmed.hasPrefix("app-check/") {
+            unprefixed = String(trimmed.dropFirst("app-check/".count))
+        } else {
+            unprefixed = trimmed
+        }
+        let normalized = unprefixed.replacingOccurrences(of: "_", with: "-")
+        switch normalized {
+        case "server-unreachable", "serverunreachable":
+            return .serverUnreachable
+        case "invalid-configuration", "invalidconfiguration":
+            return .invalidConfiguration
+        case "keychain":
+            return .keychain
+        case "unsupported":
+            return .unsupported
+        default:
+            return nil
+        }
     }
 
     private static func mapBridgeCode(_ code: FirestoreErrorCode) -> Code {

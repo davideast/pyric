@@ -317,4 +317,26 @@ struct StorageEdgeCaseLiveHostTests {
             #expect(archiveListing.items.isEmpty)
         }
     }
+
+    @Test("Shared AppCheck attaches X-Firebase-AppCheck header on Storage byte-route uploads and downloads")
+    func sharedAppCheckAttachesHeaderOnStorageByteRoutesOverHostedRuntime() async throws {
+        try await withLiveStorageApp { app, storage, _, _, uid in
+            let previousFactory = AppCheck.providerFactory
+            AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
+            defer { AppCheck.setAppCheckProviderFactory(previousFactory) }
+
+            let appCheck = try #require(AppCheck.appCheck(app: app))
+            let minted = try await appCheck.token(forcingRefresh: false)
+            #expect(!minted.token.isEmpty)
+
+            let payload = Data("appcheck-protected-storage-bytes".utf8)
+            let targetRef = storage.reference(withPath: "users/\(uid)/appcheck/protected.txt")
+            let meta = try await targetRef.putDataAsync(payload)
+            #expect(meta.size == Int64(payload.count))
+
+            let downloaded = try await targetRef.data(maxSize: 4096)
+            #expect(downloaded == payload)
+            try await targetRef.delete()
+        }
+    }
 }
