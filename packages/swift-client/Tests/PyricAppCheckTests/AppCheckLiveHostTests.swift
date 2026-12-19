@@ -260,4 +260,236 @@ struct AppCheckLiveHostTests {
         await app.delete()
         }
     }
+
+    @Test("Unconfigured providers, live host bridge failures, and custom provider errors map to AppCheckErrorCode")
+    func unconfiguredProvidersAndLiveHostBridgeFailuresMapToAppCheckErrorCode() async throws {
+        guard let rawBridgeUrl = ProcessInfo.processInfo.environment["PYRIC_LIVE_APPCHECK_BRIDGE_URL"],
+              !rawBridgeUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        let parsedUrl = try #require(URL(string: rawBridgeUrl.trimmingCharacters(in: .whitespacesAndNewlines)))
+        let host = try #require(parsedUrl.host)
+        let port = try #require(parsedUrl.port)
+
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            AppCheck.reset()
+            Auth.reset()
+            Database.reset()
+            Firestore.reset()
+            FirebaseApp.resetAppsForTesting()
+            defer {
+                AppCheck.reset()
+                Auth.reset()
+                Database.reset()
+                Firestore.reset()
+                FirebaseApp.resetAppsForTesting()
+            }
+
+            // 1. Unconfigured provider factory -> AppCheck.appCheck() surfaces .invalidConfiguration
+            AppCheck.setAppCheckProviderFactory(nil)
+            FirebaseApp.configure(
+                options: FirebaseOptions(
+                    projectID: Self.projectId,
+                    googleAppID: Self.primaryIosAppId
+                )
+            )
+            let unconfiguredDefault = AppCheck.appCheck()
+
+            var matchedAsyncStd = false
+            do {
+                _ = try await unconfiguredDefault.token(forcingRefresh: false)
+            } catch AppCheckErrorCode.invalidConfiguration {
+                matchedAsyncStd = true
+            }
+            #expect(matchedAsyncStd == true)
+
+            var matchedAsyncLimited = false
+            do {
+                _ = try await unconfiguredDefault.limitedUseToken()
+            } catch AppCheckErrorCode.invalidConfiguration {
+                matchedAsyncLimited = true
+            }
+            #expect(matchedAsyncLimited == true)
+
+            let completionStdErr: Error = try await withCheckedThrowingContinuation { cont in
+                unconfiguredDefault.token(forcingRefresh: false) { token, error in
+                    if let token {
+                        cont.resume(throwing: NSError(domain: "UnexpectedSuccess", code: 1, userInfo: ["token": token.token]))
+                    } else if let error {
+                        cont.resume(returning: error)
+                    }
+                }
+            }
+            let completionStdNs = completionStdErr as NSError
+            #expect(completionStdNs.domain == AppCheckErrorDomain)
+            #expect(completionStdNs.code == AppCheckErrorCode.invalidConfiguration.rawValue)
+            var matchedCompletionPattern = false
+            if case AppCheckErrorCode.invalidConfiguration = completionStdErr {
+                matchedCompletionPattern = true
+            }
+            #expect(matchedCompletionPattern == true)
+
+            // 2. Live host bridge error responses map to all AppCheckErrorCode cases
+            let faultCases: [(projectId: String, expected: AppCheckErrorCode, expectedMessagePart: String)] = [
+                ("demo-fault-appcheck-throttled", .unknown, "Too many attestation attempts."),
+                ("demo-fault-appcheck-unreachable", .serverUnreachable, "App Check backend unavailable."),
+                ("demo-fault-appcheck-invalid-config", .invalidConfiguration, "Invalid App Check project configuration."),
+                ("demo-fault-appcheck-keychain", .keychain, "Keychain store locked."),
+                ("demo-fault-appcheck-unsupported", .unsupported, "Attestation provider unsupported on host."),
+            ]
+
+            AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
+            for (idx, fault) in faultCases.enumerated() {
+                let appName = "live-swift-appcheck-fault-\(idx)"
+                FirebaseApp.configure(
+                    name: appName,
+                    options: FirebaseOptions(
+                        projectID: fault.projectId,
+                        apiKey: "sandbox-api-key",
+                        googleAppID: "1:424242424242:ios:fault\(idx)"
+                    )
+                )
+                let faultApp = try #require(FirebaseApp.app(name: appName))
+                _ = faultApp.useEmulator(withHost: host, port: port)
+                let faultCheck = try #require(AppCheck.appCheck(app: faultApp))
+
+                do {
+                    _ = try await faultCheck.token(forcingRefresh: false)
+                    Issue.record("Expected AppCheckErrorCode.\(fault.expected) for \(fault.projectId)")
+                } catch let err {
+                    var matched = false
+                    if case fault.expected = err {
+                        matched = true
+                    }
+                    #expect(matched == true)
+                    let nsErr = err as NSError
+                    #expect(nsErr.domain == AppCheckErrorDomain)
+                    #expect(nsErr.code == fault.expected.rawValue)
+                    #expect(nsErr.localizedDescription.contains(fault.expectedMessagePart))
+                }
+
+                do {
+                    _ = try await faultCheck.limitedUseToken()
+                    Issue.record("Expected limitedUseToken AppCheckErrorCode.\(fault.expected) for \(fault.projectId)")
+                } catch let err {
+                    var matched = false
+                    if case fault.expected = err {
+                        matched = true
+                    }
+                    #expect(matched == true)
+                    let nsErr = err as NSError
+                    #expect(nsErr.domain == AppCheckErrorDomain)
+                    #expect(nsErr.code == fault.expected.rawValue)
+                }
+
+                await faultApp.delete()
+            }
+
+            // 3. Unreachable WebSocket bridge endpoint -> .serverUnreachable
+            let closedUrlString = ProcessInfo.processInfo.environment["PYRIC_LIVE_APPCHECK_CLOSED_URL"]
+                ?? "ws://127.0.0.1:1/__pyric/sandbox"
+            let closedUrl = try #require(URL(string: closedUrlString))
+            let unreachableBridge = PyricBridgeClient(
+                endpoint: closedUrl,
+                retryInitialConnection: false,
+                attachTimeout: 1.5
+            )
+            let unreachableApp = FirebaseApp(
+                name: "live-swift-appcheck-unreachable-port",
+                options: FirebaseOptions(
+                    projectID: Self.projectId,
+                    googleAppID: "1:424242424242:ios:unreachable"
+                )
+            )
+            AppCheck.setAppCheckProviderFactory(AppAttestProviderFactory())
+            let unreachableCheck = AppCheck.appCheck(app: unreachableApp, bridgeClient: unreachableBridge)
+
+            var matchedUnreachableStd = false
+            do {
+                _ = try await unreachableCheck.token(forcingRefresh: false)
+            } catch AppCheckErrorCode.serverUnreachable {
+                matchedUnreachableStd = true
+            } catch let err {
+                let ns = err as NSError
+                #expect(ns.domain == AppCheckErrorDomain)
+                #expect(ns.code == AppCheckErrorCode.serverUnreachable.rawValue)
+                matchedUnreachableStd = ns.code == AppCheckErrorCode.serverUnreachable.rawValue
+            }
+            #expect(matchedUnreachableStd == true)
+
+            var matchedUnreachableLimited = false
+            do {
+                _ = try await unreachableCheck.limitedUseToken()
+            } catch AppCheckErrorCode.serverUnreachable {
+                matchedUnreachableLimited = true
+            }
+            #expect(matchedUnreachableLimited == true)
+            await unreachableBridge.disconnect()
+
+            // 4. Custom AppCheckProvider throwing NSError(domain: AppCheckErrorDomain) or generic Error
+            final class ErrorInjectingProvider: NSObject, AppCheckProvider, @unchecked Sendable {
+                let error: Error
+                init(_ error: Error) { self.error = error }
+                func getToken(completion handler: @escaping @Sendable (AppCheckToken?, Error?) -> Void) {
+                    handler(nil, error)
+                }
+            }
+            final class ErrorInjectingFactory: NSObject, AppCheckProviderFactory, @unchecked Sendable {
+                let error: Error
+                init(_ error: Error) { self.error = error }
+                func createProvider(with app: FirebaseApp) -> (any AppCheckProvider)? {
+                    ErrorInjectingProvider(error)
+                }
+            }
+
+            let customApp = FirebaseApp(
+                name: "live-swift-appcheck-custom-err",
+                options: FirebaseOptions(
+                    projectID: Self.projectId,
+                    googleAppID: "1:424242424242:ios:customerr"
+                )
+            )
+            let keychainCheck = AppCheck.createForTesting(
+                app: customApp,
+                providerFactory: ErrorInjectingFactory(
+                    NSError(
+                        domain: AppCheckErrorDomain,
+                        code: AppCheckErrorCode.keychain.rawValue,
+                        userInfo: [NSLocalizedDescriptionKey: "Keychain unavailable"]
+                    )
+                )
+            )
+            var matchedKeychain = false
+            do {
+                _ = try await keychainCheck.token(forcingRefresh: false)
+            } catch AppCheckErrorCode.keychain {
+                matchedKeychain = true
+            }
+            #expect(matchedKeychain == true)
+
+            let genericCheck = AppCheck.createForTesting(
+                app: customApp,
+                providerFactory: ErrorInjectingFactory(
+                    NSError(
+                        domain: "CustomAttestError",
+                        code: 99,
+                        userInfo: [NSLocalizedDescriptionKey: "Attestation subsystem failed"]
+                    )
+                )
+            )
+            do {
+                _ = try await genericCheck.token(forcingRefresh: false)
+                Issue.record("Expected AppCheckErrorCode.unknown")
+            } catch let err {
+                var matchedUnknown = false
+                if case AppCheckErrorCode.unknown = err {
+                    matchedUnknown = true
+                }
+                #expect(matchedUnknown == true)
+                let nsErr = err as NSError
+                #expect(nsErr.domain == AppCheckErrorDomain)
+                #expect(nsErr.code == AppCheckErrorCode.unknown.rawValue)
+            }
+        }
+    }
 }

@@ -466,7 +466,7 @@ struct AppCheckUnitTests {
         #expect(ops[2]["method"]?.stringValue == "ai.generateContent")
         #expect(ops[2]["appCheckToken"]?.stringValue == "bridge-app-attest-jwt-1")
 
-        // Verify AppCheckErrorCode pattern matching for unconfigured AppCheck and bridge unavailable errors.
+        // Verify AppCheckErrorCode pattern matching for unconfigured AppCheck and all mapped bridge/provider error codes.
         let unconfiguredApp = FirebaseApp(name: "no-provider-app", options: FirebaseOptions())
         let unconfiguredCheck = AppCheck.createForTesting(app: unconfiguredApp, providerFactory: nil)
         var matchedInvalidConfig = false
@@ -477,10 +477,29 @@ struct AppCheckUnitTests {
         }
         #expect(matchedInvalidConfig == true)
 
-        let mappedUnavailable: Error = AppCheckError.from(PyricBridgeError.unavailable("offline"))
-        let nsUnavailable = mappedUnavailable as NSError
-        #expect(nsUnavailable.domain == AppCheckErrorDomain)
-        #expect(nsUnavailable.code == AppCheckErrorCode.serverUnreachable.rawValue)
+        let bridgeCases: [(PyricBridgeError, AppCheckErrorCode)] = [
+            (PyricBridgeError.unavailable("offline"), .serverUnreachable),
+            (PyricBridgeError.deadlineExceeded("timeout"), .serverUnreachable),
+            (PyricBridgeError.invalidArgument("bad app id"), .invalidConfiguration),
+            (PyricBridgeError.fromCode(code: "failed-precondition", message: "missing config"), .invalidConfiguration),
+            (PyricBridgeError.fromCode(code: "unimplemented", message: "not implemented"), .unsupported),
+            (PyricBridgeError.fromCode(code: "appCheck/server-unreachable", message: "unreachable"), .serverUnreachable),
+            (PyricBridgeError.fromCode(code: "appCheck/invalid-configuration", message: "bad config"), .invalidConfiguration),
+            (PyricBridgeError.fromCode(code: "appCheck/keychain", message: "locked"), .keychain),
+            (PyricBridgeError.fromCode(code: "appCheck/unsupported", message: "unsupported"), .unsupported),
+            (PyricBridgeError.fromCode(code: "appCheck/throttled", message: "throttled"), .unknown),
+        ]
+        for (bridgeErr, expected) in bridgeCases {
+            let mapped: Error = AppCheckError.from(bridgeErr)
+            let nsErr = mapped as NSError
+            #expect(nsErr.domain == AppCheckErrorDomain)
+            #expect(nsErr.code == expected.rawValue)
+            var matchedPattern = false
+            if case expected = mapped {
+                matchedPattern = true
+            }
+            #expect(matchedPattern == true)
+        }
 
         await bridge.disconnect()
         }
