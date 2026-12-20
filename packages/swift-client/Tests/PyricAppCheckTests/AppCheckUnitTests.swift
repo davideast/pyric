@@ -110,6 +110,8 @@ struct AppCheckUnitTests {
             resetAll()
             defer { resetAll() }
 
+            AppCheck.reset()
+            #expect(AppCheck.providerFactory is DeviceCheckProviderFactory)
             AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
             FirebaseApp.configure(
                 options: FirebaseOptions(
@@ -144,6 +146,35 @@ struct AppCheckUnitTests {
             )
             let thirdApp = try #require(FirebaseApp.app(name: "unconfigured-provider-app"))
             #expect(AppCheck.appCheck(app: thirdApp) == nil)
+
+            // Deleting a FirebaseApp disposes its AppCheck instance cleanly; reconfiguring creates a fresh instance.
+            await secondaryApp.delete()
+            var threwAfterDelete = false
+            do {
+                _ = try await secondaryCheck.token(forcingRefresh: false)
+            } catch AppCheckErrorCode.invalidConfiguration {
+                threwAfterDelete = true
+            }
+            #expect(threwAfterDelete == true)
+
+            AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
+            FirebaseApp.configure(name: "secondary-ios", options: secondaryOptions)
+            let reconfiguredApp = try #require(FirebaseApp.app(name: "secondary-ios"))
+            let reconfiguredCheck = try #require(AppCheck.appCheck(app: reconfiguredApp))
+            #expect(reconfiguredCheck !== secondaryCheck)
+
+            // A custom AppCheckProviderFactory returning nil for an app causes AppCheck.appCheck(app:) to return nil.
+            final class SelectiveNilFactory: NSObject, AppCheckProviderFactory {
+                func createProvider(with app: FirebaseApp) -> (any AppCheckProvider)? {
+                    app.name == "rejected-by-factory" ? nil : AppCheckDebugProvider(app: app)
+                }
+            }
+            AppCheck.setAppCheckProviderFactory(SelectiveNilFactory())
+            let rejectedApp = FirebaseApp(name: "rejected-by-factory", options: secondaryOptions)
+            #expect(AppCheck.appCheck(app: rejectedApp) == nil)
+
+            AppCheck.reset()
+            #expect(AppCheck.providerFactory is DeviceCheckProviderFactory)
         }
     }
 
@@ -169,11 +200,36 @@ struct AppCheckUnitTests {
                 )
             )
             let generatedOnly = try #require(AppCheckDebugProvider(app: validApp, environment: [:]))
+            let generatedSameApp = try #require(AppCheckDebugProvider(app: validApp, environment: [:]))
             let local1 = generatedOnly.localDebugToken()
-            let local2 = generatedOnly.localDebugToken()
+            let local2 = generatedSameApp.localDebugToken()
             #expect(!local1.isEmpty)
+            #expect(UUID(uuidString: local1) != nil)
             #expect(local1 == local2)
             #expect(generatedOnly.currentDebugToken() == local1)
+
+            let otherApp = FirebaseApp(
+                name: "debug-token-other-app",
+                options: FirebaseOptions(
+                    projectID: "demo",
+                    googleAppID: "1:222222222222:ios:debugother"
+                )
+            )
+            let otherProvider = try #require(AppCheckDebugProvider(app: otherApp, environment: [:]))
+            let otherLocal = otherProvider.localDebugToken()
+            #expect(UUID(uuidString: otherLocal) != nil)
+            #expect(otherLocal != local1)
+
+            let withWhitespacePrimary = try #require(
+                AppCheckDebugProvider(
+                    app: validApp,
+                    environment: [
+                        "AppCheckDebugToken": "   ",
+                        "FIRAAppCheckDebugToken": "legacy-env-secret"
+                    ]
+                )
+            )
+            #expect(withWhitespacePrimary.currentDebugToken() == "legacy-env-secret")
 
             let withLegacyEnv = try #require(
                 AppCheckDebugProvider(

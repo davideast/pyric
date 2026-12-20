@@ -19,6 +19,7 @@ public final class FirebaseApp: @unchecked Sendable, Equatable {
     private var _sharedBridgeClient: PyricBridgeClient?
     private var _sharedBridgeSpec: BridgeClientSpec?
     private var bridgeObservers: [UUID: @Sendable (PyricBridgeClient) -> Void] = [:]
+    private var deletionObservers: [UUID: @Sendable () -> Void] = [:]
     private let initialEnvironment: [String: String]
 
     public init(
@@ -48,6 +49,7 @@ public final class FirebaseApp: @unchecked Sendable, Equatable {
             defer { registryLock.unlock() }
             return registeredApps.updateValue(created, forKey: name)
         }()
+        previous?.notifyDeletionObservers()
         previous?.disconnectSharedBridgeInBackground()
     }
 
@@ -95,6 +97,7 @@ public final class FirebaseApp: @unchecked Sendable, Equatable {
             return false
         }()
         _ = removed
+        notifyDeletionObservers()
         await disconnectSharedBridge()
     }
 
@@ -114,6 +117,7 @@ public final class FirebaseApp: @unchecked Sendable, Equatable {
             return current
         }()
         for app in snapshot {
+            app.notifyDeletionObservers()
             app.disconnectSharedBridgeInBackground()
         }
     }
@@ -203,6 +207,33 @@ public final class FirebaseApp: @unchecked Sendable, Equatable {
         bridgeLock.lock()
         bridgeObservers.removeValue(forKey: id)
         bridgeLock.unlock()
+    }
+
+    package func addDeletionObserver(_ observer: @escaping @Sendable () -> Void) -> UUID {
+        let id = UUID()
+        bridgeLock.lock()
+        deletionObservers[id] = observer
+        bridgeLock.unlock()
+        return id
+    }
+
+    package func removeDeletionObserver(_ id: UUID) {
+        bridgeLock.lock()
+        deletionObservers.removeValue(forKey: id)
+        bridgeLock.unlock()
+    }
+
+    private func notifyDeletionObservers() {
+        let observers: [@Sendable () -> Void] = {
+            bridgeLock.lock()
+            defer { bridgeLock.unlock() }
+            let current = Array(deletionObservers.values)
+            deletionObservers.removeAll()
+            return current
+        }()
+        for observer in observers {
+            observer()
+        }
     }
 
     public func disconnectSharedBridge() async {
