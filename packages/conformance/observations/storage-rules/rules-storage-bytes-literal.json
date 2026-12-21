@@ -5,9 +5,9 @@
     "storage-rules#storage.stdlib.bytes-hashing"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"bytes-literal\" (Coverage: bytes literal). A bytes literal b'...' or B\"...\" is the UTF-8 encoding of its characters, with \\x hex and \\ooo octal escapes that each produce one byte; it equals only bytes, orders lexicographically, and hashes like its string, and + and [] on bytes are error values that || true absorbs.",
-  "observedAt": "2026-11-25T16:46:49.189Z",
+  "observedAt": "2026-12-21T06:43:58.809Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

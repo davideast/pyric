@@ -5,9 +5,9 @@
     "firestore#11"
   ],
   "description": "doc(coll) with zero relative segments mints a 20-character alphanumeric auto-ID DocumentReference under coll.path while doc(db) with zero path segments throws.",
-  "observedAt": "2026-11-18T06:44:49.090Z",
+  "observedAt": "2026-12-21T06:23:53.804Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "type": "document",

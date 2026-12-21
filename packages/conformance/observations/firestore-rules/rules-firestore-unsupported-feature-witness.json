@@ -5,9 +5,9 @@
     "firestore-rules#177"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"unsupported-feature-witness\" (Item 0.A). Sim must report UNSUPPORTED (not silently DENY) when it hits a real built-in it has not implemented.",
-  "observedAt": "2026-11-25T16:46:47.897Z",
+  "observedAt": "2026-12-21T06:43:10.364Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

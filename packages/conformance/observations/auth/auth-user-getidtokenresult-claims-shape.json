@@ -5,9 +5,9 @@
     "auth#56"
   ],
   "description": "user.getIdTokenResult() returns the parsed IdTokenResult shape including standard and custom claims, signInProvider, and ISO timestamp fields.",
-  "observedAt": "2026-11-18T04:35:04.379Z",
+  "observedAt": "2026-12-21T06:22:42.574Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "resultKeysSorted": [

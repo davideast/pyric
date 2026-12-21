@@ -6,9 +6,9 @@
     "auth#76b"
   ],
   "description": "beforeAuthStateChanged blocks both sign-in and signOut transitions with auth/login-blocked when a registered callback throws or rejects, leaving currentUser unchanged and suppressing state/token listener notifications.",
-  "observedAt": "2026-11-18T12:52:17.802Z",
+  "observedAt": "2026-12-21T06:22:10.877Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "gateDirections": [

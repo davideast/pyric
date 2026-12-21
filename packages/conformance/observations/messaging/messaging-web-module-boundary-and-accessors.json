@@ -7,9 +7,9 @@
     "messaging#17"
   ],
   "description": "firebase/messaging and firebase/messaging/sw module export boundaries, separate messaging vs messaging-sw component caching per FirebaseApp, default-app resolution (including app/no-app), and post-deleteApp handle caching vs first-access app/app-deleted throws.",
-  "observedAt": "2026-11-18T17:35:02.332Z",
+  "observedAt": "2026-12-21T06:26:57.155Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "clientExports": {

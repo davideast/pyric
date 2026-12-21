@@ -5,9 +5,9 @@
     "firestore#57"
   ],
   "description": "and(...) composite — every sub-filter must match. Seeds 4 docs with overlapping conditions and queries with and(where(x,==,1), where(y,==,2)); only the doc matching ALL sub-filters should come back.",
-  "observedAt": "2026-11-25T16:49:53.263Z",
+  "observedAt": "2026-12-21T06:13:13.790Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "seeded": 4,

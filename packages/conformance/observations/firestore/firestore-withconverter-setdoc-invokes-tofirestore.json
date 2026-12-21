@@ -5,9 +5,9 @@
     "firestore#51"
   ],
   "description": "setDoc through a converted DocumentReference invokes converter.toFirestore(data) on full writes and converter.toFirestore(data, options) on merge and mergeFields writes.",
-  "observedAt": "2026-11-18T02:35:36.914Z",
+  "observedAt": "2026-12-21T06:26:55.396Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "toFirestoreCalls": [
@@ -39,10 +39,10 @@
       "dbTag": "base"
     },
     "afterMergeTrue": {
-      "dbTitle": "Initial",
+      "dbTag": "base",
       "dbCount": 70,
-      "convertedWrite": true,
-      "dbTag": "base"
+      "dbTitle": "Initial",
+      "convertedWrite": true
     },
     "afterMergeFields": {
       "dbCount": 70,

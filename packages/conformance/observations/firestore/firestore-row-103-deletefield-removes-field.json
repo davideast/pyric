@@ -5,9 +5,9 @@
     "firestore#103"
   ],
   "description": "deleteField() removes a field on update. Probe: setDoc({keep:1, remove:2}), then updateDoc({remove: deleteField()}), then getDoc — verify keep===1 AND remove is absent from the returned data (not just undefined-valued, actually not present).",
-  "observedAt": "2026-11-25T16:49:51.312Z",
+  "observedAt": "2026-12-21T06:13:11.750Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "beforeKeys": [

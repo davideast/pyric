@@ -9,9 +9,9 @@
     "firestore#155"
   ],
   "description": "refEqual compares document, collection, converter, and QuerySnapshot.docs[i].ref handles; getDocFromServer and getDocsFromServer return live server snapshots; and aggregateFieldEqual and aggregateQuerySnapshotEqual compare aggregate descriptors and snapshots.",
-  "observedAt": "2026-11-18T20:16:06.935Z",
+  "observedAt": "2026-12-21T06:25:00.866Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "refEqualChecks": {

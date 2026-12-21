@@ -5,9 +5,9 @@
     "storage-rules#219"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"xref-shared-language-semantics\" (STORAGE-XREF-SHARED-LANGUAGE). Shared-language disagreements first confirmed under cloud.firestore: does Storage production decide the same, and does the Storage evaluator share the defect?",
-  "observedAt": "2026-11-25T16:46:52.914Z",
+  "observedAt": "2026-12-21T06:44:12.059Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

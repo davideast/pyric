@@ -5,9 +5,9 @@
     "firestore-admin#5"
   ],
   "description": "firebase-admin DocumentSnapshot.get(fieldPath) behavior across one-shot document/query reads, transaction document/query reads, and document/query listeners, including missing fields/documents, dotted strings, literal-dot FieldPath segments, and invalid path validation.",
-  "observedAt": "2026-11-25T16:47:04.716Z",
+  "observedAt": "2026-12-21T06:41:28.682Z",
   "oracleTier": "live-firebase-backend",
-  "adminSdkVersion": "14.5.1",
+  "adminSdkVersion": "14.6.0",
   "behavior": {
     "oneShotDocument": {
       "getType": "function",

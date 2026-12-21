@@ -5,9 +5,9 @@
     "storage-rules#102"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"v2-recursive-wildcard-zero-or-more\" (STORAGE-V2-RECURSIVE-WILDCARD-ZERO-OR-MORE). Pins that rules_version 2 recursive wildcard {allPaths=**} matches zero, one, and multiple remaining path segments.",
-  "observedAt": "2026-11-25T16:46:52.767Z",
+  "observedAt": "2026-12-21T06:44:11.288Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

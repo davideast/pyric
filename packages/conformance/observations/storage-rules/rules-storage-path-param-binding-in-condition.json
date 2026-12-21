@@ -5,9 +5,9 @@
     "storage-rules#103"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"path-param-binding-in-condition\" (STORAGE-PATH-PARAM-IN-CONDITION). Pins single and nested path-parameter bindings ({sessionId}, {userId}/{sessionId}) read directly inside allow condition expressions.",
-  "observedAt": "2026-11-25T16:46:51.118Z",
+  "observedAt": "2026-12-21T06:44:06.163Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

@@ -5,9 +5,9 @@
     "auth#38"
   ],
   "description": "onIdTokenChanged fires on user change. Probe: signInAnonymously → signOut → signInAnonymously, count + shape the fires.",
-  "observedAt": "2026-11-25T16:50:04.320Z",
+  "observedAt": "2026-12-21T06:13:25.715Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "initialFires": 1,

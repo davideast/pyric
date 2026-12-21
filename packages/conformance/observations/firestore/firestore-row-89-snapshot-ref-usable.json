@@ -5,9 +5,9 @@
     "firestore#89"
   ],
   "description": "Snapshot `.ref` (docRef listener) and `.docs[i].ref` (query listener) are usable in follow-up ops. Probes: register both kinds of listeners; capture refs from the first fire; use them in getDoc + setDoc; verify the ref points back at the same data.",
-  "observedAt": "2026-11-25T16:49:46.019Z",
+  "observedAt": "2026-12-21T06:13:05.902Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "docRefPath": "pyric_oracle/<runId>/row-89-snapshot-ref-usable/tracked",

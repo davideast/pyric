@@ -8,9 +8,9 @@
     "auth#49e"
   ],
   "description": "getAuth(app) caches one Auth handle per FirebaseApp, auth.currentUser reads live session state across sign-in and both auth.signOut() method and free signOut(auth) calls, and signInWithEmailAndPassword returns the same uid on re-sign-in.",
-  "observedAt": "2026-11-18T20:32:10.015Z",
+  "observedAt": "2026-12-21T06:22:23.544Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "handleCaching": {

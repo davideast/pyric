@@ -5,9 +5,9 @@
     "auth#83"
   ],
   "description": "deleteUser(user) removes the account, clears auth.currentUser with an onAuthStateChanged(null) transition, and causes subsequent reload(user) and signInWithEmailAndPassword calls to reject.",
-  "observedAt": "2026-11-18T09:41:27.429Z",
+  "observedAt": "2026-12-21T06:22:16.681Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "currentUserNullAfterDelete": true,

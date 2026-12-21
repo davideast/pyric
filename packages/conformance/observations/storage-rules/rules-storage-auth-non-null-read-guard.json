@@ -6,9 +6,9 @@
     "storage-rules#99"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"auth-non-null-read-guard\" (STORAGE-AUTH-NON-NULL-READ). Pins that allow read: if request.auth != null under match /sessions/{id} grants signed-in get/list requests and denies anonymous get/list requests.",
-  "observedAt": "2026-11-25T16:46:49.027Z",
+  "observedAt": "2026-12-21T06:43:58.234Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

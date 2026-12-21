@@ -8,9 +8,9 @@
     "ai#fncall-round-trip"
   ],
   "description": "Live firebase/ai function-calling round trip on the GoogleAI backend with Admin-minted App Check token: forces a functionCall on turn 1 via FunctionCallingMode.ANY (verifying id, name, parsed object args, finishReason STOP, and thoughtSignature), then threads the model turn verbatim with a role user functionResponse on turn 2 under default AUTO mode.",
-  "observedAt": "2026-11-19T19:55:54.988Z",
+  "observedAt": "2026-12-21T06:22:00.045Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "model": "gemini-flash-lite-latest",

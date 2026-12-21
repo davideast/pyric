@@ -5,9 +5,9 @@
     "firestore#62"
   ],
   "description": "or(...) composite filter combined with orderBy(...), limit(...), nested and(...), chained query(...), and top-level multi-filter validation in query(coll, ...).",
-  "observedAt": "2026-11-17T23:55:36.014Z",
+  "observedAt": "2026-12-21T06:23:46.352Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "clientTopLevelMixing": {

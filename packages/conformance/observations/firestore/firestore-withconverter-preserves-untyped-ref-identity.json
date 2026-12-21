@@ -5,9 +5,9 @@
     "firestore#50"
   ],
   "description": "Original untyped DocumentReference keeps its identity and untyped view after withConverter(converter) creates a typed view on the same path.",
-  "observedAt": "2026-11-18T02:35:28.495Z",
+  "observedAt": "2026-12-21T06:26:51.647Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "sameObjectIdentity": false,
@@ -25,8 +25,8 @@
     },
     "fromCallsDuringTypedRead": 1,
     "untypedReadData": {
-      "dbCount": 60,
       "dbTag": "raw",
+      "dbCount": 60,
       "dbTitle": "RawSeed"
     },
     "fromCallsDuringUntypedRead": 0

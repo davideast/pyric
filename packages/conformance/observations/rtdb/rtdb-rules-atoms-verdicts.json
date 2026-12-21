@@ -6,9 +6,9 @@
     "rtdb#66"
   ],
   "description": "Live RTDB Security Rules verdicts for rulesets compiled from all 14 constraint atoms predicates (authenticated, ownPath, ownField, isNew, hasChildren, hasChild, fieldIsString/Number/Boolean, fieldEnum, immutable, immutableSelf, rootExists, rootEquals).",
-  "observedAt": "2026-11-19T01:46:12.234Z",
+  "observedAt": "2026-12-21T06:32:20.820Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "authenticated": {

@@ -5,9 +5,9 @@
     "auth#62"
   ],
   "description": "updateProfile(user, { displayName, photoURL }) mutates the held User and stored record in place (null clears a field, omitted fields stay intact) without an extra onAuthStateChanged fire and survives signOut -> signInWithEmailAndPassword.",
-  "observedAt": "2026-11-18T04:34:56.745Z",
+  "observedAt": "2026-12-21T06:22:37.211Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "afterSetBoth": {

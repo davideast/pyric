@@ -8,9 +8,9 @@
     "firestore#44"
   ],
   "description": "addDoc on a converted CollectionReference returns a 20-char auto-ID DocumentReference carrying the parent converter, updateDoc bypasses converter hooks on partial writes, and deleteDoc removes the document so subsequent getDoc reports exists() === false.",
-  "observedAt": "2026-11-18T18:24:05.119Z",
+  "observedAt": "2026-12-21T06:23:50.366Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "addDocShape": {
@@ -26,8 +26,8 @@
         "count": 1
       },
       "rawStoredData": {
-        "rawLabel": "alpha",
-        "count": 1
+        "count": 1,
+        "rawLabel": "alpha"
       }
     },
     "updateDocBypass": {

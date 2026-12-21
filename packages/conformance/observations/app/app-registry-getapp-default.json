@@ -5,9 +5,9 @@
     "app#5"
   ],
   "description": "firebase/app getApp() with no name resolves the default app registered by initializeApp() — the same instance, with name '[DEFAULT]'.",
-  "observedAt": "2026-11-25T16:46:40.491Z",
+  "observedAt": "2026-12-21T06:09:31.159Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "threw": false,
     "resolvesSameInstance": true,

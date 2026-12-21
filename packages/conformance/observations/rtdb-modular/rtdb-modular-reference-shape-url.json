@@ -13,9 +13,9 @@
     "rtdb-modular#M93"
   ],
   "description": "Reference navigation/string shape, ref/child/refFromURL validation, forged-reference failure timing, and a successful normal read control.",
-  "observedAt": "2026-11-25T16:47:56.100Z",
+  "observedAt": "2026-12-21T06:11:09.688Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "repeatCount": 2,

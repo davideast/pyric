@@ -5,9 +5,9 @@
     "firestore-rules#201"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"service-root-match-path\" (Coverage: service root match path). The literal segments of the root match path must match the request path; a root that names one collection grants nothing in another.",
-  "observedAt": "2026-11-25T16:46:47.204Z",
+  "observedAt": "2026-12-21T06:43:08.333Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

@@ -7,9 +7,9 @@
     "rtdb-modular#M59"
   ],
   "description": "RTDB modular query empty-match equalTo(), oversized limitToFirst()/limitToLast() windows, and initial onValue(query) snapshot shape on an absent path.",
-  "observedAt": "2026-11-18T04:35:51.404Z",
+  "observedAt": "2026-12-21T06:29:51.744Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "equalToNoMatchGet": {

@@ -5,9 +5,9 @@
     "firestore#55a"
   ],
   "description": "where() field-existence and null-value behavior across ==, <, <=, >, >=, in, !=, and not-in (including null operands).",
-  "observedAt": "2026-11-18T00:43:20.133Z",
+  "observedAt": "2026-12-21T06:26:36.117Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "eqTen": {

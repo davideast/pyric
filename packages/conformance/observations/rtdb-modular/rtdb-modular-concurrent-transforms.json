@@ -7,9 +7,9 @@
     "rtdb-modular#161"
   ],
   "description": "Two-client concurrent increments and transactions preserve both updates, with transaction retry evidence and independent terminal reads.",
-  "observedAt": "2026-11-25T16:47:12.333Z",
+  "observedAt": "2026-12-21T06:10:22.038Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "repeatCount": 2,

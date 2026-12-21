@@ -3,9 +3,9 @@
   "matrixRow": "",
   "rowIds": [],
   "description": "firebase-admin initializeApp(undefined, name) when the name already exists WITH options (autoInit state differs) throws FirebaseAppError code app/invalid-app-options. rowIds empty — admin-bootstrap capture; admin matrix rows land post-publish.",
-  "observedAt": "2026-11-25T16:46:40.246Z",
+  "observedAt": "2026-12-21T06:09:30.929Z",
   "oracleTier": "offline-sdk-bundle",
-  "adminSdkVersion": "14.5.1",
+  "adminSdkVersion": "14.6.0",
   "behavior": {
     "threw": true,
     "code": "app/invalid-app-options",

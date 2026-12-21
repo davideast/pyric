@@ -5,9 +5,9 @@
     "firestore-rules#160"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"builtins-time-and-math\" (FM3). Simulator throws on math.*, timestamp.*, duration.* — agent rules using these silently deny in the simulator while production evaluates them.",
-  "observedAt": "2026-11-25T16:46:44.838Z",
+  "observedAt": "2026-12-21T06:43:02.748Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

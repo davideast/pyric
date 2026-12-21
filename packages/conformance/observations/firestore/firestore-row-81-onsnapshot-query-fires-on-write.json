@@ -5,9 +5,9 @@
     "firestore#81"
   ],
   "description": "onSnapshot(query, cb) fires on writes to the underlying collection. Probes: register a listener on a collection-level query, then perform writes (add a doc, modify, delete) and confirm each write produces a fire reflecting the new state.",
-  "observedAt": "2026-11-25T16:49:37.167Z",
+  "observedAt": "2026-12-21T06:12:57.242Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "initialFireCount": 1,

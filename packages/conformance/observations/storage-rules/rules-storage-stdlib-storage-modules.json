@@ -5,9 +5,9 @@
     "storage-rules#132"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"stdlib-storage-modules\" (STORAGE-NATIVE-STDLIB). Exact four-module Storage stdlib bodies: upload bounds, MIME policy, custom metadata, operation identity, and strict object timestamp windows.",
-  "observedAt": "2026-11-25T16:46:51.722Z",
+  "observedAt": "2026-12-21T06:44:08.456Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

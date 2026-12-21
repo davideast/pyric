@@ -6,9 +6,9 @@
     "rtdb-modular#M73"
   ],
   "description": "set(ref, {a:1}) after set(ref, {a:1, b:2}) — verify the second set REPLACES (final state is {a:1}, NOT a merge of {a:1, b:2}).",
-  "observedAt": "2026-11-25T16:50:34.661Z",
+  "observedAt": "2026-12-21T06:13:56.816Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

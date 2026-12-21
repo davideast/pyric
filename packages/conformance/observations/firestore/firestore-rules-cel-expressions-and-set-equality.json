@@ -10,9 +10,9 @@
     "firestore#138"
   ],
   "description": "Firestore security-rules CEL expressions, tri-state error absorption, RE2 string helpers, prototype isolation, type-strict operators, FirestoreSet value equality, int/float casts, strict boolean control flow, and create-time resource == null observed via the client SDK.",
-  "observedAt": "2026-11-19T22:59:13.584Z",
+  "observedAt": "2026-12-21T06:25:30.254Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "readCases": {

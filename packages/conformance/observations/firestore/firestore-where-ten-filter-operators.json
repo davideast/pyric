@@ -5,9 +5,9 @@
     "firestore#55"
   ],
   "description": "where(field, op, value) evaluation across all 10 filter operators (<, <=, ==, >=, >, !=, in, not-in, array-contains, array-contains-any).",
-  "observedAt": "2026-11-17T23:56:31.256Z",
+  "observedAt": "2026-12-21T06:26:39.252Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "lt": {

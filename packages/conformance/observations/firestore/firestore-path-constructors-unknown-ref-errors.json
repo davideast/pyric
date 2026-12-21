@@ -5,9 +5,9 @@
     "firestore#14"
   ],
   "description": "doc, collection, and collectionGroup reject unrecognized or foreign first-argument objects with a deterministic error class and code.",
-  "observedAt": "2026-11-18T06:45:00.765Z",
+  "observedAt": "2026-12-21T06:24:23.474Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "docPlainObject": {

@@ -5,9 +5,9 @@
     "rtdb-modular#M50"
   ],
   "description": "RTDB modular orderByKey() nameCompare ordering across negative, zero, leading-zero, multi-digit integer, and non-integer keys plus startAt/endAt numeric-key cursor windows on get() and onValue().",
-  "observedAt": "2026-11-18T04:35:34.998Z",
+  "observedAt": "2026-12-21T06:29:31.642Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "unfilteredMixedOrder": {

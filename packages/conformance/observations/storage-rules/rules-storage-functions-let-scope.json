@@ -5,9 +5,9 @@
     "storage-rules#104"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"functions-let-scope\" (STORAGE-FUNC). User-defined functions with let bindings, functions calling functions, and a match-block-scoped helper — the evaluator surface #96/#104 wrongly call unsupported.",
-  "observedAt": "2026-11-25T16:46:49.852Z",
+  "observedAt": "2026-12-21T06:44:00.677Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",
