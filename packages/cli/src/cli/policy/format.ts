@@ -51,7 +51,7 @@ export function renderPolicyHelp(subcommand?: string): string {
       'pyric policy prove',
       '',
       'Run static checks, target placement analysis, standalone ESM load verification,',
-      'scenario replay, and deterministic seeded differential fuzzing.',
+      'split-enforcement checks, scenario replay, and seeded differential fuzzing.',
       '',
       'USAGE',
       '  pyric policy prove <file|-> [flags]',
@@ -70,16 +70,17 @@ export function renderPolicyHelp(subcommand?: string): string {
       '  --max-duration-ms <100..60000>       Fuzz wall-clock budget (default: 10000)',
       '  --no-fuzz                            Disable differential fuzzing',
       '  --no-adversarial                     Disable adversarial fuzz scalars',
+      '  --no-verify-split                    Skip split-enforcement parity checks',
       '  --no-esm-verify                      Skip temp .mjs dynamic import check',
       '  --json                               Emit pyric.policy.prove.v1 JSON',
       '  --help, -h                           Show this help text',
       '',
       'EXIT CODES',
-      '  0  Proof passed with zero scenario failures and zero divergences',
+      '  0  Proof passed with zero scenario, fuzz, split, or target failures',
       '  1  Usage, argument, or file I/O error',
       '  2  Syntax or static-check error',
       '  3  Placement residual in complete mode or standalone ESM error',
-      '  4  Scenario expectation failure or differential fuzz divergence',
+      '  4  Scenario, fuzz, split-enforcement, or target evaluator proof failure',
       '',
     ].join('\n');
   }
@@ -202,6 +203,25 @@ export function formatProveText(report: PolicyProveReport): string {
     `  cost: ${report.cost.totalSourceUnits}/${report.cost.expressionLimit} source units`,
   ];
   lines.push(...formatPlacementSection(report.placement));
+  if (report.split) {
+    for (const [target, summary] of Object.entries(report.split)) {
+      if (!summary) continue;
+      const state = summary.ok ? 'OK' : 'FAILED';
+      const skipped =
+        summary.skippedUnsupported > 0 ? `, skippedUnsupported=${summary.skippedUnsupported}` : '';
+      lines.push(
+        `  split ${target}: ${state} (${summary.passed}/${summary.checked} passed, mode=${summary.plan.mode}, divergences=${summary.divergences.length}${skipped})`,
+      );
+    }
+  }
+  if (report.targetErrors) {
+    for (const [target, message] of Object.entries(report.targetErrors)) {
+      if (message === undefined) continue;
+      const firstLine = message.split(/\r?\n/, 1)[0] ?? message;
+      const detail = firstLine.trim().length > 0 ? firstLine : 'unknown error';
+      lines.push(`  target error (${target}): ${detail}`);
+    }
+  }
   for (const ce of report.counterexamples) {
     const label = ce.source === 'scenario' ? `scenario '${ce.name}'` : `fuzz #${ce.caseIndex}`;
     const loc = ce.span ? ` at ${ce.span.location}` : '';
