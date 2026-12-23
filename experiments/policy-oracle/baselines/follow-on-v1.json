@@ -20,7 +20,19 @@
     "suites/pyric/storage/claims/overwrite-create-verb/v1/claim.json": "dd0b35b3cc6635dddce0fbcba615d69be4989f97f9726ac396c07c38dda38b62",
     "suites/pyric/storage/claims/overwrite-create-verb/v1/obligations/upload-and-metadata-update.json": "9cfe5669a13a6667ffaed1279f17e3ed2a92439d444f6b746b931fc974f7e93d",
     "suites/pyric/storage/claims/overwrite-create-verb/v1/probes/upload-and-metadata-update/v1/observations/http-2026-10-30.json": "6a452ac21728f2bc3f030b5da9cb1b134e85ca52c62b532a90643971a6d3b828",
-    "suites/pyric/storage/claims/overwrite-create-verb/v1/probes/upload-and-metadata-update/v1/recipe.json": "6d4b33dbaf34b8f004d3b6cbbfbaaedacabe1ca52ef44663521b70e8ed1d2cd6"
+    "suites/pyric/storage/claims/overwrite-create-verb/v1/probes/upload-and-metadata-update/v1/recipe.json": "6d4b33dbaf34b8f004d3b6cbbfbaaedacabe1ca52ef44663521b70e8ed1d2cd6",
+    "suites/satisfy/lava-run/claims/ordered-events/v1/claim.json": "302aaf33fade755ab9851867440f2a5bbe5cf13645096fe75d276d3125e5f4b4",
+    "suites/satisfy/lava-run/claims/ordered-events/v1/obligations/foe-then-lava.json": "dee9cefedc02732b0a1d1964454450baad184747829c3e69c82bf5759f436473",
+    "suites/satisfy/lava-run/claims/ordered-events/v1/obligations/two-stomps.json": "2f8f77d26b97d703ee3b212e90133e14e5baf07832ac01388a5d19b884e4e35a",
+    "suites/satisfy/lava-run/claims/ordered-events/v1/probes/foe-then-lava/v1/observations/stock-native.json": "b74db9f8d37d6779ed2a2e326c9cb89174258341640bc7d2199fb861ea62c201",
+    "suites/satisfy/lava-run/claims/ordered-events/v1/probes/foe-then-lava/v1/recipe.json": "365d51d0c913c42cca4e48666ba91edfc0dc582e983d4acc7d3ed221e477bed9",
+    "suites/satisfy/lava-run/claims/ordered-events/v1/probes/two-stomps/v1/observations/stock-native.json": "e14e4a24eb30cafcee198841b727b0edcda4f7bf830e044f07cb2d5615098d6d",
+    "suites/satisfy/lava-run/claims/ordered-events/v1/probes/two-stomps/v1/recipe.json": "776879c5292d027c097255eb22c10a94c4d30ebd30483f9e7fc2d69855658b6c",
+    "suites/satisfy/tally-slate/claims/ordered-fold/v1/claim.json": "e5da76c1a899c0055079b083e10c1b2abe20758d850f3a2d314d6d7018dd4240",
+    "suites/satisfy/tally-slate/claims/ordered-fold/v1/obligations/ordered-turns.json": "0cb62381ae3a3704c684adb09ee3d865235416043170025989405b687588d44e",
+    "suites/satisfy/tally-slate/claims/ordered-fold/v1/probes/native-turns/v1/observations/stock-model.json": "76d1896e0b3a61cb2ac8a07c6dcf00e4ea6657e346079718e2c937810fd10895",
+    "suites/satisfy/tally-slate/claims/ordered-fold/v1/probes/native-turns/v1/observations/stock-turn-parser.json": "a3178d1c3b57177828b4f11a0e2ed8cba493ba42d5c6aff204bac2507268dec9",
+    "suites/satisfy/tally-slate/claims/ordered-fold/v1/probes/native-turns/v1/recipe.json": "7cdb23f5d76c57bac724a84aee8a1bc434dc78058862cd91026d6f3dea96c28b"
   },
   "version": 1
 }

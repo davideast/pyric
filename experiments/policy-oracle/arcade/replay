@@ -4,18 +4,36 @@ cd "$(dirname "$0")"
 mkdir -p .npm-cache
 exec 9>.npm-cache/replay.lock
 flock 9
-rules_dir="${ORACLE_RULES_DIR:-$(cd ../../../packages/rules && pwd)}"
+repo_dir="$(cd ../../.. && pwd)"
+rules_dir="${ORACLE_RULES_DIR:-$repo_dir/packages/rules}"
 for entry in package.json dist/index.js dist/policy/index.js dist/internal/node.js; do
   if [[ ! -f "$rules_dir/$entry" ]]; then
     echo "arcade/replay: missing $rules_dir/$entry; run 'bun run --cwd packages/rules build' first" >&2
     exit 1
   fi
 done
-target="runtime/node_modules/@pyric/rules"
-if [[ -e "$target" && ! -L "$target" ]]; then
-  echo "arcade/replay: $target exists and is not a symlink; remove it manually before linking workspace @pyric/rules" >&2
-  exit 1
-fi
+link_pkg() {
+  local src="$1" target="$2" label="$3"
+  if [[ -e "$target" && ! -L "$target" ]]; then
+    echo "arcade/replay: $target exists and is not a symlink; remove it manually before linking workspace $label" >&2
+    exit 1
+  fi
+  ln -sfn "$src" "$target"
+}
 mkdir -p runtime/node_modules/@pyric
-ln -sfn "$rules_dir" "$target"
+link_pkg "$rules_dir" "runtime/node_modules/@pyric/rules" "@pyric/rules"
+for dep in ohm-js zod; do
+  dep_dir=""
+  for base in "$rules_dir/node_modules" "$repo_dir/packages/rules/node_modules" "$repo_dir/node_modules"; do
+    if [[ -f "$base/$dep/package.json" ]]; then
+      dep_dir="$(cd "$base/$dep" && pwd -P)"
+      break
+    fi
+  done
+  if [[ -z "$dep_dir" ]]; then
+    echo "arcade/replay: missing workspace dependency $dep; run bun install first" >&2
+    exit 1
+  fi
+  link_pkg "$dep_dir" "runtime/node_modules/$dep" "$dep"
+done
 exec node runtime/replay.mjs "$@"
