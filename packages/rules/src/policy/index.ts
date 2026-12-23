@@ -547,6 +547,7 @@ export {
   emitStandaloneDeclarations,
   emitStandaloneModule,
   type CompileBoundedModuleOptions,
+  type DiagnosticsMode,
   type SharedRuntimeResult,
   type StandaloneModuleOptions,
   type StandaloneModuleResult,

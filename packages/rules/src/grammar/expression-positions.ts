@@ -26,6 +26,24 @@ export interface ExpressionPosition {
 
 const POSITIONS = new WeakMap<object, ExpressionPosition>();
 
+let activePositions: SourcePositions | null = null;
+
+/** The source-position table active for the current AST build, or null when not recording. */
+export function activeSourcePositions(): SourcePositions | null {
+  return activePositions;
+}
+
+/** Runs `build` while recording parsed expression positions into the side table via `positions`. */
+export function withSourcePositions<T>(positions: SourcePositions, build: () => T): T {
+  const previous = activePositions;
+  activePositions = positions;
+  try {
+    return build();
+  } finally {
+    activePositions = previous;
+  }
+}
+
 /** Where `expr` sits in the source it was parsed from, when the parser recorded it. */
 export function expressionPosition(expr: object): ExpressionPosition | undefined {
   return POSITIONS.get(expr);

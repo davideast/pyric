@@ -1,6 +1,12 @@
 import * as ohm from 'ohm-js';
 import { boundSourceNesting } from './compile-limits.js';
-import { SourcePositions, setCompletionPosition, setExpressionPosition } from './expression-positions.js';
+import {
+  activeSourcePositions,
+  setCompletionPosition,
+  setExpressionPosition,
+  SourcePositions,
+  withSourcePositions,
+} from './expression-positions.js';
 import type {
   AllowRule,
   Expression,
@@ -47,16 +53,10 @@ export interface ParseResult {
 const semantics = grammar.createSemantics();
 export { semantics as firestoreSemantics };
 
-/**
- * Line and column conversion for the source being built into an AST, set for
- * the duration of one `parseToASTOrError` build. Null otherwise, so a match
- * that builds no AST records no positions.
- */
-let buildPositions: SourcePositions | null = null;
-
 /** Records where `expr` starts: the first character of `node` in the parsed source. */
 function placedAt<T extends object>(expr: T, node: { source: { startIdx: number } }): T {
-  if (buildPositions !== null) setExpressionPosition(expr, buildPositions.at(node.source.startIdx));
+  const positions = activeSourcePositions();
+  if (positions !== null) setExpressionPosition(expr, positions.at(node.source.startIdx));
   return expr;
 }
 
@@ -73,7 +73,8 @@ function serviceFields(blocks: ServiceBlock[]): Pick<FirestoreRules, 'service' |
 
 /** Records where a `&&` completes: the first character of `node`, which spans the conjunction. */
 function completesAt<T extends object>(expr: T, node: { source: { startIdx: number } }): T {
-  if (buildPositions !== null) setCompletionPosition(expr, buildPositions.at(node.source.startIdx));
+  const positions = activeSourcePositions();
+  if (positions !== null) setCompletionPosition(expr, positions.at(node.source.startIdx));
   return expr;
 }
 
@@ -462,16 +463,13 @@ function matchPiece(
   if (!match.succeeded()) {
     return { ok: false, error: buildParseError(match, errorSource, baseOffset + offset - prefix) };
   }
-  const sourcePositions = buildPositions;
+  const sourcePositions = activeSourcePositions();
   if (sourcePositions !== null && (offset !== 0 || prefix !== 0)) {
     const start = sourcePositions.at(offset);
-    buildPositions = new SourcePositions(text, start.line - 1, start.column - 1 - prefix);
+    const piecePositions = new SourcePositions(text, start.line - 1, start.column - 1 - prefix);
+    return { ok: true, ast: withSourcePositions(piecePositions, () => semantics(match).toAST() as object) };
   }
-  try {
-    return { ok: true, ast: semantics(match).toAST() as object };
-  } finally {
-    buildPositions = sourcePositions;
-  }
+  return { ok: true, ast: semantics(match).toAST() as object };
 }
 
 function matchBounded(
@@ -571,13 +569,10 @@ export function parseToASTOrError(
     };
   }
   const { leadingTrimmed, leadingLineOffset, initialColumnOffset } = leadingOffsetInfo(input);
-  buildPositions = new SourcePositions(trimmed, leadingLineOffset, initialColumnOffset);
-  let built: ReturnType<typeof matchBounded>;
-  try {
-    built = matchBounded(trimmed, undefined, true, input.trimEnd(), leadingTrimmed, options.segmentDepth);
-  } finally {
-    buildPositions = null;
-  }
+  const built = withSourcePositions(
+    new SourcePositions(trimmed, leadingLineOffset, initialColumnOffset),
+    () => matchBounded(trimmed, undefined, true, input.trimEnd(), leadingTrimmed, options.segmentDepth),
+  );
   if (!built.ok) return built;
   const ast = built.value as FirestoreRules;
   if (leadingLineOffset > 0) shiftAstLines(ast, leadingLineOffset);

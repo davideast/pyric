@@ -21,6 +21,7 @@ import {
   type ExprInfo,
 } from './emit-analyze.js';
 import { isPureRulesExpr, type IRExpr } from './ir.js';
+import { wrapExprLoc, type SourceLocState } from './emit-diagnostics.js';
 import type { ShapeRegistry } from './emit-shapes.js';
 
 export interface EmitState {
@@ -31,6 +32,7 @@ export interface EmitState {
   maxTemp: number;
   shared?: Set<string>;
   shapes?: ShapeRegistry;
+  sourceLocs?: SourceLocState;
 }
 
 // Compact collision-free aliases for shared-runtime named imports: uppercase A-Z
@@ -244,6 +246,19 @@ function emitDirectBinary(
 }
 
 export function emitExpr(
+  e: IRExpr,
+  bindings: ReadonlyMap<string, string>,
+  types: ReadonlyMap<string, ExprInfo>,
+  state: EmitState,
+  tempDepth = 0,
+): string {
+  const code = emitExprRaw(e, bindings, types, state, tempDepth);
+  return state.sourceLocs
+    ? wrapExprLoc(e, code, bindings, types, state.fnSummaries, state.sourceLocs)
+    : code;
+}
+
+function emitExprRaw(
   e: IRExpr,
   bindings: ReadonlyMap<string, string>,
   types: ReadonlyMap<string, ExprInfo>,
