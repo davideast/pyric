@@ -7,7 +7,7 @@
 // built-in.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,7 @@ const INSTALLED = ['@pyric/rules', 'ohm-js', 'zod'];
 /** A literal dynamic import, which the resolve hook sees only when it runs. */
 const DYNAMIC_IMPORT = /\bimport\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
 const POLICY_SUBPATH = '@pyric/rules/experimental/policy';
-const USER_TESTS = 15;
+const BASELINE_USER_TESTS = 15;
 
 /** A test that expects ALLOW for a request the rules deny: it must fail. */
 const WRONG_EXPECTATION = `import { test } from 'node:test';
@@ -123,10 +123,23 @@ export default scenario(async (app) => {
   });
 
   await app.step('the user\'s rules tests pass under node --test', async () => {
-    const { code, output } = await app.command('node', ['--test', '--test-reporter=tap'], { timeoutMs: 60_000 });
+    const testFiles = readdirSync(app.dir).filter((file) => file.endsWith('.test.mjs')).sort();
+    assert.ok(testFiles.includes('rules.test.mjs') && testFiles.includes('policy.test.mjs'), testFiles.join(', '));
+    const { code, output } = await app.command('node', ['--test', '--test-reporter=tap', ...testFiles], {
+      timeoutMs: 60_000,
+    });
     assert.equal(code, 0, output);
-    assert.match(output, new RegExp(`^# pass ${USER_TESTS}$`, 'm'), output);
+    const tests = Number(output.match(/^# tests (\d+)$/m)?.[1] ?? '0');
+    const suites = Number(output.match(/^# suites (\d+)$/m)?.[1] ?? '0');
+    const pass = Number(output.match(/^# pass (\d+)$/m)?.[1] ?? '0');
+    const minTests = BASELINE_USER_TESTS + (testFiles.length - 2);
+    assert.ok(tests >= minTests, `expected at least ${minTests} user tests, saw ${tests}\n${output}`);
+    assert.ok(suites >= testFiles.length, `expected at least ${testFiles.length} suites, saw ${suites}\n${output}`);
+    assert.equal(pass, tests, output);
     assert.match(output, /^# fail 0$/m, output);
+    assert.match(output, /^# skipped 0$/m, output);
+    assert.match(output, /^# cancelled 0$/m, output);
+    assert.match(output, /^# todo 0$/m, output);
   });
 
   await app.step('a test with the wrong expectation fails with the rules\' reason', async () => {

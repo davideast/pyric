@@ -4,6 +4,7 @@ import type { Expression, FunctionDef } from '../grammar/FirestoreAST.js';
 import { isNegatedLiteral } from '../grammar/compile-limits.js';
 import { isPureValueMethod } from '../simulator/evaluation-builtins.js';
 import { invalidNumberLiteralMessage, outOfRangeLiteral } from '../simulator/rules-int.js';
+import { formatBoundedMethodCallError } from './bounded-diagnostics.js';
 import { checkLoop, type CheckedLoop } from './for-of.js';
 import { STANDALONE_MATH_METHODS } from './standalone-math.js';
 export { STANDALONE_MATH_METHODS };
@@ -318,7 +319,7 @@ function checkExpr(expr: IRExpr, names: Set<string>, ctx: ExprCheckContext): voi
       return;
     case 'methodCall': {
       if (expr.object.type === 'identifier' && expr.object.name === 'bounded' && !names.has('bounded')) {
-        throw new Error('Invalid bounded.' + expr.method + ' call or bound');
+        throw new Error(formatBoundedMethodCallError(expr));
       }
       if (ctx.kind === 'function') {
         if (!isPureValueMethod(expr.method, expr.args.length)) break;
