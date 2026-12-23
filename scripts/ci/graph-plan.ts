@@ -52,6 +52,12 @@ const INFRA_FAIL_CLOSED_PREFIXES = [
 
 const RTDB_GATE_DIR = 'packages/cli/test/serve/rtdb-differential';
 const FIRESTORE_GATE_DIR = 'packages/cli/test/serve/firestore-differential';
+const POLICY_ORACLE_DIR = 'experiments/policy-oracle';
+const POLICY_ORACLE_OWNED_DIRS = [
+  POLICY_ORACLE_DIR,
+  'packages/rules/src/modules/stdlib',
+  'packages/rules/scripts',
+] as const;
 
 const RTDB_SIBLING_PRUNE = (path: string): boolean =>
   /^packages\/pyric\/src\/(firestore|storage|messaging|ai|app-check|analytics|performance|remote-config|crashlytics|functions)\//.test(path)
@@ -339,6 +345,24 @@ export function matchesFirestoreDifferentialGraph(
     || path === 'scripts/ci/graph-plan.ts'
     || path === 'bun.lock'
     || pathHitsClosure(graph, closure, path, [FIRESTORE_GATE_DIR], FIRESTORE_SIBLING_PRUNE));
+}
+
+export function matchesPolicyOracleGraph(
+  paths: readonly ChangedPath[],
+  repoRoot: string = DEFAULT_REPO_ROOT,
+): boolean {
+  const graph = buildWorkspaceGraph(repoRoot);
+  const rulesPkg = graph.packages.find((pkg) => pkg.name === '@pyric/rules');
+  const closure = forwardClosure(graph, rulesPkg ? rulesPkg.entrySources : []);
+  return touchedPaths(paths).some((path) =>
+    path === '.github/workflows/build.yml'
+    || path === 'scripts/ci/plan.ts'
+    || path === 'scripts/ci/graph-plan.ts'
+    || path === 'scripts/ci/policy-oracle.sh'
+    || path === 'packages/rules/package.json'
+    || path === 'packages/rules/tsconfig.json'
+    || path === 'bun.lock'
+    || pathHitsClosure(graph, closure, path, POLICY_ORACLE_OWNED_DIRS));
 }
 
 export function isEveryAppPipelineInput(path: string, repoRoot: string = DEFAULT_REPO_ROOT): boolean {

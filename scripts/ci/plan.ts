@@ -7,6 +7,7 @@ import { discoverScenarios, type Scenario } from '../../test/apps/shard-plan.ts'
 import {
   isEveryAppPipelineInput,
   matchesFirestoreDifferentialGraph,
+  matchesPolicyOracleGraph,
   matchesRtdbDifferentialGraph,
   selectGraphAppSignals,
 } from './graph-plan.ts';
@@ -114,6 +115,14 @@ export function determineFirestoreDifferential(input: {
 }): boolean {
   if (input.event !== 'pull_request') return true;
   return matchesFirestoreDifferentialGraph(input.paths);
+}
+
+export function determinePolicyOracle(input: {
+  event: CheckSetInput['event'];
+  paths: ChangedPath[];
+}): boolean {
+  if (input.event !== 'pull_request') return true;
+  return matchesPolicyOracleGraph(input.paths);
 }
 
 /** The labels that run every app scenario on a pull request. */
@@ -284,6 +293,7 @@ function main(): void {
   const releaseProof = determineReleaseProof({ event, labels: prLabels, dispatchReleaseProof });
   const rtdbDifferential = effectiveCheckSet === 'full' && determineRtdbDifferential({ event, paths });
   const firestoreDifferential = effectiveCheckSet === 'full' && determineFirestoreDifferential({ event, paths });
+  const policyOracle = effectiveCheckSet === 'full' && determinePolicyOracle({ event, paths });
   const root = resolve(import.meta.dir, '../..');
   const appSelection: AppScenarioSelection = effectiveCheckSet === 'full'
     ? selectAppScenarios({ event, labels: prLabels, paths, body: process.env.CI_PR_BODY ?? '', scenarios: discoverScenarios(root) })
@@ -294,7 +304,7 @@ function main(): void {
   mkdirSync(dirname(selectionFile), { recursive: true });
   writeFileSync(selectionFile, appSelectionFile(appSelection));
   const summary = JSON.stringify(
-    { mode, predictedCheckSet: checkSet, checkSet: effectiveCheckSet, shadowCheckSet, packaging, releaseProof, rtdbDifferential, firestoreDifferential, appScenarios, appSelection, paths },
+    { mode, predictedCheckSet: checkSet, checkSet: effectiveCheckSet, shadowCheckSet, packaging, releaseProof, rtdbDifferential, firestoreDifferential, policyOracle, appScenarios, appSelection, paths },
     null,
     2,
   );
@@ -308,6 +318,7 @@ function main(): void {
     appendFileSync(output, `release-proof=${String(releaseProof)}\n`);
     appendFileSync(output, `rtdb-differential=${String(rtdbDifferential)}\n`);
     appendFileSync(output, `firestore-differential=${String(firestoreDifferential)}\n`);
+    appendFileSync(output, `policy-oracle=${String(policyOracle)}\n`);
     appendFileSync(output, `app-scenarios=${String(appScenarios)}\n`);
     appendFileSync(output, `paths-json=${JSON.stringify(paths)}\n`);
   }

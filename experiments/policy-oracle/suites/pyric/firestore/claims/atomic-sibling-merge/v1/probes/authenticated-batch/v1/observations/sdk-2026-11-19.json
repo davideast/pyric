@@ -1,0 +1,19 @@
+{
+  "authority": "firestore-sdk",
+  "inputDigest": "a152b57804ed358caaabbe6d9413f6e52c0bdf078346e1ca33ead076e0d13a07",
+  "results": {
+    "solo-primary": "DENY",
+    "partial-batch": "ALLOW",
+    "full-batch": "ALLOW"
+  },
+  "evidence": {
+    "path": "receipt.json",
+    "sha256": "6e9aad2dc111c93ed04d894c3a59319d83422b91c0b111a8f98544dd0bcf84b9",
+    "pointers": {
+      "solo-primary": "/diagnostics/productionDatabase/siblingMergeSoloPrimary",
+      "partial-batch": "/diagnostics/productionDatabase/siblingMergeBatch",
+      "full-batch": "/diagnostics/productionDatabase/siblingMergeFullBatch"
+    },
+    "sourceBlob": "bd5ec7f31031d67d8f6b291d362f726ff65f700a"
+  }
+}
