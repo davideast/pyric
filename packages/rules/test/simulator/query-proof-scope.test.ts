@@ -40,6 +40,15 @@ describe('query-proof-scope', () => {
 
     expect(dataFieldPath(dotExpr)).toBe('orgId');
     expect(dataFieldPath(bracketExpr)).toBe('orgId');
+    expect(dataFieldPath(parseCondition("resource['data'].owner['contact'].email"))).toBe('owner.contact.email');
+    expect(dataFieldPath(parseCondition('resource.data.data.email'))).toBe('data.email');
+    expect(dataFieldPath(parseCondition("resource.data['owner.contact'].email"))).toBeNull();
+    expect(dataFieldPath(parseCondition("resource.data.owner['a`b']"))).toBeNull();
+    expect(dataFieldPath(parseCondition("resource.data.owner['a\\\\b']"))).toBeNull();
+    expect(dataFieldPath(parseCondition("resource.data.owner['']"))).toBeNull();
+    expect(dataFieldPath(parseCondition('resource.data.items[0]'))).toBeNull();
+    expect(dataFieldPath(parseCondition('resource.data[request.auth.uid].email'))).toBeNull();
+    expect(dataFieldPath(parseCondition('request.resource.data.owner.email'))).toBeNull();
     expect(dataFieldPath(nestedDotKey)).toBeNull();
     expect(dataFieldPath(writeExpr)).toBeNull();
   });

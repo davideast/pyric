@@ -28,7 +28,7 @@ CAMPAIGN_PROBES = {
     "pixelwood": {"app": ("world-admin-lifecycle", "invite-contention", "profile-lifecycle", "combat-profile-create",
                           "trade-ledger", "chest-claim", "house-claim", "event-ledger"), "deploy": ("combat-profile-create",)},
     "genkit": {"genkit": ("conversation-membership",)},
-    "blockingfun": {"blocking": ("lobby-transitions",)},
+    "blockingfun": {"blocking": ("session-access", "lobby-transitions")},
 }
 # Historical capture-time tarballs recorded in arcade/v1/manifest.json. Kept out
 # of Git so replay runs against the live workspace @pyric/rules build, while
