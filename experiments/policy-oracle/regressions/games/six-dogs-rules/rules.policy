@@ -1,0 +1,244 @@
+use extension bounded;
+
+// Six dogs on six leashes. Spread out, they sniff more at once and each sniff is worth more.
+// Cyclists cut any leash that lies across their path. Holding Space pulls every dog in.
+function leash() { return 94.0; }
+function goal() { return 200; }
+function roundTime() { return 75.0; }
+function spotLife() { return 15.0; }
+function sniffTime() { return 1.1; }
+function warnTime() { return 1.3; }
+function mostGone() { return 3; }
+
+// Built only from + - * /, so every browser gets exactly the same answer.
+function sine(x) {
+  let t = x - math.floor(x / 6.283185) * 6.283185;
+  let u = t > 3.141593 ? t - 3.141593 : t;
+  let k = u * (3.141593 - u);
+  return (t > 3.141593 ? -1.0 : 1.0) * 16.0 * k / (49.348 - 4.0 * k);
+}
+function cosine(x) { return sine(x + 1.570796); }
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+// Never a whole number, so it is safe to divide by.
+function far(a, b) { return math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)) + 0.0001; }
+
+// Three paths: two across, one down.
+function laneY(lane) { return lane == 0 ? 112.0 : 232.0; }
+function offLane(p, lane) { return lane == 2 ? p.x - 256.0 : p.y - laneY(lane); }
+function laneEnd(lane) { return lane == 2 ? 306.0 : 500.0; }
+function laneStart(lane) { return lane == 2 ? 50.0 : 12.0; }
+function bikeAt(b) { return b.lane == 2 ? {'x': 256.0, 'y': b.at} : {'x': b.at, 'y': laneY(b.lane)}; }
+function nearLane(p) {
+  let a = math.abs(offLane(p, 0));
+  let b = math.abs(offLane(p, 1));
+  let c = math.abs(offLane(p, 2));
+  return a <= b && a <= c ? 0 : b <= c ? 1 : 2;
+}
+
+// How far point p is from the leash between a and b.
+function offLeash(p, a, b) {
+  let d = far(a, b);
+  let t = clamp(((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (d * d), 0.0, 1.0);
+  return far(p, {'x': a.x + (b.x - a.x) * t, 'y': a.y + (b.y - a.y) * t});
+}
+function crosses(you, dog, lane) {
+  let a = offLane(you, lane);
+  let b = offLane(dog, lane);
+  return a * b < 0 || math.abs(a) < 12 || math.abs(b) < 12;
+}
+
+// The nearest spot this dog can reach on its leash that no other dog has taken.
+function pickSpot(dog, you, spots, taken) {
+  return bounded.fold(spots, {'d': 9999.0, 'id': '', 'x': 0.0, 'y': 0.0}, (best, s) => {
+    let d = far(dog, s);
+    return d < best.d && far(you, s) < leash() - 3.0 && !bounded.any(taken, t => t == s.id, 6) ? {'d': d, 'id': s.id, 'x': s.x, 'y': s.y} : best;
+  }, 12);
+}
+
+function leashed(dog, you, spot, heel, time, h) {
+  let turn = float(dog.n) * 1.0472 + sine(time * 0.7 + float(dog.n) * 2.0) * 0.35;
+  // Stand about and the idle dogs get restless and stray across the paths.
+  let reach = heel ? 19.0 : 47.0 + clamp(you.still - 1.5, 0.0, 3.0) * 13.0;
+  let aim = spot.id != '' ? spot : {'x': you.x + cosine(turn) * reach + you.vx * 0.12, 'y': you.y + sine(turn) * reach * 0.8 + you.vy * 0.12};
+  let d = far(dog, aim);
+  let go = clamp(d * 9.0, 0.0, heel ? 420.0 : 190.0) * h / d;
+  let x = dog.x + (aim.x - dog.x) * go;
+  let y = dog.y + (aim.y - dog.y) * go;
+  let out = far(you, {'x': x, 'y': y});
+  let hold = out > leash() ? leash() / out : 1.0;
+  let endX = you.x + (x - you.x) * hold;
+  let endY = you.y + (y - you.y) * hold;
+  return {'n': dog.n, 'mode': 'on', 'x': endX, 'y': endY, 'loose': 0.0, 'dir': 1.0,
+    'face': spot.id != '' && math.abs(spot.x - endX) > 3 ? spot.x < endX : math.abs(aim.x - dog.x) > 4 ? aim.x < dog.x : dog.face,
+    'busy': d > 5, 'sniff': spot.id != '' && far({'x': endX, 'y': endY}, spot) < 9 ? spot.id : ''};
+}
+
+// A loose dog bolts for the far edge of the park. Reach it first and it is yours again.
+function runaway(dog, you, h) {
+  let x = dog.x + dog.dir * 112.0 * h;
+  let y = clamp(dog.y + sine(dog.loose * 5.0) * 60.0 * h, 50.0, 300.0);
+  let caught = dog.loose > 0.8 && far(you, {'x': x, 'y': y}) < 32;
+  return {'n': dog.n, 'mode': caught ? 'on' : x < -14 || x > 526 ? 'gone' : 'loose', 'x': x, 'y': y,
+    'loose': dog.loose + h, 'dir': dog.dir, 'face': dog.dir < 0, 'busy': true, 'sniff': ''};
+}
+
+function moveDog(all, dog, you, spots, heel, time, h) {
+  let none = {'d': 0.0, 'id': '', 'x': 0.0, 'y': 0.0};
+  let spot = dog.mode != 'on' || heel ? none : pickSpot(dog, you, spots, all.taken);
+  let next = dog.mode == 'on' ? leashed(dog, you, spot, heel, time, h) : dog.mode == 'loose' ? runaway(dog, you, h) : dog;
+  return {'dogs': bounded.append(all.dogs, [next], 6), 'taken': spot.id == '' ? all.taken : bounded.append(all.taken, [spot.id], 6)};
+}
+
+function cut(dog) {
+  return {'n': dog.n, 'mode': 'loose', 'x': dog.x, 'y': dog.y, 'loose': 0.0, 'dir': dog.x < 256 ? 1.0 : -1.0, 'face': dog.x >= 256, 'busy': true, 'sniff': ''};
+}
+
+function newSpot(state, input, i, cx, cy) {
+  let x = clamp(cx + (i % 2 == 0 ? -34.0 : 34.0) + (input.rolls[3 + i * 2] - 0.5) * 42.0, 30.0, 482.0);
+  let y = clamp(cy + (i < 2 ? -30.0 : 30.0) + (input.rolls[4 + i * 2] - 0.5) * 38.0, 54.0, 296.0);
+  let onPath = bounded.any([0, 1, 2], lane => math.abs(offLane({'x': x, 'y': y}, lane)) < 17, 3);
+  return {'id': 'spot' + string(state.next + i), 'x': x, 'y': y, 'worth': onPath ? 3 : 1, 'done': 0.0, 'age': 0.0};
+}
+
+export function start(rolls) {
+  return {
+    'you': {'x': 150.0, 'y': 172.0, 'vx': 0.0, 'vy': 0.0, 'stun': 0.0, 'still': 0.0, 'heel': false, 'left': false},
+    'dogs': bounded.map(range(6), i => {'n': i, 'mode': 'on', 'x': 150.0 + cosine(float(i) * 1.0472) * 40.0, 'y': 172.0 + sine(float(i) * 1.0472) * 34.0, 'loose': 0.0, 'dir': 1.0, 'face': false, 'busy': false, 'sniff': ''}, 6),
+    'spots': bounded.map(range(4), i => {'id': 'first' + string(i), 'x': 206.0 + float(i % 2) * 34.0, 'y': 146.0 + float(i) * 17.0, 'worth': 1, 'done': 0.0, 'age': 0.0}, 4),
+    'bikes': [], 'next': 1, 'bikeIn': 4.5, 'safe': 0.0, 'time': 0.0, 'score': 0, 'won': false, 'over': false, 'events': []
+  };
+}
+
+export function step(state, input) {
+  let on = input.phase == 'playing' && !state.over;
+  let h = on ? input.h : 0.0;
+  let time = state.time + h;
+  let hard = clamp(time / 60.0, 0.0, 1.0);
+
+  // You: slower with the dogs held close, and dragged a little by every taut leash.
+  let was = state.you;
+  let heel = on && input.a && was.stun <= 0;
+  let push = math.sqrt(input.x * input.x + input.y * input.y) + 0.0001;
+  let pace = was.stun > 0 ? 0.0 : (heel ? 72.0 : 138.0) / (push > 1 ? push : 1.0);
+  let pull = bounded.fold(state.dogs, {'x': 0.0, 'y': 0.0}, (sum, dog) => {
+    let d = far(was, dog);
+    return dog.mode == 'on' && d > leash() * 0.8 ? {'x': sum.x + (dog.x - was.x) / d * 13.0, 'y': sum.y + (dog.y - was.y) / d * 13.0} : sum;
+  }, 6);
+  let vx = was.vx + clamp(input.x * pace + pull.x - was.vx, -900.0 * h, 900.0 * h);
+  let vy = was.vy + clamp(input.y * pace + pull.y - was.vy, -900.0 * h, 900.0 * h);
+  let spotX = clamp(was.x + vx * h, 22.0, 490.0);
+  let spotY = clamp(was.y + vy * h, 56.0, 296.0);
+
+  let bikes = bounded.select(bounded.map(state.bikes, b => {
+    'id': b.id, 'lane': b.lane, 'dir': b.dir, 'wait': b.wait - h, 'speed': b.speed, 'at': b.wait > 0 ? b.at : b.at + b.dir * b.speed * h
+  }, 4), b => b.at > -40 && b.at < 550, 4);
+  let riding = bounded.select(bikes, b => b.wait <= 0, 4);
+  let bumped = on && was.stun <= 0 && bounded.any(riding, b => far(bikeAt(b), {'x': spotX, 'y': spotY}) < 17, 4);
+  let you = {'x': spotX, 'y': spotY, 'vx': bumped ? 0.0 : vx, 'vy': bumped ? 0.0 : vy, 'stun': bumped ? 0.8 : was.stun - h,
+    'still': push > 0.2 ? 0.0 : was.still + h, 'heel': heel, 'left': math.abs(input.x) > 0.2 ? input.x < 0 : was.left};
+
+  // Dogs move in turn, so that two never want the same spot.
+  let moved = bounded.fold(state.dogs, {'dogs': [], 'taken': []}, (all, dog) => moveDog(all, dog, you, state.spots, heel, time, h), 6).dogs;
+
+  // One leash is cut at a time, with a moment between.
+  let hits = state.safe > 0 ? [] : bounded.select(moved, dog => dog.mode == 'on' && bounded.any(riding, b => offLeash(bikeAt(b), you, dog) < 11, 4), 6);
+  let snapped = on && hits.size() > 0;
+  let dogs = snapped ? replaceAt(moved, hits[0].n, cut(hits[0])) : moved;
+  let caught = bounded.select(dogs, dog => dog.mode == 'on' && state.dogs[dog.n].mode == 'loose', 6);
+  let lost = bounded.select(dogs, dog => dog.mode == 'gone' && state.dogs[dog.n].mode == 'loose', 6);
+  let gone = bounded.count(dogs, dog => dog.mode == 'gone', 6);
+
+  // Every sniff is worth more for each dog sniffing at the same moment.
+  let busy = bounded.count(dogs, dog => dog.sniff != '', 6);
+  let sniffed = bounded.map(state.spots, s => {
+    'id': s.id, 'x': s.x, 'y': s.y, 'worth': s.worth, 'age': s.age + h,
+    'done': bounded.any(dogs, dog => dog.sniff == s.id, 6) ? s.done + h : clamp(s.done - h * 3.0, 0.0, 9.0)
+  }, 12);
+  let finished = bounded.select(sniffed, s => s.done >= sniffTime(), 12);
+  let kept = bounded.select(sniffed, s => s.done < sniffTime() && (s.age < spotLife() || s.done > 0), 12);
+  let score = state.score + bounded.fold(finished, 0, (sum, s) => sum + s.worth * busy, 12);
+
+  // A new patch of four smells, one to a corner, away from you.
+  let cx = 60.0 + input.rolls[0] * 392.0;
+  let cy = 76.0 + input.rolls[1] * 200.0;
+  let grow = on && kept.size() <= 6 && far(you, {'x': cx, 'y': cy}) > 115;
+  let spots = grow ? bounded.append(kept, bounded.map(range(4), i => newSpot(state, input, i, cx, cy), 4), 12) : kept;
+
+  // Cyclists: usually on the path nearest you, faster and closer together as it gets late.
+  let bikeIn = state.bikeIn - h;
+  let lane = input.rolls[11] < 0.8 ? nearLane(you) : int(math.floor(input.rolls[12] * 2.99));
+  let come = on && bikeIn <= 0 && bikes.size() < 4 && !bounded.any(bikes, b => b.lane == lane, 4);
+  let dir = input.rolls[13] < 0.5 ? 1.0 : -1.0;
+  let bike = {'id': 'bike' + string(state.next), 'lane': lane, 'dir': dir, 'wait': warnTime(), 'speed': 270.0 + hard * 110.0, 'at': dir > 0 ? laneStart(lane) : laneEnd(lane)};
+
+  let won = on && score >= goal();
+  let fail = on && !won && (gone >= mostGone() || time >= roundTime());
+  let events = bounded.append(
+    bounded.append(
+      bounded.map(finished, s => {'type': s.worth > 1 ? 'bone' : 'sniff', 'x': s.x, 'y': s.y - 10.0, 'points': s.worth * busy}, 12),
+      bounded.append(bounded.map(caught, d => {'type': 'caught', 'x': d.x, 'y': d.y}, 6), bounded.map(lost, d => {'type': 'gone', 'x': clamp(d.x, 20.0, 492.0), 'y': d.y}, 6), 12), 24),
+    bounded.append(
+      bounded.append(snapped ? [{'type': 'snap', 'x': hits[0].x, 'y': hits[0].y}] : [], bumped ? [{'type': 'bump', 'x': you.x, 'y': you.y}] : [], 2),
+      bounded.append(
+        bounded.append(come ? [{'type': 'bell', 'x': bikeAt(bike).x, 'y': bikeAt(bike).y}] : [], on && input.pressA ? [{'type': 'heel', 'x': you.x, 'y': you.y}] : [], 2),
+        won ? [{'type': 'won'}] : fail ? [{'type': 'lost'}] : [], 3), 5), 29);
+  return {
+    'you': you, 'dogs': dogs, 'spots': spots, 'bikes': come ? bounded.append(bikes, [bike], 4) : bikes,
+    'next': grow || come ? state.next + 4 : state.next, 'bikeIn': come ? 4.2 - hard * 2.5 : bikeIn, 'safe': snapped ? 0.06 : state.safe - h,
+    'time': time, 'score': score, 'won': state.won || won, 'over': state.over || won || fail, 'events': events
+  };
+}
+
+function showDog(dog, you) {
+  return {'id': 'dog' + string(dog.n), 'kind': 'dog', 'x': dog.x, 'y': dog.y, 'set': {
+    'look': {'name': 'dog' + string(dog.n), 'flip': dog.face},
+    'stance': {'name': dog.sniff != '' ? 'hold' : dog.busy || math.abs(you.vx) + math.abs(you.vy) > 20 ? 'run' : 'idle'}
+  }};
+}
+
+// A leash turns red while a cyclist is due on a path it lies across.
+function showLeash(dog, you, bikes) {
+  let risk = bounded.any(bikes, b => crosses(you, dog, b.lane), 4);
+  let from = {'x': you.x + (you.left ? -8.0 : 8.0), 'y': you.y + 2.0};
+  return {'id': 'leash' + string(dog.n), 'kind': 'leash', 'x': from.x, 'y': from.y, 'set': {
+    'shape': {'dx': dog.x - from.x, 'dy': dog.y - from.y, 'color': risk ? 'danger' : 'leash' + string(dog.n), 'width': risk ? 4 : 2}
+  }};
+}
+
+function showBike(b) {
+  let p = bikeAt(b);
+  return {'id': b.id, 'kind': 'bike', 'x': p.x, 'y': p.y, 'set': {
+    'look': {'name': b.lane == 2 ? (b.dir > 0 ? 'bikeDown' : 'bikeUp') : 'bike', 'flip': b.lane != 2 && b.dir < 0}
+  }};
+}
+
+function showWarn(b) {
+  return {'id': 'warn' + b.id, 'kind': 'warn', 'x': 256.0, 'y': b.lane == 2 ? 180.0 : laneY(b.lane), 'set': {
+    'shape': {'w': b.lane == 2 ? 28 : 512, 'h': b.lane == 2 ? 280 : 28, 'alpha': sine(b.wait * 24.0) > 0 ? 0.55 : 0.25}
+  }};
+}
+
+export function view(state) {
+  let you = state.you;
+  let here = bounded.select(state.dogs, dog => dog.mode != 'gone', 6);
+  let held = bounded.select(here, dog => dog.mode == 'on', 6);
+  let loose = bounded.select(here, dog => dog.mode == 'loose', 6);
+  let sniffs = bounded.select(state.spots, s => s.done > 0, 12);
+  let people = bounded.append([{'id': 'walker', 'kind': 'walker', 'x': you.x, 'y': you.y, 'set': {
+      'look': {'flip': you.left},
+      'stance': {'name': you.stun > 0 ? 'stun' : you.heel ? 'hold' : math.abs(you.vx) + math.abs(you.vy) > 24 ? 'run' : 'idle'}
+    }}], bounded.map(here, dog => showDog(dog, you), 6), 7);
+  let lines = bounded.append(bounded.map(held, dog => showLeash(dog, you, state.bikes), 6),
+    bounded.map(loose, dog => {'id': 'alarm' + string(dog.n), 'kind': 'alarm', 'x': dog.x, 'y': dog.y, 'set': {'shape': {'r': 17.0 + sine(dog.loose * 14.0) * 3.0}}}, 6), 12);
+  let ground = bounded.append(
+    bounded.map(state.spots, s => {'id': s.id, 'kind': s.worth > 1 ? 'bone' : 'smell', 'x': s.x, 'y': s.y, 'set': {'look': {'alpha': clamp((spotLife() - s.age) / 3.0, 0.25, 1.0)}}}, 12),
+    bounded.map(sniffs, s => {'id': 'ring' + s.id, 'kind': 'ring', 'x': s.x, 'y': s.y, 'set': {'shape': {'r': 21.0 - s.done * 11.0}}}, 12), 24);
+  let traffic = bounded.append(bounded.map(state.bikes, b => showBike(b), 4), bounded.map(bounded.select(state.bikes, b => b.wait > 0, 4), b => showWarn(b), 4), 8);
+  return {
+    'things': bounded.append(bounded.append(people, lines, 19), bounded.append(ground, traffic, 32), 51),
+    'data': {
+      'score': {'you': state.score, 'goal': goal(), 'won': state.won}, 'clock': {'left': clamp(roundTime() - state.time, 0.0, roundTime())},
+      'dogs': {'here': here.size(), 'held': held.size()}
+    }
+  };
+}

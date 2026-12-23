@@ -1,0 +1,48 @@
+use extension bounded;
+function clampTo(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function floorOf(lost) { return 304.0 - lost * 54.0; }
+
+// The rival looks again only every 0.22 s, misjudges by the roll it is given, and moves at a set speed.
+function think(rival, ball, roll, h) {
+  let look = rival.look - h;
+  let due = look <= 0;
+  let want = due ? (ball.vx > 0 ? ball.y + ball.vy * 0.12 + (roll - 0.5) * 44.0 : 160.0) : rival.want;
+  let gap = want - rival.y;
+  let step = clampTo(gap, -150.0 * h, 150.0 * h);
+  return {'y': rival.y + step, 'want': want, 'look': due ? 0.22 : look};
+}
+
+// Ball against each paddle and post in turn, in order, keeping the first hit.
+function bounce(ball, solids) {
+  return bounded.fold(solids, {'x': ball.x, 'y': ball.y, 'vx': ball.vx, 'vy': ball.vy, 'hit': 'none'}, (b, s) => {
+    let inside = b.hit == 'none' && b.x > s.x - s.w && b.x < s.x + s.w && b.y > s.y - s.h && b.y < s.y + s.h && b.vx * s.face < 0;
+    return {'x': inside ? s.x + s.face * s.w : b.x, 'y': b.y, 'vx': inside ? -b.vx * 1.04 : b.vx,
+      'vy': inside ? b.vy + (b.y - s.y) * 3.0 : b.vy, 'hit': inside ? s.id : b.hit};
+  }, 16);
+}
+
+export function step(state, input) {
+  let h = input.h;
+  let low = floorOf(state.lostYou);
+  let far = floorOf(state.lostRival);
+  let you = clampTo(state.you + input.move * 230.0 * h, 56.0, low - 26.0);
+  let seen = think(state.rival, state.ball, input.roll, h);
+  let rivalY = clampTo(seen.y, 56.0, far - 26.0);
+  let ball = state.ball;
+  let vy0 = ball.vy;
+  let nx = ball.x + ball.vx * h;
+  let ny = ball.y + vy0 * h;
+  let ground = nx < 256 ? low : far;
+  let vy = ny < 44 ? (vy0 < 0 ? -vy0 : vy0) : ny > ground ? (vy0 > 0 ? -vy0 : vy0) : vy0;
+  let hit = bounce({'x': nx, 'y': clampTo(ny, 44.0, ground), 'vx': ball.vx, 'vy': vy},
+    [{'id': 'you', 'x': 30.0, 'y': you, 'w': 9.0, 'h': 32.0, 'face': 1.0}, {'id': 'rival', 'x': 482.0, 'y': rivalY, 'w': 9.0, 'h': 32.0, 'face': -1.0}]);
+  let mine = hit.x > 512;
+  let theirs = hit.x < 0;
+  let scored = mine || theirs;
+  let speed = 240.0 + (state.lostYou + state.lostRival + 1) * 26.0;
+  return {
+    'you': you, 'rival': {'y': rivalY, 'want': seen.want, 'look': seen.look},
+    'ball': scored ? {'x': 256.0, 'y': 150.0, 'vx': mine ? speed : -speed, 'vy': (input.roll - 0.5) * 220.0} : {'x': hit.x, 'y': hit.y, 'vx': hit.vx, 'vy': hit.vy},
+    'lostYou': state.lostYou + (theirs ? 1 : 0), 'lostRival': state.lostRival + (mine ? 1 : 0),
+    'event': mine ? 'goal' : theirs ? 'conceded' : hit.hit, 'over': state.lostYou + (theirs ? 1 : 0) >= 4 || state.lostRival + (mine ? 1 : 0) >= 4};
+}

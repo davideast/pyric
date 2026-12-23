@@ -1,0 +1,5 @@
+{
+  "description": "Verify a full Lava Pong bounded policy step (player, delayed-reaction rival, ball, walls, sinking floor, and scoring) matches an independent hand-written JavaScript reference on every step across eight seeded games (22,997 steps total), with each side carrying its own state forward.",
+  "authority": "native-model",
+  "witness": "native-trace"
+}

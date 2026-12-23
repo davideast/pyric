@@ -1,0 +1,170 @@
+use extension bounded;
+
+// ---- Numbers to tune ----
+function walkSpeed() { return 80.0; }
+function flutterSpeed() { return 165.0; }
+function flutterSec() { return 0.4; }
+function restSec() { return 1.1; }
+function crossings() { return 6; }
+function hearts() { return 5; }
+function laneY(i) { return 101.0 + i * 34.0; }
+function laneSide(i) { return i % 2 == 0 ? -1.0 : 1.0; }
+function laneSpeed(i, level) { return [122.0, 96.0, 138.0, 88.0, 112.0][i] + level * 7.0; }
+function laneGap(i, level, roll) { return (2.1 + roll * 2.4) * (1.12 - level * 0.06) * (level == 0 && i % 2 == 1 ? 1.6 : 1.0); }
+
+// Where each duckling keeps, beside the spot its mother was one second ago.
+function besideX(i) { return [-22.0, 22.0, -12.0, 12.0, 0.0][i]; }
+function besideY(i) { return [2.0, 2.0, 12.0, 12.0, 18.0][i]; }
+
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function far(a, b) { return math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
+
+// ---- The mother ----
+function freshYou() {
+  return {'x': 256.0, 'y': 276.0, 'dx': 0.0, 'dy': -1.0, 'air': 0.0, 'rest': 0.0, 'hurt': 0.0, 'left': false, 'moving': false, 'go': false};
+}
+
+// The last 60 steps, one slot each, written round and round.
+function freshPast() { return bounded.map(range(60), i => freshYou(), 60); }
+
+function moveYou(you, input, h) {
+  let n = math.sqrt(input.x * input.x + input.y * input.y);
+  let still = n < 0.1;
+  let go = input.pressA && you.rest <= 0;
+  let dx = go ? (still ? 0.0 : input.x / n) : you.dx;
+  let dy = go ? (still ? -1.0 : input.y / n) : you.dy;
+  let air = go ? flutterSec() : clamp(you.air - h, 0.0, 9.0);
+  let stuck = you.hurt > 0.8;
+  let vx = air > 0 ? dx * flutterSpeed() : still || stuck ? 0.0 : input.x / n * walkSpeed();
+  let vy = air > 0 ? dy * flutterSpeed() : still || stuck ? 0.0 : input.y / n * walkSpeed();
+  return {
+    'x': clamp(you.x + vx * h, 34.0, 478.0), 'y': clamp(you.y + vy * h, 46.0, 292.0), 'dx': dx, 'dy': dy,
+    'air': air, 'rest': go ? flutterSec() + restSec() : clamp(you.rest - h, 0.0, 9.0),
+    'hurt': clamp(you.hurt - h, 0.0, 9.0), 'left': vx < 0 ? true : vx > 0 ? false : you.left,
+    'moving': !still && !stuck, 'go': go
+  };
+}
+
+// ---- Traffic ----
+function half(car) { return car.truck ? 40.0 : 22.0; }
+function struckBy(p, air, cars, r) {
+  return bounded.any(cars, c => math.abs(c.x - p.x) < half(c) + r - 3.0 && math.abs(laneY(c.lane) - p.y) < 9.0 + r && (c.truck || air <= 0), 40);
+}
+function drive(w, input, h) {
+  let moved = bounded.map(w.cars, c => {'id': c.id, 'lane': c.lane, 'truck': c.truck, 'x': c.x + laneSide(c.lane) * laneSpeed(c.lane, w.level) * h}, 40);
+  let kept = bounded.select(moved, c => c.x > -70 && c.x < 582, 40);
+  let due = bounded.select(range(5), i => w.waits[i] - h <= 0, 5);
+  let fresh = bounded.map(due, i => {'id': 'car' + string(w.tick) + 'l' + string(i), 'lane': i, 'truck': input.rolls[5 + i] < w.level * 0.08, 'x': laneSide(i) > 0 ? -62.0 : 574.0}, 5);
+  return {
+    'cars': bounded.append(kept, fresh, 40), 'fresh': fresh,
+    'waits': bounded.map(range(5), i => w.waits[i] - h <= 0 ? laneGap(i, w.level, input.rolls[i]) : w.waits[i] - h, 5)
+  };
+}
+
+// ---- The fox: comes along the grass for a family that waits ----
+function freshFox() { return {'on': false, 'x': -40.0, 'y': 298.0, 't': 0.0, 'left': false}; }
+function prowl(fox, you, ducks, h) {
+  let t = fox.t + h;
+  let on = t > 4.0;
+  let from = fox.on ? fox : {'x': you.x < 256 ? 540.0 : -28.0, 'y': 300.0};
+  // Nearest duckling still on this side; the grass is as far as it goes.
+  let prey = bounded.fold(ducks, {'d': 9999.0, 'x': you.x, 'y': you.y}, (best, d) => {
+    let gap = far(from, d);
+    return !d.home && gap < best.d ? {'d': gap, 'x': d.x, 'y': d.y} : best;
+  }, 5);
+  let to = {'x': prey.x, 'y': clamp(prey.y, 270.0, 302.0)};
+  let d = far(from, to) + 0.01;
+  let run = d < 3 ? 0.0 : 68.0 * h;
+  return {'on': on, 't': t, 'x': from.x + (to.x - from.x) / d * run, 'y': from.y + (to.y - from.y) / d * run, 'left': d < 3 ? fox.left : to.x < from.x};
+}
+
+function brood() { return bounded.map(range(5), i => {'i': i, 'home': false}, 5); }
+
+export function start(rolls) {
+  return {'events': [], 'w': {
+    'you': freshYou(), 'past': freshPast(), 'tick': 0, 'brood': brood(), 'trip': 0, 'mark': {'x': 0.0, 'y': 0.0, 't': 0.0},
+    'cars': bounded.map(range(7), i => {'id': 'first' + string(i), 'lane': i % 5, 'truck': false, 'x': 60.0 + (i > 4 ? 270.0 : 0.0) + rolls[i] * 120.0}, 7),
+    'waits': bounded.map(range(5), i => 0.3 + rolls[8 + i] * 1.5, 5), 'fox': freshFox(),
+    'hearts': hearts(), 'level': 0, 'home': 0, 'points': 0, 'cheer': 0.0, 'scatter': 0.0, 'won': false
+  }};
+}
+
+export function step(state, input) {
+  return input.phase == 'playing' ? play(state.w, input, input.h) : {'events': [], 'w': state.w};
+}
+
+function play(w, input, h) {
+  let safe = w.cheer > 0;
+  let you = moveYou(w.you, input, h);
+  let road = drive(w, input, h);
+  let slot = w.tick % 60;
+  let ago = w.past[slot];
+
+  let ducks = bounded.map(w.brood, d => {'i': d.i, 'home': d.home, 'x': ago.x + besideX(d.i), 'y': ago.y + besideY(d.i)}, 5);
+  let fox = prowl(w.fox, you, ducks, h);
+  // One car takes one duckling: the others scatter and cannot be hit for a moment.
+  let under = bounded.select(ducks, d => !safe && w.scatter <= 0 && !d.home && struckBy(d, ago.air, road.cars, 5.0), 5);
+  let run = under.size() > 0 ? [under[0]] : [];
+  let rest = bounded.select(ducks, d => bounded.all(run, u => u.i != d.i, 1), 5);
+  let taken = bounded.select(rest, d => !safe && !d.home && fox.on && far(d, fox) < 13, 5);
+  let left = bounded.select(rest, d => safe || d.home || !fox.on || far(d, fox) >= 13, 5);
+  let landed = bounded.select(left, d => !d.home && d.y < 86, 5);
+  let bump = !safe && you.hurt <= 0 && struckBy(you, you.air, road.cars, 7.0);
+
+  let none = left.size() == 0;
+  let done = !safe && (none || (you.y < 67 && bounded.all(left, d => d.home || d.y < 86, 5)));
+  let full = done && left.size() == 5;
+  let life = w.hearts - run.size() - taken.size() - (bump ? 1 : 0);
+  let lost = life <= 0;
+  let won = done && !none && !lost && w.level + 1 >= crossings();
+  let cheer = done ? 1.1 : w.cheer - h;
+  let again = safe && cheer <= 0;
+
+  let said = bounded.append(
+    bounded.append(bounded.map(run, d => {'type': 'hit', 'x': d.x, 'y': d.y}, 5), bounded.map(taken, d => {'type': 'snatch', 'x': d.x, 'y': d.y}, 5), 10),
+    bounded.append(bounded.map(landed, d => {'type': 'home', 'x': d.x, 'y': d.y}, 5), bounded.map(bounded.select(road.fresh, c => c.truck, 5), c => {'type': 'horn', 'x': c.x, 'y': laneY(c.lane)}, 5), 10), 20);
+  let more = bounded.select([
+    {'type': 'flutter', 'x': you.x, 'y': you.y, 'say': you.go}, {'type': 'tired', 'x': you.x, 'y': you.y - 14.0, 'say': input.pressA && !you.go},
+    {'type': 'peep', 'x': ago.x, 'y': ago.y + 10.0, 'say': ago.go && !none}, {'type': 'bump', 'x': you.x, 'y': you.y, 'say': bump},
+    {'type': 'fox', 'x': fox.x, 'y': fox.y, 'say': fox.on && !w.fox.on}, {'type': 'whole', 'x': you.x, 'y': 60.0, 'say': full},
+    {'type': 'won', 'say': won}, {'type': 'lost', 'say': lost}], e => e.say, 8);
+
+  let mother = {'x': you.x, 'y': you.y, 'dx': you.dx, 'dy': you.dy, 'air': you.air, 'rest': you.rest, 'hurt': bump ? 1.2 : you.hurt, 'left': you.left, 'moving': you.moving, 'go': you.go};
+  return {'events': bounded.append(said, more, 28), 'w': {
+    'you': again ? freshYou() : mother,
+    'past': again ? freshPast() : replaceAt(w.past, slot, mother),
+    'tick': w.tick + 1, 'trip': again ? w.trip + 1 : w.trip,
+    'brood': again ? brood() : bounded.map(left, d => {'i': d.i, 'home': d.home || d.y < 86}, 5),
+    'mark': you.go ? {'x': you.x, 'y': you.y, 't': 1.0} : {'x': w.mark.x, 'y': w.mark.y, 't': again ? 0.0 : w.mark.t - h},
+    'cars': road.cars, 'waits': road.waits,
+    'fox': again || taken.size() > 0 || (you.y < 254 && ago.y < 230) ? freshFox() : fox,
+    'hearts': clamp(life + (full && !lost ? 1 : 0), 0, hearts()), 'level': again && !none ? w.level + 1 : w.level,
+    'home': w.home + landed.size(), 'points': w.points + landed.size() + (full ? 5 : 0), 'cheer': cheer, 'scatter': run.size() > 0 ? 0.8 : w.scatter - h, 'won': w.won || won
+  }};
+}
+
+// ---- What is drawn ----
+function bird(id, kind, who, x, y, shy) {
+  return {'id': id, 'kind': kind, 'x': x, 'y': y, 'set': {
+    'body': {'z': who.air > 0 ? 12.0 * math.sin(who.air / flutterSec() * 3.14) : 0.0},
+    'look': {'flip': who.left, 'flash': shy > 0 && int(math.floor(shy * 12.0)) % 2 == 0 ? 0.8 : 0.0},
+    'stance': {'name': who.air > 0 ? 'rise' : who.moving ? 'run' : 'idle'}
+  }};
+}
+
+export function view(state) {
+  let w = state.w;
+  let ago = w.past[w.tick % 60];
+  let family = bounded.append([bird('you', 'mother', w.you, w.you.x, w.you.y, w.you.hurt)],
+    bounded.map(w.brood, d => bird('duck' + string(w.trip) + 'n' + string(d.i), 'duckling', ago, ago.x + besideX(d.i), ago.y + besideY(d.i), w.scatter), 5), 6);
+  let cars = bounded.map(w.cars, c => {'id': c.id, 'kind': c.truck ? 'truck' : 'car' + string(c.lane % 2), 'x': c.x, 'y': laneY(c.lane), 'set': {'look': {'flip': laneSide(c.lane) < 0}}}, 40);
+  // Her path of the last second, which the ducklings are about to walk.
+  let prints = bounded.map(range(5), i => {'id': 'print' + string(i), 'kind': 'print', 'x': w.past[(w.tick + 10 + i * 10) % 60].x, 'y': w.past[(w.tick + 10 + i * 10) % 60].y + 9.0}, 5);
+  let saved = bounded.map(range(w.home > 30 ? 30 : w.home), i => {'id': 'swim' + string(i), 'kind': 'swimmer', 'x': 18.0 + (i * 83) % 476, 'y': 32.0 + (i % 3) * 13.0, 'set': {'look': {'flip': i % 2 == 0}}}, 30);
+  let extra = bounded.append(w.fox.on ? [{'id': 'fox', 'kind': 'fox', 'x': w.fox.x, 'y': w.fox.y, 'set': {'look': {'flip': w.fox.left}}}] : [],
+    w.mark.t > 0 ? [{'id': 'mark', 'kind': 'mark', 'x': w.mark.x, 'y': w.mark.y + 8.0}] : [], 2);
+  return {
+    'things': bounded.append(bounded.append(family, cars, 46), bounded.append(bounded.append(prints, saved, 35), extra, 37), 83),
+    'data': {'score': {'home': w.home, 'points': w.points, 'won': w.won}, 'life': {'left': w.hearts}, 'trip': {'done': w.won ? crossings() : w.level}}
+  };
+}
