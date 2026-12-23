@@ -13,6 +13,7 @@ import {
   CREATE_PYRIC_TEMPLATE_SCENARIOS,
   determineFirestoreDifferential,
   determinePackaging,
+  determinePolicyOracle,
   determineReleaseProof,
   determineRtdbDifferential,
   parseNameStatus,
@@ -391,6 +392,43 @@ describe('Firestore differential selection', () => {
     expect(determineFirestoreDifferential({ event: 'schedule', paths: [] })).toBe(true);
     expect(determineFirestoreDifferential({ event: 'push', paths: [] })).toBe(true);
     expect(determineFirestoreDifferential({ event: 'merge_group', paths: [] })).toBe(true);
+  });
+});
+
+describe('policy oracle selection', () => {
+  test('runs for a pull request touching @pyric/rules, the oracle, or planner inputs', () => {
+    for (const path of [
+      'packages/rules/src/policy/index.ts',
+      'packages/rules/src/simulator/evaluator.ts',
+      'packages/rules/package.json',
+      'experiments/policy-oracle/arcade/replay',
+      'experiments/policy-oracle/core/oracle.py',
+      '.github/workflows/build.yml',
+      'scripts/ci/plan.ts',
+      'scripts/ci/graph-plan.ts',
+    ]) {
+      expect(determinePolicyOracle({ event: 'pull_request', paths: [{ path }] }), path).toBe(true);
+    }
+  });
+
+  test('runs for a rename out of the oracle directory', () => {
+    expect(determinePolicyOracle({
+      event: 'pull_request',
+      paths: [{ path: 'docs/moved.md', previousPath: 'experiments/policy-oracle/README.md' }],
+    })).toBe(true);
+  });
+
+  test('skips a pull request that touches unrelated packages', () => {
+    expect(determinePolicyOracle({
+      event: 'pull_request',
+      paths: [{ path: 'packages/pyric/src/storage/index.ts' }],
+    })).toBe(false);
+  });
+
+  test('always runs outside pull requests', () => {
+    expect(determinePolicyOracle({ event: 'schedule', paths: [] })).toBe(true);
+    expect(determinePolicyOracle({ event: 'push', paths: [] })).toBe(true);
+    expect(determinePolicyOracle({ event: 'merge_group', paths: [] })).toBe(true);
   });
 });
 

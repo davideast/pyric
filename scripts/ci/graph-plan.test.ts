@@ -6,6 +6,7 @@ import {
   forwardClosure,
   isEveryAppPipelineInput,
   matchesFirestoreDifferentialGraph,
+  matchesPolicyOracleGraph,
   matchesRtdbDifferentialGraph,
   selectGraphAppSignals,
 } from './graph-plan.ts';
@@ -104,6 +105,34 @@ describe('workspace manifest and module import graph selector', () => {
     // Sibling service adapters remain isolated
     expect(matchesRtdbDifferentialGraph([{ path: 'packages/pyric/src/storage/index.ts' }], ROOT)).toBe(false);
     expect(matchesFirestoreDifferentialGraph([{ path: 'packages/pyric/src/storage/index.ts' }], ROOT)).toBe(false);
+  });
+
+  test('policy oracle graph covers @pyric/rules exports, grammars, stdlib, and oracle files while isolating unrelated packages', () => {
+    for (const path of [
+      'experiments/policy-oracle/core/oracle.py',
+      'experiments/policy-oracle/suites/real-world/multi-tenant-rbac/claims/role-hierarchy-access/v1/claim.json',
+      'packages/rules/src/policy/prove.ts',
+      'packages/rules/src/modules/stdlib-content.ts',
+      'packages/rules/src/modules/stdlib/auth.rules',
+      'packages/rules/scripts/inline-stdlib.ts',
+      'packages/rules/src/grammar/FirestoreRules.ohm',
+      'packages/rules/src/rtdb/grammar/RtdbExpr.ohm',
+      'packages/rules/src/internal/node.ts',
+      'packages/rules/src/internal/storage.ts',
+      'packages/rules/package.json',
+      'scripts/ci/policy-oracle.sh',
+      'bun.lock',
+    ]) {
+      expect(matchesPolicyOracleGraph([{ path }], ROOT), path).toBe(true);
+    }
+    for (const path of [
+      'packages/pyric/src/storage/index.ts',
+      'packages/cli/src/serve/server.ts',
+      'packages/rules/test/policy/prove.test.ts',
+      'packages/site-docs/src/content/build/rules.md',
+    ]) {
+      expect(matchesPolicyOracleGraph([{ path }], ROOT), path).toBe(false);
+    }
   });
 
   test('targeted create-pyric, remote/cli, and verify selectors agree with graph signals', () => {

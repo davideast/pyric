@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p .npm-cache
+exec 9>.npm-cache/replay.lock
+flock 9
+rules_dir="${ORACLE_RULES_DIR:-$(cd ../../../packages/rules && pwd)}"
+for entry in package.json dist/index.js dist/policy/index.js dist/internal/node.js; do
+  if [[ ! -f "$rules_dir/$entry" ]]; then
+    echo "arcade/replay: missing $rules_dir/$entry; run 'bun run --cwd packages/rules build' first" >&2
+    exit 1
+  fi
+done
+target="runtime/node_modules/@pyric/rules"
+if [[ -e "$target" && ! -L "$target" ]]; then
+  echo "arcade/replay: $target exists and is not a symlink; remove it manually before linking workspace @pyric/rules" >&2
+  exit 1
+fi
+mkdir -p runtime/node_modules/@pyric
+ln -sfn "$rules_dir" "$target"
+exec node runtime/replay.mjs "$@"

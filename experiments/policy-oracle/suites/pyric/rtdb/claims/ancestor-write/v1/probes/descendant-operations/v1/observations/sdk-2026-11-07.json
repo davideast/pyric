@@ -1,0 +1,27 @@
+{
+  "authority": "rtdb-production",
+  "inputDigest": "6f9290d94895298ab377f90a100b2a42fa5a351125a2062c7d01377f8d38fd9c",
+  "results": {
+    "owner-deep-write": "ALLOW",
+    "nonowner-deep-write": "DENY",
+    "nonowner-speaker-change": "DENY",
+    "owner-leaf-delete": "ALLOW",
+    "owner-create": "ALLOW",
+    "deep-create": "DENY",
+    "multi-path-update": "DENY"
+  },
+  "evidence": {
+    "path": "receipt.json",
+    "sha256": "6cb0b7234df18fe58418cd028cb0e431641ad4e30133be1578c7c2bc1edd8c36",
+    "pointers": {
+      "owner-deep-write": "/behavior/owner deep-writes content (newData at $m is merged: speaker kept)",
+      "nonowner-deep-write": "/behavior/non-owner deep-writes content",
+      "nonowner-speaker-change": "/behavior/non-owner rewrites speaker~1uid to self (data at $m is pre-write)",
+      "owner-leaf-delete": "/behavior/owner leaf-deletes content text",
+      "owner-create": "/behavior/create with own speaker (data absent, newData merged)",
+      "deep-create": "/behavior/create deep content only under a new id (newData at $m lacks speaker)",
+      "multi-path-update": "/behavior/multi-path update touching m1~1content from ~1msgs"
+    },
+    "sourceBlob": "4fad1d28a16191d40b431521ab141cba9fdc3a7f"
+  }
+}

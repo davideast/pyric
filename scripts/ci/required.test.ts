@@ -102,6 +102,35 @@ describe('required CI result', () => {
     expect(requiredJob).toContain('CI_REQUIRE_FIRESTORE_DIFFERENTIAL: ${{ needs.plan.outputs.firestore-differential }}');
   });
 
+  test('requires the policy oracle gate only when the plan selected it', () => {
+    expect(requiredFailures({
+      checkSet: 'full', requirePackaging: false, requirePolicyOracle: false,
+      results: { ...success, 'policy-oracle': 'skipped' },
+    })).toEqual([]);
+    expect(requiredFailures({
+      checkSet: 'full', requirePackaging: false, requirePolicyOracle: true,
+      results: { ...success, 'policy-oracle': 'skipped' },
+    })).toEqual(['policy-oracle: skipped']);
+    expect(requiredFailures({
+      checkSet: 'full', requirePackaging: false, requirePolicyOracle: true,
+      results: { ...success, 'policy-oracle': 'success' },
+    })).toEqual([]);
+  });
+
+  test('the aggregate job receives the policy oracle result and the plan\'s selection', () => {
+    const workflow = readFileSync(resolve(import.meta.dir, '../../.github/workflows/build.yml'), 'utf8');
+    const requiredJob = workflow.slice(workflow.indexOf('\n  required:'));
+    const needsLine = requiredJob.match(/\n    needs: \[([^\]]+)\]/)?.[1] ?? '';
+    expect(needsLine.split(',').map((job) => job.trim())).toContain('policy-oracle');
+    expect(requiredJob).toContain('CI_REQUIRE_POLICY_ORACLE: ${{ needs.plan.outputs.policy-oracle }}');
+    const parsed = parsedWorkflow();
+    const oracleJob = parsed.jobs['policy-oracle'] as { if?: string; needs?: string[]; steps?: Step[] } | undefined;
+    expect(oracleJob?.if).toBe("needs.plan.outputs.policy-oracle == 'true'");
+    expect(oracleJob?.needs).toEqual(['plan', 'build-packages']);
+    const restoreStep = oracleJob?.steps?.find((step) => step.uses === './.github/actions/restore-dist');
+    expect(restoreStep?.with?.flavor).toBe('packages');
+  });
+
   test('requires the app scenarios only when the plan selected them', () => {
     expect(requiredFailures({
       checkSet: 'full', requirePackaging: false, requireAppScenarios: false,

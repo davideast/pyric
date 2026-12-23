@@ -71,6 +71,7 @@ jobs:
       release-proof: ${{ steps.plan.outputs.release-proof }}
       rtdb-differential: ${{ steps.plan.outputs.rtdb-differential }}
       firestore-differential: ${{ steps.plan.outputs.firestore-differential }}
+      policy-oracle: ${{ steps.plan.outputs.policy-oracle }}
       app-scenarios: ${{ steps.plan.outputs.app-scenarios }}
       app-plan: ${{ steps.app-plan.outputs.app-plan }}
       app-shards: ${{ steps.app-plan.outputs.app-shards }}
@@ -668,6 +669,23 @@ jobs:
         # Rotates a deterministic 2000-seed window by UTC date and prints replay commands.
         if: github.event_name == 'schedule'
         run: bun scripts/ci/nightly-differential-sweep.ts firestore
+
+  policy-oracle:
+    name: Policy oracle (replay and recorded receipts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [plan, build-packages]
+    if: needs.plan.outputs.policy-oracle == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - { uses: oven-sh/setup-bun@v2, with: { bun-version: '${{ env.BUN_VERSION }}' } }
+      - { uses: actions/setup-node@v4, with: { node-version: '${{ env.NODE_VERSION }}' } }
+      - uses: actions/cache@v4
+        with: { path: ~/.bun/install/cache, key: "${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}", restore-keys: "${{ runner.os }}-bun-" }
+      - run: bun install --frozen-lockfile --filter '!@pyric/playground'
+      - { uses: ./.github/actions/restore-dist, with: { flavor: packages } }
+      - name: Replay policy oracle and run unit tests
+        run: bash scripts/ci/policy-oracle.sh
 
   app-scenarios:
     name: App scenarios (${{ matrix.shard.index }}/${{ matrix.shard.total }})
@@ -1431,7 +1449,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: always()
-    needs: [plan, deletion-guard, privacy-generic, build-packages, pack-packages, build-and-test, library-tests, conformance-suite, browser-conformance, conformance-gates, native-conformance, release-contract, docs-tests, packaging, install-matrix, standalone, rtdb-differential, firestore-differential, app-scenarios, node-24-stop]
+    needs: [plan, deletion-guard, privacy-generic, build-packages, pack-packages, build-and-test, library-tests, conformance-suite, browser-conformance, conformance-gates, native-conformance, release-contract, docs-tests, packaging, install-matrix, standalone, rtdb-differential, firestore-differential, policy-oracle, app-scenarios, node-24-stop]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -1445,6 +1463,7 @@ jobs:
           CI_REQUIRE_INSTALL_MATRIX: ${{ needs.plan.outputs.packaging == 'true' && github.event_name == 'pull_request' }}
           CI_REQUIRE_RTDB_DIFFERENTIAL: ${{ needs.plan.outputs.rtdb-differential }}
           CI_REQUIRE_FIRESTORE_DIFFERENTIAL: ${{ needs.plan.outputs.firestore-differential }}
+          CI_REQUIRE_POLICY_ORACLE: ${{ needs.plan.outputs.policy-oracle }}
           CI_REQUIRE_APP_SCENARIOS: ${{ needs.plan.outputs.app-scenarios }}
           CI_REQUIRE_DELETION_GUARD: ${{ github.event_name == 'pull_request' }}
           CI_REQUIRE_PRIVACY_GENERIC: ${{ github.event_name == 'pull_request' }}
