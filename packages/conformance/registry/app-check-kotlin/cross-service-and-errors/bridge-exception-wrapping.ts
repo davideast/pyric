@@ -7,7 +7,7 @@ export default row({
   behavior: 'Normalizes bridge transport and provider failures into FirebaseException on failed getAppCheckToken and getLimitedUseAppCheckToken Tasks.',
   featureKeys: ['FirebaseException'],
   status: 'conforms',
-  evidence: 'Verified in `packages/kt-client/src/test/kotlin/dev/pyric/appcheck/FirebaseAppCheckTest.kt` (getTokenBeforeInstallingProviderFailsWithFirebaseException and failingInstalledProviderWrapsErrorsInFirebaseExceptionAndSubstitutesPlaceholderOnSharedServices) and `packages/kt-client/src/test/kotlin/dev/pyric/e2e/AppCheckLiveBridgeTest.kt` (normalizesBridgeTransportHostAndCustomProviderFailuresIntoFirebaseException).',
+  evidence: 'Verified in `packages/kt-client/src/test/kotlin/dev/pyric/appcheck/FirebaseAppCheckTest.kt` (getTokenBeforeInstallingProviderFailsWithFirebaseException) and `packages/kt-client/src/test/kotlin/dev/pyric/e2e/AppCheckLiveBridgeTest.kt`.',
   tests: [
     'packages/kt-client/src/test/kotlin/dev/pyric/appcheck/FirebaseAppCheckTest.kt',
     'packages/kt-client/src/test/kotlin/dev/pyric/e2e/AppCheckLiveBridgeTest.kt',

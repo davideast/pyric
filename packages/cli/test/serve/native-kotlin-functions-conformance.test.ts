@@ -210,7 +210,8 @@ async function startLiveFunctionsPlane(): Promise<LiveFunctionsPlane> {
 const requireKotlinLive = process.env.PYRIC_REQUIRE_KOTLIN_LIVE === '1';
 const isGenericCiShard = process.env.CI === 'true' && !requireKotlinLive;
 const detectedJavaMajor = detectCompatibleJavaMajor();
-const hasCompatibleJdk = detectedJavaMajor !== null && detectedJavaMajor >= 11;
+const hasCompatibleJdk =
+  detectedJavaMajor !== null && detectedJavaMajor >= 11 && detectedJavaMajor <= 24;
 const shouldSkipGradleRun = !requireKotlinLive && (isGenericCiShard || !hasCompatibleJdk);
 
 describe('native Kotlin Cloud Functions callable live-host conformance', () => {
@@ -274,7 +275,7 @@ describe('native Kotlin Cloud Functions callable live-host conformance', () => {
     async () => {
       if (!hasCompatibleJdk) {
         throw new Error(
-          `PYRIC_REQUIRE_KOTLIN_LIVE=1 requires JDK >= 11 on PATH or JAVA_HOME (detected: ${String(detectedJavaMajor)})`,
+          `PYRIC_REQUIRE_KOTLIN_LIVE=1 requires JDK 11..24 on PATH or JAVA_HOME (detected: ${String(detectedJavaMajor)})`,
         );
       }
 
