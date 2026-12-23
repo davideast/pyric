@@ -10,7 +10,12 @@ interface CheckReport {
   ok: boolean;
   exitCode: number;
   kind: string;
-  staticCheck: { ok: boolean; requirements: string[] };
+  staticCheck: {
+    ok: boolean;
+    requirements: string[];
+    warnings?: Array<{ code: string; span?: { location: string } }>;
+  };
+  diagnostics?: Array<{ severity: string; code: string }>;
 }
 
 interface ProveReport {
@@ -218,5 +223,34 @@ export default scenario(async (app) => {
       deniedOk: false,
       deniedRequirement: 'sameOwner',
     });
+  });
+
+  await app.step('pyric policy check reports AMBIGUOUS_DIVISION with exit 0 and silences float()', async () => {
+    app.writeFile(
+      'division.policy',
+      "use extension bounded;\nexport function step(s) { return {'x': s.x + 0.5, 'share': s.x / s.parts}; }\n",
+    );
+    const warned = await app.pyric(['policy', 'check', 'division.policy', '--json']);
+    assert.equal(warned.code, 0, warned.output);
+    const report = JSON.parse(warned.output) as CheckReport;
+    assert.equal(report.ok, true);
+    assert.equal(report.exitCode, 0);
+    assert.deepEqual(report.staticCheck.warnings?.map((w) => [w.code, w.span?.location]), [
+      ['AMBIGUOUS_DIVISION', '2:64'],
+    ]);
+    assert.deepEqual(report.diagnostics?.map((d) => [d.severity, d.code]), [
+      ['warning', 'AMBIGUOUS_DIVISION'],
+    ]);
+
+    app.writeFile(
+      'division-clean.policy',
+      'use extension bounded;\nexport function step(s) { return float(s.x) / s.parts; }\n',
+    );
+    const clean = await app.pyric(['policy', 'check', 'division-clean.policy', '--json']);
+    assert.equal(clean.code, 0, clean.output);
+    const cleanReport = JSON.parse(clean.output) as CheckReport;
+    assert.equal(cleanReport.ok, true);
+    assert.deepEqual(cleanReport.staticCheck.warnings, []);
+    assert.deepEqual(cleanReport.diagnostics, []);
   });
 });

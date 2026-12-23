@@ -11,6 +11,7 @@ import type {
   PolicyMode,
   PolicyProgramKind,
   PolicySpan,
+  PolicyWarning,
   ProveDivergence,
   ProvePolicyFuzzOptions,
   ProvePolicyScenario,
@@ -50,6 +51,7 @@ export interface RawCheckedPolicyIR {
   topoOrder: readonly string[];
   exports: readonly string[];
   requirementNames: readonly string[];
+  warnings?: readonly PolicyWarning[];
 }
 
 export interface RawFirestoreRow {
@@ -99,7 +101,7 @@ export interface RawRtdbRow {
 
 export interface RawCompiledPolicy {
   ir: RawCheckedPolicyIR;
-  standaloneModule(): { target: 'standalone'; moduleSource: string; exports: string[] };
+  standaloneModule(): { target: 'standalone'; moduleSource: string; exports: string[]; warnings?: PolicyWarning[] };
   firestore(bindings: FirestoreBindings, mode?: PolicyMode): RawFirestoreRow[];
   storage(bindings: StorageBindings, mode?: PolicyMode): RawStorageRow[];
   rtdb(bindings: RtdbBindings, mode?: PolicyMode): RawRtdbRow[];
@@ -116,7 +118,7 @@ export interface RawCompiledPolicy {
 
 export interface RawCompiledFunction {
   ir: RawCheckedPolicyIR;
-  standaloneModule(): { target: 'standalone'; moduleSource: string; exports: string[] };
+  standaloneModule(): { target: 'standalone'; moduleSource: string; exports: string[]; warnings?: PolicyWarning[] };
   placement(): {
     name: string;
     target: 'Firestore' | 'standalone';
@@ -210,6 +212,7 @@ export interface RawProveReport {
     hasDerive: boolean;
     acyclic: boolean;
     expressionLimit: number;
+    warnings?: PolicyWarning[];
   };
   standalone: {
     ok: boolean;
@@ -251,6 +254,7 @@ export interface PolicyExperimentalApi {
     target: 'standalone';
     moduleSource: string;
     exports: string[];
+    warnings?: PolicyWarning[];
   };
   compilePolicy(source: string, options?: { expressionLimit?: number }): RawCompiledPolicy;
   compileFunction(source: string, options?: { expressionLimit?: number }): RawCompiledFunction;

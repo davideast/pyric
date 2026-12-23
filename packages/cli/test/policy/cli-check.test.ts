@@ -402,4 +402,53 @@ describe('pyric policy check', () => {
     expect(override.code).toBe(POLICY_EXIT_OK);
     expect(JSON.parse(override.out).mode).toBe('mixed');
   });
+
+  it('surfaces AMBIGUOUS_DIVISION as a non-failing warning and silences it with float() or int()', async () => {
+    const dir = makeTempDir();
+    const pol = join(dir, 'step.policy');
+    writeFileSync(
+      pol,
+      "use extension bounded;\nexport function step(s) { return {'x': s.x + 0.5, 'share': s.x / s.parts}; }\n",
+    );
+
+    const jsonRes = await runCheck([pol, '--json']);
+    expect(jsonRes.code).toBe(POLICY_EXIT_OK);
+    expect(jsonRes.err).toBe('');
+    const report = JSON.parse(jsonRes.out) as PolicyCheckReport;
+    expect(report.ok).toBe(true);
+    expect(report.exitCode).toBe(0);
+    expect(report.staticCheck.warnings).toHaveLength(1);
+    expect(report.staticCheck.warnings[0]?.code).toBe('AMBIGUOUS_DIVISION');
+    expect(report.staticCheck.warnings[0]?.span).toEqual({ line: 2, col: 64, location: '2:64' });
+    expect(report.diagnostics).toHaveLength(1);
+    expect(report.diagnostics[0]?.severity).toBe('warning');
+    expect(report.diagnostics[0]?.code).toBe('AMBIGUOUS_DIVISION');
+    expect(report.diagnostics[0]?.stage).toBe('static-check');
+    expect(report.diagnostics[0]?.span?.location).toBe('2:64');
+
+    const textRes = await runCheck([pol]);
+    expect(textRes.code).toBe(POLICY_EXIT_OK);
+    expect(textRes.out).toContain('pyric policy check: OK');
+    expect(textRes.out).toContain('[WARNING AMBIGUOUS_DIVISION] (2:64)');
+    expect(/^[\x00-\x7f]*$/.test(textRes.out)).toBe(true);
+
+    // Errors stay ordered ahead of warnings so diagnostics[0] names the failure.
+    const completeRes = await runCheck([pol, '--mode', 'complete', '--json']);
+    expect(completeRes.code).toBe(POLICY_EXIT_PLACEMENT);
+    const completeReport = JSON.parse(completeRes.out) as PolicyCheckReport;
+    expect(completeReport.diagnostics.map((d) => d.code)).toEqual([
+      'TARGET_LOWERING_ERROR',
+      'AMBIGUOUS_DIVISION',
+    ]);
+
+    for (const expr of ['float(s.x) / s.parts', 'int(s.x) / s.parts']) {
+      writeFileSync(pol, `use extension bounded;\nexport function step(s) { return ${expr}; }\n`);
+      const cleanRes = await runCheck([pol, '--json']);
+      expect(cleanRes.code).toBe(POLICY_EXIT_OK);
+      const cleanReport = JSON.parse(cleanRes.out) as PolicyCheckReport;
+      expect(cleanReport.ok).toBe(true);
+      expect(cleanReport.staticCheck.warnings).toEqual([]);
+      expect(cleanReport.diagnostics).toEqual([]);
+    }
+  });
 });

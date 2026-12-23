@@ -26,7 +26,7 @@ Key static and runtime invariants:
 - **Opt-in extensions:** declare `use extension bounded;`, `use extension derive;`, `use extension loops;`, or `use extension methods;` at the top of the file.
 - **Acyclic call graph:** helper functions must form a strict DAG; recursive calls are rejected during static checking.
 - **Bounded collection ops (`bounded`):** `bounded.map`, `bounded.flatMap`, `bounded.select`, `bounded.any`, `bounded.all`, `bounded.count`, `bounded.fold`, and `bounded.append`. Exceeding an iteration cap returns a fatal `resource-limit` failure instead of silently truncating.
-- **Rules-v2 value model:** integer literals follow signed 64-bit (`int64`) range checks. Keep financial totals in integer cents and basis points (`(amount * bps) / 10000`) to avoid floating-point rounding drift.
+- **Rules-v2 value model:** integer literals follow signed 64-bit (`int64`) range checks. Keep financial totals in integer cents and basis points (`(amount * bps) / 10000`) to avoid floating-point rounding drift. Because whole-number host inputs enter as `int` and `int / int` truncates toward zero, `checkPolicyIR` emits a non-breaking `AMBIGUOUS_DIVISION` warning when neither `/` operand is a statically known float or an `int()` call; wrap an operand in `float()` or `int()` in `module` policies, or use a float literal (such as `+ 0.0`) for decimal division in `transition` and `function` policies.
 - **Expression budget:** `expressionLimit` defaults to `8192` (`1` to `32768`) for `transition` and `function` policies, and `1000000` (`1` to `1000000`) for `module` policies.
 - **Transitions:** requirements read `before`, `after`, `input`, and (when declared) `derived` from the `derive { ... return { ... }; }` block.
 

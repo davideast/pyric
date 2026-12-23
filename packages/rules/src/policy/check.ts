@@ -6,7 +6,8 @@ import { isPureValueMethod } from '../simulator/evaluation-builtins.js';
 import { invalidNumberLiteralMessage, outOfRangeLiteral } from '../simulator/rules-int.js';
 import { checkLoop, type CheckedLoop } from './for-of.js';
 import { STANDALONE_MATH_METHODS } from './standalone-math.js';
-export { STANDALONE_MATH_METHODS };
+import { collectPolicyWarnings, type PolicyWarning, type PolicyWarningCode } from './warnings.js';
+export { STANDALONE_MATH_METHODS, type PolicyWarning, type PolicyWarningCode };
 import {
   asPureRulesExpr,
   irChildren,
@@ -153,6 +154,7 @@ export interface CheckedPolicyIR {
   reads: ReadonlyMap<string, ReadonlySet<string>>;
   usesDerived: ReadonlySet<string>;
   requirementNames: readonly string[];
+  warnings: readonly PolicyWarning[];
 }
 
 export function checkExpressionLimit(expressionLimit: number, maxLimit = 32768): void {
@@ -579,5 +581,6 @@ export function checkPolicyIR(program: IRProgram, options: CheckOptions = {}): C
     reads,
     usesDerived,
     requirementNames,
+    warnings: collectPolicyWarnings(program),
   };
 }

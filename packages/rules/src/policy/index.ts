@@ -553,6 +553,7 @@ export {
   type TraceMode,
 } from './bounded-module.js';
 export { checkPolicyIR, checkExpressionLimit, type CheckedPolicyIR, type CheckedFunction, type CheckOptions } from './check.js';
+export type { PolicyWarning, PolicyWarningCode } from './check.js';
 export {
   toDiagnosticJsonValue,
   type BoundedOpCostDetail, type EvaluatedBindingTrace, type ExpressionCostBreakdown,
