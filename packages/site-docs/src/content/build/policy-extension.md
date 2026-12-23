@@ -199,7 +199,7 @@ if (!report.ok || report.fuzz.divergences.length > 0) {
 }
 ```
 
-Pass `storage` (and optional `storageMethod`: `'create' | 'update' | 'delete'`) to include Cloud Storage in placement, parity, and split-enforcement checks. For Firestore, the built-in simulator bridge supports `resource.data`, `request.resource.data`, `request.auth`, and boolean literals; bare path-wildcard bindings (such as `tenantId`) are skipped, and `split.firestore.ok` fails closed when every case is skipped (`checked: 0`, `skippedUnsupported > 0`). Pass `verifySplit: false` for interpreter-versus-standalone fuzzing on wildcard-bound Firestore policies and test the composed template through `bind.firestore()` plus `firestoreRules().simulate()`.
+Pass `storage` (and optional `storageMethod`: `'create' | 'update' | 'delete'`) to include Cloud Storage in placement, parity, and split-enforcement checks. For Firestore, the built-in simulator bridge supports `resource.data`, `request.resource.data`, `request.auth`, and boolean literals; bare path-wildcard bindings (such as `tenantId`) are skipped, and `split.firestore.ok` fails closed when every case is skipped (`checked: 0`, `skippedUnsupported > 0`). Pass `verifySplit: false` (or `--no-verify-split` in `pyric policy prove`) for interpreter-versus-standalone fuzzing on wildcard-bound Firestore policies and test the composed template through `bind.firestore()` plus `firestoreRules().simulate()`.
 
 ### Guided fuzzing, seed mutation, and coverage
 
@@ -410,7 +410,7 @@ Guard defaults and options:
 The companion `pyric policy` CLI exposes three subcommands (pass `-` as `<file>` to read stdin) with single-document `--json` output on stdout (including exit `1`):
 
 - `pyric.policy.check.v1`: `{ schema, command, ok, exitCode, file, kind, mode, staticCheck, diagnostics, placement, cost, standalone }`
-- `pyric.policy.prove.v1`: adds `scenarios` (with per-case `failureTrace`), `fuzz`, and `counterexamples`
+- `pyric.policy.prove.v1`: adds `scenarios` (with per-case `failureTrace`), `fuzz`, `counterexamples`, and optional `split` and `targetErrors` (present when returned by `provePolicy()`)
 - `pyric.policy.emit.v1`: adds `name`, `outDir`, `dryRun`, `targets`, `manifestPath`, and `artifacts`
 - `pyric.policy.v1`: usage error emitted before a valid subcommand is parsed
 
@@ -437,7 +437,7 @@ pyric policy emit policy.rules \
 
 Common flags across `check`, `prove`, and `emit`: `--kind <transition|function|module>`, `--expression-limit <n>`, `--config <file>`, `--firestore-bindings <file>`, `--storage-bindings <file>`, `--rtdb-bindings <file>`, `--mode <mixed|complete>` (defaults to `mixed` for `check`/`prove`, `complete` for `emit`), and `--json`.
 
-- `prove` adds `--scenarios <file>`, `--seed <n>` (default `1337`), `--fuzz-cases <0..2000>` (default `64`), `--max-duration-ms <100..60000>` (default `10000`), `--no-fuzz`, `--no-adversarial`, and `--no-esm-verify` (by default `prove` verifies the emitted module via a temp `.mjs` file and `pathToFileURL`). In the CLI, `--storage-bindings` populates `placement.storage` static lowering while scenario/fuzz parity runs against interpreter, standalone, Firestore, and RTDB; use `provePolicy()` directly for `storage` parity, `schema`, and `model` checking.
+- `prove` adds `--scenarios <file>`, `--seed <n>` (default `1337`), `--fuzz-cases <0..2000>` (default `64`), `--max-duration-ms <100..60000>` (default `10000`), `--no-fuzz`, `--no-adversarial`, `--no-verify-split`, and `--no-esm-verify` (by default `prove` verifies the emitted module via a temp `.mjs` file and `pathToFileURL`, and runs split-enforcement verification). It fails closed with exit `4` when `targetErrors` is non-empty, any `split.<target>.ok` is `false` (including bare path-wildcard Firestore bindings where every case is skipped as unsupported), or `provePolicy()` returns `ok: false` without a static or standalone failure; pass `--no-verify-split` for wildcard-bound Firestore policies and test the composed template via `bind.firestore()` plus `firestoreRules().simulate()`. In the CLI, `--storage-bindings` populates `placement.storage` static lowering while scenario/fuzz parity runs against interpreter, standalone, Firestore, and RTDB; use `provePolicy()` directly for `storage` parity, `schema`, and `model` checking.
 - `emit` adds `--out-dir <dir>` (required unless `--no-write`), `--name <stem>`, `--targets <csv>` / `--target <target>`, `--firestore-template <file>`, `--storage-template <file>`, `--rtdb-path <path>`, `--manifest <file>`, `--no-standalone`, `--no-write`, and `--no-esm-verify`. Output files are staged in memory before writing (`complete`-mode failures write zero files): `<name>.mjs`, `<name>.firestore.rules` (and `<name>.firestore.module.rules` when both template and bindings are given), `<name>.storage.rules` (and `<name>.storage.module.rules`), and `<name>.rtdb.rules.json`.
 
 Deterministic exit codes (echoed in JSON `exitCode`):
@@ -448,7 +448,7 @@ Deterministic exit codes (echoed in JSON `exitCode`):
 | `1` | CLI usage, input validation, file I/O, or loader error |
 | `2` | Syntax or static-check error (missing extension, recursive call, out-of-range int64) |
 | `3` | Placement residual in `complete` mode, template composition error, or standalone/target emit failure |
-| `4` | Proof failure (scenario expectation mismatch or cross-engine parity divergence; `prove` only) |
+| `4` | Proof failure (scenario expectation mismatch, cross-engine parity divergence, split-enforcement failure, target evaluator error, or failed `provePolicy()` result; `prove` only) |
 
 ## Closed-loop repair workflow
 

@@ -6,10 +6,17 @@
  * emitted CLI declarations do not add an undeclared package import edge.
  */
 import type { mkdir, readFile, writeFile } from 'node:fs/promises';
-import type { PolicyExperimentalApi } from './api-types.js';
+import type {
+  PolicyExperimentalApi,
+  PolicyProveSplitReport,
+  PolicyProveTargetErrors,
+} from './api-types.js';
 
 export type {
   PolicyExperimentalApi,
+  PolicyProveSplitReport,
+  PolicyProveTargetErrors,
+  PolicyTargetName,
   RawCheckedFunction,
   RawCheckedPolicyIR,
   RawCompiledFunction,
@@ -18,6 +25,14 @@ export type {
   RawProveReport,
   RawRtdbRow,
   RawStorageRow,
+  SplitCaseOutcome,
+  SplitDivergence,
+  SplitEnforcementMode,
+  SplitNormalizedVerdict,
+  SplitPathCounts,
+  SplitTargetPlan,
+  SplitTargetProofSummary,
+  StorageSimMethod,
 } from './api-types.js';
 
 export const POLICY_EXIT_OK = 0;
@@ -127,7 +142,9 @@ export type PolicyDiagnosticStage =
   | 'placement'
   | 'emit'
   | 'scenario'
-  | 'fuzz';
+  | 'fuzz'
+  | 'split'
+  | 'proof';
 
 export type PolicyDiagnosticCode =
   | 'USAGE_ERROR'
@@ -149,7 +166,10 @@ export type PolicyDiagnosticCode =
   | 'TARGET_SKIPPED'
   | 'TEMPLATE_COMPOSE_ERROR'
   | 'SCENARIO_FAILURE'
-  | 'PARITY_DIVERGENCE';
+  | 'PARITY_DIVERGENCE'
+  | 'SPLIT_PROOF_FAILURE'
+  | 'TARGET_EVALUATOR_ERROR'
+  | 'PROOF_FAILURE';
 
 export interface PolicyCliDiagnostic {
   severity: 'error' | 'warning';
@@ -388,6 +408,8 @@ export interface PolicyProveReport {
   standalone: StandaloneSummary;
   placement: PolicyPlacementSummary;
   cost: PolicyCostSummary;
+  split?: PolicyProveSplitReport;
+  targetErrors?: PolicyProveTargetErrors;
   scenarios: {
     total: number;
     passed: number;

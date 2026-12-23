@@ -143,6 +143,9 @@ describe('pyric policy prove', () => {
     expect(report.fuzz.failed).toBe(0);
     expect(report.placement.firestore?.complete).toBe(true);
     expect(report.placement.rtdb?.complete).toBe(true);
+    expect(report.split?.firestore?.ok).toBe(true);
+    expect(report.split?.rtdb?.ok).toBe(true);
+    expect(report.targetErrors).toBeUndefined();
   });
 
   it('hoists rich failure traces and counterexamples on scenario failure (exit 4)', async () => {
@@ -354,6 +357,181 @@ describe('pyric policy prove', () => {
     expect(report.counterexamples[0]?.source).toBe('fuzz');
     expect(report.counterexamples[0]?.caseIndex).toBe(3);
     expect(report.diagnostics[0]?.code).toBe('PARITY_DIVERGENCE');
+  });
+
+  it('fails closed on bare-wildcard Firestore split proof unless --no-verify-split is set', async () => {
+    const dir = makeTempDir();
+    const pol = join(dir, 'scoped.policy');
+    const fsFile = join(dir, 'fs.json');
+    writeFileSync(
+      pol,
+      'transition itemScopeUpdate {\n  require sameTenant { return input.pathTenant == before.tenantId && after.tenantId == before.tenantId; }\n}\n',
+    );
+    writeFileSync(fsFile, JSON.stringify({
+      'input.pathTenant': 'tenantId',
+      'before.tenantId': 'resource.data.tenantId',
+      'after.tenantId': 'request.resource.data.tenantId',
+    }));
+    const baseArgs = [pol, '--firestore-bindings', fsFile, '--seed', '101', '--fuzz-cases', '20'];
+
+    const jsonRes = await runProve([...baseArgs, '--json']);
+    expect(jsonRes.code).toBe(POLICY_EXIT_PROOF);
+    const report = JSON.parse(jsonRes.out) as PolicyProveReport;
+    expect(report).toMatchObject({ ok: false, exitCode: 4, scenarios: { failed: 0 }, fuzz: { divergences: [] } });
+    expect(report.split?.firestore).toMatchObject({ ok: false, checked: 0, passed: 0, skippedUnsupported: 20 });
+    expect(report.targetErrors).toBeUndefined();
+    const splitDiag = report.diagnostics.find((d) => d.code === 'SPLIT_PROOF_FAILURE');
+    expect(splitDiag).toMatchObject({ severity: 'error', stage: 'split', target: 'firestore' });
+    expect(splitDiag?.message).toContain('skipped all 20 cases as unsupported');
+    expect(splitDiag?.message).toContain('--no-verify-split');
+
+    const textRes = await runProve([...baseArgs, '--no-esm-verify']);
+    expect(textRes.code).toBe(POLICY_EXIT_PROOF);
+    expect(textRes.out).toContain('pyric policy prove: FAILED');
+    expect(textRes.out).toContain('split firestore: FAILED (0/0 passed, mode=complete, divergences=0, skippedUnsupported=20)');
+    expect(textRes.out).toContain('[ERROR SPLIT_PROOF_FAILURE]');
+    expect(/^[\x00-\x7f]*$/.test(textRes.out)).toBe(true);
+
+    const realApi = await loadPolicyExperimentalApi();
+    let seenVerifySplit: boolean | undefined;
+    const skippedRes = await runProve(['--no-verify-split', ...baseArgs, '--json'], {
+      loadPolicyApi: async () => ({
+        ...realApi,
+        provePolicy(source, opts) {
+          seenVerifySplit = opts?.verifySplit;
+          return realApi.provePolicy(source, opts);
+        },
+      }),
+    });
+    expect(seenVerifySplit).toBe(false);
+    expect(skippedRes.code).toBe(POLICY_EXIT_OK);
+    const skippedReport = JSON.parse(skippedRes.out) as PolicyProveReport;
+    expect(skippedReport.ok).toBe(true);
+    expect(skippedReport.split).toBeUndefined();
+    expect(skippedReport.diagnostics).toEqual([]);
+
+    const explicitFalse = await runProve([...baseArgs, '--no-verify-split=false', '--no-esm-verify', '--json']);
+    expect(explicitFalse.code).toBe(POLICY_EXIT_PROOF);
+  });
+
+  it('fails closed and surfaces targetErrors (exit 4), ignoring empty or undefined entries', async () => {
+    const dir = makeTempDir();
+    const pol = join(dir, 'builtin.policy');
+    const fsFile = join(dir, 'fs.json');
+    writeFileSync(pol, 'transition get { require one { return after.count == 1; } }\n');
+    writeFileSync(fsFile, JSON.stringify({ 'after.count': 'request.resource.data.count' }));
+
+    const jsonRes = await runProve([pol, '--firestore-bindings', fsFile, '--no-fuzz', '--json']);
+    expect(jsonRes.code).toBe(POLICY_EXIT_PROOF);
+    const report = JSON.parse(jsonRes.out) as PolicyProveReport;
+    expect(report).toMatchObject({ ok: false, exitCode: 4 });
+    expect(report.targetErrors?.firestore).toMatch(/builtin/);
+    const diag = report.diagnostics.find((d) => d.code === 'TARGET_EVALUATOR_ERROR');
+    expect(diag).toMatchObject({ severity: 'error', stage: 'proof', target: 'firestore' });
+    expect(diag?.message).toMatch(/builtin/);
+
+    // --no-verify-split must not mask target evaluator errors.
+    const textRes = await runProve([pol, '--firestore-bindings', fsFile, '--no-fuzz', '--no-verify-split', '--no-esm-verify']);
+    expect(textRes.code).toBe(POLICY_EXIT_PROOF);
+    expect(textRes.out).toContain('pyric policy prove: FAILED');
+    expect(textRes.out).toContain('target error (firestore):');
+    expect(textRes.out).toContain('[ERROR TARGET_EVALUATOR_ERROR]');
+    expect(/^[\x00-\x7f]*$/.test(textRes.out)).toBe(true);
+
+    const okPol = join(dir, 'counter.policy');
+    writeFileSync(okPol, COUNTER_POLICY);
+    const realApi = await loadPolicyExperimentalApi();
+    const patchApi = (extra: Partial<ReturnType<typeof realApi.provePolicy>>): Partial<PolicyCliDeps> => ({
+      loadPolicyApi: async () => ({
+        ...realApi,
+        provePolicy: (source, opts) => ({ ...realApi.provePolicy(source, opts), ...extra }),
+      }),
+    });
+
+    const emptyMsg = await runProve([okPol, '--no-fuzz', '--no-esm-verify', '--json'], patchApi({ ok: true, targetErrors: { rtdb: '' } }));
+    expect(emptyMsg.code).toBe(POLICY_EXIT_PROOF);
+    const emptyMsgReport = JSON.parse(emptyMsg.out) as PolicyProveReport;
+    expect(emptyMsgReport.diagnostics[0]).toMatchObject({ code: 'TARGET_EVALUATOR_ERROR', target: 'rtdb' });
+    expect(emptyMsgReport.diagnostics[0]?.message).toContain('unknown error');
+
+    const emptyMaps = await runProve([okPol, '--no-fuzz', '--no-esm-verify', '--json'], patchApi({ split: {}, targetErrors: { firestore: undefined } }));
+    expect(emptyMaps.code).toBe(POLICY_EXIT_OK);
+    const emptyMapsReport = JSON.parse(emptyMaps.out) as PolicyProveReport;
+    expect(emptyMapsReport.split).toBeUndefined();
+    expect(emptyMapsReport.targetErrors).toBeUndefined();
+  });
+
+  it('fails closed on split divergences and rawProof.ok=false while preserving static/standalone exits', async () => {
+    const dir = makeTempDir();
+    const pol = join(dir, 'counter.policy');
+    const fsFile = join(dir, 'fs.json');
+    writeFileSync(pol, COUNTER_POLICY);
+    writeFileSync(fsFile, JSON.stringify({ 'before.count': 'resource.data.count', 'after.count': 'request.resource.data.count' }));
+    const realApi = await loadPolicyExperimentalApi();
+    const withPatch = (patch: (base: ReturnType<typeof realApi.provePolicy>) => ReturnType<typeof realApi.provePolicy>): Partial<PolicyCliDeps> => ({
+      loadPolicyApi: async () => ({ ...realApi, provePolicy: (source, opts) => patch(realApi.provePolicy(source, opts)) }),
+    });
+    const fast = [pol, '--no-fuzz', '--no-esm-verify', '--json'];
+
+    const splitDiv = await runProve(
+      [pol, '--firestore-bindings', fsFile, '--no-fuzz', '--no-esm-verify', '--json'],
+      withPatch((base) => ({
+        ...base,
+        ok: true,
+        split: {
+          firestore: {
+            ...base.split!.firestore!,
+            ok: false,
+            checked: 2,
+            passed: 1,
+            divergences: [{
+              source: 'fuzz',
+              nameOrIndex: 0,
+              input: { before: { count: 1 }, after: { count: 3 }, input: {} },
+              outcome: {
+                target: 'firestore',
+                parityOk: false,
+                dbDecision: 'ALLOW',
+                residual: { kind: 'verdict', ok: true, outcome: 'allow', fatal: false },
+                composed: { decision: 'ALLOW', fatal: false },
+                fullStandalone: { kind: 'verdict', ok: false, requirement: 'increment', outcome: 'false', fatal: false },
+                mismatch: 'Fail-open divergence',
+              },
+            }],
+          },
+        },
+      })),
+    );
+    expect(splitDiv.code).toBe(POLICY_EXIT_PROOF);
+    const splitDivDiag = (JSON.parse(splitDiv.out) as PolicyProveReport).diagnostics[0];
+    expect(splitDivDiag?.code).toBe('SPLIT_PROOF_FAILURE');
+    expect(splitDivDiag?.message).toContain('1/2 passed');
+    expect(splitDivDiag?.message).toContain('Fail-open divergence');
+
+    const bareFalse = await runProve(fast, withPatch((base) => ({ ...base, ok: false })));
+    expect(bareFalse.code).toBe(POLICY_EXIT_PROOF);
+    expect((JSON.parse(bareFalse.out) as PolicyProveReport).diagnostics).toMatchObject([
+      { severity: 'error', code: 'PROOF_FAILURE', stage: 'proof' },
+    ]);
+
+    const standFail = await runProve(fast, withPatch((base) => ({
+      ...base,
+      ok: false,
+      standalone: { ok: false, exports: [], moduleBytes: 0, error: 'instantiation boom' },
+    })));
+    expect(standFail.code).toBe(POLICY_EXIT_PLACEMENT);
+    expect((JSON.parse(standFail.out) as PolicyProveReport).diagnostics.map((d) => d.code)).toEqual(['STANDALONE_EMIT_ERROR']);
+
+    const staticFail = await runProve(fast, withPatch((base) => ({
+      ...base,
+      ok: false,
+      staticCheck: { ...base.staticCheck, ok: false, error: 'late static failure' },
+      standalone: { ok: false, exports: [], moduleBytes: 0, error: 'Skipped due to static check failure' },
+    })));
+    expect(staticFail.code).toBe(POLICY_EXIT_STATIC);
+    const staticReport = JSON.parse(staticFail.out) as PolicyProveReport;
+    expect(staticReport.staticCheck.ok).toBe(false);
+    expect(staticReport.diagnostics.map((d) => d.code)).toEqual(['STATIC_CHECK_ERROR']);
   });
 
   it('supports --storage-bindings placement reporting and ASCII human output', async () => {

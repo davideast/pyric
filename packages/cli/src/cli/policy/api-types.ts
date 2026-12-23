@@ -129,6 +129,73 @@ export interface RawCompiledFunction {
   rtdbPredicate(bindings: RtdbBindings): string;
 }
 
+export type PolicyTargetName = 'firestore' | 'rtdb' | 'storage';
+export type SplitEnforcementMode = 'complete' | 'split' | 'gateway-only';
+export type StorageSimMethod = 'create' | 'update' | 'delete';
+
+export interface SplitTargetPlan {
+  readonly target: PolicyTargetName;
+  readonly mode: SplitEnforcementMode;
+  readonly databaseRequirements: string[];
+  readonly residualRequirements: string[];
+  readonly databasePredicate?: string;
+  readonly residualExports: string[];
+  readonly residualModuleBytes: number;
+  readonly storageMethod?: StorageSimMethod;
+}
+
+export interface SplitNormalizedVerdict {
+  readonly kind: 'verdict' | 'eval-error' | 'resource-limit' | 'explicit-fail';
+  readonly ok?: boolean;
+  readonly requirement?: string;
+  readonly outcome?: 'allow' | 'false' | 'eval-error' | 'resource-limit';
+  readonly fatal: boolean;
+  readonly message?: string;
+}
+
+export interface SplitCaseOutcome {
+  readonly target: PolicyTargetName;
+  readonly parityOk: boolean;
+  readonly dbDecision: 'ALLOW' | 'DENY' | 'SKIPPED' | 'UNSUPPORTED';
+  readonly residual: SplitNormalizedVerdict;
+  readonly composed: {
+    readonly decision: 'ALLOW' | 'DENY' | 'UNSUPPORTED';
+    readonly fatal: boolean;
+  };
+  readonly fullStandalone: SplitNormalizedVerdict;
+  readonly dbDeniedBeforeResidualFatal?: boolean;
+  readonly mismatch?: string;
+}
+
+export interface SplitDivergence {
+  readonly source: 'scenario' | 'fuzz' | 'model';
+  readonly nameOrIndex: string | number;
+  readonly input: unknown;
+  readonly outcome: SplitCaseOutcome;
+}
+
+export interface SplitPathCounts {
+  allow: number;
+  deny: number;
+  recoverableError: number;
+  fatalBudget: number;
+}
+
+export interface SplitTargetProofSummary {
+  readonly target: PolicyTargetName;
+  readonly ok: boolean;
+  readonly plan: SplitTargetPlan;
+  readonly checked: number;
+  readonly passed: number;
+  readonly skippedUnsupported: number;
+  readonly pathCounts: SplitPathCounts;
+  readonly fatalOrderDifferences: number;
+  readonly divergences: SplitDivergence[];
+}
+
+export type PolicyProveSplitReport = Partial<Record<PolicyTargetName, SplitTargetProofSummary>>;
+export type PolicyProveTargetErrors = Partial<Record<PolicyTargetName, string>>;
+
 export interface RawProveReport {
   ok: boolean;
   kind: PolicyProgramKind;
@@ -150,6 +217,8 @@ export interface RawProveReport {
     moduleBytes: number;
     error?: string;
   };
+  split?: PolicyProveSplitReport;
+  targetErrors?: PolicyProveTargetErrors;
   scenarios: {
     total: number;
     passed: number;
@@ -196,6 +265,7 @@ export interface PolicyExperimentalApi {
       expressionLimit?: number;
       firestore?: FirestoreBindings;
       rtdb?: RtdbBindings;
+      verifySplit?: boolean;
       scenarios?: readonly ProvePolicyScenario[];
       fuzz?: ProvePolicyFuzzOptions;
     },

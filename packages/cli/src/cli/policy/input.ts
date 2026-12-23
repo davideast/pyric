@@ -121,6 +121,7 @@ const PROVE_ALLOWED_FLAGS: ReadonlySet<string> = new Set([
   'max-duration-ms',
   'no-fuzz',
   'no-adversarial',
+  'no-verify-split',
   'no-esm-verify',
   'json',
   'help',
@@ -167,6 +168,7 @@ export interface LoadedPolicyInputs {
   readonly noStandalone: boolean;
   readonly noWrite: boolean;
   readonly verifyEsm: boolean;
+  readonly verifySplit: boolean;
 }
 
 async function readDefaultStdin(): Promise<string> {
@@ -517,6 +519,7 @@ export async function loadPolicyInputs(
   const noStandalone = parseBooleanFlag(parsed.flags.get('no-standalone'), '--no-standalone');
   const noWrite = parseBooleanFlag(parsed.flags.get('no-write'), '--no-write');
   const noEsmVerify = parseBooleanFlag(parsed.flags.get('no-esm-verify'), '--no-esm-verify');
+  const noVerifySplit = parseBooleanFlag(parsed.flags.get('no-verify-split'), '--no-verify-split');
   return {
     file,
     source,
@@ -539,5 +542,6 @@ export async function loadPolicyInputs(
     noStandalone,
     noWrite,
     verifyEsm: !noEsmVerify,
+    verifySplit: !noVerifySplit,
   };
 }

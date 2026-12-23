@@ -86,6 +86,7 @@ describe('pyric policy dispatch and CLI hygiene', () => {
       expect(code).toBe(0);
       expect(captured).toContain('pyric policy prove');
       expect(captured).toContain('--fuzz-cases');
+      expect(captured).toContain('--no-verify-split');
     } finally {
       process.stdout.write = origWrite;
     }
@@ -233,6 +234,14 @@ describe('pyric policy dispatch and CLI hygiene', () => {
     const badNoFuzz = await run(['prove', pol, '--no-fuzz=banana', '--json']);
     expect(badNoFuzz.code).toBe(POLICY_EXIT_USAGE);
     expect(JSON.parse(badNoFuzz.out).diagnostics[0].message).toContain('invalid --no-fuzz');
+
+    const badNoVerifySplit = await run(['prove', pol, '--no-verify-split=banana', '--json']);
+    expect(badNoVerifySplit.code).toBe(POLICY_EXIT_USAGE);
+    expect(JSON.parse(badNoVerifySplit.out).diagnostics[0].message).toContain('invalid --no-verify-split');
+
+    const checkNoVerifySplit = await run(['check', pol, '--no-verify-split', '--json']);
+    expect(checkNoVerifySplit.code).toBe(POLICY_EXIT_USAGE);
+    expect(JSON.parse(checkNoVerifySplit.out).diagnostics[0].message).toContain('--no-verify-split');
 
     const badHelp = await run(['check', pol, '--help=banana', '--json']);
     expect(badHelp.code).toBe(POLICY_EXIT_USAGE);
