@@ -23,6 +23,14 @@ import {
   type TraceMode,
 } from './emit-declarations.js';
 import {
+  buildSourceLocHelpers,
+  exprLoc,
+  wrapLocTry,
+  wrapLocVal,
+  type DiagnosticsMode,
+  type SourceLocState,
+} from './emit-diagnostics.js';
+import {
   buildSharedImport,
   emitExpr,
   emitTempDecl,
@@ -37,6 +45,7 @@ export {
   emitSharedRuntime,
   emitSharedRuntimeDeclarations,
   emitStandaloneDeclarations,
+  type DiagnosticsMode,
   type SharedRuntimeResult,
   type TraceMode,
 };
@@ -46,6 +55,8 @@ export interface StandaloneModuleOptions {
   runtimeImport?: string;
   /** Controls failure trace metadata verbosity in emitted transition modules (default: `'full'`). */
   traceMode?: TraceMode;
+  /** Appends policy line and column to runtime errors when set to `'source'` (default: `'none'`). */
+  diagnostics?: DiagnosticsMode;
 }
 
 export interface CompileBoundedModuleOptions extends CheckOptions, StandaloneModuleOptions {}
@@ -67,6 +78,7 @@ function reject(message: string): never {
 function validateOptions(options?: StandaloneModuleOptions): {
   runtimeImport?: string;
   traceMode: TraceMode;
+  diagnostics: DiagnosticsMode;
 } {
   let runtimeImport: string | undefined;
   if (options?.runtimeImport !== undefined) {
@@ -83,7 +95,11 @@ function validateOptions(options?: StandaloneModuleOptions): {
   if (traceMode !== 'full' && traceMode !== 'compact' && traceMode !== 'none') {
     reject('Invalid traceMode: expected "full", "compact", or "none"');
   }
-  return { runtimeImport, traceMode };
+  const diagnostics = options?.diagnostics ?? 'none';
+  if (diagnostics !== 'none' && diagnostics !== 'source') {
+    reject('Invalid diagnostics: expected "none" or "source"');
+  }
+  return { runtimeImport, traceMode, diagnostics };
 }
 
 function emitLets(
@@ -117,11 +133,12 @@ function emitFunction(
   forceExport: boolean,
   budget: number,
   shared?: Set<string>,
+  sourceLocs?: SourceLocState,
 ): { code: string[]; exportName?: string } {
   const { id, fn, loop } = checked;
   const scope = new Map<string, string>();
   const types = new Map<string, ExprInfo>();
-  const state: EmitState = { fnMap, fnSummaries, nextId: 0, cost: 1, maxTemp: 0, shared, shapes };
+  const state: EmitState = { fnMap, fnSummaries, nextId: 0, cost: 1, maxTemp: 0, shared, shapes, sourceLocs };
   const args = fn.parameters.map((param) => {
     const v = 'v' + state.nextId++;
     scope.set(param, v);
@@ -137,9 +154,15 @@ function emitFunction(
     const itemVar = 'v' + state.nextId++;
     const idxVar = 'v' + state.nextId++;
     const loopInput = emitExpr(loop.input, scope, types, state);
+    const rawLoopList = shared
+      ? `${useShared(shared, 'loopList')}(${loopInput}, ${loop.limit})`
+      : `$.loopList(${loopInput}, ${loop.limit})`;
+    const loopListExpr = sourceLocs
+      ? wrapLocTry(rawLoopList, exprLoc(loop.collection) ?? fn.loop?.loc, sourceLocs)
+      : rawLoopList;
     const listExpr = shared
-      ? `${useShared(shared, 'read')}(${useShared(shared, 'loopList')}(${loopInput}, ${loop.limit}))`
-      : `$.read($.loopList(${loopInput}, ${loop.limit}))`;
+      ? `${useShared(shared, 'read')}(${loopListExpr})`
+      : `$.read(${loopListExpr})`;
     body.push(`  const ${itemsVar} = ${listExpr};`);
     const innerScope = new Map(scope).set(loop.item, itemVar);
     const innerTypes = new Map(types).set(loop.item, UNKNOWN_FALLIBLE);
@@ -151,11 +174,14 @@ function emitFunction(
         const condInfo = analyzeExpr(guard.condition, innerTypes, fnSummaries);
         const cond = emitExpr(guard.condition, innerScope, innerTypes, state);
         const res = emitExpr(guard.result, innerScope, innerTypes, state);
-        const condCheck = !condInfo.mayFail && condInfo.kind === 'bool'
-          ? cond
-          : shared
-            ? `${useShared(shared, 'read')}(${useShared(shared, 'fCb')}(${cond}))`
-            : `$.read(fCb(${cond}))`;
+        let condCheck: string;
+        if (!condInfo.mayFail && condInfo.kind === 'bool') {
+          condCheck = cond;
+        } else {
+          const rawCond = shared ? `${useShared(shared, 'fCb')}(${cond})` : `fCb(${cond})`;
+          const checkedCond = sourceLocs ? wrapLocVal(rawCond, exprLoc(guard.condition), sourceLocs) : rawCond;
+          condCheck = shared ? `${useShared(shared, 'read')}(${checkedCond})` : `$.read(${checkedCond})`;
+        }
         body.push(`    if (${condCheck}) return ${res};`);
       }
     } else {
@@ -206,8 +232,10 @@ export function emitStandaloneModule(
   checked: CheckedPolicyIR,
   options?: StandaloneModuleOptions,
 ): StandaloneModuleResult {
-  const { runtimeImport, traceMode } = validateOptions(options);
+  const { runtimeImport, traceMode, diagnostics } = validateOptions(options);
   const shared = runtimeImport !== undefined ? new Set<string>() : undefined;
+  const sourceLocs: SourceLocState | undefined =
+    diagnostics === 'source' ? { usedVal: false, usedTry: false } : undefined;
   const bodyBlocks: string[] = [];
   const exports: string[] = [];
   const forceExport = checked.program.kind === 'function';
@@ -222,7 +250,7 @@ export function emitStandaloneModule(
   }
 
   for (const fn of checked.functions.values()) {
-    const emitted = emitFunction(fn, checked.functions, fnSummaries, shapes, forceExport, budget, shared);
+    const emitted = emitFunction(fn, checked.functions, fnSummaries, shapes, forceExport, budget, shared, sourceLocs);
     bodyBlocks.push(...emitted.code);
     if (emitted.exportName) exports.push(emitted.exportName);
   }
@@ -245,6 +273,7 @@ export function emitStandaloneModule(
       maxTemp: ref.maxTemp,
       shared,
       shapes,
+      sourceLocs,
     });
     const syncRef = (ref: TransitionCostRef, st: EmitState) => {
       ref.nextId = st.nextId;
@@ -284,6 +313,16 @@ export function emitStandaloneModule(
     );
     bodyBlocks.push(...emitted.code);
     exports.push(...emitted.exports);
+  }
+
+  if (sourceLocs && (sourceLocs.usedVal || sourceLocs.usedTry)) {
+    const ruleErrRef = shared ? useShared(shared, 'RuleError') : 'RuleError';
+    const limitErrRef = sourceLocs.usedTry
+      ? shared
+        ? useShared(shared, 'ResourceLimitError')
+        : 'ResourceLimitError'
+      : undefined;
+    bodyBlocks.unshift(buildSourceLocHelpers(ruleErrRef, limitErrRef, sourceLocs)!);
   }
 
   const preamble = shared ? buildSharedImport(runtimeImport!, shared) : boundedRuntime;

@@ -230,7 +230,7 @@ function listMethod(st, obj, name, arg) {
   if (name === 'concat') {
     const other = list(arg);
     rtTick(st, obj.length + other.length);
-    if (obj.length + other.length > 4096) limit('List result bound exceeded');
+    if (obj.length + other.length > 4096) _rLim(obj.length + other.length);
     return obj.concat(other);
   }
   if (name === 'join') {
@@ -302,6 +302,12 @@ function methodFixed(st, obj, name, argc, a0, a1) {
   if (argc === 2 && name === 'replace') return strReplace(st, obj, a0, a1);
   uMeth(name);
 }
+function _tn(x){return isInt(x)?'int':isFloat(x)?'float':typeof x==='boolean'?'bool':isMap(x)?'map':kind(x);}
+function _opErr(op,l,r){const a=_tn(l),b=_tn(r);let h='';if(op==='+'){if(a==='list'&&b==='list')h='; use bounded.append';else{const o=a==='string'?b:b==='string'?a:'';if(o==='int'||o==='float'||o==='bool'||o==='null')h='; use string(x)';}}fail('Operator '+op+' is not defined for '+a+' and '+b+h);}
+function _bLim(p,n,b){limit(p+': '+n+' items, limit '+b);}
+function _tLim(n,b){_bLim('Traversal bound exceeded',n,b);}
+function _rLim(n){_bLim('List result bound exceeded',n,4096);}
+function _aLim(n,b){limit('Append exceeds declared limit '+b+': '+n+' items');}
 function binary(st, op, left, right) {
   if (op === '==') return eq(st, left, right);
   if (op === '!=') return !eq(st, left, right);
@@ -321,7 +327,7 @@ function binary(st, op, left, right) {
       const c = left.cmp(right);
       return op === '<' ? c < 0 : op === '<=' ? c <= 0 : op === '>' ? c > 0 : c >= 0;
     }
-    fail('Operator ' + op + ' is not defined for operand types');
+    _opErr(op, left, right);
   }
   if (op === '+') {
     if (typeof left === 'string' && typeof right === 'string') return text(left + right);
@@ -331,7 +337,7 @@ function binary(st, op, left, right) {
     if (lt === 2 && rt === 3) return left.addDur(right);
     if (lt === 3 && rt === 2) return right.addDur(left);
     if (lt === 3 && rt === 3) return left.addDur(right);
-    fail('Operator + is not defined for operand types');
+    _opErr('+', left, right);
   }
   if (op === '-') {
     if (isInt(left) && isInt(right)) return intOp('-', left, right);
@@ -340,12 +346,12 @@ function binary(st, op, left, right) {
     if (lt === 2 && rt === 2) return left.subTs(right);
     if (lt === 2 && rt === 3) return left.subDur(right);
     if (lt === 3 && rt === 3) return left.subDur(right);
-    fail('Operator - is not defined for operand types');
+    _opErr('-', left, right);
   }
   if (op === '*' || op === '/' || op === '%') {
     if (isInt(left) && isInt(right)) return intOp(op, left, right);
     if (isNum(left) && isNum(right)) return floatOp(op, asDouble(left), asDouble(right));
-    fail('Operator ' + op + ' is not defined for operand types');
+    _opErr(op, left, right);
   }
   fail('Unknown operation ' + op);
 }
@@ -404,7 +410,7 @@ function sorted(st, xs) {
 function chain(st, xs, ys) {
   list(xs); list(ys);
   rtTick(st, xs.length + ys.length);
-  if (xs.length + ys.length > 4096) limit('List result bound exceeded');
+  if (xs.length + ys.length > 4096) _rLim(xs.length + ys.length);
   return xs.concat(ys);
 }
 function omit(st, s, flag) { text(s); text(flag); rtTick(st, s.length); return s.replace(flag, ''); }
@@ -422,7 +428,7 @@ function kind(x) {
 }
 function traverse(st, op, xs, pred, bound) {
   list(xs);
-  if (xs.length > bound) limit('Traversal bound exceeded');
+  if (xs.length > bound) _tLim(xs.length, bound);
   const result = [];
   let firstError;
   let count = 0;
@@ -454,7 +460,7 @@ function traverse(st, op, xs, pred, bound) {
     else if (op === 'map') { result.push(answer); }
     else {
       const part = list(answer);
-      if (part.length + result.length > 4096) limit('List result bound exceeded');
+      if (part.length + result.length > 4096) _rLim(part.length + result.length);
       rtTick(st, part.length);
       result.push(...part);
     }
@@ -469,7 +475,7 @@ function fold(st, xs, init, step, bound) {
   let err;
   if (xs instanceof RuleError) { err = xs; }
   else {
-    try { list(xs); if (xs.length > bound) limit('Traversal bound exceeded'); }
+    try { list(xs); if (xs.length > bound) _tLim(xs.length, bound); }
     catch (e) { if (e instanceof RuleError) err = e; else throw e; }
   }
   if (err) return err;
@@ -485,7 +491,7 @@ function append(st, xs, ys, bound) {
   let lx, ly;
   if (xs instanceof RuleError) err = xs;
   else {
-    try { lx = list(xs); if (lx.length > bound) limit('Append exceeds declared limit ' + bound); }
+    try { lx = list(xs); if (lx.length > bound) _aLim(lx.length + (Array.isArray(ys) ? ys.length : 0), bound); }
     catch (e) { if (e instanceof RuleError) err = e; else throw e; }
   }
   if (ys instanceof RuleError) err ??= ys;
@@ -494,7 +500,7 @@ function append(st, xs, ys, bound) {
     catch (e) { if (e instanceof RuleError) err = e; else throw e; }
   }
   if (err) return err;
-  if (lx.length + ly.length > bound) limit('Append exceeds declared limit ' + bound);
+  if (lx.length + ly.length > bound) _aLim(lx.length + ly.length, bound);
   rtTick(st, lx.length + ly.length);
   return lx.concat(ly);
 }
