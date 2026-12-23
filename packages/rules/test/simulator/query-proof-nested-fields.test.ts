@@ -68,6 +68,14 @@ describe('nested-field list query proofs', () => {
     expect(listDecision(literalDotRule, [{ field: 'owner.email', op: '==', value: 'ada@example.test' }])).toBe('DENY');
     expect(listDecision(literalDotRule, [{ field: '`owner.email`', op: '==', value: 'ada@example.test' }])).toBe('DENY');
     expect(listDecision(ownerEmailRules, [{ field: '`owner.email`', op: '==', value: 'ada@example.test' }])).toBe('DENY');
+
+    const splitBacktickRule = rulesFor("allow list: if resource.data['`owner']['email`'] == 'ada@example.test';");
+    expect(listDecision(splitBacktickRule, [{ field: '`owner.email`', op: '==', value: 'ada@example.test' }])).toBe('DENY');
+
+    const singleBacktickRule = rulesFor("allow list: if resource.data['a`b'] == 'v';");
+    expect(listDecision(singleBacktickRule, [{ field: 'a`b', op: '==', value: 'v' }])).toBe('ALLOW');
+    const singleBackslashRule = rulesFor("allow list: if resource.data['a\\\\b'] == 'v';");
+    expect(listDecision(singleBackslashRule, [{ field: 'a\\b', op: '==', value: 'v' }])).toBe('ALLOW');
   });
 
   test('a query may pin the parent reference of a member used in an equality', () => {

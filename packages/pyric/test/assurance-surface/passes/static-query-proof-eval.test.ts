@@ -109,12 +109,18 @@ service cloud.firestore {
     expect(satisfiedFilter).toBeNull();
   });
 
-  it('downgrades unsupported-predicate prover abstentions on nested fields to heuristic certainty', () => {
+  it('proves static nested-field equalities and downgrades unsupported-predicate abstentions to heuristic certainty', () => {
     const source = `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /items/{id} {
       allow list: if resource.data.meta.ownerId == request.auth.uid;
+    }
+    match /literalItems/{id} {
+      allow list: if resource.data['meta.ownerId'] == request.auth.uid;
+    }
+    match /scoredItems/{id} {
+      allow list: if resource.data.meta.score > 0;
     }
   }
 }`;
@@ -132,21 +138,23 @@ service cloud.firestore {
           export async function run() {
             await getDocs(query(collection(db, 'items'), where('meta.ownerId', '==', auth.currentUser!.uid)));
             await getDocs(query(collection(db, 'items'), where(new FieldPath('meta', 'ownerId'), '==', auth.currentUser!.uid)));
+            await getDocs(query(collection(db, 'items'), where(new FieldPath('meta.ownerId'), '==', auth.currentUser!.uid)));
+            await getDocs(query(collection(db, 'literalItems'), where(new FieldPath('meta.ownerId'), '==', auth.currentUser!.uid)));
+            await getDocs(query(collection(db, 'scoredItems'), where('meta.score', '>', 0)));
           }
         `,
       },
     });
 
-    for (const q of usage.queries) {
-      const target = concretizeQueryTarget(q.baseRef)!;
-      const failure = evaluateCandidateArm(
-        simulator,
-        { source, file: 'firestore.rules', ast },
-        target,
-        q.constraints,
-      );
-      expect(failure?.certainty).toBe('heuristic');
-    }
+    const evalAt = (idx: number) => {
+      const q = usage.queries[idx]!;
+      return evaluateCandidateArm(simulator, { source, file: 'firestore.rules', ast }, concretizeQueryTarget(q.baseRef)!, q.constraints);
+    };
+    expect(evalAt(0)).toBeNull();
+    expect(evalAt(1)).toBeNull();
+    expect(evalAt(2)?.certainty).toBe('static-proof');
+    expect(evalAt(3)).toMatchObject({ kind: 'unsupported-predicate', certainty: 'heuristic' });
+    expect(evalAt(4)).toMatchObject({ kind: 'unsupported-predicate', certainty: 'heuristic' });
   });
 
   it('flags violated or omitted request.query.limit even when rules wrap auth.uid in helpers or read unseeded context', () => {

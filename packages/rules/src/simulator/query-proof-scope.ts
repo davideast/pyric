@@ -57,16 +57,23 @@ export function isResourceData(expr: Expression): boolean {
 
 /**
  * Return the unescaped query path for a static member chain rooted at resource.data.
- * A literal key containing a dot, backtick, or backslash is excluded so it cannot
- * collide with Pyric's backtick-escaped field-path encoding or a nested field filter.
+ * Empty and literal-dot segments are always excluded. Single-segment keys preserve
+ * backticks and backslashes for callers that pass decoded field names, while
+ * multi-segment paths also exclude backticks and backslashes so a joined path
+ * cannot collide with a raw backtick-escaped field key (for example `` `a.b` ``).
  */
 export function dataFieldPath(expr: Expression): string | null {
   const segments: string[] = [];
   let step = memberStep(expr);
   while (step) {
-    if (!step.property || /[.`\\]/.test(step.property)) return null;
+    if (!step.property || step.property.includes('.')) return null;
     segments.push(step.property);
-    if (isResourceData(step.object)) return segments.reverse().join('.');
+    if (isResourceData(step.object)) {
+      if (segments.length > 1 && segments.some((seg) => /[`\\]/.test(seg))) {
+        return null;
+      }
+      return segments.reverse().join('.');
+    }
     step = memberStep(step.object);
   }
   return null;
