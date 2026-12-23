@@ -5,9 +5,9 @@
     "firestore-rules#233"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"path-bind-forms\" (Path.bind placeholder syntax and value types). Pins how Firestore Rules evaluates Path.bind() on path() strings across {x} and $(x) placeholders plus integer and float map values.",
-  "observedAt": "2026-11-25T16:46:46.361Z",
+  "observedAt": "2026-12-21T06:43:05.838Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

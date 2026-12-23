@@ -6,9 +6,9 @@
     "rtdb-modular#156"
   ],
   "description": "increment(n) against a missing field starts at 0; subsequent increments accumulate (positive then negative deltas).",
-  "observedAt": "2026-11-25T16:50:55.700Z",
+  "observedAt": "2026-12-21T06:14:18.059Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

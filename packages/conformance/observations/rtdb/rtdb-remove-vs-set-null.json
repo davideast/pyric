@@ -10,9 +10,9 @@
     "rtdb-modular#123"
   ],
   "description": "Confirm remove(ref) and set(ref, null) produce the same end state: a subsequent get() returns null in both cases. Locks the documented RTDB invariant that null-write and remove are equivalent.",
-  "observedAt": "2026-11-25T16:50:33.229Z",
+  "observedAt": "2026-12-21T06:13:55.253Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

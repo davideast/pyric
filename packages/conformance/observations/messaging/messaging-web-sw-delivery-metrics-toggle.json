@@ -5,9 +5,9 @@
     "messaging#15"
   ],
   "description": "firebase/messaging/sw experimentalSetDeliveryMetricsExportedToBigQueryEnabled(messaging, enable) runtime toggle return contract, preservation of onBackgroundMessage delivery across enabled and disabled states, and synchronous rejection of null handles.",
-  "observedAt": "2026-11-18T17:35:03.155Z",
+  "observedAt": "2026-12-21T06:26:57.234Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "enableReturnsUndefined": true,

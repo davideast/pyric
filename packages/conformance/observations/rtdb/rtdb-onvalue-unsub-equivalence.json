@@ -5,9 +5,9 @@
     "rtdb-modular#141"
   ],
   "description": "onValue unsubscribe equivalence — register an `onValue(ref, cb)` and capture its return value. Then call BOTH `unsub()` AND `off(ref, 'value', cb)` against fresh registrations; verify each form stops the listener on its own.",
-  "observedAt": "2026-11-25T16:51:11.156Z",
+  "observedAt": "2026-12-21T06:14:32.736Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "initialFiresA": 1,

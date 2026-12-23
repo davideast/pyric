@@ -5,9 +5,9 @@
     "firestore#59c"
   ],
   "description": "Implicit orderBy on an inequality-filtered field without explicit orderBy and deterministic document-key tiebreak on equal field values.",
-  "observedAt": "2026-11-17T23:55:59.794Z",
+  "observedAt": "2026-12-21T06:24:22.151Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "equalValueAscTiebreak": {

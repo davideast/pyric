@@ -5,9 +5,9 @@
     "storage-rules#133"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"error-absorption-and-direction\" (STORAGE-P4-ERROR-ABSORPTION). Storage && absorbs commutatively like Firestore: !(error && false) allows; (error && false) == false allows; error && true and true && error propagate to DENY.",
-  "observedAt": "2026-11-25T16:46:49.539Z",
+  "observedAt": "2026-12-21T06:43:59.556Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

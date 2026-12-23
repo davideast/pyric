@@ -5,9 +5,9 @@
     "firestore-rules#226"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"mixed-number-collections\" (Coverage: ints and floats in collections). An int and the equal float are one value under ==, distinct elements in a List or Map, and one element in a Set; past 2^53 a Set keeps an int and the float it rounds to apart.",
-  "observedAt": "2026-12-13T18:51:37.088Z",
+  "observedAt": "2026-12-21T06:43:05.595Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

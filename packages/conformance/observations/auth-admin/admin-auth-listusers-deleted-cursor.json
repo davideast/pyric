@@ -5,9 +5,9 @@
     "auth-admin#9"
   ],
   "description": "firebase-admin/auth listUsers(1, pageToken) cursor progression when either the last-returned user or the next boundary user at pageToken is deleted between pages.",
-  "observedAt": "2026-11-25T16:48:05.582Z",
+  "observedAt": "2026-12-21T06:39:25.386Z",
   "oracleTier": "live-firebase-backend",
-  "adminSdkVersion": "14.5.1",
+  "adminSdkVersion": "14.6.0",
   "projectId": "digame-mas",
   "behavior": {
     "deleteLastReturnedUser": {

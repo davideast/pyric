@@ -6,9 +6,9 @@
     "firestore#111"
   ],
   "description": "Bytes, GeoPoint, VectorValue (via vector()), FieldPath, and documentId() expose value equality and serialization helpers and round-trip cleanly through setDoc and getDoc.",
-  "observedAt": "2026-11-18T12:52:34.181Z",
+  "observedAt": "2026-12-21T06:26:02.474Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "bytes": {

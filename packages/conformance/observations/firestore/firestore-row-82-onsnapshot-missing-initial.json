@@ -5,9 +5,9 @@
     "firestore#82"
   ],
   "description": "Initial fire for a missing doc has exists() === false and data() === undefined. Probes onSnapshot on a doc that does not exist and inspects the first snapshot.",
-  "observedAt": "2026-11-25T16:49:29.976Z",
+  "observedAt": "2026-12-21T06:12:50.000Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "fireCount": 1,

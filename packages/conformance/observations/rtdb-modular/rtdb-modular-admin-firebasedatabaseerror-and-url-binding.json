@@ -7,9 +7,9 @@
     "rtdb-modular#MI4"
   ],
   "description": "firebase-admin/database FirebaseDatabaseError runtime constructor contract (database/ prefix, message override, toJSON) and getDatabase(app) / getDatabaseWithUrl(url, app) handle caching, live routing, and invalid-argument / format-mismatch throws.",
-  "observedAt": "2026-11-18T06:45:18.806Z",
+  "observedAt": "2026-12-21T06:27:11.102Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "errorConstructorContract": {

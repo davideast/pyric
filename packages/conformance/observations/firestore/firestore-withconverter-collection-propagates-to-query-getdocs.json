@@ -5,9 +5,9 @@
     "firestore#48"
   ],
   "description": "CollectionReference.withConverter(converter) propagates through query(typedColl, ...) + getDocs().",
-  "observedAt": "2026-11-18T02:35:12.889Z",
+  "observedAt": "2026-12-21T06:26:44.723Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "filteredQueryType": "query",

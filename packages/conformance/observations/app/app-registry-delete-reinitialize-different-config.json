@@ -5,9 +5,9 @@
     "app#20"
   ],
   "description": "firebase/app releases a deleted app name and permits that name to be initialized with different FirebaseOptions afterwards.",
-  "observedAt": "2026-11-25T16:46:40.484Z",
+  "observedAt": "2026-12-21T06:09:31.150Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "threw": false,
     "distinctApps": true,

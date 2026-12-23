@@ -5,9 +5,9 @@
     "firestore#47"
   ],
   "description": "CollectionReference.withConverter(converter) propagates onto doc(typedColl, id) and auto-id doc(typedColl) for writes and reads.",
-  "observedAt": "2026-11-18T02:35:08.862Z",
+  "observedAt": "2026-12-21T06:26:42.864Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "rawCollType": "collection",

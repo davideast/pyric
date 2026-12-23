@@ -5,9 +5,9 @@
     "rtdb-modular#146"
   ],
   "description": "query(ref, orderByChild(\"pos\"), startAt(2)) — verify the cursor is INCLUSIVE (child with pos===2 is in the result).",
-  "observedAt": "2026-11-25T16:50:51.906Z",
+  "observedAt": "2026-12-21T06:14:14.148Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

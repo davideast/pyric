@@ -6,9 +6,9 @@
     "firestore#RS3"
   ],
   "description": "firebase-admin/firestore DocumentSnapshot.{createTime, updateTime, readTime, isEqual}, QuerySnapshot.{readTime, isEqual, query}, reference .{firestore, parent, isEqual}, WriteResult, and FirebaseFirestoreError.",
-  "observedAt": "2026-11-20T02:48:29.669Z",
+  "observedAt": "2026-12-21T06:23:03.187Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "references": {
@@ -61,5 +61,5 @@
       "jsonCode": "firestore/not-found"
     }
   },
-  "adminSdkVersion": "13.10.0"
+  "adminSdkVersion": "14.6.0"
 }

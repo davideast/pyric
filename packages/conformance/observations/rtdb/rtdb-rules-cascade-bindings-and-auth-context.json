@@ -11,9 +11,9 @@
     "rtdb-modular#RS3"
   ],
   "description": "Live RTDB Security Rules evaluation for upward grant cascading (ancestor true overriding child false), $userId path-variable binding, and auth == null vs auth.uid / auth.token.firebase.sign_in_provider context.",
-  "observedAt": "2026-11-18T06:47:04.977Z",
+  "observedAt": "2026-12-21T06:32:28.742Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "ancestorCascadeOverridesChildFalse": {

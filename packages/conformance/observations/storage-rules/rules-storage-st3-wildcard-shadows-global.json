@@ -5,9 +5,9 @@
     "storage-rules#221"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"st3-wildcard-shadows-global\" (ST3-WILDCARD-SHADOWS-GLOBAL). A path wildcard named request or resource shadows the global of the same name inside its block.",
-  "observedAt": "2026-11-25T16:46:51.541Z",
+  "observedAt": "2026-12-21T06:44:07.804Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

@@ -5,9 +5,9 @@
     "firestore#31"
   ],
   "description": "setDoc on a converted DocumentReference invokes converter.toFirestore before writing, passing 1 arg on full writes and forwarding SetOptions as arg 2 on merge/mergeFields writes.",
-  "observedAt": "2026-11-18T07:00:36.886Z",
+  "observedAt": "2026-12-21T06:26:08.593Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "toFirestoreCalls": [
@@ -40,15 +40,15 @@
     },
     "afterMergeTrueRaw": {
       "dbLabel": "First",
+      "dbUnits": 30,
       "dbNote": "init",
-      "converted": true,
-      "dbUnits": 30
+      "converted": true
     },
     "afterMergeFieldsRaw": {
+      "dbLabel": "MaskedLabel",
       "dbUnits": 30,
-      "converted": true,
       "dbNote": "init",
-      "dbLabel": "MaskedLabel"
+      "converted": true
     },
     "afterMergeFieldsTyped": {
       "label": "MaskedLabel",

@@ -5,9 +5,9 @@
     "auth#68"
   ],
   "description": "IdTokenResult.signInProvider + the reserved firebase.sign_in_provider claim, per sign-in flow (anonymous, password).",
-  "observedAt": "2026-11-25T16:57:17.235Z",
+  "observedAt": "2026-12-21T06:20:46.033Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "anonymous": {

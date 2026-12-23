@@ -5,9 +5,9 @@
     "storage-rules#213"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"h1-string-ordering\" (STORAGE-H1-STRING-ORDER). String ordering above the BMP separates code point order from UTF-16 code unit order.",
-  "observedAt": "2026-11-25T16:46:50.439Z",
+  "observedAt": "2026-12-21T06:44:03.346Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

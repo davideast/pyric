@@ -5,9 +5,9 @@
     "messaging#11"
   ],
   "description": "firebase/messaging onMessage and firebase/messaging/sw onBackgroundMessage NextFn, Observer ({ next, error, complete }), and idempotent Unsubscribe teardown behavior.",
-  "observedAt": "2026-11-18T17:35:02.746Z",
+  "observedAt": "2026-12-21T06:26:57.216Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "foregroundOnMessage": {

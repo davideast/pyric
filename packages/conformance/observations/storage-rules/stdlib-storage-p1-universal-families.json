@@ -3,9 +3,9 @@
   "matrixRow": "",
   "rowIds": [],
   "description": "Identical pure Rules function bodies under Firestore and Storage for string, list, Map/MapDiff/Set, math, hashing, duration/timestamp, and LatLng candidates; includes the invalid math.isInfinite control.",
-  "observedAt": "2026-11-25T16:47:08.725Z",
+  "observedAt": "2026-12-21T06:45:02.433Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "firestore: string": "ALLOW",

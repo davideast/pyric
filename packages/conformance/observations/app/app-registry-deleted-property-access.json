@@ -5,9 +5,9 @@
     "app#24"
   ],
   "description": "After firebase/app deleteApp(app) resolves, reading name, options, or automaticDataCollectionEnabled from the deleted app throws FirebaseError code app/app-deleted.",
-  "observedAt": "2026-11-25T16:46:40.485Z",
+  "observedAt": "2026-12-21T06:09:31.152Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "name": {
       "threw": true,

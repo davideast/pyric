@@ -5,9 +5,9 @@
     "firestore#49"
   ],
   "description": "DocumentReference.withConverter(null) strips the converter and returns an untyped DocumentData view.",
-  "observedAt": "2026-11-18T02:35:24.431Z",
+  "observedAt": "2026-12-21T06:26:49.710Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "strippedConverterIsNull": true,

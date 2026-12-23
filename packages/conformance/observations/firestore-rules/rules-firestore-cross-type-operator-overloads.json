@@ -5,9 +5,9 @@
     "firestore-rules#162"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"cross-type-operator-overloads\" (Item 2). Wrapper binaryOp must produce typed results for Timestamp/Duration cross-type ops; numeric coercion would silently lose type identity and (post-Risk 2 guard) silently DENY.",
-  "observedAt": "2026-11-25T16:46:45.126Z",
+  "observedAt": "2026-12-21T06:43:03.289Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

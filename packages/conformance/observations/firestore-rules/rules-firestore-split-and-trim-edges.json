@@ -5,9 +5,9 @@
     "firestore-rules#202"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"split-and-trim-edges\" (Coverage: split and trim edges). split() drops trailing empty pieces, and trim() strips only characters at or below U+0020, keeping NBSP, U+3000 and BOM.",
-  "observedAt": "2026-11-25T16:46:47.429Z",
+  "observedAt": "2026-12-21T06:43:08.991Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

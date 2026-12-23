@@ -5,9 +5,9 @@
     "auth#22"
   ],
   "description": "createUserWithEmailAndPassword called twice with the same email — locks the FirebaseError code prod emits for the duplicate-registration path.",
-  "observedAt": "2026-11-25T16:49:26.809Z",
+  "observedAt": "2026-12-21T06:12:46.758Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": true,

@@ -5,9 +5,9 @@
     "firestore-rules#220"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"root-recursive-with-own-allow\" (Coverage: root block own allow). The rules on a root recursive block apply, as on any other block.",
-  "observedAt": "2026-11-25T16:46:47.047Z",
+  "observedAt": "2026-12-21T06:43:07.778Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

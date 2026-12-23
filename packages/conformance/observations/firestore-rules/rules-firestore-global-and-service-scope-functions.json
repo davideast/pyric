@@ -5,9 +5,9 @@
     "firestore-rules#186"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"global-and-service-scope-functions\" (Coverage: function scopes (global, service), shadowing). Production accepts and resolves functions declared at global and service scope, with match-scope shadowing, and compiles a 98-operand && or || chain declared at either scope.",
-  "observedAt": "2026-11-25T16:46:45.592Z",
+  "observedAt": "2026-12-21T06:43:04.021Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

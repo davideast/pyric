@@ -7,9 +7,9 @@
     "storage#74"
   ],
   "description": "listAll(ref) hierarchy, deduplication, and self-exclusion: excludes an object stored at the exact scanned prefix path, excludes grandchildren from items, and deduplicates multiple files under one subfolder into a single prefix entry.",
-  "observedAt": "2026-11-17T23:56:39.841Z",
+  "observedAt": "2026-12-21T06:33:14.224Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "exactPrefixObjectExists": true,

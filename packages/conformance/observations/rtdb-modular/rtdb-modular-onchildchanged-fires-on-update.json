@@ -6,9 +6,9 @@
     "rtdb-modular#M43"
   ],
   "description": "onChildChanged fires when an existing child is updated — write a child, subscribe, update the child, observe the fire (key + new val).",
-  "observedAt": "2026-11-25T16:50:42.202Z",
+  "observedAt": "2026-12-21T06:14:04.267Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

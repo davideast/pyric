@@ -9,9 +9,9 @@
     "rtdb-modular#MI7"
   ],
   "description": "getDatabase(app, url) for each database URL form: the instance name (namespace) and root URL the SDK derives, or the Error message it throws; plus the default instance for an app with only a project id.",
-  "observedAt": "2026-11-25T16:47:12.431Z",
+  "observedAt": "2026-12-21T06:10:22.163Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "urls": {

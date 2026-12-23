@@ -6,9 +6,9 @@
     "rtdb-modular#M45"
   ],
   "description": "onChildRemoved fires when a child is deleted — seed 2 children, subscribe, remove one, observe the fire (key + the now-removed value).",
-  "observedAt": "2026-11-25T16:50:43.332Z",
+  "observedAt": "2026-12-21T06:14:05.411Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

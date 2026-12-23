@@ -6,9 +6,9 @@
     "rtdb-modular#M58"
   ],
   "description": "onValue(query(ref, orderByChild(\"pos\"), limitToFirst(2))) — does the listener fire only when the windowed result changes, or on every parent write?",
-  "observedAt": "2026-11-25T16:50:55.271Z",
+  "observedAt": "2026-12-21T06:14:17.594Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

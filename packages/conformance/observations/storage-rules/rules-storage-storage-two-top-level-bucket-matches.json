@@ -5,9 +5,9 @@
     "storage-rules#217"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"storage-two-top-level-bucket-matches\" (STORAGE-H2-TWO-TOP-LEVEL-MATCHES). Whether production compiles one Storage ruleset with a top-level match block per bucket.",
-  "observedAt": "2026-11-25T16:46:52.219Z",
+  "observedAt": "2026-12-21T06:44:10.217Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

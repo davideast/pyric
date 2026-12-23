@@ -5,9 +5,9 @@
     "storage-rules#115"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"firestore-lookup\" (STORAGE-XSVC). firestore.get()/exists() cross-service lookups with $(expr) interpolation, qualified function-mock names, and bool exists() results.",
-  "observedAt": "2026-11-25T16:46:49.620Z",
+  "observedAt": "2026-12-21T06:43:59.810Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

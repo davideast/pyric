@@ -7,9 +7,9 @@
     "auth#181"
   ],
   "description": "Provider classes expose canonical PROVIDER_ID and providerId values, chainable scope/parameter methods where supported, and SAMLAuthProvider enforces the saml. prefix while omitting client credential() factories.",
-  "observedAt": "2026-11-18T17:35:01.464Z",
+  "observedAt": "2026-12-21T06:22:27.960Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "google": {
