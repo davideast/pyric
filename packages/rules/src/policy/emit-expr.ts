@@ -58,6 +58,7 @@ const SHARED_ALIASES: Readonly<Record<string, string>> = {
   listToSet: '_5', listMethod: '_6', collHas: '_7', setOp: '_8',
   fTk: '_9', fCb: '$a', fNg: '$b', fMod: '$c', fMnan: '$d',
   fMrnd: '$e', fMabs: '$f', fMpow: '$g', fMkSp: '$h', fRegSp: '$i',
+  fMsin: '$j', fMcos: '$k', fMlog1p: '$l',
 };
 
 const STATEFUL_HELPERS = new Set(['replaceAt', 'range', 'locate', 'sorted', 'chain', 'omit']);
@@ -77,6 +78,10 @@ const IDENT_KEY_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const BINARY_FAST_HELPER: Readonly<Record<string, string>> = {
   '+': 'fAdd', '-': 'fSub', '*': 'fMul', '/': 'fDiv', '%': 'fMod',
   '<': 'fLt', '<=': 'fLe', '>': 'fGt', '>=': 'fGe', '==': 'fEq', '!=': 'fNe',
+};
+
+const PORTABLE_UNARY_MATH: Readonly<Record<string, string>> = {
+  sin: 'fMsin', cos: 'fMcos', log1p: 'fMlog1p',
 };
 
 function reject(message: string): never {
@@ -406,9 +411,12 @@ export function emitExpr(
         if (isUnaryFloatMath(e.method) && e.args.length === 1) {
           const a0Info = analyzeExpr(e.args[0]!, types, state.fnSummaries);
           const a0 = child(e.args[0]!);
-          if (!a0Info.mayFail && a0Info.kind === 'float') return `Math.${e.method}(${a0})`;
-          if (!a0Info.mayFail && a0Info.kind === 'int') return `Math.${e.method}(Number(${a0}))`;
-          return `${f('fM1')}(Math.${e.method},${JSON.stringify(e.method)},${a0})`;
+          const fn = Object.hasOwn(PORTABLE_UNARY_MATH, e.method)
+            ? f(PORTABLE_UNARY_MATH[e.method]!)
+            : `Math.${e.method}`;
+          if (!a0Info.mayFail && a0Info.kind === 'float') return `${fn}(${a0})`;
+          if (!a0Info.mayFail && a0Info.kind === 'int') return `${fn}(Number(${a0}))`;
+          return `${f('fM1')}(${fn},${JSON.stringify(e.method)},${a0})`;
         }
         if (e.method === 'isNaN' && e.args.length === 1) {
           const a0Info = analyzeExpr(e.args[0]!, types, state.fnSummaries);
