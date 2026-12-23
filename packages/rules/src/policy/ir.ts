@@ -391,6 +391,18 @@ policySemantics.extendOperation<unknown>('toAST', {
   FoldBody_expression(expr): FoldBodyAST {
     return { lets: [], expr: expr.toAST() as IRExpr };
   },
+  Multiplicative_div(left, op, right): IRExpr {
+    const next = op.source.sourceString.charAt(op.source.endIdx);
+    const node: Extract<IRExpr, { type: 'binaryOp' }> = {
+      type: 'binaryOp',
+      op: '/',
+      left: left.toAST() as IRExpr,
+      right: right.toAST() as IRExpr,
+      loc: locOf(op),
+    };
+    if (!/\s/.test(next)) node.slashStartsPath = true;
+    return node;
+  },
   PostfixExpr_methodCall(obj, _dot, method, _lp, args, _rp): IRExpr {
     const node: IRExpr = {
       type: 'methodCall',

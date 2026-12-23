@@ -35,6 +35,7 @@ import {
   type PolicyExperimentalApi,
   type PolicyPlacementSummary,
   type PolicyProgramKind,
+  type PolicyWarning,
   type RawCheckedPolicyIR,
   type RawCompiledFunction,
   type RawCompiledPolicy,
@@ -69,6 +70,7 @@ export function emptyStaticCheck(expressionLimit: number): StaticCheckSummary {
     hasDerive: false,
     acyclic: false,
     expressionLimit,
+    warnings: [],
   };
 }
 
@@ -129,6 +131,11 @@ export function analyzePolicySource(
     };
   }
 
+  const warnings: PolicyWarning[] = (checked.warnings ?? []).map((w) => ({
+    code: w.code,
+    message: w.message,
+    ...(w.span !== undefined ? { span: { ...w.span } } : {}),
+  }));
   const staticCheck: StaticCheckSummary = {
     ok: true,
     extensions: [...checked.extensions],
@@ -140,6 +147,7 @@ export function analyzePolicySource(
     hasDerive: Boolean(checked.program.transition?.derivation),
     acyclic: true,
     expressionLimit: checked.expressionLimit,
+    warnings,
   };
 
   const diagnostics: PolicyCliDiagnostic[] = [];
@@ -159,6 +167,14 @@ export function analyzePolicySource(
     diagnostics.push(
       makeSimpleDiagnostic('STANDALONE_EMIT_ERROR', 'standalone', message, {
         target: 'standalone',
+      }),
+    );
+  }
+  for (const warning of warnings) {
+    diagnostics.push(
+      makeSimpleDiagnostic(warning.code, 'static-check', warning.message, {
+        severity: 'warning',
+        span: warning.span !== undefined ? spanFromLocation(warning.span.location, source) : null,
       }),
     );
   }
@@ -271,7 +287,7 @@ export function analyzePolicySource(
 
   const cost = buildCostSummary(checked.expressionLimit, costItems, placement);
   return {
-    ok: diagnostics.length === 0,
+    ok: !diagnostics.some((d) => d.severity === 'error'),
     kind,
     staticCheck,
     diagnostics,
@@ -347,6 +363,13 @@ export function collectCompleteModeDiagnostics(
     );
   }
   return out;
+}
+
+/** Keep error diagnostics ahead of warnings so callers inspecting diagnostics[0] see failures first. */
+export function orderDiagnostics(diagnostics: readonly PolicyCliDiagnostic[]): PolicyCliDiagnostic[] {
+  const errors = diagnostics.filter((d) => d.severity === 'error');
+  const warnings = diagnostics.filter((d) => d.severity !== 'error');
+  return [...errors, ...warnings];
 }
 
 export function writeReport(
@@ -427,7 +450,7 @@ export async function runPolicyCheck(
     kind: analysis.kind,
     mode: inputs.mode,
     staticCheck: analysis.staticCheck,
-    diagnostics,
+    diagnostics: orderDiagnostics(diagnostics),
     placement: analysis.placement,
     cost: analysis.cost,
     standalone: analysis.standalone,

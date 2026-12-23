@@ -9,6 +9,7 @@ import {
   type CheckOptions,
   type CheckedFunction,
   type CheckedPolicyIR,
+  type PolicyWarning,
 } from './check.js';
 import {
   analyzeExpr,
@@ -55,6 +56,7 @@ export interface StandaloneModuleResult {
   /** Matching strict TypeScript `.d.mts` declaration stub for `moduleSource`. */
   declarationSource: string;
   exports: string[];
+  warnings: PolicyWarning[];
   runtimeImport?: string;
 }
 
@@ -292,6 +294,7 @@ export function emitStandaloneModule(
     moduleSource: code.join('\n\n') + '\n',
     declarationSource,
     exports,
+    warnings: [...checked.warnings],
     ...(runtimeImport !== undefined ? { runtimeImport } : {}),
   };
 }

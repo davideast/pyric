@@ -17,6 +17,7 @@ import type {
   SplitTargetProofSummary,
 } from './split-proof.js';
 import type { StorageBindings } from './storage.js';
+import type { PolicyWarning } from './warnings.js';
 
 export interface PolicyPlacementRow {
   requirement: string;
@@ -113,6 +114,7 @@ export interface PolicyProofReport {
     hasDerive: boolean;
     acyclic: boolean;
     expressionLimit: number;
+    warnings?: PolicyWarning[];
   };
   standalone: {
     ok: boolean;

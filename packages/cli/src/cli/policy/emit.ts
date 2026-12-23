@@ -6,7 +6,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { ParsedArgs } from '../parse-args.js';
-import { analyzePolicySource, writeReport } from './check.js';
+import { analyzePolicySource, orderDiagnostics, writeReport } from './check.js';
 import { makeSimpleDiagnostic } from './diagnostics.js';
 import {
   stageArtifact,
@@ -259,7 +259,7 @@ export async function runPolicyEmit(
     targets,
     manifestPath: inputs.manifestPath ?? null,
     staticCheck: analysis.staticCheck,
-    diagnostics,
+    diagnostics: orderDiagnostics(diagnostics),
     standalone,
     placement: analysis.placement,
     cost: analysis.cost,

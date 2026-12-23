@@ -547,4 +547,27 @@ describe('pyric policy prove', () => {
     expect(res.out).toContain('storage: 1/1 lowered (complete)');
     expect(/^[\x00-\x7f]*$/.test(res.out)).toBe(true);
   });
+
+  it('surfaces AMBIGUOUS_DIVISION in prove JSON and text output with exit 0', async () => {
+    const dir = makeTempDir();
+    const pol = join(dir, 'step.policy');
+    writeFileSync(
+      pol,
+      "use extension bounded;\nexport function step(s) { return {'x': s.x + 0.5, 'share': s.x / s.parts}; }\n",
+    );
+
+    const jsonRes = await runProve([pol, '--no-fuzz', '--json']);
+    expect(jsonRes.code).toBe(POLICY_EXIT_OK);
+    const report = JSON.parse(jsonRes.out) as PolicyProveReport;
+    expect(report.ok).toBe(true);
+    expect(report.exitCode).toBe(0);
+    expect(report.staticCheck.warnings.map((w) => w.code)).toEqual(['AMBIGUOUS_DIVISION']);
+    expect(report.diagnostics.map((d) => [d.severity, d.code])).toEqual([['warning', 'AMBIGUOUS_DIVISION']]);
+
+    const textRes = await runProve([pol, '--no-fuzz', '--no-esm-verify']);
+    expect(textRes.code).toBe(POLICY_EXIT_OK);
+    expect(textRes.out).toContain('pyric policy prove: OK');
+    expect(textRes.out).toContain('[WARNING AMBIGUOUS_DIVISION] (2:64)');
+    expect(/^[\x00-\x7f]*$/.test(textRes.out)).toBe(true);
+  });
 });

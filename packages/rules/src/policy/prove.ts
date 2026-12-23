@@ -562,6 +562,7 @@ export function provePolicy<TState = unknown, TAction = unknown>(
       hasDerive: Boolean(checked.program.transition?.derivation),
       acyclic: true,
       expressionLimit,
+      ...(checked.warnings.length ? { warnings: [...checked.warnings] } : {}),
     },
     standalone: standaloneInfo,
     placement,

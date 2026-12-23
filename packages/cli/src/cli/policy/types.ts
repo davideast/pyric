@@ -133,6 +133,14 @@ export interface PolicyFailureTrace {
   expressionLimit: number;
 }
 
+export type PolicyWarningCode = 'AMBIGUOUS_DIVISION';
+
+export interface PolicyWarning {
+  code: PolicyWarningCode;
+  message: string;
+  span?: PolicySpan;
+}
+
 export type PolicyDiagnosticStage =
   | 'cli'
   | 'io'
@@ -161,6 +169,7 @@ export type PolicyDiagnosticCode =
   | 'INVALID_LITERAL'
   | 'EXPRESSION_LIMIT_ERROR'
   | 'STATIC_CHECK_ERROR'
+  | 'AMBIGUOUS_DIVISION'
   | 'STANDALONE_EMIT_ERROR'
   | 'TARGET_LOWERING_ERROR'
   | 'TARGET_SKIPPED'
@@ -342,6 +351,7 @@ export interface StaticCheckSummary {
   hasDerive: boolean;
   acyclic: boolean;
   expressionLimit: number;
+  warnings: PolicyWarning[];
 }
 
 export interface StandaloneSummary {
