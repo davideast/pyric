@@ -9,6 +9,7 @@ import {
   expectSwiftFilesParseCleanly,
   parseSwiftFilesSyntax,
   resolveSwiftFrontendParseCommand,
+  SWIFT_SYNTAX_PARSE_TEST_TIMEOUT_MS,
 } from './swift-syntax-parse.ts';
 
 describe('resolveSwiftFrontendParseCommand and parseSwiftFilesSyntax', () => {
@@ -114,36 +115,40 @@ describe('resolveSwiftFrontendParseCommand and parseSwiftFilesSyntax', () => {
     }
   });
 
-  it('parses valid Swift files and reports invalid Swift syntax when a local toolchain is installed', async () => {
-    const resolved = resolveSwiftFrontendParseCommand();
-    if (resolved === null) {
-      return;
-    }
-
-    const tmp = createPrivateJobTmpDir('swift-parse-ut');
-    try {
-      const validFile = join(tmp, 'Valid.swift');
-      const invalidFile = join(tmp, 'Invalid.swift');
-      writeFileSync(validFile, 'struct Sample { let value: Int }\n', 'utf8');
-      writeFileSync(invalidFile, 'func broken( {\n', 'utf8');
-
-      const okRes = await parseSwiftFilesSyntax([validFile], { command: resolved });
-      expect(okRes.skipped).toBe(false);
-      if (!okRes.skipped) {
-        expect(okRes.timedOut).toBe(false);
-        expect(okRes.status).toBe(0);
+  it(
+    'parses valid Swift files and reports invalid Swift syntax when a local toolchain is installed',
+    async () => {
+      const resolved = resolveSwiftFrontendParseCommand();
+      if (resolved === null) {
+        return;
       }
-      await expectSwiftFilesParseCleanly([validFile], { command: resolved });
 
-      const badRes = await parseSwiftFilesSyntax([invalidFile], { command: resolved });
-      expect(badRes.skipped).toBe(false);
-      if (!badRes.skipped) {
-        expect(badRes.timedOut).toBe(false);
-        expect(badRes.status).not.toBe(0);
-        expect(badRes.stderr).toContain('error:');
+      const tmp = createPrivateJobTmpDir('swift-parse-ut');
+      try {
+        const validFile = join(tmp, 'Valid.swift');
+        const invalidFile = join(tmp, 'Invalid.swift');
+        writeFileSync(validFile, 'struct Sample { let value: Int }\n', 'utf8');
+        writeFileSync(invalidFile, 'func broken( {\n', 'utf8');
+
+        const okRes = await parseSwiftFilesSyntax([validFile], { command: resolved });
+        expect(okRes.skipped).toBe(false);
+        if (!okRes.skipped) {
+          expect(okRes.timedOut).toBe(false);
+          expect(okRes.status).toBe(0);
+        }
+        await expectSwiftFilesParseCleanly([validFile], { command: resolved });
+
+        const badRes = await parseSwiftFilesSyntax([invalidFile], { command: resolved });
+        expect(badRes.skipped).toBe(false);
+        if (!badRes.skipped) {
+          expect(badRes.timedOut).toBe(false);
+          expect(badRes.status).not.toBe(0);
+          expect(badRes.stderr).toContain('error:');
+        }
+      } finally {
+        removePrivateJobTmpDir(tmp);
       }
-    } finally {
-      removePrivateJobTmpDir(tmp);
-    }
-  });
+    },
+    SWIFT_SYNTAX_PARSE_TEST_TIMEOUT_MS,
+  );
 });
