@@ -1,0 +1,60 @@
+{
+  "authority": "native-model",
+  "inputDigest": "37beb0b869c1cc3466fe9ba69bbad90bd9f87eb35560918067ca8fd0cbd3a481",
+  "results": {
+    "seed-0": {
+      "steps": 4620,
+      "traceSha256": "19e95919167396ea619190b98d6d3fcad404e1401491b56b27d92c2c88103fc7",
+      "finalSha256": "f0934bc38ff7d56696a779b1f21f51eeee0db425453d42de76fce52785d2b614"
+    },
+    "seed-1": {
+      "steps": 3059,
+      "traceSha256": "29d324532a9361d5e0a67075f13271b35735a8a342f7b517b4be486dbb4aa199",
+      "finalSha256": "c03c16caf72afbe34c7ac0f1e4da3459070e8bc19587eb401e9b85d6833cf970"
+    },
+    "seed-2": {
+      "steps": 3342,
+      "traceSha256": "d9bfd7baf2e298f5c0398783822b43e8d21d252684b716c41bc2c37aa3d23923",
+      "finalSha256": "821bda080925264e87e426faa43128284551b497e08ac8e22a590dbe2c8c2a27"
+    },
+    "seed-3": {
+      "steps": 1868,
+      "traceSha256": "bfa63d5248799ac267abb145b2eb7937d2223cf74bb909df2244b0e55fc68300",
+      "finalSha256": "8739b07b2a28b2e24d3b9fa5e95860fa8350328c914f6988884d864eab83f645"
+    },
+    "seed-4": {
+      "steps": 2253,
+      "traceSha256": "3aa47e21d4197f64946c7b8b7767c54c385489a72933daeb7ae863d107ae81d4",
+      "finalSha256": "80d55b0e63925d98bebd26792e7c96afa10d8aac14b0cc59d1d6267d580e253e"
+    },
+    "seed-5": {
+      "steps": 2122,
+      "traceSha256": "ab3b6cca6d5d611c466b6308417784de169f096452911f5fbfbfc568f4816301",
+      "finalSha256": "bd8bc14c9022a254353d66a8f644b2dd57ff0452101c7ebc5c5e686e1da8bdc9"
+    },
+    "seed-6": {
+      "steps": 2615,
+      "traceSha256": "a4a280e582befaadb929a797f0091a69378db53d44e3191f568c77398218d238",
+      "finalSha256": "75b32b75cfb0e60d91f3a68d95101b4879e44ea9649ac85cf8da7b30d0eae293"
+    },
+    "seed-7": {
+      "steps": 3118,
+      "traceSha256": "b79e885e0af55f5f205871b9896ab0cb312e038494c301d54747e7734aa8cf94",
+      "finalSha256": "5e30d489a1ce58cc19967feb5121d18967267332db12364765abdad8cf669da2"
+    }
+  },
+  "evidence": {
+    "path": "raw/expected.json",
+    "sha256": "d105f92cfdf4c775d5dfd97b895bdc96127be2be756115231fc61505b44179e8",
+    "pointers": {
+      "seed-0": "/results/seed-0",
+      "seed-1": "/results/seed-1",
+      "seed-2": "/results/seed-2",
+      "seed-3": "/results/seed-3",
+      "seed-4": "/results/seed-4",
+      "seed-5": "/results/seed-5",
+      "seed-6": "/results/seed-6",
+      "seed-7": "/results/seed-7"
+    }
+  }
+}

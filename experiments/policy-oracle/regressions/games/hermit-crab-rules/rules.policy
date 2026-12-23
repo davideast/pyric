@@ -1,0 +1,243 @@
+use extension bounded;
+
+// Tuning
+function need() { return 48; }
+function dusk() { return 75.0; }
+function speedOf(size) { return size == 0 ? 185.0 : size == 1 ? 155.0 : size == 2 ? 122.0 : 92.0; }
+function sightOf(size) { return 130.0 + 70.0 * size; }
+function rivalSpeed(t) { return 84.0 + t * 0.45; }
+function crowd(t) { return t < 14 ? 1 : t < 28 ? 2 : t < 44 ? 3 : t < 60 ? 4 : 5; }
+function gullWait(t) { return 9.0 - t * 0.065; }
+function shoreAt(t) { return 462.0 - t * 1.2; }
+
+// Helpers
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function far(a, b) { return math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
+function cool(v, h) { return v > h ? v - h : 0.0; }
+function rocks() { return [{'x': 150.0, 'y': 226.0}, {'x': 262.0, 'y': 118.0}, {'x': 318.0, 'y': 252.0}]; }
+
+function apart(p) {
+  return bounded.fold(rocks(), p, (at, rock) => {
+    let d = far(at, rock);
+    return d > 27 || d < 0.01 ? at : {'x': rock.x + (at.x - rock.x) / d * 27.0, 'y': rock.y + (at.y - rock.y) / d * 27.0};
+  }, 3);
+}
+
+function nearest(who, list) {
+  return bounded.fold(list, {'d': 9999.0, 'id': '', 'x': 0.0, 'y': 0.0, 'size': 0, 'grip': 0}, (best, s) => {
+    let d = far(who, s);
+    return d < best.d ? {'d': d, 'id': s.id, 'x': s.x, 'y': s.y, 'size': s.size, 'grip': s.grip} : best;
+  }, 6);
+}
+
+function spread(p, me, others) {
+  return bounded.fold(others, p, (at, o) => {
+    let d = far(at, o);
+    return o.id == me || d > 26 || d < 0.01 ? at : {'x': o.x + (at.x - o.x) / d * 26.0, 'y': o.y + (at.y - o.y) / d * 26.0};
+  }, 6);
+}
+
+// Rivals: want your shell, else a loose one, else wander. One with a shell runs off with it.
+function rivalGoal(r, you, shells, t, rolls) {
+  let loose = nearest(r, shells);
+  let bored = r.look <= 0;
+  return r.loot > 0 ? {'x': -60.0, 'y': r.y, 'speed': 135.0, 'chase': false}
+    : you.size > 0 && far(r, you) < sightOf(you.size) ? {'x': you.x, 'y': you.y, 'speed': rivalSpeed(t), 'chase': true}
+    : you.size == 0 && loose.d < 9000 ? {'x': loose.x, 'y': loose.y, 'speed': rivalSpeed(t), 'chase': false}
+    : {'x': bored ? 60.0 + rolls[r.n % 8] * 320.0 : r.goalX, 'y': bored ? 60.0 + rolls[r.n % 8 + 8] * 220.0 : r.goalY, 'speed': 50.0, 'chase': false};
+}
+
+function moveRival(r, you, state, t, shore, h, rolls) {
+  let goal = rivalGoal(r, you, state.shells, t, rolls);
+  let d = far(r, goal) + 0.01;
+  let run = r.rest > 0 || d < 4 ? 0.0 : goal.speed;
+  let vx = r.vx + clamp((goal.x - r.x) / d * run - r.vx, -700.0 * h, 700.0 * h);
+  let vy = r.vy + clamp((goal.y - r.y) / d * run - r.vy, -700.0 * h, 700.0 * h);
+  let p = spread(apart({'x': r.x + vx * h, 'y': r.y + vy * h}), r.id, state.rivals);
+  let loose = nearest(r, state.shells);
+  let grabs = h > 0 && r.loot == 0 && r.rest <= 0 && you.size == 0 && loose.d < 16;
+  return {'id': r.id, 'n': r.n, 'x': clamp(p.x, -60.0, shore), 'y': clamp(p.y, 48.0, 340.0), 'vx': vx, 'vy': vy,
+    'rest': cool(r.rest, h), 'flip': r.flip && r.rest > 0, 'loot': grabs ? loose.size : r.loot, 'chase': goal.chase && r.rest <= 0,
+    'goalX': goal.x, 'goalY': goal.y, 'look': r.look <= 0 ? 2.5 : r.look - h};
+}
+
+// What touching you does to a rival.
+function bump(r, you, tuck, perfect, thief, size) {
+  let d = far(r, you) + 0.01;
+  let steals = r.id == thief;
+  let push = steals ? 0.0 : perfect ? 330.0 : 270.0;
+  return {'id': r.id, 'n': r.n, 'x': r.x, 'y': r.y, 'vx': (r.x - you.x) / d * push, 'vy': (r.y - you.y) / d * push,
+    'rest': steals ? 0.0 : perfect ? 2.8 : 0.9, 'flip': tuck && perfect, 'loot': steals ? size : 0, 'chase': false,
+    'goalX': r.goalX, 'goalY': r.goalY, 'look': 0.0};
+}
+
+function rival(n, x, y) {
+  return {'id': 'rival' + string(n), 'n': n, 'x': x, 'y': y, 'vx': 0.0, 'vy': 0.0, 'rest': 0.0, 'flip': false, 'loot': 0, 'chase': false,
+    'goalX': 200.0, 'goalY': 180.0, 'look': 0.0};
+}
+function shell(n, x, y, size, grip, slide) {
+  return {'id': 'shell' + string(n), 'x': x, 'y': y, 'size': size, 'grip': grip, 'slide': slide};
+}
+function when(test, type, at) { return test ? [{'type': type, 'x': at.x, 'y': at.y}] : []; }
+
+export function start(rolls) {
+  return {
+    'you': {'x': 110.0, 'y': 160.0, 'vx': 0.0, 'vy': 0.0, 'size': 1, 'grip': 1, 'tuck': false, 'age': 0.0, 'air': 1.0, 'swap': 0.0, 'hop': 0.0, 'hurt': 0.0, 'flip': false, 'path': 0.0},
+    'rivals': [rival(1, 30.0, 270.0)],
+    'shells': [shell(1, 210.0, 190.0, 2, 2, 0.0), shell(2, 350.0, 130.0, 3, 3, 0.0)],
+    'food': [{'id': 'food1', 'x': 180.0, 'y': 120.0}, {'id': 'food2', 'x': 300.0, 'y': 190.0}],
+    'gull': {'t': 11.0, 'x': 250.0, 'y': 160.0, 'up': 0.0},
+    'next': 10, 't': 0.0, 'time': 0.0, 'have': 0, 'won': false, 'taken': false, 'events': []
+  };
+}
+
+export function step(state, input) {
+  let on = input.phase == 'playing';
+  let h = on ? input.h : 0.0;
+  let t = state.t + h;
+  let shore = shoreAt(t);
+  let was = state.you;
+  let press = on && input.pressA && was.swap <= 0;
+
+  // Space: change into a shell in reach, else tuck in, else (bare) hop aside.
+  let reach = nearest(was, state.shells);
+  let swaps = press && !was.tuck && reach.d < 26;
+  let tucks = press && !swaps && was.size > 0 && was.air > 0.2;
+  let hops = press && !swaps && was.size == 0 && was.hop <= 0;
+  let tuck = on && !swaps && was.size > 0 && (tucks || (was.tuck && was.air > 0 && (input.a || was.age < 0.25)));
+  let age = tuck && !tucks ? was.age + h : 0.0;
+  let air = tuck ? was.air - (tucks ? 0.15 : 0.0) - 0.55 * h : clamp(was.air + 0.4 * h, 0.0, 1.0);
+  let hop = hops ? 0.8 : cool(was.hop, h);
+  let swap = swaps ? 0.35 : cool(was.swap, h);
+  let size = swaps ? reach.size : was.size;
+  let grip = swaps ? reach.grip : was.grip;
+
+  let speed = tuck || swap > 0 ? 0.0 : hop > 0.6 ? 380.0 : speedOf(size);
+  let vx = was.vx + clamp(input.x * speed - was.vx, -1900.0 * h, 1900.0 * h);
+  let vy = was.vy + clamp(input.y * speed - was.vy, -1900.0 * h, 1900.0 * h);
+  let spot = apart({'x': clamp(was.x + vx * h, 18.0, shore - 12.0), 'y': clamp(was.y + vy * h, 50.0, 302.0)});
+  let me = {'x': spot.x, 'y': spot.y, 'size': size};
+
+  // Rivals move, then touch.
+  let moved = bounded.map(state.rivals, r => moveRival(r, me, state, t, shore, h, input.rolls), 6);
+  let touching = bounded.select(moved, r => on && size > 0 && r.rest <= 0 && r.loot == 0 && far(r, me) < 24 && (tuck || was.hurt <= 0), 6);
+  let perfect = tuck && age < 0.3;
+  let tugged = !tuck && touching.size() > 0;
+
+  // The gull: its shadow follows you, stops, then the beak lands there.
+  let gull = state.gull;
+  let gt = gull.t - h;
+  let strike = on && gt <= 0;
+  let track = gt < 1.5 && gt > 0.5 ? clamp(6.0 * h, 0.0, 1.0) : 0.0;
+  let gx = gull.t >= 1.5 ? me.x : gull.x + (me.x + vx * 0.45 - gull.x) * track;
+  let gy = gull.t >= 1.5 ? me.y : gull.y + (me.y + vy * 0.45 - gull.y) * track;
+  let pecked = strike && far(me, {'x': gx, 'y': gy}) < 32;
+  let bare = size == 0 || swap > 0;
+  let eaten = pecked && !tuck && bare;
+
+  let harm = (tugged ? 1 : 0) + (pecked && !tuck && !bare ? 1 : 0);
+  let gone = size > 0 && harm > 0 && grip - harm <= 0;
+  let thief = gone && tugged ? touching[0].id : '';
+  let rivals = bounded.map(moved, r => bounded.any(touching, o => o.id == r.id, 6) ? bump(r, me, tuck, perfect, thief, size) : r, 6);
+  let stay = bounded.select(rivals, r => !(r.loot > 0 && r.x < -30), 6);
+  let joins = on && stay.size() < crowd(t) && input.rolls[0] < 0.02;
+  let side = input.rolls[1];
+  let guest = side < 0.5 ? rival(state.next, -24.0, 60.0 + side * 440.0) : rival(state.next, 40.0 + (side - 0.5) * 600.0, 336.0);
+
+  // Shells: worn ones are laid down, taken ones go, new ones wash up.
+  let left = bounded.select(state.shells, s => !(swaps && s.id == reach.id)
+    && !(h > 0 && was.size == 0 && bounded.any(moved, r => r.loot > 0 && far(r, s) < 18 && r.x > 0, 6)), 6);
+  let laid = swaps && was.size > 0 ? bounded.append(left, [shell(state.next + 1, was.x, was.y + 4.0, was.size, was.grip, 0.0)], 6) : left;
+  let slid = bounded.map(laid, s => {'id': s.id, 'x': clamp(s.x - s.slide * h, 20.0, shore - 10.0), 'y': s.y, 'size': s.size, 'grip': s.grip, 'slide': cool(s.slide, 60.0 * h)}, 6);
+  let washes = on && slid.size() < 3 && input.rolls[2] < 0.006;
+  let big = input.rolls[3] < 0.4 ? 1 : input.rolls[3] < 0.75 ? 2 : 3;
+  let washed = shell(state.next + 2, shore - 12.0, 70.0 + input.rolls[4] * 210.0, big, big, 60.0 + input.rolls[5] * 90.0);
+
+  // Food: eaten on touch, dropped by whoever is flipped.
+  let ate = bounded.select(state.food, f => on && !tuck && far(f, me) < 21, 16);
+  let kept = bounded.select(state.food, f => !(on && !tuck && far(f, me) < 21), 16);
+  let drops = !perfect || kept.size() > 8 ? [] : bounded.append(
+    bounded.map(touching, r => {'id': 'drop' + string(r.n) + 'at' + string(state.next), 'x': clamp(r.x + (r.x - me.x) * 1.2, 24.0, shore - 20.0), 'y': clamp(r.y + (r.y - me.y) * 1.2, 56.0, 296.0)}, 6),
+    pecked ? [{'id': 'fish' + string(state.next), 'x': clamp(me.x + 34.0, 24.0, shore - 20.0), 'y': me.y}] : [], 7);
+  let place = apart({'x': 36.0 + input.rolls[6] * (shore - 72.0), 'y': 62.0 + input.rolls[7] * 228.0});
+  let grows = on && kept.size() < 2 && input.rolls[8] < 0.08 && far(place, me) > 125;
+  let food = bounded.append(bounded.append(kept, drops, 16), grows ? [{'id': 'food' + string(state.next + 3), 'x': place.x, 'y': place.y}] : [], 17);
+
+  let have = state.have + ate.size();
+  let won = on && have >= need();
+  let lost = on && !won && (eaten || t >= dusk());
+  let flips = perfect && touching.size() > 0;
+  let stepped = state.you.path + (math.abs(vx) + math.abs(vy)) * h;
+  let rang = state.gull.t >= 1.5 && gt < 1.5;
+
+  return {
+    'you': {'x': me.x, 'y': me.y, 'vx': vx, 'vy': vy, 'size': gone ? 0 : size, 'grip': gone ? 0 : grip - harm, 'tuck': tuck, 'age': age, 'air': air, 'swap': swap, 'hop': hop,
+      'hurt': harm > 0 ? 1.0 : cool(was.hurt, h), 'flip': input.x < 0 ? true : input.x > 0 ? false : was.flip, 'path': stepped},
+    'rivals': joins ? bounded.append(stay, [guest], 6) : stay,
+    'shells': washes ? bounded.append(slid, [washed], 6) : slid,
+    'food': bounded.map(food, f => {'id': f.id, 'x': clamp(f.x, 20.0, shore - 14.0), 'y': f.y}, 17),
+    'gull': {'t': strike ? gullWait(t) : gt, 'x': gx, 'y': gy, 'up': strike ? 0.8 : cool(gull.up, input.h)},
+    'next': state.next + 4, 't': t, 'time': input.time, 'have': have, 'won': state.won || won, 'taken': state.taken || eaten,
+    'events': bounded.append(bounded.fold([
+      when(swaps, 'swap', me), when(tucks, 'tuck', me), when(hops, 'hop', me), when(flips, 'flip', me),
+      when(tuck && !perfect && touching.size() > 0, 'bonk', me), when(harm > 0 && !gone, 'tug', me),
+      when(gone && tugged, 'stolen', me), when(gone && !tugged, 'crack', me), when(pecked && tuck, 'clonk', me),
+      when(strike && !pecked, 'miss', {'x': gx, 'y': gy}), when(rang, 'cry', me), when(washes, 'wash', washed),
+      when(math.floor(stepped / 26.0) > math.floor(state.you.path / 26.0), 'step', me),
+      when(won, 'won', me), when(lost, 'lost', me)], [], (all, some) => bounded.append(all, some, 20), 15),
+      bounded.map(ate, f => {'type': 'food', 'x': f.x, 'y': f.y}, 16), 36)
+  };
+}
+
+// Drawing
+function shellLook(id, kind, size, x, y, more) {
+  return {'id': id, 'kind': kind, 'x': x, 'y': y, 'set': {'look': {'name': 'shell' + string(size), 'flash': more}}};
+}
+function crabName(name, path) { return name + (math.floor(path / 13.0) % 2 == 0 ? 'A' : 'B'); }
+
+function rivalThings(r, time) {
+  let body = {'id': r.id, 'kind': 'rival', 'x': r.x, 'y': r.y, 'set': {'look': {'flip': r.vx < 0,
+    'name': r.flip ? 'belly' : r.chase || r.loot > 0 ? crabName('rival', time * 110.0 + r.n) : crabName('rival', time * 40.0 + r.n)}}};
+  return r.loot > 0 ? [body, shellLook(r.id + 'loot', 'worn', r.loot, r.x + 5.0, r.y - 6.0, 0.0)] : [body];
+}
+
+function youThings(state) {
+  let y = state.you;
+  let g = state.gull;
+  let z = state.taken ? (0.8 - g.up) * 330.0 : 0.0;
+  let side = y.tuck ? 0.0 : y.flip ? 4.0 : -4.0;
+  let lift = y.swap > 0 ? y.swap * 50.0 : 0.0;
+  let glow = y.hurt > 0.8 ? 1.0 : 0.0;
+  let crab = {'id': 'hero', 'kind': 'hero', 'x': y.x, 'y': y.y, 'set': {'body': {'z': z}, 'look': {'flip': y.flip, 'flash': glow, 'name': y.tuck ? 'peek' : crabName('crab', y.path)}}};
+  let worn = y.size > 0 ? [shellLook('worn', 'worn', y.size, y.x + side, y.y - (y.tuck ? 1.0 : 5.0 + 2.5 * y.size) - lift, glow)] : [];
+  let bar = y.air < 0.99 ? [{'id': 'air', 'kind': 'air', 'x': y.x, 'y': y.y + 18.0, 'set': {'shape': {'w': 2.0 + 26.0 * clamp(y.air, 0.0, 1.0)}}}] : [];
+  return bounded.append(bounded.append([crab], worn, 2), bar, 3);
+}
+
+function gullThings(state) {
+  let g = state.gull;
+  let near = clamp((1.5 - g.t) / 1.5, 0.0, 1.0);
+  let mark = g.t < 1.5 && !state.taken ? [
+    {'id': 'shade', 'kind': 'shade', 'x': g.x, 'y': g.y, 'set': {'shape': {'r': 12.0 + 20.0 * near, 'ry': 8.0 + 15.0 * near}}},
+    {'id': 'mark', 'kind': 'mark', 'x': g.x, 'y': g.y, 'set': {'shape': {'r': g.t < 0.5 ? 32.0 : 32.0 + (g.t - 0.5) * 40.0}}}] : [];
+  let down = g.t < 0.6 && !state.taken;
+  let bird = down || g.up > 0 ? [{'id': 'gull', 'kind': 'gull', 'x': g.x + (down ? g.t * 90.0 : (0.8 - g.up) * -120.0), 'y': g.y, 'set': {'body': {'z': down ? 10.0 + g.t * 330.0 : 10.0 + (0.8 - g.up) * 330.0}}}] : [];
+  return bounded.append(mark, bird, 3);
+}
+
+export function view(state) {
+  let shore = shoreAt(state.t);
+  let y = state.you;
+  let reach = nearest(y, state.shells);
+  let sea = bounded.map(range(12), i => {'id': 'sea' + string(i), 'kind': 'sea', 'x': shore + 80.0 + math.sin(state.time * 1.6 + i * 0.7) * 5.0, 'y': 50.0 + i * 24.0}, 12);
+  let foam = bounded.map(range(12), i => {'id': 'foam' + string(i), 'kind': 'foam', 'x': shore + math.sin(state.time * 1.6 + i * 0.7) * 5.0, 'y': 50.0 + i * 24.0}, 12);
+  let ring = reach.d < 26 && y.swap <= 0 ? [{'id': 'reach', 'kind': 'reach', 'x': reach.x, 'y': reach.y, 'set': {'shape': {'r': 18.0 + 2.0 * math.sin(state.time * 9.0)}}}] : [];
+  let loose = bounded.map(state.shells, s => shellLook(s.id, 'shell', s.size, s.x, s.y, 0.0), 6);
+  let food = bounded.map(state.food, f => {'id': f.id, 'kind': 'food', 'x': f.x, 'y': f.y}, 17);
+  let crabs = bounded.fold(state.rivals, [], (all, r) => bounded.append(all, rivalThings(r, state.time), 12), 6);
+  return {
+    'things': bounded.fold([sea, [{'id': 'deep', 'kind': 'deep', 'x': shore + 95.0, 'y': 182.0}], foam, ring, loose, food, crabs, youThings(state), gullThings(state)], [], (all, some) => bounded.append(all, some, 80), 9),
+    'data': {'food': {'have': state.have, 'need': need(), 'won': state.won}, 'clock': {'left': dusk() - state.t},
+      'you': {'size': y.size, 'grip': y.grip, 'air': y.air, 'tuck': y.tuck}, 'gull': {'t': state.gull.t}}
+  };
+}

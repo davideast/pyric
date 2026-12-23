@@ -1,0 +1,28 @@
+{
+  "source": {
+    "repo": "davideast/pyric",
+    "revision": "89428b43482d4ae1647ffbf8643663c239b2510a",
+    "path": "packages/rules/src/policy/index.ts"
+  },
+  "cases": [
+    "seed-0",
+    "seed-1",
+    "seed-2",
+    "seed-3",
+    "seed-4",
+    "seed-5",
+    "seed-6",
+    "seed-7"
+  ],
+  "pins": {
+    "replay.mjs": "09ed47dea135903f400d01fa44dad7bc4ddda3af49a6a55fd04df454ec59f930",
+    "capture.mjs": "198046eedbbcabb0c51b654f05748bfe45c82cdc126edb6e0002c04097db040c",
+    "native.mjs": "33dad93260870d5cb59dbcb47e352fecca0c38bf868258a70a8b6309b37d631a",
+    "step.policy": "017006720ddb1c5adfb144d908a5bc47aec4db5daacf68620571cc04b2a5c67f",
+    "@oracle/adapters/_shared/v1/runtime.mjs": "cfdbe532317b927e08e9729898cbf0f2f2fd62e77dcfa833af20487568191a4d",
+    "@oracle/adapters/_shared/v1/fixture.mjs": "402b940763a18572ae86949c5876c2c934c98120b3402b5e142bb7799b78c799",
+    "@oracle/adapters/_shared/v1/score.mjs": "1c2764dafd934eef52e25a41edbb30f38c959683bb6c8821cb6bff7c30c63c97",
+    "@oracle/arcade/runtime/package.json": "b894cdd1e6ffdfc86391b037d3d43152d8f1b5d1c6180f9c89e18793aabc1471"
+  },
+  "replay": "replay.mjs"
+}

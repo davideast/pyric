@@ -49,3 +49,5 @@ node experiments/policy-oracle/arcade/live/controller/release.test.mjs
 bun test \
   experiments/policy-oracle/adapters/_shared/v1/shared.test.mjs \
   experiments/policy-oracle/adapters/arcade-sdk/v1/capture.test.mjs
+node experiments/policy-oracle/regressions/games/replay.mjs
+bun experiments/policy-oracle/regressions/games/replay.mjs
