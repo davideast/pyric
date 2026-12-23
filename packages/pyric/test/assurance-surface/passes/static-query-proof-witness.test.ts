@@ -33,7 +33,9 @@ service cloud.firestore {
       allow list: if resource.data.tag > b'\\x01' && resource.data.tag < b'\\x02';
     }
     match /multiArrayDocs/{id} {
-      allow list: if 'alpha' in resource.data.meta.tags && 'beta' in resource.data.meta.tags;
+      allow list: if 'alpha' in resource.data.meta.tags
+        && 'beta' in resource.data.meta.tags
+        && resource.data.meta.tags.size() >= 2;
     }
   }
 }`;
