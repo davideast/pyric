@@ -1,0 +1,21 @@
+[
+  {
+    "name": "allow-increment",
+    "transition": {
+      "before": { "count": 1, "ownerId": "user-1" },
+      "after": { "count": 2, "ownerId": "user-1" },
+      "input": {}
+    },
+    "expectOk": true
+  },
+  {
+    "name": "deny-skip",
+    "transition": {
+      "before": { "count": 1, "ownerId": "user-1" },
+      "after": { "count": 3, "ownerId": "user-1" },
+      "input": {}
+    },
+    "expectOk": false,
+    "expectRequirement": "nextCount"
+  }
+]

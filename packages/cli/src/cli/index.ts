@@ -67,6 +67,7 @@ export const COMMANDS_BEFORE_SERVICES: ReadonlySet<string> = new Set([
   'mcp',
   'init',
   'vendor',
+  'policy',
 ]);
 
 async function dispatchServiceCommand(parsed: ParsedArgs): Promise<number | null> {
@@ -317,6 +318,10 @@ async function runBridge(parsed: ParsedArgs): Promise<number> {
  * here — the caller (the top-level `main()` below) does that.
  */
 export async function dispatch(parsed: ParsedArgs): Promise<number> {
+  if (parsed.subcommand === 'policy') {
+    const { runPolicy } = await import('./policy/index.js');
+    return await runPolicy(parsed);
+  }
   const asksForHelp = Boolean(parsed.flags.get('help') || parsed.flags.get('h'));
   if (asksForHelp) {
     const { renderHelp } = await import('./help.js');
