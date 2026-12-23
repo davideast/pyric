@@ -103,6 +103,8 @@ const MAIN_RTDB_RULES: RtdbRulesJson = {
 interface ObservedSwiftAppCheckTraffic {
   mintedStandardTokens: string[];
   mintedLimitedUseTokens: string[];
+  mintedStandardProviders: Set<string>;
+  mintedLimitedProviders: Set<string>;
   attachedTokensByMethod: Map<string, string[]>;
   injectedFaults: string[];
 }
@@ -116,6 +118,8 @@ async function startLiveSwiftAppCheckBridgeHost() {
   const traffic: ObservedSwiftAppCheckTraffic = {
     mintedStandardTokens: [],
     mintedLimitedUseTokens: [],
+    mintedStandardProviders: new Set(),
+    mintedLimitedProviders: new Set(),
     attachedTokensByMethod: new Map(),
     injectedFaults: [],
   };
@@ -195,8 +199,14 @@ async function startLiveSwiftAppCheckBridgeHost() {
         }
         if (method === 'appCheck.getToken') {
           pendingMintKindById.set(inbound.id, 'standard');
+          if (typeof opRecord.provider === 'string') {
+            traffic.mintedStandardProviders.add(opRecord.provider);
+          }
         } else if (method === 'appCheck.getLimitedUseToken') {
           pendingMintKindById.set(inbound.id, 'limited');
+          if (typeof opRecord.provider === 'string') {
+            traffic.mintedLimitedProviders.add(opRecord.provider);
+          }
         }
         const attached = opRecord.appCheckToken;
         if (typeof method === 'string' && typeof attached === 'string') {
@@ -451,6 +461,9 @@ describe('native Swift App Check live-host conformance', () => {
           PYRIC_LIVE_APPCHECK_BRIDGE_URL: host.bridgeUrl,
           PYRIC_LIVE_APPCHECK_CLOSED_URL: closedUrl,
         };
+        delete childEnv.AppCheckDebugToken;
+        delete childEnv.FIRAAppCheckDebugToken;
+        delete childEnv.PYRIC_EXPECT_DEBUG_TOKEN;
 
         const testResult = await runManagedSubprocess({
           command: detectedSwiftBinary,
@@ -488,23 +501,27 @@ describe('native Swift App Check live-host conformance', () => {
           expect(verified.token.aud).toContain(`projects/${PROJECT_ID}`);
         }
 
-        // Verify limited-use token minted by Swift client enforces single-use replay protection.
-        expect(host.traffic.mintedLimitedUseTokens.length).toBe(1);
-        const limitedJwt = host.traffic.mintedLimitedUseTokens[0];
-        if (limitedJwt === undefined) {
-          throw new Error('Expected one limited-use token from Swift live-host suite');
+        // Verify limited-use tokens minted by Swift client enforce single-use replay protection.
+        expect(host.traffic.mintedLimitedUseTokens.length).toBeGreaterThanOrEqual(2);
+        for (const limitedJwt of host.traffic.mintedLimitedUseTokens) {
+          const consumeFirst = await adminAppCheck.verifyToken(limitedJwt, { consume: true });
+          expect(consumeFirst.appId).toBe(IOS_APP_ID);
+          expect(consumeFirst.alreadyConsumed).toBe(false);
+          const consumeReplay = await adminAppCheck.verifyToken(limitedJwt, { consume: true });
+          expect(consumeReplay.alreadyConsumed).toBe(true);
         }
-        const consumeFirst = await adminAppCheck.verifyToken(limitedJwt, { consume: true });
-        expect(consumeFirst.appId).toBe(IOS_APP_ID);
-        expect(consumeFirst.alreadyConsumed).toBe(false);
-        const consumeReplay = await adminAppCheck.verifyToken(limitedJwt, { consume: true });
-        expect(consumeReplay.alreadyConsumed).toBe(true);
+
+        // Verify built-in, default DeviceCheck, and custom providers all minted over the live host.
+        for (const provider of ['debug', 'app-attest', 'device-check', 'custom-fallback']) {
+          expect(host.traffic.mintedStandardProviders.has(provider)).toBe(true);
+        }
+        expect(host.traffic.mintedLimitedProviders.has('custom-override')).toBe(true);
 
         // Verify AI and shared Auth/Firestore/RTDB operations carried valid App Check JWTs.
         const aiAttached = host.traffic.attachedTokensByMethod.get('ai.generateContent');
         expect(aiAttached).toBeDefined();
-        if (aiAttached === undefined || aiAttached.length < 2) {
-          throw new Error('Expected attached appCheckToken on both Swift ai.generateContent calls');
+        if (aiAttached === undefined || aiAttached.length < 4) {
+          throw new Error('Expected attached appCheckToken on all Swift ai.generateContent calls');
         }
         for (const attachedJwt of aiAttached) {
           const verifiedAttached = await adminAppCheck.verifyToken(attachedJwt);
@@ -522,6 +539,51 @@ describe('native Swift App Check live-host conformance', () => {
         for (const faultProjectId of FAULT_ERROR_BY_PROJECT_ID.keys()) {
           expect(host.traffic.injectedFaults).toContain(`appCheck.getToken:${faultProjectId}`);
           expect(host.traffic.injectedFaults).toContain(`appCheck.getLimitedUseToken:${faultProjectId}`);
+        }
+
+        // Verify process-environment debug token precedence (AppCheckDebugToken > FIRAAppCheckDebugToken).
+        for (const envRun of [
+          {
+            extraEnv: { FIRAAppCheckDebugToken: 'live-legacy-debug-token' },
+            expectedToken: 'live-legacy-debug-token',
+          },
+          {
+            extraEnv: {
+              AppCheckDebugToken: 'live-primary-debug-token',
+              FIRAAppCheckDebugToken: 'live-legacy-debug-token',
+            },
+            expectedToken: 'live-primary-debug-token',
+          },
+        ]) {
+          const envRunRes = await runManagedSubprocess({
+            command: detectedSwiftBinary,
+            args: [
+              'test',
+              '--skip-build',
+              '--disable-xctest',
+              '--disable-index-store',
+              '-Xswiftc',
+              '-gnone',
+              '--no-parallel',
+              '--package-path',
+              SWIFT_CLIENT_DIR,
+              '--scratch-path',
+              swiftScratchDir,
+              '--filter',
+              'debugProviderProcessEnvironmentResolution',
+            ],
+            cwd: REPO_ROOT,
+            env: {
+              ...childEnv,
+              ...envRun.extraEnv,
+              PYRIC_EXPECT_DEBUG_TOKEN: envRun.expectedToken,
+            },
+            timeoutMs: SWIFT_TEST_TIMEOUT_MS,
+          });
+          const envDetails = formatSubprocessFailure('env-test', 1, envRunRes);
+          expect(envRunRes.timedOut, envDetails).toBe(false);
+          expect(envRunRes.exitCode, envDetails).toBe(0);
+          expect(`${envRunRes.stdout}\n${envRunRes.stderr}`, envDetails).not.toContain('with 0 tests');
         }
       } finally {
         await deleteApp(adminApp);
