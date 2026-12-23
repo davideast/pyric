@@ -1,0 +1,11 @@
+[
+  {
+    "name": "unexpected-skip",
+    "transition": {
+      "before": { "count": 1, "ownerId": "user-1" },
+      "after": { "count": 3, "ownerId": "user-1" },
+      "input": {}
+    },
+    "expectOk": true
+  }
+]

@@ -1,0 +1,10 @@
+transition itemStep {
+  require nextCount {
+    return before.count is int
+      && after.count is int
+      && after.count == before.count + 1;
+  }
+  require sameOwner {
+    return after.ownerId == before.ownerId;
+  }
+}

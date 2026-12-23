@@ -1,0 +1,6 @@
+{
+  "before.count": "resource.data.count",
+  "after.count": "request.resource.data.count",
+  "before.ownerId": "resource.data.ownerId",
+  "after.ownerId": "request.resource.data.ownerId"
+}
