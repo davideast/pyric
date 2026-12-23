@@ -1,17 +1,19 @@
 # Parallel oracle pilot results
 
-Three authors worked from Pyric `22575fec0`, with the supervisor owning discovery, witness verification, and integration. The initial public wave covered Arcade Yacht, Sokoban's score tiebreak, Firestore atomic writes and RTDB ancestor writes. The second wave added Checkers and a Storage operation claim after the first merged replay passed. [Replay instructions](README.md) · [Initial baseline](baselines/pilot-v1.json) · [Follow-on baseline](baselines/follow-on-v1.json)
+Three authors worked from Pyric `22575fec0`, with the supervisor owning discovery, witness verification, and integration. The initial wave paired Tally Slate with Arcade Yacht and Firestore atomic writes. The authors also completed the Tally length and reset cases, Sokoban's score tiebreak and RTDB ancestor writes. The second wave added Checkers, both Lava Run event tapes and a Storage operation claim after the first merged replay passed. [Replay instructions](README.md) · [Initial baseline](baselines/pilot-v1.json) · [Follow-on baseline](baselines/follow-on-v1.json)
 
 ## Results by referee
 
 | Claim | Independent answers matched | What the deliberately wrong implementation did |
 |---|---:|---|
+| Tally Slate ordered fold | 10/10 native-model proposal verdicts | Ignoring move order flipped four verdicts. At the cap, strike then erase ends at 89. Reversing them ends at 90. |
+| Lava Run ordered events | 4/4 native-model proposal verdicts | Dropping the second stomp at step 4440 and reversing foe/lava events at step 4979 each flipped two verdicts. Both altered proposals preserved the final player fields. |
 | Firestore atomic sibling merge | 3/3 archived production SDK verdicts | Dropping the stored sibling falsely denied the partial batch. The solo and full-batch controls stayed correct. |
 | RTDB ancestor writes | 7/7 archived production verdicts | Giving the ancestor rule pre-write data for its proposed snapshot falsely denied the owner-create case. |
 | Storage replacement upload | 5/5 archived production HTTP verdicts | Routing replacement byte uploads through metadata update flipped three outcomes. The new upload and metadata-only update controls stayed correct. |
 | Arcade tic-tac-toe counter, two frozen claims | 21/21 archived production SDK verdicts | The constant-counter mutation produced four false allows and four false denials. |
 
-The Firestore batch and RTDB imports establish the operation verdicts recorded upstream. Their receipts lack full post-write state. The Storage import covers the recorded HTTP operations. Its stored-object readbacks belong to different paths. This run did not recapture browser play or gateway behavior. [Storage scope](suites/pyric/storage/claims/overwrite-create-verb/v1/claim.json)
+The Firestore batch and RTDB imports establish the operation verdicts recorded upstream. Their receipts lack full post-write state. The Storage import covers the recorded HTTP operations. Its stored-object readbacks belong to different paths. The Lava Run headless model reproduced the two recorded target substeps. This run did not recapture browser play or gateway behavior. [Tally witnesses](suites/satisfy/tally-slate/claims/ordered-fold/v1/probes/native-turns/v1/README.md) · [Lava Run witnesses](suites/satisfy/lava-run/claims/ordered-events/v1/README.md) · [Storage scope](suites/pyric/storage/claims/overwrite-create-verb/v1/claim.json)
 
 ## Awaiting authenticated Firestore capture
 

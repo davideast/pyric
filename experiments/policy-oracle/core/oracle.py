@@ -21,6 +21,15 @@ WITNESSES = {
     "storage-production": {"imported-production-verdict", "authenticated-write-readback"},
 }
 ARCADE_VERIFIER = "@oracle/adapters/arcade-sdk/v1/verify.mjs"
+PIXELWOOD = "suites/ai-jrpg/pixelwood/claims/"
+CLIP_PROBE = "suites/ai-jrpg/storage/claims/clip-access/v1/probes/clip-objects/v1"
+CAMPAIGN_VERIFIER = "@oracle/adapters/ai-jrpg-campaign/v1/verify.mjs"
+CAMPAIGN_PROBES = {
+    "pixelwood": {"app": ("world-admin-lifecycle", "invite-contention", "profile-lifecycle", "combat-profile-create",
+                          "trade-ledger", "chest-claim", "house-claim", "event-ledger"), "deploy": ("combat-profile-create",)},
+    "genkit": {"genkit": ("conversation-membership",)},
+    "blockingfun": {"blocking": ("lobby-transitions",)},
+}
 # Historical capture-time tarballs recorded in arcade/v1/manifest.json. Kept out
 # of Git so replay runs against the live workspace @pyric/rules build, while
 # preserving frozen recipe.json and raw receipt recipeSha256 digests verbatim.
@@ -30,7 +39,9 @@ ARCHIVED_VENDOR_PINS = {
     "@oracle/arcade/vendor/zod-3.25.76.tgz": "9e1f1a05f0dd0c1dab64ee91ceb9bf55cd44d35368c70edda80a2fdc70a88377",
 }
 AIR_HOCKEY_PROBE = "suites/arcade/air-hockey/claims/frame-plausibility/v1/probes/host-writes/v1"
-STORAGE_VERIFIERS = {}
+STORAGE_VERIFIERS = {
+    CLIP_PROBE: "@oracle/adapters/ai-jrpg-clips/v1/verify.mjs",
+}
 RTDB_VERIFIERS = {
     "suites/arcade/air-hockey/claims/winning-serve-center-x/v1/probes/host-writes/v1": "@oracle/adapters/air-hockey-off-center-serve/v1/verify.mjs",
     "suites/arcade/air-hockey/claims/winning-serve-vertical-velocity/v1/probes/host-writes/v1": "@oracle/adapters/air-hockey-vertical-serve/v1/verify.mjs",
@@ -46,6 +57,19 @@ RTDB_VERIFIERS = {
 SDK_VERIFIERS = {
     **RTDB_VERIFIERS,
     **STORAGE_VERIFIERS,
+    "suites/satisfy/tally-slate/claims/compiled-two-strike-validation/v1/probes/turns/v1": "@oracle/adapters/tally-strikes/v1/verify.mjs",
+    "suites/satisfy/tally-slate/claims/compiled-two-action-fold/v1/probes/turns/v1": "@oracle/adapters/tally-fold/v1/verify.mjs",
+    "suites/ai-jrpg/genkit/claims/conversation-queries/v1/probes/genkit/v1": "@oracle/adapters/conversation-queries/v1/verify.mjs",
+    **{f"suites/ai-jrpg/{suite}/claims/{family}/v1/probes/{variant}/v1": CAMPAIGN_VERIFIER
+       for suite, variants in CAMPAIGN_PROBES.items() for variant, families in variants.items() for family in families},
+    PIXELWOOD + "hearthfest-atomic-award/v1/probes/contribution-and-award/v1": "@oracle/adapters/hearthfest-atomic/v1/verify.mjs",
+    PIXELWOOD + "hearthfest-compiled-award/v1/probes/award-lifecycle/v1": "@oracle/adapters/hearthfest-compiled/v1/verify.mjs",
+    PIXELWOOD + "hearthfest-award-write/v1/probes/award-lifecycle/v1": "@oracle/adapters/hearthfest-award/v1/verify.mjs",
+    PIXELWOOD + "chat-send/v1/probes/profile-and-rate/v1": "@oracle/adapters/pixelwood-chat/v1/verify.mjs",
+    PIXELWOOD + "signup-get-after/v1/probes/paired-signup/v1": "@oracle/adapters/signup-get-after/v1/verify.mjs",
+    PIXELWOOD + "atomic-signup/v1/probes/commit-order/v1": "@oracle/adapters/atomic-signup/v1/verify.mjs",
+    PIXELWOOD + "world-role/v1/probes/app-and-mirror/v1": "@oracle/adapters/world-role/v1/verify.mjs",
+    PIXELWOOD + "invite-profile/v1/probes/signup/v1": "@oracle/adapters/invite-profile/v1/verify.mjs",
 }
 ARCHIVE_IDS = {f"arcade/tictactoe/relative-plus-{n}/v1" for n in ("one", "two")}
 
