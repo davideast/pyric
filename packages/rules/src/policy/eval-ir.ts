@@ -28,6 +28,7 @@ import {
   type CheckedPolicyIR,
 } from './check.js';
 import { isPureRulesExpr, parsePolicyIR, type IRBoundedOp, type IRExpr, type IRLetBinding } from './ir.js';
+import { formatBoundedInputLimit, formatMissingOwnData } from './runtime-core.js';
 import { applyStandaloneMath, STANDALONE_MATH_METHODS } from './standalone-math.js';
 
 export type Scope = Record<string, unknown>;
@@ -106,7 +107,7 @@ function invokeStandaloneHelper(name: string, args: unknown[]): unknown {
     case 'chain': {
       const [xs, ys] = args;
       if (!Array.isArray(xs) || !Array.isArray(ys)) throw new EvalError('Expected two lists');
-      if (xs.length + ys.length > 4096) throw new ResourceLimitError('List result bound exceeded');
+      if (xs.length + ys.length > 4096) throw new ResourceLimitError(`List result bound exceeded: ${xs.length + ys.length} items, limit 4096`);
       return xs.concat(ys);
     }
     case 'omit': {
@@ -198,14 +199,14 @@ export function evalBoundedOp(op: IRBoundedOp, ctx: EvalIRContext, scope: Scope)
     const items = evalBindingIR(op.list, ctx, scope);
     const second = evalBindingIR(op.op === 'append' ? op.suffix : op.initial, ctx, scope);
     if (Array.isArray(items) && items.length > op.limit) {
-      throw new ResourceLimitError('Collection exceeds declared limit ' + op.limit);
+      throw new ResourceLimitError(formatBoundedInputLimit(op.op, items.length, op.limit, second));
     }
     if (isErrorValue(items)) throw items;
     if (!Array.isArray(items)) throw new EvalError('bounded.' + op.op + ' requires a list');
     if (isErrorValue(second)) throw second;
     if (op.op === 'append') {
       if (!Array.isArray(second)) throw new EvalError('bounded.append requires two lists');
-      if (items.length + second.length > op.limit) throw new ResourceLimitError('Append exceeds declared limit ' + op.limit);
+      if (items.length + second.length > op.limit) throw new ResourceLimitError(formatBoundedInputLimit('append', items.length + second.length, op.limit));
       return [...items, ...second];
     }
     let result = second;
@@ -220,7 +221,7 @@ export function evalBoundedOp(op: IRBoundedOp, ctx: EvalIRContext, scope: Scope)
 
   const items = evalIRExpr(op.list, ctx, scope);
   if (!Array.isArray(items)) throw new EvalError('bounded.' + op.op + ' requires a list');
-  if (items.length > op.limit) throw new ResourceLimitError('Collection exceeds declared limit ' + op.limit);
+  if (items.length > op.limit) throw new ResourceLimitError(formatBoundedInputLimit(op.op, items.length, op.limit));
 
   const out: unknown[] = [];
   let total = 0;
@@ -249,7 +250,7 @@ export function evalBoundedOp(op: IRBoundedOp, ctx: EvalIRContext, scope: Scope)
     else if (op.op === 'map') { out.push(val); }
     else {
       const part = val as unknown[];
-      if (out.length + part.length > 4096) throw new ResourceLimitError('List result bound exceeded');
+      if (out.length + part.length > 4096) throw new ResourceLimitError(`List result bound exceeded: ${out.length + part.length} items, limit 4096`);
       out.push(...part);
     }
   }
@@ -494,7 +495,7 @@ export function sanitizeHostInput(
     if (Object.getOwnPropertySymbols(value).length) throw new EvalError('Expected plain data without symbols');
     for (const k of Object.getOwnPropertyNames(value)) {
       const d = Object.getOwnPropertyDescriptor(value, k);
-      if (d && !('value' in d)) throw new EvalError('Missing own data value');
+      if (d && !('value' in d)) throw new EvalError(formatMissingOwnData(k));
     }
     return new Bytes(Uint8Array.prototype.slice.call(value));
   }
@@ -504,7 +505,7 @@ export function sanitizeHostInput(
     if (Object.getOwnPropertySymbols(value).length) throw new EvalError('Expected plain data without symbols');
     for (const k of Object.getOwnPropertyNames(value)) {
       const d = Object.getOwnPropertyDescriptor(value, k);
-      if (d && !('value' in d)) throw new EvalError('Missing own data value');
+      if (d && !('value' in d)) throw new EvalError(formatMissingOwnData(k === 'length' ? undefined : k));
     }
     const out: unknown[] = [];
     for (let i = 0; i < value.length; i++) {
@@ -522,7 +523,7 @@ export function sanitizeHostInput(
   let count = 0;
   for (const key of Object.getOwnPropertyNames(value)) {
     const desc = Object.getOwnPropertyDescriptor(value, key);
-    if (!desc || !('value' in desc)) throw new EvalError('Missing own data value');
+    if (!desc || !('value' in desc)) throw new EvalError(formatMissingOwnData(key));
     if (!desc.enumerable) continue;
     if (++count > 4096) throw new ResourceLimitError('Record size bound exceeded');
     if (key.length > 4096) throw new ResourceLimitError('String bound exceeded');

@@ -2,6 +2,7 @@
 // Shared across compilePolicy (transitions), compileFunction (pure/loop functions),
 // and compileBoundedModule (standalone zero-dependency ES modules).
 import * as ohm from 'ohm-js';
+import { SourcePositions, withSourcePositions } from '../grammar/expression-positions.js';
 import type { Expression, SourceLoc } from '../grammar/FirestoreAST.js';
 import { firestoreGrammar, firestoreSemantics } from '../grammar/FirestoreParser.js';
 import { boundSourceNesting } from '../grammar/source-nesting-bound.js';
@@ -514,5 +515,8 @@ export function parsePolicyIR(
     const boundedError = diagnoseUnknownBoundedParseFailure(source, match.getRightmostFailurePosition());
     throw new Error(boundedError ?? match.message ?? 'Invalid policy source');
   }
-  return policySemantics(match).toAST() as IRProgram;
+  return withSourcePositions(
+    new SourcePositions(source, 0, 0),
+    () => policySemantics(match).toAST() as IRProgram,
+  );
 }

@@ -10,7 +10,7 @@ export const boundedBoundaryRuntime = `const _frozenData = /*#__PURE__*/ new Wea
 const _EXP = /*#__PURE__*/ Symbol('pyric.rec');
 const _BI = /*#__PURE__*/ Array.from({length:529},(_,i)=>BigInt(i-16));
 const _OP=Object.prototype,_ho=Object.hasOwn,_gpd=Object.getOwnPropertyDescriptor,_gpn=Object.getOwnPropertyNames,_gps=Object.getOwnPropertySymbols,_gpo=Object.getPrototypeOf,_dp=Object.defineProperty,_ie=Object.isExtensible,_rc=Reflect.construct;
-const _MV='Missing own data value',_NS='Expected plain data without symbols';
+const _NS='Expected plain data without symbols';
 const _DEF={__proto__:null,value:undefined,enumerable:true,writable:true,configurable:true};
 const _sb = /*#__PURE__*/ Object.create(null);
 function _def(o,k,v){_DEF.value=v;try{_dp(o,k,_DEF);}finally{_DEF.value=undefined;}}
@@ -71,7 +71,7 @@ try{len=(_taLen||(_taLen=_gpd(_gpo(Uint8Array.prototype),'byteLength').get)).cal
 if(len>65536)limit('Bytes bound exceeded');
 if(_gps(v).length)fail(_NS);
 const ns=_gpn(v);
-for(let i=0;i<ns.length;i++){const x=_gpd(v,ns[i]);if(x&&_nd(x))fail(_MV);}
+for(let i=0;i<ns.length;i++){const x=_gpd(v,ns[i]);if(x&&_nd(x))throw _mve(ns[i]);}
 const cp=new Uint8Array(len);
 try{Uint8Array.prototype.set.call(cp,v);}catch{fail('Expected plain bytes data');}
 _lf=false;_lh=0;return new BytesVal(cp);
@@ -88,7 +88,7 @@ let filled=0,af=true,seenLen=false,mh=-1;
 for(let i=0;i<ns.length;i++){
 const k=ns[i],x=_gpd(v,k);
 if(k==='length'){if(_nd(x))fail(_MV);if(typeof x.value==='number'&&x.value>4096)limit('List bound exceeded');if(x.value!==len)fail(_MV);if(x.configurable||x.writable)af=false;seenLen=true;continue;}
-if(_nd(x))fail(_MV);
+if(_nd(x))throw _mve(k);
 if(x.configurable||x.writable)af=false;
 const idx=k>>>0;
 if(idx<len&&String(idx)===k){r[idx]=x.value;filled++;}
@@ -109,14 +109,14 @@ let af=true,mh=-1,i=0,r;
 try{
 for(;i<nl;i++){
 const k=ks[i],x=_gpd(v,k);
-if(_nd(x))fail(_MV);
+if(_nd(x))throw _mve(k);
 if(x.configurable||x.writable)af=false;
 if(!x.enumerable){
 const m=new _M();
 for(let j=0;j<i;j++)m[ks[j]]=a[j];
 for(let j=i+1;j<nl;j++){
 const kj=ks[j],xj=_gpd(v,kj);
-if(_nd(xj))fail(_MV);
+if(_nd(xj))throw _mve(kj);
 if(xj.configurable||xj.writable)af=false;
 if(!xj.enumerable)continue;
 m[kj]=data(st,xj.value,nd);
@@ -145,7 +145,7 @@ const r=new _M();
 let cnt=0,af=true,mh=-1;
 for(let i=0;i<nl;i++){
 const k=ns[i],x=_gpd(v,k);
-if(_nd(x))fail(_MV);
+if(_nd(x))throw _mve(k);
 if(x.configurable||x.writable)af=false;
 if(!x.enumerable)continue;
 if(++cnt>4096)limit('Record size bound exceeded');
