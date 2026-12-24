@@ -1,6 +1,8 @@
 // Module-scope Rules-v2-faithful value types, int64/float64 arithmetic, 3-tier structural
 // equality, timestamps, durations, bytes, sets, map diffs, namespaces, and conversions.
 // Runs in zero-dependency standalone and shared ES modules in browsers, edge workers, and Node/Bun.
+import { boundedMathRuntime } from './portable-math.js';
+
 export const boundedTypesRuntime = `const INT64_MIN = -(1n << 63n);
 const INT64_MAX = (1n << 63n) - 1n;
 const MAX_SAFE = 9007199254740991n;
@@ -284,7 +286,7 @@ function conv(name, x) {
   }
   fail('Unknown conversion ' + name);
 }
-function nsMath(fn, a0, a1, arity) {
+${boundedMathRuntime}function nsMath(fn, a0, a1, arity) {
   if (!isNum(a0) || (arity > 1 && !isNum(a1))) fail('Expected numeric argument for math.' + fn);
   if (fn === 'abs') return isInt(a0) ? (a0 < 0n && a0 !== INT64_MIN ? -a0 : a0) : Math.abs(a0);
   if (fn === 'ceil') return Math.ceil(asDouble(a0));
@@ -293,9 +295,9 @@ function nsMath(fn, a0, a1, arity) {
   if (fn === 'sqrt') return Math.sqrt(asDouble(a0));
   if (fn === 'pow') return Math.pow(asDouble(a0), asDouble(a1));
   if (fn === 'isNaN') return Number.isNaN(asDouble(a0));
-  if (fn === 'sin') return Math.sin(asDouble(a0));
-  if (fn === 'cos') return Math.cos(asDouble(a0));
-  if (fn === 'log1p') return Math.log1p(asDouble(a0));
+  if (fn === 'sin') return fMsin(asDouble(a0));
+  if (fn === 'cos') return fMcos(asDouble(a0));
+  if (fn === 'log1p') return fMlog1p(asDouble(a0));
   fail('Unknown math method ' + fn);
 }
 function nsTimestamp(fn, a0, a1, a2) {
