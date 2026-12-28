@@ -16,7 +16,7 @@ import { describe, expect, it } from 'bun:test';
 import { initializeSandbox } from 'pyric/sandbox';
 import { FirebaseError } from 'pyric/app';
 import { getFirestore as getAdminCompatFirestore } from 'pyric/sandbox/admin-firestore';
-import { getFirestore } from 'pyric/firestore';
+import { FieldPath, getFirestore } from 'pyric/firestore';
 import { handleMessage, type HostCtx, type PortLike } from '../../../src/serve/worker/host.js';
 import type { ClientPort } from '../../../src/serve/worker/client/handles.js';
 import type { InboundMessage, OutboundMessage } from '../../../src/serve/worker/protocol.js';
@@ -99,6 +99,44 @@ describe('worker Firestore sandbox enforcement (FS-ENF-1, FS-ENF-2b, FS-ENF-3a, 
         workerClient.where('groups', 'array-contains-any', groups)));
       expect((await list(['staff'])).docs.map(doc => doc.id)).toEqual(['x']);
       await expect(list(['staff', 'unused'])).rejects.toMatchObject({ code: 'permission-denied' });
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  it('distinguishes nested field paths from literal-dot FieldPath keys in the list authorizer', async () => {
+    const rules = `rules_version = '2'; service cloud.firestore {
+      match /databases/{database}/documents/items/{id} {
+        allow list: if resource.data.owner.email == 'ada@example.test';
+      }
+      match /databases/{database}/documents/unowned/{id} {
+        allow list: if resource.data.owner.email == null;
+      }
+    }`;
+    const harness = createWorkerHarness(rules, {
+      'items/nested': { owner: { email: 'ada@example.test' } },
+      'items/other': { owner: { email: 'bea@example.test' } },
+      'items/literal': { 'owner.email': 'ada@example.test' },
+      'unowned/explicit': { owner: { email: null } },
+      'unowned/missing-leaf': { owner: {} },
+      'unowned/missing-parent': {},
+    });
+    try {
+      const items = workerClient.collection(harness.wdb, 'items');
+      const byDotted = await workerClient.getDocs(workerClient.query(items,
+        workerClient.where('owner.email', '==', 'ada@example.test')));
+      expect(byDotted.docs.map(doc => doc.id)).toEqual(['nested']);
+      const bySegments = await workerClient.getDocs(workerClient.query(items,
+        workerClient.where(new FieldPath('owner', 'email'), '==', 'ada@example.test')));
+      expect(bySegments.docs.map(doc => doc.id)).toEqual(['nested']);
+      await expect(workerClient.getDocs(workerClient.query(items,
+        workerClient.where(new FieldPath('owner.email'), '==', 'ada@example.test')))).rejects.toMatchObject({
+        code: 'permission-denied',
+      });
+      const unowned = workerClient.collection(harness.wdb, 'unowned');
+      const nullOnly = await workerClient.getDocs(workerClient.query(unowned,
+        workerClient.where('owner.email', '==', null)));
+      expect(nullOnly.docs.map(doc => doc.id)).toEqual(['explicit']);
     } finally {
       harness.dispose();
     }

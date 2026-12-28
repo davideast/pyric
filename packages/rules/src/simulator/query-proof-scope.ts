@@ -56,16 +56,27 @@ export function isResourceData(expr: Expression): boolean {
 }
 
 /**
- * If `expr` is a single-segment `resource.data.<field>` or `resource.data['<field>']`
- * access (including `resource['data']`), return `<field>`; otherwise null.
+ * Return the unescaped query path for a static member chain rooted at resource.data.
+ * Empty and literal-dot segments are always excluded. Single-segment keys preserve
+ * backticks and backslashes for callers that pass decoded field names, while
+ * multi-segment paths also exclude backticks and backslashes so a joined path
+ * cannot collide with a raw backtick-escaped field key (for example `` `a.b` ``).
  */
 export function dataFieldPath(expr: Expression): string | null {
-  const step = memberStep(expr);
-  if (!step || step.property.length === 0 || step.property.includes('.')) {
-    return null;
+  const segments: string[] = [];
+  let step = memberStep(expr);
+  while (step) {
+    if (!step.property || step.property.includes('.')) return null;
+    segments.push(step.property);
+    if (isResourceData(step.object)) {
+      if (segments.length > 1 && segments.some((seg) => /[`\\]/.test(seg))) {
+        return null;
+      }
+      return segments.reverse().join('.');
+    }
+    step = memberStep(step.object);
   }
-  if (!isResourceData(step.object)) return null;
-  return step.property;
+  return null;
 }
 
 /** True for `request.auth.uid` (dot or bracket access). */
