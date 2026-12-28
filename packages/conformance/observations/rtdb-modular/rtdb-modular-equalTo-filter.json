@@ -6,9 +6,9 @@
     "rtdb-modular#M52"
   ],
   "description": "query(ref, orderByChild(\"group\"), equalTo(\"b\")) — seed children with group \"a\"|\"b\"|\"c\"; verify only \"b\" children come back.",
-  "observedAt": "2026-11-25T16:50:52.886Z",
+  "observedAt": "2026-12-21T06:14:15.163Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

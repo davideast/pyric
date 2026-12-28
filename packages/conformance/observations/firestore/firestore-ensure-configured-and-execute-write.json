@@ -5,9 +5,9 @@
     "firestore#156"
   ],
   "description": "firebase/firestore ensureFirestoreConfigured(db) idempotent client initialization and post-start/post-terminate failed-precondition guards, plus executeWrite(db, []) synchronous startup transition, Promise return, and synchronous post-terminate failed-precondition throw.",
-  "observedAt": "2026-11-20T03:20:17.747Z",
+  "observedAt": "2026-12-21T06:23:57.014Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "configuredReturn": {

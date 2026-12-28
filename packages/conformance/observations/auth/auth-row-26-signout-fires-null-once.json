@@ -5,9 +5,9 @@
     "auth#26"
   ],
   "description": "signOut fires onAuthStateChanged with null exactly once. Subscribe, signInAnonymously, then signOut; count fires for the signOut transition and verify the fire delivers null.",
-  "observedAt": "2026-11-25T16:50:12.454Z",
+  "observedAt": "2026-12-21T06:13:34.273Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "initialFires": 1,

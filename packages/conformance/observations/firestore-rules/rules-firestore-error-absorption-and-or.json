@@ -5,9 +5,9 @@
     "firestore-rules#163"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"error-absorption-and-or\" (RULES-B3). CEL tri-state: `error || true` → ALLOW, `error && false` → DENY-as-false; errors absorb commutatively, not JS left-to-right.",
-  "observedAt": "2026-11-25T16:46:45.350Z",
+  "observedAt": "2026-12-21T06:43:03.673Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

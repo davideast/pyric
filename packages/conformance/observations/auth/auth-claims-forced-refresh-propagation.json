@@ -5,9 +5,9 @@
     "auth#75"
   ],
   "description": "Admin-set custom claims reach an active session on the next FORCED token refresh, not the unforced read.",
-  "observedAt": "2026-11-25T16:57:18.035Z",
+  "observedAt": "2026-12-21T06:20:47.082Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "updateOk": true,

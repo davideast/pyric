@@ -6,9 +6,9 @@
     "rtdb-modular#M78"
   ],
   "description": "onDisconnect handle shape, promise acknowledgements, and proof that registration alone does not mutate server data.",
-  "observedAt": "2026-11-25T16:48:11.340Z",
+  "observedAt": "2026-12-21T06:11:28.532Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "repeatCount": 2,

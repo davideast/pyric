@@ -8,9 +8,9 @@
     "firestore#19"
   ],
   "description": "getDoc(ref) returns a DocumentSnapshot with id, exists() method, data() (undefined when missing), and a tagged snap.ref usable in follow-up updateDoc, getDoc, and deleteDoc calls.",
-  "observedAt": "2026-11-18T11:05:37.596Z",
+  "observedAt": "2026-12-21T06:24:03.219Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "missingDoc": {
@@ -37,8 +37,8 @@
     "followUpViaSnapRef": {
       "afterUpdateExists": true,
       "afterUpdateData": {
-        "title": "Alpha",
-        "count": 10
+        "count": 10,
+        "title": "Alpha"
       },
       "afterDeleteExists": false,
       "afterDeleteDataIsUndefined": true

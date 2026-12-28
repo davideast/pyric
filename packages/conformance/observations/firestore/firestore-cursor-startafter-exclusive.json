@@ -5,9 +5,9 @@
     "firestore#68"
   ],
   "description": "startAfter(...values) — exclusive value cursor. Seeds 5 docs with field pos=[1,2,3,4,5], queries orderBy(pos), startAfter(3); the doc at pos=3 should be EXCLUDED.",
-  "observedAt": "2026-11-25T16:49:55.343Z",
+  "observedAt": "2026-12-21T06:13:15.998Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "seeded": 5,

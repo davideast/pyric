@@ -5,9 +5,9 @@
     "rtdb-admin#7"
   ],
   "description": "firebase-admin/database Reference.setPriority, Reference.setWithPriority, inline .priority/.value in set() and update(), DataSnapshot.getPriority()/exportVal(), orderByPriority() ordering, and synchronous invalid-priority throws.",
-  "observedAt": "2026-11-18T06:45:28.321Z",
+  "observedAt": "2026-12-21T06:27:18.686Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "setWithPriorityAndSetPriority": {

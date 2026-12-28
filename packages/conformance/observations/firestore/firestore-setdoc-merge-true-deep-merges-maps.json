@@ -5,9 +5,9 @@
     "firestore#27"
   ],
   "description": "setDoc(ref, data, { merge: true }) deep-merges nested maps while preserving unspecified sibling fields at every depth, replacing arrays, and creating absent documents.",
-  "observedAt": "2026-11-18T07:00:44.700Z",
+  "observedAt": "2026-12-21T06:26:12.157Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "mergedExists": true,

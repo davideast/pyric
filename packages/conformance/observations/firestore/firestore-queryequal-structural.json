@@ -5,9 +5,9 @@
     "firestore#116"
   ],
   "description": "queryEqual semantics — does prod compare structurally or by identity?",
-  "observedAt": "2026-11-25T16:49:07.549Z",
+  "observedAt": "2026-12-21T06:12:27.159Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "sameQueryBuiltTwice": true,

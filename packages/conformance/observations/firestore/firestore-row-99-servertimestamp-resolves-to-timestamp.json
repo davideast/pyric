@@ -5,9 +5,9 @@
     "firestore#99"
   ],
   "description": "serverTimestamp() resolves to a Timestamp after the write commits. Probes setDoc({at: serverTimestamp()}) then getDoc — verifies `at` is a Timestamp instance (constructor.name === 'Timestamp', .seconds + .nanoseconds present, instanceof Timestamp).",
-  "observedAt": "2026-11-25T16:49:49.250Z",
+  "observedAt": "2026-12-21T06:13:09.742Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "exists": true,

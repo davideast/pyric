@@ -5,9 +5,9 @@
     "storage#105"
   ],
   "description": "Attempt to upload to a path the rules deny (deliberately outside pyric_oracle/* if the bucket rules scope writes to that namespace, or any path if rules default-deny). Capture error code + class.",
-  "observedAt": "2026-11-25T16:50:28.859Z",
+  "observedAt": "2026-12-21T06:13:50.894Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": true,

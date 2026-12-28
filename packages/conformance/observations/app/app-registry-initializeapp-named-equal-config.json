@@ -5,9 +5,9 @@
     "app#17"
   ],
   "description": "firebase/app permits default and named apps with deep-equal FirebaseOptions: the app containers are distinct, retain equal option values, and remain independently addressable by name.",
-  "observedAt": "2026-11-25T16:46:40.493Z",
+  "observedAt": "2026-12-21T06:09:31.161Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "distinctApps": true,
     "equalOptions": true,

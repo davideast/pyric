@@ -6,9 +6,9 @@
     "storage#87"
   ],
   "description": "getMetadata(ref) and updateMetadata(ref, patch) on a missing object path: observes storage/object-not-found on getMetadata and storage/unauthorized on rules-governed updateMetadata.",
-  "observedAt": "2026-11-18T04:36:29.200Z",
+  "observedAt": "2026-12-21T06:34:27.718Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "getMetadataMissing": {

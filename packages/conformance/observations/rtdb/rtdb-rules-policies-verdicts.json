@@ -6,9 +6,9 @@
     "rtdb#66"
   ],
   "description": "Live RTDB Security Rules verdicts for rulesets compiled from all 7 composite policies helpers (pathOwnerOnly, fieldOwnerOnly, ownerOrNew, hasRole, isMember, required with single keys and nested slash paths, and transition).",
-  "observedAt": "2026-11-19T01:46:23.571Z",
+  "observedAt": "2026-12-21T06:32:58.804Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "pathOwnerOnly": {

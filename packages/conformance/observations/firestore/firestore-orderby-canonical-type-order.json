@@ -5,9 +5,9 @@
     "firestore#59a"
   ],
   "description": "orderBy cross-type canonical sort order (null, boolean, NaN/number, Timestamp, string, Bytes, DocumentReference, GeoPoint, array, map) and same-type range filter isolation.",
-  "observedAt": "2026-11-17T23:55:48.731Z",
+  "observedAt": "2026-12-21T06:24:16.045Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "allAsc": {

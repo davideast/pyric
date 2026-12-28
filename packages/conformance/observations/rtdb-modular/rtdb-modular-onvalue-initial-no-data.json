@@ -5,9 +5,9 @@
     "rtdb-modular#129"
   ],
   "description": "onValue on a NONEXISTENT path — does it fire at all? Locks the RTDB-vs-Firestore divergence: Firestore fires with exists=false; RTDB fires with val=null (or might not fire at all).",
-  "observedAt": "2026-11-25T16:50:38.102Z",
+  "observedAt": "2026-12-21T06:14:00.143Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

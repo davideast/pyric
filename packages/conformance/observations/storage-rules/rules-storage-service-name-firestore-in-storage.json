@@ -5,9 +5,9 @@
     "storage-rules#95"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"service-name-firestore-in-storage\" (STORAGE-SERVICE-DECLARATION). Records whether projects.test compiles or rejects a storage.rules source whose sole service block is service cloud.firestore when evaluated against a Storage get request.",
-  "observedAt": "2026-11-25T16:46:51.346Z",
+  "observedAt": "2026-12-21T06:44:07.117Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

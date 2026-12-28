@@ -7,9 +7,9 @@
     "rtdb-modular#M22"
   ],
   "description": "Modular RTDB push(ref, value) child write and serverTimestamp() sentinel marker ({ \".sv\": \"timestamp\" }) plus resolution when nested deep inside multi-path update() payloads.",
-  "observedAt": "2026-11-18T06:46:29.571Z",
+  "observedAt": "2026-12-21T06:29:38.365Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "pushWithValue": {

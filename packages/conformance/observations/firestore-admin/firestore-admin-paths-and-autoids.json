@@ -5,9 +5,9 @@
     "firestore-admin#3"
   ],
   "description": "firebase-admin/firestore db.collection(path), db.doc(path), col.doc(id?), col.add(data), and docRef.collection(name) validate odd/even slash-delimited paths synchronously, mint 20-character alphanumeric auto-IDs, and address nested subcollections.",
-  "observedAt": "2026-11-18T09:28:55.957Z",
+  "observedAt": "2026-12-21T06:22:58.927Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "invalidPaths": {
@@ -50,5 +50,5 @@
       }
     }
   },
-  "adminSdkVersion": "13.10.0"
+  "adminSdkVersion": "14.6.0"
 }

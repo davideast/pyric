@@ -5,9 +5,9 @@
     "storage#86"
   ],
   "description": "firebase/storage updateMetadata(ref, patch): observes undefined field values preserving prior stored metadata vs null clearing writable scalar fields and customMetadata entries/maps.",
-  "observedAt": "2026-11-18T11:59:00.249Z",
+  "observedAt": "2026-12-21T06:35:46.496Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "seeded": {

@@ -5,9 +5,9 @@
     "auth#76a"
   ],
   "description": "beforeAuthStateChanged invokes onAbort callbacks in reverse registration order only for gates that already succeeded in the current pass, swallowing errors thrown inside onAbort without masking auth/login-blocked.",
-  "observedAt": "2026-11-18T12:52:19.697Z",
+  "observedAt": "2026-12-21T06:22:12.009Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "blockedAttempt": {

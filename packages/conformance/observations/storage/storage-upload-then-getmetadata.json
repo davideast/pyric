@@ -8,9 +8,9 @@
     "storage#118"
   ],
   "description": "uploadBytes with contentType: application/octet-stream, then getMetadata — verify contentType and size round-trip exactly.",
-  "observedAt": "2026-11-25T16:50:23.558Z",
+  "observedAt": "2026-12-21T06:13:45.889Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "uploadOk": true,

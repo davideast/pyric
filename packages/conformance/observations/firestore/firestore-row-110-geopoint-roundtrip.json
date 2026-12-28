@@ -5,9 +5,9 @@
     "firestore#110"
   ],
   "description": "GeoPoint round-trip through setDoc / getDoc. Probe: write { loc: new GeoPoint(37.7749, -122.4194) }, then read back — verify the field is an instance of GeoPoint with the same latitude / longitude (no destructuring to a plain object).",
-  "observedAt": "2026-11-25T16:49:51.941Z",
+  "observedAt": "2026-12-21T06:13:12.437Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "exists": true,

@@ -5,9 +5,9 @@
     "firestore#84"
   ],
   "description": "Observer object form `{next, error, complete}` works alongside the function form. Probes: register one listener as a function and another as `{next}` on the same doc, do a write, verify both fire with the same snapshot data.",
-  "observedAt": "2026-11-25T16:49:45.091Z",
+  "observedAt": "2026-12-21T06:13:05.050Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "initialFn": 1,

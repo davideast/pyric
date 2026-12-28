@@ -6,9 +6,9 @@
     "rtdb-modular#RS1"
   ],
   "description": "Acknowledged onDisconnect registration followed by forced writer-process termination, observed independently.",
-  "observedAt": "2026-11-25T16:49:03.364Z",
+  "observedAt": "2026-12-21T06:12:22.904Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "repeatCount": 3,

@@ -5,9 +5,9 @@
     "app#18"
   ],
   "description": "Equal-config named Firebase apps own distinct Auth, Firestore, RTDB, and Storage service containers associated with their initiating app while resolving equal RTDB and Storage backend locators.",
-  "observedAt": "2026-11-25T16:46:40.494Z",
+  "observedAt": "2026-12-21T06:09:31.164Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "authDistinct": true,
     "authAppsCorrect": true,

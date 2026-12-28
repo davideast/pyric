@@ -5,9 +5,9 @@
     "app#16"
   ],
   "description": "firebase/app snapshots FirebaseOptions, accepts FirebaseAppSettings, initializes automaticDataCollectionEnabled from settings, and leaves that app property mutable.",
-  "observedAt": "2026-11-25T16:46:40.493Z",
+  "observedAt": "2026-12-21T06:09:31.162Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "name": "settings-app",
     "optionsSameReference": false,

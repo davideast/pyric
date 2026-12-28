@@ -5,9 +5,9 @@
     "rtdb-modular#131"
   ],
   "description": "Returned unsubscribe from onValue stops further fires — after unsub(), subsequent set() produces 0 additional fires.",
-  "observedAt": "2026-11-25T16:50:38.882Z",
+  "observedAt": "2026-12-21T06:14:00.966Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

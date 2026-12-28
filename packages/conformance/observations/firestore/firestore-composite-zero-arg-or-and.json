@@ -5,9 +5,9 @@
     "firestore#64"
   ],
   "description": "Zero-argument or() and and() behavior on client construction and live getDocs(query(coll, or())) / getDocs(query(coll, and())) execution.",
-  "observedAt": "2026-11-17T23:55:39.983Z",
+  "observedAt": "2026-12-21T06:23:48.362Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "clientConstruction": {

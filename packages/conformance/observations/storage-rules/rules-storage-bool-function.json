@@ -5,9 +5,9 @@
     "storage-rules#124"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"bool-function\" (Coverage: bool() is not a global function). Storage rules have no global bool() function: a call with any argument type is a Function not found error value that denies through == and !, that || true and && false absorb, and that a ruleset function named bool replaces.",
-  "observedAt": "2026-11-25T16:46:49.122Z",
+  "observedAt": "2026-12-21T06:43:58.531Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

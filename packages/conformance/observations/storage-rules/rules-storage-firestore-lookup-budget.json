@@ -6,9 +6,9 @@
     "storage-rules#130"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"firestore-lookup-budget\" (STORAGE-P3-LOOKUP-BUDGET). Mocked firestore.get/exists return, error, caching, distinct-document budget, and lazy-evaluation behavior without touching a real Firestore database.",
-  "observedAt": "2026-11-25T16:46:49.679Z",
+  "observedAt": "2026-12-21T06:44:00.077Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

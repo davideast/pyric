@@ -5,9 +5,9 @@
     "storage-rules#220"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"st3-case-mapping-ascii\" (ST3-CASE-ASCII). lower() and upper() map the ASCII letters A-Z and a-z only; every other letter keeps its case.",
-  "observedAt": "2026-11-25T16:46:51.494Z",
+  "observedAt": "2026-12-21T06:44:07.550Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

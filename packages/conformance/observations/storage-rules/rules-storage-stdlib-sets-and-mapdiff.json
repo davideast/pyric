@@ -6,9 +6,9 @@
     "storage-rules#storage.stdlib.map-diff"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"stdlib-sets-and-mapdiff\" (STORAGE-STDLIB-SET). List.toSet(), Set membership and algebra, Set equality, in over a Set, and Map.diff() over custom metadata with every MapDiff accessor, with a List argument to Set algebra and a List receiver as negative controls.",
-  "observedAt": "2026-11-25T16:46:51.658Z",
+  "observedAt": "2026-12-21T06:44:08.162Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

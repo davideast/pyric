@@ -5,9 +5,9 @@
     "firestore#22a"
   ],
   "description": "DocumentSnapshot.get(fieldPath) resolves dotted string paths and FieldPath instances (including literal-dot keys and falsy scalar values), returning undefined on missing documents or absent fields.",
-  "observedAt": "2026-11-18T11:05:51.562Z",
+  "observedAt": "2026-12-21T06:26:15.958Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "missingDocReads": {

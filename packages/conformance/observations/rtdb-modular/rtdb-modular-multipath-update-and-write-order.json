@@ -10,9 +10,9 @@
     "rtdb-modular#VR2"
   ],
   "description": "Modular RTDB update() shallow merge, null-key deletion, multi-path atomic commit vs partial rules-denial rollback, synchronous overlapping-path rejection, and single-client write ordering with onValue delivery before update() resolves.",
-  "observedAt": "2026-11-18T06:45:55.870Z",
+  "observedAt": "2026-12-21T06:28:57.671Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "shallowMergeAndNullDelete": {

@@ -5,9 +5,9 @@
     "storage-rules#112"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"request-time-timestamp\" (STORAGE-TIME). request.time compared against timestamp.date(y,m,d) and timestamp.value(ms) — the time surface #96/#104 wrongly call unsupported.",
-  "observedAt": "2026-11-25T16:46:51.250Z",
+  "observedAt": "2026-12-21T06:44:06.744Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

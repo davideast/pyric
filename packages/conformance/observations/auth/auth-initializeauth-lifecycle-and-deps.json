@@ -5,9 +5,9 @@
     "auth#82"
   ],
   "description": "initializeAuth(app, deps?) returns a live Auth handle shared with getAuth(app), while repeated initializeAuth calls (or initializeAuth with deps after getAuth) throw auth/already-initialized.",
-  "observedAt": "2026-11-18T09:41:29.418Z",
+  "observedAt": "2026-12-21T06:22:24.742Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "liveHandleWorks": {

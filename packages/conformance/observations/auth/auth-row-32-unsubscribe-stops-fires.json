@@ -5,9 +5,9 @@
     "auth#32"
   ],
   "description": "Returned Unsubscribe removes the observer; subsequent state changes do NOT fire it. Subscribe, do one transition (to confirm the listener is wired), unsubscribe, then do further transitions and verify no further fires.",
-  "observedAt": "2026-11-25T16:50:18.055Z",
+  "observedAt": "2026-12-21T06:13:40.108Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "initialFires": 1,

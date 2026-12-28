@@ -5,9 +5,9 @@
     "auth#33"
   ],
   "description": "Multiple subscribers all fire on each state change. Register two onAuthStateChanged subscribers, do a signIn transition, verify both fire.",
-  "observedAt": "2026-11-25T16:50:19.610Z",
+  "observedAt": "2026-12-21T06:13:41.744Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "initialA": 1,

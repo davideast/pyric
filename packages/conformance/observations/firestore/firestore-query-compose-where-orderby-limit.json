@@ -5,9 +5,9 @@
     "firestore#54"
   ],
   "description": "query(coll, where(...), orderBy(...), limit(...)) composes single-field filter, direction, and result cap in order.",
-  "observedAt": "2026-11-17T23:56:07.012Z",
+  "observedAt": "2026-12-21T06:24:27.694Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "gteTwentyAscTopTwo": {

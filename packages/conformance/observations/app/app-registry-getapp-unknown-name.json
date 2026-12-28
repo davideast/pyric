@@ -5,9 +5,9 @@
     "app#7"
   ],
   "description": "firebase/app getApp(name) for a name that was never initialized (empty registry) throws FirebaseError code app/no-app with a name-specific message directing the caller to initializeApp().",
-  "observedAt": "2026-11-25T16:46:40.492Z",
+  "observedAt": "2026-12-21T06:09:31.159Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "threw": true,
     "code": "app/no-app",

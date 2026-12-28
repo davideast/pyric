@@ -7,9 +7,9 @@
     "auth#23"
   ],
   "description": "Unswapped canonical firebase/auth imports resolve to upstream Firebase Auth without sandbox helpers, and createUserWithEmailAndPassword auto-signs in a non-anonymous user with input email and null profile fields.",
-  "observedAt": "2026-11-18T21:55:06.399Z",
+  "observedAt": "2026-12-21T06:22:12.977Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "canonicalImportBoundary": {

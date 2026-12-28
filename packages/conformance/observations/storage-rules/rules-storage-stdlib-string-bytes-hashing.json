@@ -6,9 +6,9 @@
     "storage-rules#storage.stdlib.bytes-hashing"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"stdlib-string-bytes-hashing\" (STORAGE-STDLIB-STRING). String case, trim, regular-expression replace-all, and toUtf8, plus Bytes encodings and equality and the md5/sha256/crc32/crc32c digests, with int receivers, int hash input, and an invalid pattern as negative controls. String literals decode the escapes production accepts: \\x and octal as code points, \\u as one UTF-16 code unit, and \\b and \\f.",
-  "observedAt": "2026-11-25T16:46:51.789Z",
+  "observedAt": "2026-12-21T06:44:08.791Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

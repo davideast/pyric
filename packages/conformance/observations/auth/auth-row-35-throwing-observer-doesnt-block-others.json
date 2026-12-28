@@ -5,9 +5,9 @@
     "auth#35"
   ],
   "description": "A throwing observer registered on onAuthStateChanged does NOT block subsequent observers. Register two; the first throws; trigger a state change; verify the second fires.",
-  "observedAt": "2026-11-25T16:50:00.415Z",
+  "observedAt": "2026-12-21T06:13:21.599Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "afterInitial": {

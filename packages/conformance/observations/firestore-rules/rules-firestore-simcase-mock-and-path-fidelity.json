@@ -5,9 +5,9 @@
     "firestore-rules#197"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"simcase-mock-and-path-fidelity\" (FS-CON-6). functionMocks are per-function and order-free; a sibling recursive deny cannot revoke a list grant.",
-  "observedAt": "2026-11-25T16:46:47.338Z",
+  "observedAt": "2026-12-21T06:43:08.757Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

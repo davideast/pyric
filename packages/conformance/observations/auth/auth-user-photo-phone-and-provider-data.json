@@ -6,9 +6,9 @@
     "auth#58b"
   ],
   "description": "user.photoURL, user.phoneNumber, user.providerId, and user.providerData reflect empty anonymous providers, default-null password profiles, and configured account attributes.",
-  "observedAt": "2026-11-18T04:35:10.560Z",
+  "observedAt": "2026-12-21T06:22:47.357Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "anonymousShape": {

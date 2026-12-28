@@ -5,9 +5,9 @@
     "rtdb-modular#query-limit-infinity"
   ],
   "description": "RTDB modular client get()/onValue() and query.limitToFirst / query.limitToLast rules evaluation for limitToFirst(Infinity) and limitToLast(Infinity).",
-  "observedAt": "2026-11-17T12:32:45.824Z",
+  "observedAt": "2026-12-21T06:31:23.997Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "clientValidation": {

@@ -6,9 +6,9 @@
     "auth#38a"
   ],
   "description": "onAuthStateChanged deduplicates consecutive same-uid transitions (staying silent on same-uid re-sign-in), whereas onIdTokenChanged fires on every sign-in and mints a fresh ID token.",
-  "observedAt": "2026-11-18T12:52:24.638Z",
+  "observedAt": "2026-12-21T06:22:27.959Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "authStateFiredOnProfileUpdate": false,

@@ -5,9 +5,9 @@
     "rtdb-admin#6"
   ],
   "description": "firebase-admin/database goOffline()/goOnline() and Reference.onDisconnect(): observes queued set, setWithPriority, multi-path update, remove, and cancel() across two live admin handles, plus one-shot drain semantics after goOnline() reconnect.",
-  "observedAt": "2026-11-18T06:45:10.083Z",
+  "observedAt": "2026-12-21T06:27:04.651Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "beforeGoOffline": {

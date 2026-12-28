@@ -5,9 +5,9 @@
     "firestore#53b"
   ],
   "description": "Query.withConverter(c) is an instance method on query() values; withConverter(null) on a collection or query removes the converter, and collection(typedDocRef, id) stays untyped.",
-  "observedAt": "2026-11-18T02:35:33.069Z",
+  "observedAt": "2026-12-21T06:26:53.663Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "hasQueryWithConverterMethod": true,
@@ -35,10 +35,10 @@
       {
         "id": "d2",
         "data": {
-          "dbTag": "q",
+          "dbTitle": "High",
           "dbCount": 40,
           "convertedWrite": true,
-          "dbTitle": "High"
+          "dbTag": "q"
         },
         "refConverterIsNull": true
       }
@@ -57,10 +57,10 @@
       {
         "id": "d2",
         "data": {
-          "dbTag": "q",
+          "dbTitle": "High",
           "dbCount": 40,
           "convertedWrite": true,
-          "dbTitle": "High"
+          "dbTag": "q"
         },
         "refConverterIsNull": true
       }

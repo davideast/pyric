@@ -5,9 +5,9 @@
     "auth#55"
   ],
   "description": "getIdToken(forceRefresh=true) — observes whether prod actually returns a different token string.",
-  "observedAt": "2026-11-25T16:49:20.207Z",
+  "observedAt": "2026-12-21T06:12:39.580Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "token0Length": 834,

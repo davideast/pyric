@@ -5,9 +5,9 @@
     "rtdb-modular#130"
   ],
   "description": "Register an onValue listener at a path, perform a set(), observe the fire count. Locks the upstream firebase/database onValue semantics with real behavior evidence.",
-  "observedAt": "2026-11-25T16:50:32.757Z",
+  "observedAt": "2026-12-21T06:13:54.824Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

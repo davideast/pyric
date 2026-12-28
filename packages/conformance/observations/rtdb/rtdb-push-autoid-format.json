@@ -10,9 +10,9 @@
     "rtdb-modular#125"
   ],
   "description": "Call push(ref).key three times and capture the auto-id format: length, leading char, monotonicity. RTDB push IDs are documented as 20-char, dash-prefixed, timestamp-encoding, lexicographically sortable.",
-  "observedAt": "2026-11-25T16:50:33.379Z",
+  "observedAt": "2026-12-21T06:13:55.431Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "threw": false,

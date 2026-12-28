@@ -5,9 +5,9 @@
     "firestore#8"
   ],
   "description": "doc(db, path, ...pathSegments) joins variadic single and multi-segment arguments into an equivalent DocumentReference and rejects odd total segment counts.",
-  "observedAt": "2026-11-18T06:44:57.099Z",
+  "observedAt": "2026-12-21T06:23:57.000Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "fourSeg": {

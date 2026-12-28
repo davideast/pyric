@@ -5,9 +5,9 @@
     "auth-admin#14"
   ],
   "description": "firebase-admin/auth runtime value exports, FirebaseAuthError and AuthClientErrorCode constructor/throw instanceof behavior, Auth/BaseAuth/UserRecord/UserMetadata/UserInfo prototype checks, and UserRecord.{passwordHash, passwordSalt, multiFactor} presence across createUser, getUser, and listUsers.",
-  "observedAt": "2026-11-25T16:48:10.546Z",
+  "observedAt": "2026-12-21T06:39:29.867Z",
   "oracleTier": "live-firebase-backend",
-  "adminSdkVersion": "14.5.1",
+  "adminSdkVersion": "14.6.0",
   "projectId": "digame-mas",
   "behavior": {
     "moduleExports": {

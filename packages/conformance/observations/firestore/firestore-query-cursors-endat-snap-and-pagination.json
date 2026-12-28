@@ -6,9 +6,9 @@
     "firestore#73"
   ],
   "description": "endAt(snapshot) bounds ordered queries inclusively at the anchor snapshot in both directions, and startAfter + limit paginates deterministically through ordered result sets until exhausted.",
-  "observedAt": "2026-11-18T18:24:14.102Z",
+  "observedAt": "2026-12-21T06:24:29.942Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "endAtSnapshot": {

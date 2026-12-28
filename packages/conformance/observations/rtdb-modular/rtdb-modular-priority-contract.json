@@ -8,9 +8,9 @@
     "rtdb-modular#M91"
   ],
   "description": "Priority round trips, replacement/preservation/clearing, priority ordering with bounds and limits, movement, and transaction lifecycle.",
-  "observedAt": "2026-11-25T16:47:26.572Z",
+  "observedAt": "2026-12-21T06:10:37.004Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "repeatCount": 2,

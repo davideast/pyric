@@ -5,9 +5,9 @@
     "firestore#53a"
   ],
   "description": "CollectionReference.withConverter(c) is an instance method on collection() and collectionGroup() values and propagates across doc(typedColl, id), doc(typedColl), query(), addDoc, getDocs, and onSnapshot.",
-  "observedAt": "2026-11-18T02:35:04.477Z",
+  "observedAt": "2026-12-21T06:26:41.080Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "hasCollectionMethod": true,

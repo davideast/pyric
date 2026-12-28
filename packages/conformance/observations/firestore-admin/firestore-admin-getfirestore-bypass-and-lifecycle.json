@@ -5,9 +5,9 @@
     "firestore-admin#1a"
   ],
   "description": "firebase-admin/firestore getFirestore(app) caches one Firestore handle per active app, isolates handles across apps, throws TypeError on non-app objects/null, bypasses Firestore Security Rules that deny unauthenticated client reads with permission-denied, and throws app/app-deleted synchronously after deleteApp(app) while preserving sibling apps.",
-  "observedAt": "2026-11-18T09:28:53.197Z",
+  "observedAt": "2026-12-21T06:22:58.146Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "cachedSameAppHandle": true,
@@ -37,5 +37,5 @@
     },
     "siblingReadAfterPrimaryDelete": true
   },
-  "adminSdkVersion": "13.10.0"
+  "adminSdkVersion": "14.6.0"
 }

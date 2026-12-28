@@ -9,9 +9,9 @@
     "rtdb-modular#96"
   ],
   "description": "Runtime constructor exports, actual-instance prototype identity, direct construction, and TransactionResult.toJSON behavior.",
-  "observedAt": "2026-11-25T16:48:07.358Z",
+  "observedAt": "2026-12-21T06:11:24.039Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "repeatCount": 2,

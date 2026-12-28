@@ -7,9 +7,9 @@
     "firestore#25"
   ],
   "description": "getDocs(query) returns an empty QuerySnapshot (size: 0, empty: true, docs: []) when no documents match, and returns QueryDocumentSnapshot entries with tagged refs usable in follow-up operations when populated.",
-  "observedAt": "2026-11-18T11:05:46.937Z",
+  "observedAt": "2026-12-21T06:24:07.432Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "emptyCollectionResult": {
@@ -63,8 +63,8 @@
     },
     "followUpViaDocsRef": {
       "rereadFirstData": {
-        "rank": 1,
-        "label": "A-updated"
+        "label": "A-updated",
+        "rank": 1
       },
       "remainingSizeAfterDelete": 2,
       "remainingIds": [

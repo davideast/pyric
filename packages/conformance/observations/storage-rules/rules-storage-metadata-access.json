@@ -5,9 +5,9 @@
     "storage-rules#114"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"metadata-access\" (STORAGE-META). resource.metadata custom-metadata access in dotted and bracket form (identical resolution) and missing-key deny.",
-  "observedAt": "2026-11-25T16:46:50.865Z",
+  "observedAt": "2026-12-21T06:44:05.101Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

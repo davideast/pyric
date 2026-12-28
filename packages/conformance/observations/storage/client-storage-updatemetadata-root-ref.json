@@ -5,9 +5,9 @@
     "storage#88"
   ],
   "description": "firebase/storage updateMetadata(ref(storage), patch) on the root reference: observes client-side invalid-root-operation preflight with zero network requests.",
-  "observedAt": "2026-11-25T16:46:40.686Z",
+  "observedAt": "2026-12-21T06:09:31.425Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "rootFullPath": "",
     "rootName": "",

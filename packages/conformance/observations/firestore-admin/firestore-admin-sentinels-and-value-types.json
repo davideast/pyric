@@ -5,9 +5,9 @@
     "firestore-admin#6"
   ],
   "description": "firebase-admin/firestore FieldValue.{serverTimestamp, increment, arrayUnion, arrayRemove, delete}, FieldPath and FieldPath.documentId(), Timestamp range validation and round-trip, Uint8Array byte buffers, and DocumentReference field values.",
-  "observedAt": "2026-11-18T09:28:58.493Z",
+  "observedAt": "2026-12-21T06:23:02.100Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "serverTimestampResolved": true,
@@ -55,5 +55,5 @@
       "emptyArrayRemoveArgsThrows": true
     }
   },
-  "adminSdkVersion": "13.10.0"
+  "adminSdkVersion": "14.6.0"
 }

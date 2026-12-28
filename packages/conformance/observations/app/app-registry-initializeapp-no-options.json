@@ -5,9 +5,9 @@
     "app#21"
   ],
   "description": "firebase/app initializeApp() without options outside Firebase Hosting source deployment throws FirebaseError code app/no-options.",
-  "observedAt": "2026-11-25T16:46:40.493Z",
+  "observedAt": "2026-12-21T06:09:31.161Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "threw": true,
     "code": "app/no-options",

@@ -5,9 +5,9 @@
     "firestore#59b"
   ],
   "description": "orderBy(field) excludes documents lacking the ordered field while retaining null-valued documents.",
-  "observedAt": "2026-11-17T23:55:56.119Z",
+  "observedAt": "2026-12-21T06:24:20.142Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "unfiltered": {

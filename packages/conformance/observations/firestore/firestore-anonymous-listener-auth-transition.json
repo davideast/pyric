@@ -5,9 +5,9 @@
     "firestore#88"
   ],
   "description": "firebase/firestore onSnapshot listener registered while signed out keeps receiving updates across Auth sign-in and subsequent session user transitions, while an owner-gated listener loses access with permission-denied on user switch.",
-  "observedAt": "2026-11-20T00:17:27.618Z",
+  "observedAt": "2026-12-21T06:23:41.058Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "publicAnonymousListenerAcrossSignIn": {

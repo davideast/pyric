@@ -5,9 +5,9 @@
     "storage-rules#216"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"storage-named-bucket-binding\" (STORAGE-H2-BUCKET-BINDING). Pin that the bucket wildcard, request.resource.bucket and resource.bucket carry the real bucket name, so a ruleset that names its bucket is honored.",
-  "observedAt": "2026-11-25T16:46:51.980Z",
+  "observedAt": "2026-12-21T06:44:09.240Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

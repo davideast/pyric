@@ -6,9 +6,9 @@
     "rtdb-modular#RS1"
   ],
   "description": "Normal write, queued set, clean goOffline delivery, observer ordering, and one-shot behavior after goOnline.",
-  "observedAt": "2026-11-25T16:48:15.056Z",
+  "observedAt": "2026-12-21T06:11:32.567Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "repeatCount": 2,

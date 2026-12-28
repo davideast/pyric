@@ -5,9 +5,9 @@
     "firestore-rules#170"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"matches-full-string-regex\" (RULES-B4). matches() is an anchored full-string RE2 match; a pattern matching only a substring must be false (JS partial-match said true).",
-  "observedAt": "2026-11-25T16:46:46.256Z",
+  "observedAt": "2026-12-21T06:43:05.448Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",

@@ -5,9 +5,9 @@
     "auth#172"
   ],
   "description": "The constant maps and inert tokens of the mechanical family, snapshotted straight from the shipped SDK: ProviderId / SignInMethod / OperationType, the `type` discriminant of every persistence token, and a sample of AuthErrorCodes. Pure static values — the mirror must reproduce them exactly or consumer code comparing against them silently mismatches.",
-  "observedAt": "2026-11-25T16:51:37.364Z",
+  "observedAt": "2026-12-21T06:15:03.013Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "ProviderId": {

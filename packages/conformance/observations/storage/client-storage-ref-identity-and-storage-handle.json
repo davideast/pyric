@@ -6,9 +6,9 @@
     "storage#23"
   ],
   "description": "firebase/storage StorageReference value-object identity and owning handle preservation: observes non-interned reference instances across ref(), parent, and root alongside preserved storage and bucket properties.",
-  "observedAt": "2026-11-25T16:46:40.684Z",
+  "observedAt": "2026-12-21T06:09:31.422Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "behavior": {
     "samePathStrictEqual": false,
     "samePathFullPathEqual": true,

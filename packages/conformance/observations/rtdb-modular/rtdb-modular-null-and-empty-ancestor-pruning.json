@@ -5,9 +5,9 @@
     "rtdb-modular#M67"
   ],
   "description": "Modular RTDB write-boundary null and empty-object ancestor pruning: set(ref, {}) deletes existing subtrees and collapses empty parents, nested null/empty children are dropped on set(), and setting the sole deep leaf to null or nulling via multi-path update collapses empty ancestors.",
-  "observedAt": "2026-11-18T04:35:27.033Z",
+  "observedAt": "2026-12-21T06:29:04.552Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "setEmptyObjectRemovesSubtree": {

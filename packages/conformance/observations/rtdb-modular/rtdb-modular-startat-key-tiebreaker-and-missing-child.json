@@ -6,9 +6,9 @@
     "rtdb-modular#M63"
   ],
   "description": "RTDB modular startAt(value, key) and endAt(value, key) inclusive nameCompare tie-breaking on equal child values plus orderByChild() null-first ordering for missing direct and nested fields.",
-  "observedAt": "2026-11-18T04:36:15.891Z",
+  "observedAt": "2026-12-21T06:32:05.107Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "startAtKeyC": [

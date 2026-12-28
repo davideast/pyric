@@ -5,9 +5,9 @@
     "firestore#30"
   ],
   "description": "Sentinels (serverTimestamp, increment, arrayUnion, arrayRemove, deleteField) resolve in the same setDoc call. Probes setDoc({createdAt: serverTimestamp(), count: 5, tags: [\"a\"]}) then getDoc and checks the resolved shape — createdAt is a Timestamp instance, count === 5, tags === [\"a\"].",
-  "observedAt": "2026-11-25T16:49:46.396Z",
+  "observedAt": "2026-12-21T06:13:06.323Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "exists": true,

@@ -5,9 +5,9 @@
     "storage-rules#123"
   ],
   "description": "Storage Rules Test API verdicts for corpus scenario \"arithmetic-operand-types\" (Coverage: + and arithmetic operand types). String + string concatenates and int + float promotes, while list + list, string + int, int + string, list + string, map + map, and non-numeric -, *, /, % are error values that deny through != and ! and absorb through || true.",
-  "observedAt": "2026-11-25T16:46:48.719Z",
+  "observedAt": "2026-12-21T06:43:57.950Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",
