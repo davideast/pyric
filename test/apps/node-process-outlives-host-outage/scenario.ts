@@ -65,6 +65,15 @@ function isWasNotSent(outcome: Outcome): boolean {
   return !outcome.ok && outcome.code === 'unavailable' && typeof outcome.message === 'string' && outcome.message.includes('was not sent');
 }
 
+function isConnectionLost(outcome: Outcome): boolean {
+  return (
+    !outcome.ok
+    && outcome.code === 'unavailable'
+    && typeof outcome.message === 'string'
+    && outcome.message.includes('Requests already sent may have completed')
+  );
+}
+
 async function waitUntil(
   proc: AppProcess,
   description: string,
@@ -215,15 +224,28 @@ export default scenario(async (app) => {
       n: o.n,
       ok: o.ok,
       code: o.code ?? null,
+      fate: o.ok ? 'resolved' : isWasNotSent(o) ? 'unsent' : isConnectionLost(o) ? 'lost-in-flight' : 'other-error',
       stored: storedBySdk[o.sdk].has(o.n),
     }));
     console.log(`node-process-outlives-host-outage in-flight fates (${inFlightSummary.length}): ${JSON.stringify(inFlightSummary)}`);
     for (const entry of inFlightSummary) {
-      assert.equal(
-        entry.stored,
-        entry.ok,
-        `in-flight call fate mismatch (resolved must be stored, failed must be absent): ${JSON.stringify(entry)}`,
-      );
+      if (entry.fate === 'resolved') {
+        assert.equal(entry.stored, true, `in-flight resolved write must be stored: ${JSON.stringify(entry)}`);
+      } else if (entry.fate === 'unsent') {
+        assert.equal(entry.stored, false, `in-flight unsent write must be absent: ${JSON.stringify(entry)}`);
+      } else if (entry.fate === 'lost-in-flight') {
+        // ADR-0019 / firestore#HD1: RTDB writes in flight are re-sent and must
+        // resolve; non-RTDB calls (like client-firestore) fail once with
+        // CONNECTION_LOST, and the host may have applied them before closing.
+        assert.equal(
+          entry.sdk,
+          'client-firestore',
+          `RTDB write in flight must be re-sent instead of failing with CONNECTION_LOST: ${JSON.stringify(entry)}`,
+        );
+        assert.equal(entry.code, 'unavailable', `unexpected error code for lost-in-flight call: ${JSON.stringify(entry)}`);
+      } else {
+        assert.fail(`unexpected in-flight call fate: ${JSON.stringify(entry)}`);
+      }
     }
 
     return ticks;
