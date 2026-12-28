@@ -1,22 +1,6 @@
 import Foundation
 import PyricFirestore
 
-extension Notification.Name {
-    /// Posted to `NotificationCenter.default` whenever a Firebase App Check token is refreshed.
-    public static let AppCheckTokenDidChange = Notification.Name(
-        "FIRAppCheckAppCheckTokenDidChangeNotification"
-    )
-}
-
-/// Convenience constant matching Objective-C `FIRAppCheckAppCheckTokenDidChangeNotification`.
-public let AppCheckTokenDidChangeNotification = Notification.Name.AppCheckTokenDidChange
-
-/// `userInfo` key for the refreshed JWT string in `Notification.Name.AppCheckTokenDidChange`.
-public let AppCheckTokenNotificationKey = "FIRAppCheckTokenNotificationKey"
-
-/// `userInfo` key for `FirebaseApp.name` in `Notification.Name.AppCheckTokenDidChange`.
-public let AppCheckAppNameNotificationKey = "FIRAppCheckAppNameNotificationKey"
-
 /// Manages Firebase App Check tokens for a `FirebaseApp`, mirroring `FIRAppCheck` (`AppCheck`).
 public final class AppCheck: NSObject, @unchecked Sendable {
     static let placeholderToken = "eyJlcnJvciI6IlVOS05PV05fRVJST1IifQ=="
@@ -55,6 +39,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
     private var _bridgeClient: PyricBridgeClient
     private let explicitBridgeClient: PyricBridgeClient?
     private var bridgeObserverId: UUID?
+    private var deletionObserverId: UUID?
     private var bridgeTokenProviderId: UUID?
     private let notificationCenter: NotificationCenter
     private let clockNow: @Sendable () -> Date
@@ -97,6 +82,14 @@ public final class AppCheck: NSObject, @unchecked Sendable {
                 self?.applySharedBridgeClient(nextClient)
             }
         }
+        self.deletionObserverId = app.addDeletionObserver { [weak self] in
+            self?.handleAppDeletion()
+        }
+    }
+
+    deinit {
+        autoRefreshTask?.cancel()
+        inFlightStandardMintTask?.cancel()
     }
 
     // MARK: - Static Factory & Provider Registration
@@ -523,8 +516,17 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         if shouldInstall { installBridgeTokenProvider(on: nextClient) }
     }
 
+    private func handleAppDeletion() {
+        Self.registryLock.lock()
+        if let current = Self.instances[app.name], current === self {
+            Self.instances.removeValue(forKey: app.name)
+        }
+        Self.registryLock.unlock()
+        dispose()
+    }
+
     private func dispose() {
-        let (observerId, tokenId, currentClient): (UUID?, UUID?, PyricBridgeClient) = {
+        let (observerId, deletionId, tokenId, currentClient): (UUID?, UUID?, UUID?, PyricBridgeClient) = {
             stateLock.lock()
             defer { stateLock.unlock() }
             mintGeneration &+= 1
@@ -537,12 +539,15 @@ public final class AppCheck: NSObject, @unchecked Sendable {
             installedProvider = nil
             let id = bridgeObserverId
             bridgeObserverId = nil
+            let delId = deletionObserverId
+            deletionObserverId = nil
             let tokId = bridgeTokenProviderId
             bridgeTokenProviderId = nil
-            return (id, tokId, _bridgeClient)
+            return (id, delId, tokId, _bridgeClient)
         }()
         if let tokenId { currentClient.clearAppCheckTokenProvider(id: tokenId) }
         if let observerId { app.removeBridgeObserver(observerId) }
+        if let deletionId { app.removeDeletionObserver(deletionId) }
     }
 
     private static func getOrCreateUnconfiguredDefault(app: FirebaseApp) -> AppCheck {
