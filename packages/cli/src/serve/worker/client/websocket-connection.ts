@@ -1,6 +1,6 @@
 import { FirebaseError } from 'pyric/app';
-import { encodeBridgeMessage } from '../../../bridge/frame-output.js';
-import { DOC_VALUE_ENCODING_CAPABILITY, WORKER_SESSION_EXPIRED_CLOSE_CODE, WORKER_SESSION_RETENTION_MS, type BridgeMessage } from '../../../bridge/protocol.js';
+import { BRIDGE_REQUEST_LIMIT_ERROR, encodeBridgeMessage } from '../../../bridge/frame-output.js';
+import { DOC_VALUE_ENCODING_CAPABILITY, RTDB_SNAPSHOT_ENCODING_CAPABILITY, WORKER_SESSION_EXPIRED_CLOSE_CODE, WORKER_SESSION_RETENTION_MS, type BridgeMessage } from '../../../bridge/protocol.js';
 import { recordDiagnostic } from '../../runtime/diagnostics-client.js';
 import type { DiagnosticEvent } from '../../runtime/diagnostics-report.js';
 import type { HostRestart } from '../../runtime/host-restart.js';
@@ -252,7 +252,7 @@ export function getHostedFirestore(
   function encodeRequest(message: BridgeMessage): string {
     const payload = encodeBridgeMessage(message);
     const exceedsFrameLimit = payload === undefined;
-    if (exceedsFrameLimit) throw new FirebaseError('resource-exhausted', 'Bridge request exceeds the 12 MiB encoded frame limit.');
+    if (exceedsFrameLimit) throw new FirebaseError('resource-exhausted', BRIDGE_REQUEST_LIMIT_ERROR.message);
     return payload;
   }
 
@@ -464,7 +464,7 @@ export function getHostedFirestore(
         const presentsOtherBoot = presented !== hostInstanceId;
         if (presentsOtherBoot) resumeToken = undefined;
         const platform = resolveConnectionPlatform(realm, target.platform);
-        send(connection, { type: 'attach', protocol: 1, capabilities: [DOC_VALUE_ENCODING_CAPABILITY], transport: 'worker-port', resumeToken, hostInstanceId: presented, clientInfo: { platform } });
+        send(connection, { type: 'attach', protocol: 1, capabilities: [DOC_VALUE_ENCODING_CAPABILITY, RTDB_SNAPSHOT_ENCODING_CAPABILITY], transport: 'worker-port', resumeToken, hostInstanceId: presented, clientInfo: { platform } });
       });
     });
     connection.addEventListener('message', (event: MessageEvent<string>) => {

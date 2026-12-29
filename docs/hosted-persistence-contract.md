@@ -139,7 +139,7 @@ SharedWorker sandbox has no route and keeps its base64 frames.
 
 ## Transport backlog and recovery
 
-Each WebSocket has one 24 MiB output backlog shared by all frames. When sending
+Each WebSocket has one 128 MiB output backlog shared by all frames. When sending
 the next encoded frame would exceed the limit, the bridge fails the operation
 that frame belongs to and keeps the socket open. A request that was never sent
 is refused to its caller, who may retry it. A response larger than 4 KiB is

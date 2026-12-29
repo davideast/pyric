@@ -2,6 +2,7 @@ import { FirebaseError } from 'pyric/app';
 import {
   BRIDGE_FRAME_LIMIT_MESSAGE,
   BROWSER_FRAME_LIMIT_CLOSE_CODE,
+  exceedsUtf8ByteLimit,
 } from '../../../bridge/frame-output.js';
 import {
   isBridgeMessage,
@@ -11,14 +12,12 @@ import {
 import { hasValidOutboundEnvelope, hasValidReplyOutcome } from '../outbound-validation.js';
 import type { OutboundMessage } from '../protocol.js';
 
-const utf8 = new TextEncoder();
-
 type ParsedInboundFrame =
   | { ok: true; message: BridgeMessage }
   | { ok: false; error: string; closeCode?: number; closeReason?: string };
 
 export function parseInboundBridgeFrame(rawData: string): ParsedInboundFrame {
-  const exceedsFrameLimit = utf8.encode(rawData).byteLength > MAX_BRIDGE_FRAME_BYTES;
+  const exceedsFrameLimit = exceedsUtf8ByteLimit(rawData, MAX_BRIDGE_FRAME_BYTES);
   if (exceedsFrameLimit) {
     return {
       ok: false,

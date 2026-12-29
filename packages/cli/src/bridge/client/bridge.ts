@@ -30,7 +30,7 @@
  */
 
 import type { LocalSandbox } from 'pyric/sandbox';
-import { BROWSER_FRAME_LIMIT_CLOSE_CODE, BRIDGE_FRAME_LIMIT_MESSAGE, encodeBridgeMessage } from '../frame-output.js';
+import { BROWSER_FRAME_LIMIT_CLOSE_CODE, BRIDGE_FRAME_LIMIT_MESSAGE, encodeBridgeMessage, exceedsUtf8ByteLimit } from '../frame-output.js';
 import type {
   AuthLens,
   BridgeMessage,
@@ -65,7 +65,6 @@ const peerCommands = new Set<BridgeMessage['type']>([
   'hello-ack', 'tool-call', 'method-call', 'worker-op', 'worker-sub', 'worker-unsub', 'worker-client-disconnect', 'ping',
 ]);
 
-const utf8 = new TextEncoder();
 
 export interface ConnectBridgeOptions {
   /**
@@ -299,7 +298,7 @@ export function connectBridge(
     socket.onmessage = (event: MessageEvent<unknown>) => {
       const data = event.data;
       const isText = typeof data === 'string';
-      const exceedsFrameLimit = isText && utf8.encode(data).byteLength > MAX_BRIDGE_FRAME_BYTES;
+      const exceedsFrameLimit = isText && exceedsUtf8ByteLimit(data, MAX_BRIDGE_FRAME_BYTES);
       if (exceedsFrameLimit) {
         socket.close(BROWSER_FRAME_LIMIT_CLOSE_CODE, BRIDGE_FRAME_LIMIT_MESSAGE);
         return;

@@ -3,16 +3,18 @@
  * Studio tabs, Node clients) and manages presence broadcasting and remote lens routing.
  */
 
-import type {
-  AuthLens,
-  BridgeMessage,
-  ConsumerPresenceFrame,
-  RemoteConsumerRecord,
+import {
+  MAX_BRIDGE_FRAME_BYTES,
+  type AuthLens,
+  type BridgeMessage,
+  type ConsumerPresenceFrame,
+  type RemoteConsumerRecord,
 } from '../protocol.js';
-import { encodeBridgeMessage } from '../frame-output.js';
+import { encodeBridgeMessage, formatByteLimitMiB } from '../frame-output.js';
 import type { SessionIdentityUpdate } from '../../auth/identity.js';
 
-const PRESENCE_CAPACITY_MESSAGE = 'Consumer metadata exceeds the 12 MiB presence frame limit.';
+const PRESENCE_CAPACITY_MESSAGE =
+  `Consumer metadata exceeds the ${formatByteLimitMiB(MAX_BRIDGE_FRAME_BYTES)} presence frame limit.`;
 
 export interface RegisteredConsumer {
   clientSessionId: string;

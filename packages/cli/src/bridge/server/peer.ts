@@ -31,7 +31,7 @@ import type { WorkerSessionLease } from './worker-sessions.js';
 import { parseBridgeMessage, requestEnvelopeError, requestProtocolError } from './request-envelope.js';
 import { sendBridgeMessage } from './socket-message.js';
 import { watchPeerLiveness } from './peer-liveness.js';
-import { resolveConsumerDocEncoding, stampWorkerOpPayload, stampWorkerPortMessage, stampWorkerSubPayload } from './consumer-capabilities.js';
+import { resolveConsumerDocEncoding, resolveConsumerRtdbEncoding, stampWorkerOpPayload, stampWorkerPortMessage, stampWorkerSubPayload } from './consumer-capabilities.js';
 
 export interface AttachPeerOptions {
   /** The liveness window; defaults to `HOST_PEER_LIVENESS_TIMEOUT_MS`. Shortened only by tests. */
@@ -217,6 +217,7 @@ export function createConsumerSession(
   let attachedFromPriorHost = false;
   let verifiedCurrentHost = false;
   let docValueEncoding = resolveConsumerDocEncoding(undefined);
+  let rtdbSnapshotEncoding = resolveConsumerRtdbEncoding(undefined);
   /** Unregisters the reads this consumer's tab announced (`tab-tools.ts`). */
   let leaveTabTools: (() => void) | null = null;
 
@@ -289,6 +290,7 @@ export function createConsumerSession(
       case 'attach': {
         const attachMsg = msg;
         docValueEncoding = resolveConsumerDocEncoding(attachMsg.capabilities);
+        rtdbSnapshotEncoding = resolveConsumerRtdbEncoding(attachMsg.capabilities);
         ownsWorkerPort = attachMsg.transport === 'worker-port';
         if (ownsWorkerPort) {
           const hasHostIdentity = typeof attachMsg.hostInstanceId === 'string' && attachMsg.hostInstanceId.length > 0;
@@ -354,7 +356,7 @@ export function createConsumerSession(
       }
       case 'worker-op': {
         const opSessionId = clientSessionId;
-        const opPayload = stampWorkerOpPayload(msg.op, docValueEncoding);
+        const opPayload = stampWorkerOpPayload(msg.op, docValueEncoding, rtdbSnapshotEncoding);
         bridge.dispatchWorkerOp(opPayload, opSessionId, socketIdentity).then(
           (value) => send({ type: 'worker-res', id: msg.id, clientSessionId: opSessionId, ok: true, value }),
           (
@@ -391,6 +393,7 @@ export function createConsumerSession(
         try {
           const forwarded = stampWorkerPortMessage(msg.message, {
             docValueEncoding,
+            rtdbSnapshotEncoding,
             attachedFromPriorHost,
             verifiedCurrentHost,
           });
@@ -418,7 +421,7 @@ export function createConsumerSession(
         const isAlreadySubscribed = subs.has(msg.subId);
         if (isAlreadySubscribed) return;
         const subSessionId = clientSessionId;
-        const subPayload = stampWorkerSubPayload(msg.sub, docValueEncoding);
+        const subPayload = stampWorkerSubPayload(msg.sub, docValueEncoding, rtdbSnapshotEncoding);
         const unsubscribe = bridge.subscribeWorker(
           subPayload,
           (value) => send({ type: 'worker-snap', subId: msg.subId, clientSessionId: subSessionId, value }),
@@ -587,27 +590,31 @@ export async function collectBody(
 ): Promise<unknown> {
   if (req.method === 'GET' || req.method === 'DELETE') return undefined;
   return await new Promise<unknown>((resolve, reject) => {
-    let raw = '';
+    const chunks: string[] = [];
+    let total = 0;
     let overLimit = false;
     req.setEncoding('utf8');
-    req.on('data', (chunk) => {
+    req.on('data', (chunk: string) => {
       // Past the limit the rest of the upload is read and discarded rather
       // than the socket being destroyed. Destroying resets the connection, so
       // the caller's 413 would never reach the client.
       if (overLimit) return;
-      raw += chunk;
-      if (limitBytes === undefined || Buffer.byteLength(raw) <= limitBytes) return;
+      total += Buffer.byteLength(chunk, 'utf8');
+      if (limitBytes === undefined || total <= limitBytes) {
+        chunks.push(chunk);
+        return;
+      }
       overLimit = true;
-      raw = '';
+      chunks.length = 0;
       reject(bodyTooLarge());
     });
     req.on('end', () => {
-      if (!raw) {
+      if (overLimit || chunks.length === 0) {
         resolve(undefined);
         return;
       }
       try {
-        resolve(JSON.parse(raw));
+        resolve(JSON.parse(chunks.join('')));
       } catch (err) {
         reject(err);
       }

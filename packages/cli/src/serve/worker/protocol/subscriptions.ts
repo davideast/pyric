@@ -35,6 +35,10 @@ export type RtdbWireQuerySpec = Omit<RtdbQuerySpec, 'limit'> & {
   limit: { kind: 'limitToFirst' | 'limitToLast'; n: number | null } | null;
 };
 
+/** Compact RTDB wire snapshot encoding: omits duplicated child values/exports and priority-free `exportValue`. */
+export const RTDB_SNAPSHOT_ENCODING = 'pyric/rtdb-snapshot/2' as const;
+export type ResponseRtdbSnapshotEncoding = typeof RTDB_SNAPSHOT_ENCODING | 'legacy';
+
 export interface RtdbValueSubMessage {
   t: 'sub';
   subId: string;
@@ -46,6 +50,7 @@ export interface RtdbValueSubMessage {
     event?: 'value' | 'child_added' | 'child_changed' | 'child_removed' | 'child_moved';
   };
   actAs?: AuthLens;
+  rtdbSnapshotEncoding?: ResponseRtdbSnapshotEncoding;
   /** The listener's owners, derived on the page. */
   owners?: ListenerOwner[];
   issuer?: 'studio';
