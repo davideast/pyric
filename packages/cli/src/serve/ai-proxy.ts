@@ -31,7 +31,6 @@ import {
   validateAiProxyPathSuffix,
   verifyJoinedUpstreamTarget,
 } from './ai-proxy-upstream-policy.js';
-import { HOSTED_METHOD_BODY_LIMIT } from './hosted/method-protocol.js';
 import { answerAndClose, collectRawBody, isBodyTooLarge } from '../bridge/server/peer.js';
 
 /** The dev server's diagnostics throttle, as this module needs it: the
@@ -47,9 +46,8 @@ export const AI_PROXY_DEFAULT_UPSTREAM = 'http://localhost:11434/v1';
 /** The route the dev server mounts for OpenAI-compatible traffic. */
 export const AI_PROXY_ROUTE = '/__pyric/ai-proxy';
 
-/** Largest request body the proxy forwards: the hosted method route's limit,
- *  which already carries AI requests with inline images. */
-export const AI_PROXY_BODY_LIMIT_BYTES = HOSTED_METHOD_BODY_LIMIT;
+/** Largest request body the proxy forwards (12 MiB, kept independent of the hosted bridge frame limit). */
+export const AI_PROXY_BODY_LIMIT_BYTES = 12 * 1024 * 1024;
 
 /**
  * Request headers that must NOT be forwarded upstream: origin-sensitive
