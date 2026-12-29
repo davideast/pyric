@@ -33,12 +33,7 @@ function extractExportPriority(exported: unknown): Priority {
   return raw;
 }
 
-export function storedChildAt(stored: JsonValue, key: string): JsonValue {
-  if (!isPlainRecord(stored) || !Object.hasOwn(stored, key)) return null;
-  return (stored as Record<string, JsonValue>)[key] ?? null;
-}
-
-export function exportedChildAt(exported: unknown, key: string): unknown {
+function exportedChildAt(exported: unknown, key: string): unknown {
   if (!isPlainRecord(exported)) {
     if (Array.isArray(exported)) return valueAtChildPath(exported, [key]);
     return undefined;

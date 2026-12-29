@@ -35,7 +35,6 @@ import {
 import {
   hydrateRtdbSnapshot,
   makeRtdbSnapshot,
-  toExportWithoutPriorities,
   type RtdbWireEntry,
   type RtdbWireSnapshot,
 } from './rtdb-snapshots.js';
@@ -178,13 +177,14 @@ type ValueListenOptions = { readonly onlyOnce?: boolean; readonly owner?: unknow
 /** What a value snapshot shows the page: whether it exists, and its data with priorities. */
 function deliveredContent(wire: unknown): string {
   const snapshot = wire as Partial<RtdbWireSnapshot> | null;
-  const exported = snapshot !== null && snapshot !== undefined && snapshot.exportValue !== undefined
-    ? snapshot.exportValue
-    : toExportWithoutPriorities(snapshot?.value ?? null);
   return JSON.stringify([
     snapshot?.exists ?? null,
-    exported,
-    snapshot?.entries?.map((entry) => [entry.key, entry.priority ?? null]) ?? null,
+    snapshot?.exportValue ?? null,
+    snapshot?.entries?.map((entry) => [
+      entry.key,
+      entry.priority ?? null,
+      entry.exportValue ?? entry.value ?? null,
+    ]) ?? null,
   ]);
 }
 

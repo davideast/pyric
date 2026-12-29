@@ -46,7 +46,6 @@ import type { AiAppCheckWire, AiEngineConfigWire } from './protocol/ai.js';
 import type {
   PresenceClientKind,
   PresenceVisibility,
-  ResponseRtdbSnapshotEncoding,
   RtdbWireQuerySpec,
   SubMessage,
 } from './protocol/subscriptions.js';
@@ -374,7 +373,7 @@ export type OpMessage = (
   | AuthMfaOpMessage
 ) & {
   actAs?: AuthLens;
-  issuer?: 'studio'; relaySource?: 'remote'; docValueEncoding?: ResponseDocValueEncoding; rtdbSnapshotEncoding?: ResponseRtdbSnapshotEncoding;
+  issuer?: 'studio'; relaySource?: 'remote'; docValueEncoding?: ResponseDocValueEncoding;
 };
 
 /**

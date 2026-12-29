@@ -14,7 +14,6 @@ import {
   FUNCTIONS_RTDB_CHILD_DEVICE_LABEL,
   isBridgeMessage,
   NO_SANDBOX_ERROR_MESSAGE,
-  RTDB_SNAPSHOT_ENCODING_CAPABILITY,
 } from '../bridge/protocol.js';
 import { createOperationBudget } from '../bridge/operation-budget.js';
 import { hasValidReplyOutcome, snapshotError } from '../serve/worker/outbound-validation.js';
@@ -331,7 +330,7 @@ export function createRemoteSandboxCore(
     fail,
     start: () =>
       send({
-        type: 'attach', protocol: 1, capabilities: [DOC_VALUE_ENCODING_CAPABILITY, RTDB_SNAPSHOT_ENCODING_CAPABILITY],
+        type: 'attach', protocol: 1, capabilities: [DOC_VALUE_ENCODING_CAPABILITY],
         ...(attachClientInfo !== undefined ? { clientInfo: attachClientInfo } : {}),
       }),
     capabilities: () => advertised,

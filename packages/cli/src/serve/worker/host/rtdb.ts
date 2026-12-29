@@ -25,6 +25,7 @@ import {
   push as rawRtdbPush,
   QUERY_SYMBOL,
   sandbox as rtdbSandbox,
+  type DataSnapshot,
   type DatabaseReference,
   type Query,
 } from 'pyric/database';
@@ -37,7 +38,6 @@ import {
 } from 'pyric/database/internal';
 
 import type { OpMessage, RtdbWireQuerySpec } from '../protocol.js';
-import { rtdbSnapToWire } from './rtdb-wire.js';
 import { type HostCtx, type PortLike, ok, fail, bestEffortFlush } from '../host-context.js';
 import { lensRtdb, rtdbInstanceKey } from './rtdb-instances.js';
 import {
@@ -57,7 +57,33 @@ const rtdbSetPriority = (...args: Parameters<typeof rawRtdbSetPriority>) => sdkA
 const rtdbSetWithPriority = (...args: Parameters<typeof rawRtdbSetWithPriority>) => sdkActivity.silence(() => rawRtdbSetWithPriority(...args));
 const rtdbRunTransaction = (...args: Parameters<typeof rawRtdbRunTransaction>) => sdkActivity.silence(() => rawRtdbRunTransaction(...args));
 
-export { rtdbSnapToWire };
+export function rtdbSnapToWire(snap: DataSnapshot): unknown {
+  const entries: Array<{
+    key: string;
+    value: unknown;
+    priority: string | number | null;
+    exportValue: unknown;
+  }> = [];
+  snap.forEach((child) => {
+    if (child.key !== null) {
+      entries.push({
+        key: child.key,
+        value: child.val(),
+        priority: child.priority,
+        exportValue: child.exportVal(),
+      });
+    }
+  });
+  return {
+    key: snap.key,
+    exists: snap.exists(),
+    value: snap.val(),
+    size: snap.size,
+    priority: snap.priority,
+    exportValue: snap.exportVal(),
+    entries,
+  };
+}
 
 function normalizeWireQuerySpec(spec: RtdbWireQuerySpec): Query['_spec'] {
   if (spec.limit === null) {
@@ -324,14 +350,14 @@ export async function handleRtdbOp(
           const aborted = await sdkActivity.silence(() =>
             rtdbRunTransaction(rtdbRef(db, msg.path), () => undefined),
           );
-          ok(port, msg.id, rtdbSnapToWire(aborted.snapshot, msg.rtdbSnapshotEncoding));
+          ok(port, msg.id, rtdbSnapToWire(aborted.snapshot));
           break;
         }
         if (hasUnansweredWireQueryLimit(msg.query)) {
           assertGettablePath(msg.path);
           break;
         }
-        ok(port, msg.id, rtdbSnapToWire(await sdkActivity.silence(() => rtdbGet(rtdbTarget(db, msg.path, msg.query))), msg.rtdbSnapshotEncoding));
+        ok(port, msg.id, rtdbSnapToWire(await sdkActivity.silence(() => rtdbGet(rtdbTarget(db, msg.path, msg.query)))));
       } catch (e) { fail(port, msg.id, e); }
       break;
     }
@@ -538,7 +564,7 @@ export async function handleRtdbOp(
         ok(port, msg.id, {
           retry,
           committed: result.committed,
-          snapshot: rtdbSnapToWire(result.snapshot, msg.rtdbSnapshotEncoding),
+          snapshot: rtdbSnapToWire(result.snapshot),
         });
       } catch (e) { fail(port, msg.id, e); }
       break;

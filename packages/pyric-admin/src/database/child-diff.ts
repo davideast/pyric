@@ -17,7 +17,6 @@ import {
   type Priority,
   type QuerySpec,
 } from 'pyric/database/internal';
-import { exportedChildAt, storedChildAt } from './data-snapshot.js';
 import type { EventType, JsonValue } from './types.js';
 
 export type ChildEventType = Exclude<EventType, 'value'>;
@@ -48,10 +47,9 @@ export function assertValidEventType(
 
 export interface WireChildSource {
   readonly value: unknown;
-  readonly exportValue?: unknown;
   readonly entries?: ReadonlyArray<{
     readonly key: string;
-    readonly value?: unknown;
+    readonly value: unknown;
     readonly priority?: string | number | null;
     readonly exportValue?: unknown;
   }>;
@@ -77,25 +75,19 @@ function normalizePriority(raw: unknown): Priority {
 }
 
 function extractWindowEntries(wire: WireChildSource): ChildWindowEntry[] {
-  const normalizedParent = normalizeNode(wire.value ?? null) as JsonValue;
   if (wire.entries !== undefined) {
     return wire.entries.map((entry) => {
-      const normalized = Object.hasOwn(entry, 'value')
-        ? (normalizeNode(entry.value ?? null) as JsonValue)
-        : storedChildAt(normalizedParent, entry.key);
-      const exportValue = entry.exportValue !== undefined
-        ? entry.exportValue
-        : wire.exportValue !== undefined
-          ? (exportedChildAt(wire.exportValue, entry.key) ?? normalized)
-          : undefined;
+      const normalized = normalizeNode(entry.value ?? null) as JsonValue;
+      const hasExport = entry.exportValue !== undefined;
       return {
         key: entry.key,
         value: normalized,
         priority: normalizePriority(entry.priority),
-        exportValue,
+        exportValue: hasExport ? entry.exportValue : normalized,
       };
     });
   }
+  const normalizedParent = normalizeNode(wire.value ?? null) as JsonValue;
   return valueChildren(normalizedParent).map((child) => ({
     key: child.key,
     value: child.value as JsonValue,

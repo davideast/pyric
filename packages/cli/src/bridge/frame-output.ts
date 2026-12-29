@@ -7,31 +7,19 @@ import {
   type WorkerMessageResultFrame,
 } from './protocol.js';
 
-/** Format a byte limit in MiB for user-facing error and close messages. */
-export function formatByteLimitMiB(bytes: number): string {
-  const mib = bytes / (1024 * 1024);
-  return Number.isInteger(mib) ? `${mib} MiB` : `${mib.toFixed(1)} MiB`;
-}
-
-export const BRIDGE_FRAME_LIMIT_MESSAGE =
-  `Bridge response exceeds the ${formatByteLimitMiB(MAX_BRIDGE_FRAME_BYTES)} encoded frame limit.`;
+export const BRIDGE_FRAME_LIMIT_MESSAGE = 'Bridge response exceeds the 12 MiB encoded frame limit.';
 /** Browser WebSocket.close permits application codes, not protocol code 1009. */
 export const BROWSER_FRAME_LIMIT_CLOSE_CODE = 4009;
 
 /** Per-consumer pending observation bounds (Ledger D7, #1385). */
 export const MAX_PENDING_OBSERVATION_EVENTS = 1_000;
 export const MAX_PENDING_OBSERVATION_BYTES = 16 * 1024 * 1024;
-/** Single observation batch ceiling so `sample` stripping runs before queue eviction. */
-export const MAX_OBSERVATION_FRAME_BYTES = Math.min(
-  MAX_BRIDGE_FRAME_BYTES,
-  MAX_PENDING_OBSERVATION_BYTES,
-);
 /** Socket bufferedAmount threshold above which observations wait in the consumer queue. */
 export const OBSERVATION_SOCKET_HIGH_WATER_BYTES = 256 * 1024;
 
 /** Reason a socket whose reader stalled on frames no operation can be told about. */
 export const BRIDGE_BACKLOG_CLOSE_MESSAGE =
-  `Client output backlog exceeds ${formatByteLimitMiB(MAX_QUEUED_OPERATION_BYTES)}; reconnect to resume.`;
+  `Client output backlog exceeds ${MAX_QUEUED_OPERATION_BYTES / (1024 * 1024)} MiB; reconnect to resume.`;
 
 /** Error for a request that was never sent: it did not run, so its caller may retry. */
 export const BRIDGE_BACKLOG_UNSENT_ERROR = {
@@ -60,7 +48,7 @@ export const MAX_BACKLOG_REFUSAL_BYTES = 4 * 1024;
 /** Error for a request whose own encoding is past the frame limit. */
 export const BRIDGE_REQUEST_LIMIT_ERROR = {
   code: 'resource-exhausted',
-  message: `Bridge request exceeds the ${formatByteLimitMiB(MAX_BRIDGE_FRAME_BYTES)} encoded frame limit.`,
+  message: 'Bridge request exceeds the 12 MiB encoded frame limit.',
 };
 
 interface FrameError {
@@ -75,18 +63,6 @@ const utf8 = new TextEncoder();
 
 function utf8ByteLength(value: string): number {
   return utf8.encode(value).byteLength;
-}
-
-/**
- * True when `value`'s UTF-8 encoding exceeds `limit` bytes.
- * Every UTF-16 code unit encodes to 1..3 UTF-8 bytes (surrogate pairs: 4 bytes
- * for 2 code units), so the length bounds skip allocating a `Uint8Array` for
- * clearly small or clearly oversized strings.
- */
-export function exceedsUtf8ByteLimit(value: string, limit: number): boolean {
-  if (value.length * 3 <= limit) return false;
-  if (value.length > limit) return true;
-  return utf8ByteLength(value) > limit;
 }
 
 /** Refuse an unsent request through its existing correlated reply owner. */
@@ -255,10 +231,12 @@ function buildGapObservationFrame(options: {
 export function encodeBridgeMessage(frame: BridgeMessage): string | undefined {
   assertJsonSafeRtdbWrite(frame);
   const payload = JSON.stringify(frame);
-  if (!exceedsUtf8ByteLimit(payload, MAX_BRIDGE_FRAME_BYTES)) return payload;
+  const fitsFrameLimit = utf8ByteLength(payload) <= MAX_BRIDGE_FRAME_BYTES;
+  if (fitsFrameLimit) return payload;
   const reducedFrame = reduceOversizedFrame(frame);
   const reduced = JSON.stringify(reducedFrame);
-  if (exceedsUtf8ByteLimit(reduced, MAX_BRIDGE_FRAME_BYTES)) return encodeObservationGap(reducedFrame);
+  const stillExceedsLimit = utf8ByteLength(reduced) > MAX_BRIDGE_FRAME_BYTES;
+  if (stillExceedsLimit) return encodeObservationGap(reducedFrame);
   return reduced;
 }
 
@@ -275,7 +253,8 @@ function encodeObservationGap(frame: BridgeMessage): string | undefined {
     ...summary,
   });
   const payload = JSON.stringify(refusal);
-  if (!exceedsUtf8ByteLimit(payload, MAX_OBSERVATION_FRAME_BYTES)) return payload;
+  const fitsFrameLimit = utf8ByteLength(payload) <= MAX_BRIDGE_FRAME_BYTES;
+  if (fitsFrameLimit) return payload;
   return undefined;
 }
 
@@ -358,12 +337,13 @@ export function prepareObservationBridgeFrame(
   const summary = summarizeBatchRange(frame.message.events);
   if (summary === null) {
     const emptyPayload = JSON.stringify(frame);
-    if (exceedsUtf8ByteLimit(emptyPayload, MAX_OBSERVATION_FRAME_BYTES)) return undefined;
-    return { kind: 'empty', payload: emptyPayload, bytes: utf8ByteLength(emptyPayload) };
+    const emptyBytes = utf8ByteLength(emptyPayload);
+    if (emptyBytes > MAX_BRIDGE_FRAME_BYTES) return undefined;
+    return { kind: 'empty', payload: emptyPayload, bytes: emptyBytes };
   }
   const directPayload = JSON.stringify(frame);
-  if (!exceedsUtf8ByteLimit(directPayload, MAX_OBSERVATION_FRAME_BYTES)) {
-    const directBytes = utf8ByteLength(directPayload);
+  const directBytes = utf8ByteLength(directPayload);
+  if (directBytes <= MAX_BRIDGE_FRAME_BYTES) {
     const isSingleGap =
       frame.message.events.length === 1 && frame.message.events[0]?.kind === 'observation_gap';
     return {
@@ -380,7 +360,8 @@ export function prepareObservationBridgeFrame(
   }
   const reducedFrame = reduceOversizedFrame(frame) as ObservationFrame;
   const reducedPayload = JSON.stringify(reducedFrame);
-  if (!exceedsUtf8ByteLimit(reducedPayload, MAX_OBSERVATION_FRAME_BYTES)) {
+  const reducedBytes = utf8ByteLength(reducedPayload);
+  if (reducedBytes <= MAX_BRIDGE_FRAME_BYTES) {
     return {
       kind: 'batch',
       clientSessionId: frame.clientSessionId,
@@ -390,7 +371,7 @@ export function prepareObservationBridgeFrame(
       eventCount: reducedFrame.message.events.length,
       ...summary,
       payload: reducedPayload,
-      bytes: utf8ByteLength(reducedPayload),
+      bytes: reducedBytes,
     };
   }
   const gapFrame = buildGapObservationFrame({
@@ -401,7 +382,8 @@ export function prepareObservationBridgeFrame(
     ...summary,
   });
   const gapPayload = JSON.stringify(gapFrame);
-  if (exceedsUtf8ByteLimit(gapPayload, MAX_OBSERVATION_FRAME_BYTES)) return undefined;
+  const gapBytes = utf8ByteLength(gapPayload);
+  if (gapBytes > MAX_BRIDGE_FRAME_BYTES) return undefined;
   return {
     kind: 'gap',
     clientSessionId: frame.clientSessionId,
@@ -411,7 +393,7 @@ export function prepareObservationBridgeFrame(
     eventCount: 1,
     ...summary,
     payload: gapPayload,
-    bytes: utf8ByteLength(gapPayload),
+    bytes: gapBytes,
   };
 }
 

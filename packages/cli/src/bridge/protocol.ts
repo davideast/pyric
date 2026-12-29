@@ -50,7 +50,7 @@ export interface HealthReport {
 export const DEFAULT_BRIDGE_PORT = 5174;
 
 /** Encoded bridge message limit, including its envelope and base64 payloads. */
-export const MAX_BRIDGE_FRAME_BYTES = 64 * 1024 * 1024;
+export const MAX_BRIDGE_FRAME_BYTES = 12 * 1024 * 1024;
 
 /** Mounted MCP sessions and Node execution owners retained until their work drains. */
 export const MAX_MOUNTED_MCP_SESSIONS = 64;
@@ -59,7 +59,7 @@ export const MAX_MOUNTED_MCP_SESSIONS = 64;
 export const MAX_PENDING_OPERATIONS = 256;
 
 /** Encoded UTF-8 bytes of accepted operation messages awaiting completion per client. */
-export const MAX_QUEUED_OPERATION_BYTES = 128 * 1024 * 1024;
+export const MAX_QUEUED_OPERATION_BYTES = 24 * 1024 * 1024;
 
 /** Default WS path the browser connects to. */
 export const DEFAULT_SANDBOX_PATH = '/sandbox';
@@ -239,13 +239,6 @@ export const WORKER_PORT_CAPABILITY = 'worker-port';
 /** Consumer capability flag: "I decode pyric/firestore-values/1 escaped maps and number markers". */
 export const DOC_VALUE_ENCODING_CAPABILITY = 'pyric/firestore-values/1';
 
-/**
- * Consumer capability flag: "I decode pyric/rtdb-snapshot/2 compact snapshots"
- * (child entries carry only key + priority, and `exportValue` is omitted when
- * no node in the snapshot carries an explicit `.priority`).
- */
-export const RTDB_SNAPSHOT_ENCODING_CAPABILITY = 'pyric/rtdb-snapshot/2';
-
 /** After this interruption window a client must request a fresh logical session. */
 export const WORKER_SESSION_RETENTION_MS = 60_000;
 /** How often every bridge client sends `ping` while attached (ADR-0019). */
@@ -298,7 +291,6 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
 export type WorkerOpPayload = DistributiveOmit<OpMessage, 't' | 'id'> & {
   resumeSession?: boolean;
   docValueEncoding?: import('../serve/worker/protocol/firestore.js').ResponseDocValueEncoding;
-  rtdbSnapshotEncoding?: import('../serve/worker/protocol/subscriptions.js').ResponseRtdbSnapshotEncoding;
 };
 
 /**
@@ -310,7 +302,6 @@ export type WorkerOpPayload = DistributiveOmit<OpMessage, 't' | 'id'> & {
 export type WorkerSubPayload = DistributiveOmit<SubMessage, 't' | 'subId'> & {
   resumeSession?: boolean;
   docValueEncoding?: import('../serve/worker/protocol/firestore.js').ResponseDocValueEncoding;
-  rtdbSnapshotEncoding?: import('../serve/worker/protocol/subscriptions.js').ResponseRtdbSnapshotEncoding;
 };
 
 /** Node consumer → bridge: attach as a worker-relay consumer (NOT a peer —

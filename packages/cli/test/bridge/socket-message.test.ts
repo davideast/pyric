@@ -361,7 +361,7 @@ describe('backlogged connection -- one response fails alone', () => {
     );
     session.handleMessage({ type: 'attach', protocol: 1, clientSessionId: 'session-a' });
     socket.sent.length = 0;
-    socket.stalledBytes = MAX_QUEUED_OPERATION_BYTES - 3 * 1024 * 1024;
+    socket.stalledBytes = 21 * 1024 * 1024;
 
     const twoMiB = 2 * 1024 * 1024;
     session.handleMessage({

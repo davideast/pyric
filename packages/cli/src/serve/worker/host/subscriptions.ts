@@ -287,7 +287,7 @@ function handleRtdbSubImpl(ctx: HostCtx, port: PortLike, msg: RtdbValueSubMessag
     unsub = rtdbOnValue(
       ref as DatabaseReference | RtdbQuery,
       (snap) => {
-        const wire = rtdbSnapToWire(snap, msg.rtdbSnapshotEncoding) as Record<string, unknown>;
+        const wire = rtdbSnapToWire(snap) as Record<string, unknown>;
         const value = warning === null ? wire : { ...wire, warning };
         warning = null;
         post(port, { t: 'snap', subId: msg.subId, value });

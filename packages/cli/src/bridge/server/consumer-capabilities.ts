@@ -1,16 +1,9 @@
 import {
   DOC_VALUE_ENCODING_CAPABILITY,
-  RTDB_SNAPSHOT_ENCODING_CAPABILITY,
   type WorkerOpPayload,
   type WorkerSubPayload,
 } from '../protocol.js';
-import {
-  isRtdbSub,
-  RTDB_SNAPSHOT_ENCODING,
-  type InboundMessage,
-  type ResponseRtdbSnapshotEncoding,
-  type SubMessage,
-} from '../../serve/worker/protocol.js';
+import type { InboundMessage, SubMessage } from '../../serve/worker/protocol.js';
 import {
   DOC_VALUE_ENCODING,
   type FirestoreSubMessage,
@@ -27,32 +20,20 @@ export function resolveConsumerDocEncoding(
   return 'legacy';
 }
 
-/** Resolve the RTDB snapshot wire encoding a consumer negotiated at attach. */
-export function resolveConsumerRtdbEncoding(
-  capabilities: readonly string[] | undefined,
-): ResponseRtdbSnapshotEncoding {
-  if (capabilities !== undefined && capabilities.includes(RTDB_SNAPSHOT_ENCODING_CAPABILITY)) {
-    return RTDB_SNAPSHOT_ENCODING;
-  }
-  return 'legacy';
-}
-
 /** Stamp bridge-owned session and encoding metadata onto a relayed worker op. */
 export function stampWorkerOpPayload(
   op: WorkerOpPayload,
   docValueEncoding: ResponseDocValueEncoding,
-  rtdbSnapshotEncoding: ResponseRtdbSnapshotEncoding = 'legacy',
 ): WorkerOpPayload {
-  return { ...op, resumeSession: true, docValueEncoding, rtdbSnapshotEncoding };
+  return { ...op, resumeSession: true, docValueEncoding };
 }
 
 /** Stamp bridge-owned session and encoding metadata onto a relayed worker sub. */
 export function stampWorkerSubPayload(
   sub: WorkerSubPayload,
   docValueEncoding: ResponseDocValueEncoding,
-  rtdbSnapshotEncoding: ResponseRtdbSnapshotEncoding = 'legacy',
 ): WorkerSubPayload {
-  return { ...sub, resumeSession: true, docValueEncoding, rtdbSnapshotEncoding };
+  return { ...sub, resumeSession: true, docValueEncoding };
 }
 
 function isFirestoreSubMessage(message: SubMessage): message is FirestoreSubMessage {
@@ -68,25 +49,20 @@ export function stampWorkerPortMessage(
   message: InboundMessage,
   context: {
     docValueEncoding: ResponseDocValueEncoding;
-    rtdbSnapshotEncoding?: ResponseRtdbSnapshotEncoding;
     attachedFromPriorHost: boolean;
     verifiedCurrentHost: boolean;
   },
 ): InboundMessage {
-  const rtdbSnapshotEncoding = context.rtdbSnapshotEncoding ?? 'legacy';
   if (message.t === 'appConfig') {
     if (context.attachedFromPriorHost) return { ...message, fromPriorHost: true };
     if (context.verifiedCurrentHost) return { ...message, hostVerified: true };
     return message;
   }
   if (message.t === 'op') {
-    return { ...message, docValueEncoding: context.docValueEncoding, rtdbSnapshotEncoding };
+    return { ...message, docValueEncoding: context.docValueEncoding };
   }
   if (message.t === 'sub' && isFirestoreSubMessage(message)) {
     return { ...message, docValueEncoding: context.docValueEncoding };
-  }
-  if (message.t === 'sub' && isRtdbSub(message)) {
-    return { ...message, rtdbSnapshotEncoding };
   }
   return message;
 }
