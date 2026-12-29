@@ -252,6 +252,7 @@ describe('/__pyric/ai-proxy/gemini', () => {
   }, 120_000);
 
   it('answers 413 for a body over the limit and never calls the upstream', async () => {
+    expect(AI_PROXY_BODY_LIMIT_BYTES).toBe(12 * 1024 * 1024);
     process.env.GEMINI_API_KEY = KEY;
     const upstream = standIn();
     const h = await startServe(upstream.url);
