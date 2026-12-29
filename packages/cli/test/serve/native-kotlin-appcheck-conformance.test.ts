@@ -25,6 +25,7 @@ const KT_CLIENT_DIR = resolve(REPO_ROOT, 'packages/kt-client');
 const PROJECT_ID = 'demo-kotlin-appcheck';
 const FAULT_PROJECT_ID = 'demo-fault-appcheck-throttled';
 const ANDROID_APP_ID = '1:424242424242:android:kotlinliveapp';
+const AUTOREFRESH_APP_ID = '1:424242424242:android:autorefreshlive';
 const SHARED_SERVICES_APP_ID = '1:424242424242:android:sharedservices';
 const PLACEHOLDER_APP_ID = '1:424242424242:android:placeholderapp';
 const APP_CHECK_PLACEHOLDER_TOKEN = 'eyJlcnJvciI6IlVOS05PV05fRVJST1IifQ==';
@@ -492,7 +493,7 @@ describe('native Kotlin App Check live-host conformance', () => {
         );
         expect(existsSync(xmlReport)).toBe(true);
         const xml = readFileSync(xmlReport, 'utf8');
-        expect(xml).toContain('tests="4"');
+        expect(xml).toContain('tests="5"');
         expect(xml).toContain('skipped="0"');
         expect(xml).toContain('failures="0"');
         expect(xml).toContain('errors="0"');
@@ -502,14 +503,21 @@ describe('native Kotlin App Check live-host conformance', () => {
 
         // Verify every JWT minted by the Kotlin client with pyric-admin getAppCheck().verifyToken().
         const adminAppCheck = getAppCheck(adminApp);
-        expect(host.traffic.mintedStandardTokens.length).toBeGreaterThanOrEqual(6);
+        expect(host.traffic.mintedStandardTokens.length).toBeGreaterThanOrEqual(10);
+        const verifiedAppIds: string[] = [];
         for (const jwt of host.traffic.mintedStandardTokens) {
           const verified = await adminAppCheck.verifyToken(jwt);
-          expect([ANDROID_APP_ID, SHARED_SERVICES_APP_ID, PLACEHOLDER_APP_ID]).toContain(
-            verified.appId,
-          );
+          expect([
+            ANDROID_APP_ID,
+            AUTOREFRESH_APP_ID,
+            SHARED_SERVICES_APP_ID,
+            PLACEHOLDER_APP_ID,
+          ]).toContain(verified.appId);
           expect(verified.token.aud).toContain(`projects/${PROJECT_ID}`);
+          verifiedAppIds.push(verified.appId);
         }
+        const autoRefreshMints = verifiedAppIds.filter((id) => id === AUTOREFRESH_APP_ID);
+        expect(autoRefreshMints.length).toBe(4);
 
         expect(host.traffic.mintedLimitedUseTokens.length).toBe(1);
         const limitedJwt = host.traffic.mintedLimitedUseTokens[0];

@@ -1,5 +1,6 @@
 package dev.pyric.appcheck
 
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -20,6 +21,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import dev.pyric.bridge.InMemoryBridgeTransport
 import dev.pyric.bridge.PyricBridgeClient
 import dev.pyric.codecs.JsonCodec
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -462,5 +465,99 @@ class FirebaseAppCheckTest {
         assertTrue(blankErr is FirebaseException)
         assertEquals("App Check token request failed.", blankErr?.message)
         assertTrue(blankErr?.cause is IllegalStateException)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun schedulesAutoRefreshUpToFiveMinutesBeforeExpiryAndSurvivesListenerChanges() {
+        assertEquals(3_300_000L, FirebaseAppCheck.computeAutoRefreshDelayMillis(3_600_000L))
+        assertEquals(300_000L, FirebaseAppCheck.computeAutoRefreshDelayMillis(600_000L))
+        assertEquals(150_000L, FirebaseAppCheck.computeAutoRefreshDelayMillis(300_000L))
+        assertEquals(50L, FirebaseAppCheck.computeAutoRefreshDelayMillis(60L))
+
+        val scheduler = TestCoroutineScheduler()
+        val dispatcher = StandardTestDispatcher(scheduler)
+        val baseMillis = 1_700_000_000_000L
+        val app = FirebaseApp.initializeApp(
+            "virtual-autorefresh-app",
+            FirebaseOptions.Builder()
+                .setProjectId("demo-app-check")
+                .setApiKey("sandbox-key")
+                .setApplicationId("1:123456789000:android:virtualrefresh")
+                .build()
+        )
+        val appCheck = FirebaseAppCheck.getInstanceForTesting(
+            firebaseApp = app,
+            dispatcher = dispatcher,
+            clockMillis = { baseMillis + scheduler.currentTime }
+        )
+
+        val calls = AtomicInteger(0)
+        val pendingSecondMint = AtomicInteger(0)
+        val deferredMintTcs = CopyOnWriteArrayList<TaskCompletionSource<AppCheckToken>>()
+        appCheck.installAppCheckProviderFactory(
+            {
+                AppCheckProvider {
+                    val seq = calls.incrementAndGet()
+                    val exp = baseMillis + scheduler.currentTime + 3_600_000L
+                    if (seq == 2 && pendingSecondMint.compareAndSet(0, 1)) {
+                        val tcs = TaskCompletionSource<AppCheckToken>()
+                        deferredMintTcs.add(tcs)
+                        tcs.task
+                    } else {
+                        Tasks.forResult(CustomTestToken("virtual-jwt-$seq", exp))
+                    }
+                }
+            },
+            true
+        )
+
+        val observed = CopyOnWriteArrayList<String>()
+        appCheck.addAppCheckListener { observed.add(it.token) }
+
+        val firstTask = appCheck.getAppCheckToken(false)
+        scheduler.runCurrent()
+        assertEquals("virtual-jwt-1", Tasks.await(firstTask).token)
+        assertEquals(listOf("virtual-jwt-1"), observed)
+
+        // Advance to 1ms before the 5-minute pre-expiry point (55m - 1ms): still no refresh.
+        scheduler.advanceTimeBy(3_299_999L)
+        scheduler.runCurrent()
+        assertEquals(1, calls.get())
+        assertEquals(listOf("virtual-jwt-1"), observed)
+
+        // Advance 1ms to exactly 5 minutes before expireTimeMillis: background renewal starts.
+        scheduler.advanceTimeBy(1L)
+        scheduler.runCurrent()
+        assertEquals(2, calls.get())
+        assertEquals(1, deferredMintTcs.size)
+
+        // Adding/removing a listener while the background mint is in flight must not cancel it.
+        val transientObserved = CopyOnWriteArrayList<String>()
+        val transientListener = FirebaseAppCheck.AppCheckListener { transientObserved.add(it.token) }
+        appCheck.addAppCheckListener(transientListener)
+        assertEquals(listOf("virtual-jwt-1"), transientObserved)
+        appCheck.removeAppCheckListener(transientListener)
+
+        deferredMintTcs[0].setResult(
+            CustomTestToken("virtual-jwt-2", baseMillis + scheduler.currentTime + 3_600_000L)
+        )
+        scheduler.runCurrent()
+        assertEquals(listOf("virtual-jwt-1", "virtual-jwt-2"), observed)
+        assertEquals(listOf("virtual-jwt-1"), transientObserved)
+
+        // Disabling FirebaseApp data collection cancels the scheduled refresh; re-enabling reschedules it.
+        app.isDataCollectionDefaultEnabled = false
+        assertFalse(appCheck.isTokenAutoRefreshEnabled)
+        scheduler.advanceTimeBy(3_400_000L)
+        scheduler.runCurrent()
+        assertEquals(2, calls.get())
+
+        app.isDataCollectionDefaultEnabled = true
+        assertTrue(appCheck.isTokenAutoRefreshEnabled)
+        scheduler.advanceTimeBy(150_000L)
+        scheduler.runCurrent()
+        assertEquals(3, calls.get())
+        assertEquals(listOf("virtual-jwt-1", "virtual-jwt-2", "virtual-jwt-3"), observed)
     }
 }
