@@ -7,6 +7,7 @@ import { Socket } from 'node:net';
 import { WebSocket } from 'ws';
 import { hasValidAttachFields } from '../bridge/attach-validation.js';
 import {
+  bridgeFrameLimitMessage,
   bridgeRequestLimitError,
   normalizeAdvertisedMaxFrameBytes,
 } from '../bridge/frame-limits.js';
@@ -16,7 +17,6 @@ import {
   MAX_BRIDGE_FRAME_BYTES,
   STORAGE_BYTE_ROUTE_CAPABILITY,
 } from '../bridge/protocol.js';
-import { probeHealth } from '../serve/discovery.js';
 import { resolveSessionTokenForTarget } from '../serve/local-session-token.js';
 import type { RemoteByteRoute } from 'pyric/storage/internal';
 import { createRemoteSandboxCore } from './core.js';
@@ -119,12 +119,7 @@ export async function connectRemoteSandbox(
     warn: options.warn,
   });
 
-  let probedMaxFrameBytes = hostMaxFrameBytes;
-  if (probedMaxFrameBytes === undefined && options.url !== undefined && options.url.length > 0) {
-    const health = await (options.probe ? options.probe(wsBase) : probeHealth(wsBase, 200)).catch(() => null);
-    probedMaxFrameBytes = normalizeAdvertisedMaxFrameBytes(health?.maxFrameBytes);
-  }
-  let activeMaxFrameBytes = probedMaxFrameBytes ?? MAX_BRIDGE_FRAME_BYTES;
+  let activeMaxFrameBytes = normalizeAdvertisedMaxFrameBytes(hostMaxFrameBytes) ?? MAX_BRIDGE_FRAME_BYTES;
 
   const wsUrl = `${wsBase.replace(/^http/, 'ws')}/__pyric/sandbox`;
   const resolvedToken = resolveSessionTokenForTarget({
@@ -213,10 +208,26 @@ export async function connectRemoteSandbox(
     onConnectionLost(reason, resend);
   };
 
+  const applyReceiverMaxPayload = (maxPayload: number): void => {
+    const receiver = (ws as unknown as { _receiver?: { _maxPayload?: number } })._receiver;
+    if (receiver !== undefined && typeof receiver._maxPayload === 'number') {
+      receiver._maxPayload = maxPayload;
+    }
+  };
+
   let liveness: HostLiveness | undefined;
   let silenceReason: string | undefined;
   ws.on('message', (raw) => {
     liveness?.heard();
+    const rawBytes = Array.isArray(raw)
+      ? raw.reduce((sum, part) => sum + part.byteLength, 0)
+      : raw.byteLength;
+    if (rawBytes > activeMaxFrameBytes) {
+      const message = bridgeFrameLimitMessage(activeMaxFrameBytes);
+      core.fail(message);
+      ws.close(1009, message);
+      return;
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw.toString());
@@ -254,7 +265,10 @@ export async function connectRemoteSandbox(
     }
     if (msg.type === 'attach-ack') {
       const advertisedLimit = normalizeAdvertisedMaxFrameBytes(msg.maxFrameBytes);
-      if (advertisedLimit !== undefined) activeMaxFrameBytes = advertisedLimit;
+      if (advertisedLimit !== undefined) {
+        activeMaxFrameBytes = advertisedLimit;
+        applyReceiverMaxPayload(advertisedLimit);
+      }
     }
     core.handleMessage(msg);
   });
