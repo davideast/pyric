@@ -1,37 +1,41 @@
 import type { SandboxEvent, SandboxObservationGapEvent } from 'pyric/sandbox';
 import type { EventStreamMessage, OutboundMessage } from '../serve/worker/protocol.js';
 import {
+  MAX_OBSERVATION_FRAME_BYTES,
+  MAX_PENDING_OBSERVATION_BYTES,
+  bridgeBacklogCloseMessage,
+  bridgeFrameLimitMessage,
+  bridgeRequestLimitError,
+  deriveBridgeFrameLimits,
+  formatByteLimitMiB,
+} from './frame-limits.js';
+import {
   MAX_BRIDGE_FRAME_BYTES,
   MAX_QUEUED_OPERATION_BYTES,
   type BridgeMessage,
   type WorkerMessageResultFrame,
 } from './protocol.js';
 
-/** Format a byte limit in MiB for user-facing error and close messages. */
-export function formatByteLimitMiB(bytes: number): string {
-  const mib = bytes / (1024 * 1024);
-  return Number.isInteger(mib) ? `${mib} MiB` : `${mib.toFixed(1)} MiB`;
-}
+export {
+  MAX_OBSERVATION_FRAME_BYTES,
+  MAX_PENDING_OBSERVATION_BYTES,
+  bridgeBacklogCloseMessage,
+  bridgeFrameLimitMessage,
+  bridgeRequestLimitError,
+  formatByteLimitMiB,
+};
 
-export const BRIDGE_FRAME_LIMIT_MESSAGE =
-  `Bridge response exceeds the ${formatByteLimitMiB(MAX_BRIDGE_FRAME_BYTES)} encoded frame limit.`;
+export const BRIDGE_FRAME_LIMIT_MESSAGE = bridgeFrameLimitMessage(MAX_BRIDGE_FRAME_BYTES);
 /** Browser WebSocket.close permits application codes, not protocol code 1009. */
 export const BROWSER_FRAME_LIMIT_CLOSE_CODE = 4009;
 
 /** Per-consumer pending observation bounds (Ledger D7, #1385). */
 export const MAX_PENDING_OBSERVATION_EVENTS = 1_000;
-export const MAX_PENDING_OBSERVATION_BYTES = 16 * 1024 * 1024;
-/** Single observation batch ceiling so `sample` stripping runs before queue eviction. */
-export const MAX_OBSERVATION_FRAME_BYTES = Math.min(
-  MAX_BRIDGE_FRAME_BYTES,
-  MAX_PENDING_OBSERVATION_BYTES,
-);
 /** Socket bufferedAmount threshold above which observations wait in the consumer queue. */
 export const OBSERVATION_SOCKET_HIGH_WATER_BYTES = 256 * 1024;
 
 /** Reason a socket whose reader stalled on frames no operation can be told about. */
-export const BRIDGE_BACKLOG_CLOSE_MESSAGE =
-  `Client output backlog exceeds ${formatByteLimitMiB(MAX_QUEUED_OPERATION_BYTES)}; reconnect to resume.`;
+export const BRIDGE_BACKLOG_CLOSE_MESSAGE = bridgeBacklogCloseMessage(MAX_QUEUED_OPERATION_BYTES);
 
 /** Error for a request that was never sent: it did not run, so its caller may retry. */
 export const BRIDGE_BACKLOG_UNSENT_ERROR = {
@@ -58,10 +62,7 @@ export const BRIDGE_BACKLOG_UNDELIVERED_ERROR = {
 export const MAX_BACKLOG_REFUSAL_BYTES = 4 * 1024;
 
 /** Error for a request whose own encoding is past the frame limit. */
-export const BRIDGE_REQUEST_LIMIT_ERROR = {
-  code: 'resource-exhausted',
-  message: `Bridge request exceeds the ${formatByteLimitMiB(MAX_BRIDGE_FRAME_BYTES)} encoded frame limit.`,
-};
+export const BRIDGE_REQUEST_LIMIT_ERROR = bridgeRequestLimitError(MAX_BRIDGE_FRAME_BYTES);
 
 interface FrameError {
   code: string;
@@ -252,18 +253,31 @@ function buildGapObservationFrame(options: {
 }
 
 /** Encode bounded output, retaining correlation when an oversized result can be refused. */
-export function encodeBridgeMessage(frame: BridgeMessage): string | undefined {
+export function encodeBridgeMessage(
+  frame: BridgeMessage,
+  maxFrameBytes: number = MAX_BRIDGE_FRAME_BYTES,
+): string | undefined {
   assertJsonSafeRtdbWrite(frame);
+  const limits = deriveBridgeFrameLimits(maxFrameBytes);
   const payload = JSON.stringify(frame);
-  if (!exceedsUtf8ByteLimit(payload, MAX_BRIDGE_FRAME_BYTES)) return payload;
-  const reducedFrame = reduceOversizedFrame(frame);
+  if (!exceedsUtf8ByteLimit(payload, limits.maxFrameBytes)) return payload;
+  const error =
+    limits.maxFrameBytes === MAX_BRIDGE_FRAME_BYTES
+      ? frameLimitError
+      : { code: 'resource-exhausted', message: bridgeFrameLimitMessage(limits.maxFrameBytes) };
+  const reducedFrame = reduceOversizedFrame(frame, error);
   const reduced = JSON.stringify(reducedFrame);
-  if (exceedsUtf8ByteLimit(reduced, MAX_BRIDGE_FRAME_BYTES)) return encodeObservationGap(reducedFrame);
+  if (exceedsUtf8ByteLimit(reduced, limits.maxFrameBytes)) {
+    return encodeObservationGap(reducedFrame, limits.maxObservationFrameBytes);
+  }
   return reduced;
 }
 
 /** Keep an undeliverable observation batch from closing the operation connection. */
-function encodeObservationGap(frame: BridgeMessage): string | undefined {
+function encodeObservationGap(
+  frame: BridgeMessage,
+  maxObservationFrameBytes: number = MAX_OBSERVATION_FRAME_BYTES,
+): string | undefined {
   if (!isObservationBridgeFrame(frame)) return undefined;
   const summary = summarizeBatchRange(frame.message.events);
   if (summary === null) return undefined;
@@ -275,34 +289,34 @@ function encodeObservationGap(frame: BridgeMessage): string | undefined {
     ...summary,
   });
   const payload = JSON.stringify(refusal);
-  if (!exceedsUtf8ByteLimit(payload, MAX_OBSERVATION_FRAME_BYTES)) return payload;
+  if (!exceedsUtf8ByteLimit(payload, maxObservationFrameBytes)) return payload;
   return undefined;
 }
 
-function reduceOversizedFrame(frame: BridgeMessage): BridgeMessage {
+function reduceOversizedFrame(frame: BridgeMessage, error: FrameError = frameLimitError): BridgeMessage {
   switch (frame.type) {
     case 'tool-result':
-      return { type: 'tool-result', id: frame.id, ok: false, error: frameLimitError };
+      return { type: 'tool-result', id: frame.id, ok: false, error };
     case 'method-result':
-      return { type: 'method-result', id: frame.id, ok: false, error: frameLimitError };
+      return { type: 'method-result', id: frame.id, ok: false, error };
     case 'worker-message-result':
-      return { ...frame, message: reduceOversizedWorkerMessage(frame.message) };
+      return { ...frame, message: reduceOversizedWorkerMessage(frame.message, error) };
     case 'worker-res':
       return {
         type: 'worker-res',
         id: frame.id,
         clientSessionId: frame.clientSessionId,
         ok: false,
-        error: frameLimitError,
+        error,
       };
     case 'worker-snap':
-      return { ...frame, value: { __error: frameLimitError } };
+      return { ...frame, value: { __error: error } };
     default:
       return frame;
   }
 }
 
-function reduceOversizedWorkerMessage(message: OutboundMessage): OutboundMessage {
+function reduceOversizedWorkerMessage(message: OutboundMessage, error: FrameError = frameLimitError): OutboundMessage {
   switch (message.t) {
     case 'res':
       return {
@@ -310,10 +324,10 @@ function reduceOversizedWorkerMessage(message: OutboundMessage): OutboundMessage
         id: message.id,
         clientSessionId: message.clientSessionId,
         ok: false,
-        error: frameLimitError,
+        error,
       };
     case 'snap':
-      return { ...message, value: { __error: frameLimitError } };
+      return { ...message, value: { __error: error } };
     case 'event': {
       // Snapshot samples are optional; retain every observation and its metadata.
       const events = message.events.map(event => {
@@ -354,15 +368,16 @@ interface PreparedObservationBatch {
 
 export function prepareObservationBridgeFrame(
   frame: ObservationFrame,
+  maxObservationFrameBytes: number = MAX_OBSERVATION_FRAME_BYTES,
 ): { kind: 'empty'; payload: string; bytes: number } | PreparedObservationBatch | undefined {
   const summary = summarizeBatchRange(frame.message.events);
   if (summary === null) {
     const emptyPayload = JSON.stringify(frame);
-    if (exceedsUtf8ByteLimit(emptyPayload, MAX_OBSERVATION_FRAME_BYTES)) return undefined;
+    if (exceedsUtf8ByteLimit(emptyPayload, maxObservationFrameBytes)) return undefined;
     return { kind: 'empty', payload: emptyPayload, bytes: utf8ByteLength(emptyPayload) };
   }
   const directPayload = JSON.stringify(frame);
-  if (!exceedsUtf8ByteLimit(directPayload, MAX_OBSERVATION_FRAME_BYTES)) {
+  if (!exceedsUtf8ByteLimit(directPayload, maxObservationFrameBytes)) {
     const directBytes = utf8ByteLength(directPayload);
     const isSingleGap =
       frame.message.events.length === 1 && frame.message.events[0]?.kind === 'observation_gap';
@@ -380,7 +395,7 @@ export function prepareObservationBridgeFrame(
   }
   const reducedFrame = reduceOversizedFrame(frame) as ObservationFrame;
   const reducedPayload = JSON.stringify(reducedFrame);
-  if (!exceedsUtf8ByteLimit(reducedPayload, MAX_OBSERVATION_FRAME_BYTES)) {
+  if (!exceedsUtf8ByteLimit(reducedPayload, maxObservationFrameBytes)) {
     return {
       kind: 'batch',
       clientSessionId: frame.clientSessionId,
@@ -401,7 +416,7 @@ export function prepareObservationBridgeFrame(
     ...summary,
   });
   const gapPayload = JSON.stringify(gapFrame);
-  if (exceedsUtf8ByteLimit(gapPayload, MAX_OBSERVATION_FRAME_BYTES)) return undefined;
+  if (exceedsUtf8ByteLimit(gapPayload, maxObservationFrameBytes)) return undefined;
   return {
     kind: 'gap',
     clientSessionId: frame.clientSessionId,

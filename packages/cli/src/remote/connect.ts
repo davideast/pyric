@@ -6,12 +6,17 @@
 import { Socket } from 'node:net';
 import { WebSocket } from 'ws';
 import { hasValidAttachFields } from '../bridge/attach-validation.js';
-import { BRIDGE_REQUEST_LIMIT_ERROR, encodeBridgeMessage } from '../bridge/frame-output.js';
+import {
+  bridgeRequestLimitError,
+  normalizeAdvertisedMaxFrameBytes,
+} from '../bridge/frame-limits.js';
+import { encodeBridgeMessage } from '../bridge/frame-output.js';
 import {
   isBridgeMessage,
   MAX_BRIDGE_FRAME_BYTES,
   STORAGE_BYTE_ROUTE_CAPABILITY,
 } from '../bridge/protocol.js';
+import { probeHealth } from '../serve/discovery.js';
 import { resolveSessionTokenForTarget } from '../serve/local-session-token.js';
 import type { RemoteByteRoute } from 'pyric/storage/internal';
 import { createRemoteSandboxCore } from './core.js';
@@ -104,7 +109,7 @@ export async function connectRemoteSandbox(
   // the guidance opens a DIFFERENT browser origin (127.0.0.1 vs localhost →
   // separate SharedWorkers → split sandboxes). `wsBase` is connectivity: the
   // literal loopback family the health probe actually reached.
-  const { serveUrl, wsBase, token: hostToken } = await resolveRemoteHost({
+  const { serveUrl, wsBase, token: hostToken, maxFrameBytes: hostMaxFrameBytes } = await resolveRemoteHost({
     cwd,
     url: options.url,
     configuredUrl: options.configuredUrl,
@@ -113,6 +118,13 @@ export async function connectRemoteSandbox(
     probe: options.probe,
     warn: options.warn,
   });
+
+  let probedMaxFrameBytes = hostMaxFrameBytes;
+  if (probedMaxFrameBytes === undefined && options.url !== undefined && options.url.length > 0) {
+    const health = await (options.probe ? options.probe(wsBase) : probeHealth(wsBase, 200)).catch(() => null);
+    probedMaxFrameBytes = normalizeAdvertisedMaxFrameBytes(health?.maxFrameBytes);
+  }
+  let activeMaxFrameBytes = probedMaxFrameBytes ?? MAX_BRIDGE_FRAME_BYTES;
 
   const wsUrl = `${wsBase.replace(/^http/, 'ws')}/__pyric/sandbox`;
   const resolvedToken = resolveSessionTokenForTarget({
@@ -124,7 +136,7 @@ export async function connectRemoteSandbox(
   const trust = options.trust !== undefined && isTrustedOrigin(options.trust, wsUrl) ? options.trust : undefined;
   const tls = trust === undefined ? {} : tlsOptionsFor(trust);
   const ws = new WebSocket(wsUrl, {
-    maxPayload: MAX_BRIDGE_FRAME_BYTES,
+    maxPayload: activeMaxFrameBytes,
     ...tls,
     ...(resolvedToken !== undefined ? { headers: { 'x-pyric-session-token': resolvedToken } } : {}),
   });
@@ -154,10 +166,10 @@ export async function connectRemoteSandbox(
   const core = createRemoteSandboxCore(
     {
       send(msg) {
-        const payload = encodeBridgeMessage(msg);
+        const payload = encodeBridgeMessage(msg, activeMaxFrameBytes);
         const exceedsFrameLimit = payload === undefined;
         if (exceedsFrameLimit) {
-          const error = BRIDGE_REQUEST_LIMIT_ERROR;
+          const error = bridgeRequestLimitError(activeMaxFrameBytes);
           // Deliver local refusal through the same owner that settles replies and releases work.
           const isOperation = msg.type === 'worker-op';
           if (isOperation) {
@@ -178,7 +190,7 @@ export async function connectRemoteSandbox(
       ref: () => wsSocket()?.ref(),
       unref: () => wsSocket()?.unref(),
     },
-    { serveUrl, appOrigin: options.appOrigin, opTimeoutMs: options.opTimeoutMs },
+    { serveUrl, appOrigin: options.appOrigin, opTimeoutMs: options.opTimeoutMs, maxFrameBytes: activeMaxFrameBytes },
   );
 
   // A connection lost after the attach is handed to `onConnectionLost` once,
@@ -239,6 +251,10 @@ export async function connectRemoteSandbox(
       core.fail('The remote sandbox sent a malformed attachment acknowledgment.');
       ws.close();
       return;
+    }
+    if (msg.type === 'attach-ack') {
+      const advertisedLimit = normalizeAdvertisedMaxFrameBytes(msg.maxFrameBytes);
+      if (advertisedLimit !== undefined) activeMaxFrameBytes = advertisedLimit;
     }
     core.handleMessage(msg);
   });

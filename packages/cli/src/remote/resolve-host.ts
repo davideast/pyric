@@ -45,6 +45,8 @@ export interface ResolvedRemoteHost {
   wsBase: string;
   /** Per-boot capability token for the resolved host, when available locally. */
   token?: string;
+  /** Maximum encoded bridge frame size in bytes advertised by the host's health report. */
+  maxFrameBytes?: number;
 }
 
 function hostError(code: string, message: string): Error & { code: string } {
@@ -86,14 +88,24 @@ async function resolveConfiguredHost(configuredUrl: string, options: ResolveRemo
       url: choice.host.base,
       cwd: options.cwd,
     });
-    return { serveUrl: choice.host.url, wsBase: choice.host.base, ...(token !== undefined ? { token } : {}) };
+    return {
+      serveUrl: choice.host.url,
+      wsBase: choice.host.base,
+      ...(token !== undefined ? { token } : {}),
+      ...(choice.host.maxFrameBytes !== undefined ? { maxFrameBytes: choice.host.maxFrameBytes } : {}),
+    };
   }
   const token = resolveSessionTokenForTarget({
     explicitToken: choice.token,
     url: choice.base,
     cwd: options.cwd,
   });
-  return { serveUrl: choice.serveUrl, wsBase: choice.base, ...(token !== undefined ? { token } : {}) };
+  return {
+    serveUrl: choice.serveUrl,
+    wsBase: choice.base,
+    ...(token !== undefined ? { token } : {}),
+    ...(choice.maxFrameBytes !== undefined ? { maxFrameBytes: choice.maxFrameBytes } : {}),
+  };
 }
 
 async function discoverProjectHost(options: ResolveRemoteHostOptions): Promise<ResolvedRemoteHost> {
@@ -113,7 +125,12 @@ async function discoverProjectHost(options: ResolveRemoteHostOptions): Promise<R
     url: found.base,
     cwd: options.cwd,
   });
-  return { serveUrl: found.url, wsBase: found.base, ...(token !== undefined ? { token } : {}) };
+  return {
+    serveUrl: found.url,
+    wsBase: found.base,
+    ...(token !== undefined ? { token } : {}),
+    ...(found.maxFrameBytes !== undefined ? { maxFrameBytes: found.maxFrameBytes } : {}),
+  };
 }
 
 export async function resolveRemoteHost(options: ResolveRemoteHostOptions): Promise<ResolvedRemoteHost> {

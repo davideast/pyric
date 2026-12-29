@@ -26,6 +26,7 @@ export function createViteGenerationBridge(input: {
   /** Held only by a generation `@pyric/live` started. */
   liveHost?: LiveHostState;
   options: Omit<BridgeMountOptions, 'upgradeGuard'> | null;
+  defaultMaxFrameMiB?: number;
   functionsProject: FunctionsProject | null;
   functionsProjectId: string | null;
   sessionToken?: string;
@@ -56,6 +57,7 @@ export function createViteGenerationBridge(input: {
     projectKey: input.hosted ? input.projectDir : undefined,
     project,
     disableAuditLog,
+    maxFrameMiB: options?.maxFrameMiB ?? input.defaultMaxFrameMiB,
     liveHost: input.liveHost,
     sessionToken,
     requireSessionToken,

@@ -317,11 +317,13 @@ SERVICE TOOLS (run \`pyric <tool> --help\` or \`pyric <tool> <method> --help\`)
 ${toolLines.join('\n')}
 
 PROJECT CONFIG (pyric.json)
+  bridge             Bridge settings (maxFrameMiB: 1-512, default 64). Vite plugin overrides it.
   command            Default child command. An explicit CLI command overrides it.
   port               Default sandbox port. --port overrides it.
   project            Project label. --project, then PYRIC_PROJECT, override it.
   rules              Firestore rules path, or an object with firestore, database, and storage paths.
   sessionToken       Require a per-boot session capability token on all routes.
+  waitSeconds        Default timeout in seconds for \`pyric run --wait\`. --wait=<seconds> overrides it.
 
 CREDENTIALS
   Rules Test API verification resolves existing Google credentials:

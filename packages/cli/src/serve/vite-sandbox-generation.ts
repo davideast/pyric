@@ -72,6 +72,7 @@ export interface ViteSandboxGenerationOptions {
   fresh: boolean | undefined;
   capture: boolean | undefined;
   bridge: Omit<BridgeMountOptions, 'upgradeGuard'> | null;
+  bridgeMaxFrameMiB?: number;
   ui: boolean;
   functions: false | { region?: string; instance?: string; watch?: boolean };
   avatars: PyricAvatarsOptions | undefined;
@@ -283,6 +284,7 @@ export async function createViteSandboxGeneration(
       hosted: usesHostedSandbox,
       liveHost,
       options: options.bridge,
+      defaultMaxFrameMiB: options.bridgeMaxFrameMiB,
       functionsProject: functions.project,
       functionsProjectId: bridgeProjectId,
       sessionToken,

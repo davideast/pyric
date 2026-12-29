@@ -10,11 +10,9 @@ import {
   type ConsumerPresenceFrame,
   type RemoteConsumerRecord,
 } from '../protocol.js';
-import { encodeBridgeMessage, formatByteLimitMiB } from '../frame-output.js';
+import { bridgePresenceLimitMessage } from '../frame-limits.js';
+import { encodeBridgeMessage } from '../frame-output.js';
 import type { SessionIdentityUpdate } from '../../auth/identity.js';
-
-const PRESENCE_CAPACITY_MESSAGE =
-  `Consumer metadata exceeds the ${formatByteLimitMiB(MAX_BRIDGE_FRAME_BYTES)} presence frame limit.`;
 
 export interface RegisteredConsumer {
   clientSessionId: string;
@@ -36,7 +34,7 @@ export interface ConsumerRegistry {
   broadcastPresence(sendToPeer?: ((msg: BridgeMessage) => void) | null): void;
 }
 
-export function createConsumerRegistry(): ConsumerRegistry {
+export function createConsumerRegistry(maxFrameBytes: number = MAX_BRIDGE_FRAME_BYTES): ConsumerRegistry {
   const consumers = new Map<string, RegisteredConsumer>();
 
   function toRecord(c: RegisteredConsumer): RemoteConsumerRecord {
@@ -60,7 +58,7 @@ export function createConsumerRegistry(): ConsumerRegistry {
     records.push(toRecord(consumer));
     let payload: string | undefined;
     try {
-      payload = encodeBridgeMessage({ type: 'consumer-presence', consumers: records });
+      payload = encodeBridgeMessage({ type: 'consumer-presence', consumers: records }, maxFrameBytes);
     } catch (error) {
       const exceedsSerializationDepth = error instanceof RangeError;
       if (exceedsSerializationDepth) {
@@ -73,7 +71,7 @@ export function createConsumerRegistry(): ConsumerRegistry {
     }
     const exceedsCapacity = payload === undefined;
     if (exceedsCapacity) {
-      return { ok: false, error: { code: 'resource-exhausted', message: PRESENCE_CAPACITY_MESSAGE } };
+      return { ok: false, error: { code: 'resource-exhausted', message: bridgePresenceLimitMessage(maxFrameBytes) } };
     }
     return { ok: true };
   }

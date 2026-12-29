@@ -27,6 +27,7 @@ import { Socket } from 'node:net';
 import { WebSocket as NodeWebSocket } from 'ws';
 import type { HostTrust } from 'pyric/sandbox/internal';
 import { tlsOptionsFor, trustedFetch, type HostFetch } from '../../remote/loopback-tls.js';
+import { normalizeAdvertisedMaxFrameBytes } from '../../bridge/frame-limits.js';
 import { MAX_BRIDGE_FRAME_BYTES } from '../../bridge/protocol.js';
 import { outstandingWorkOn } from '../../serve/worker/client/core.js';
 import type { ClientPort } from '../../serve/worker/client/handles.js';
@@ -104,7 +105,7 @@ export interface NodeSocketRealm extends HostedSocketRealm {
 }
 
 export interface NodeSocketRealmOptions {
-  onAttached?: (ack: { serveVersion?: unknown }) => void;
+  onAttached?: (ack: { serveVersion?: unknown; maxFrameBytes?: unknown }) => void;
   /**
    * The trust a dial to `url` takes: a dev server in this process that serves
    * HTTPS is trusted for its own origin, with its own certificate (#1220).
@@ -112,6 +113,8 @@ export interface NodeSocketRealmOptions {
   trust?: (url: string) => HostTrust | undefined;
   /** Resolves the per-boot capability token for local HTTP/WS dials to `url`. */
   sessionToken?: (url: string) => string | undefined;
+  /** Resolves the host-advertised maximum bridge frame size (bytes) for `url` before opening `ws`. */
+  maxFrameBytes?: (url: string) => number | undefined;
 }
 
 export function createNodeSocketRealm(options: NodeSocketRealmOptions = {}): NodeSocketRealm {
@@ -166,12 +169,16 @@ export function createNodeSocketRealm(options: NodeSocketRealmOptions = {}): Nod
 
   return {
     platform: 'node',
+    maxFrameBytes(url) {
+      return normalizeAdvertisedMaxFrameBytes(options.maxFrameBytes?.(url));
+    },
     createSocket(url) {
       const trust = options.trust?.(url);
       const tls = trust === undefined ? {} : tlsOptionsFor(trust);
       const token = options.sessionToken?.(url);
+      const maxPayload = normalizeAdvertisedMaxFrameBytes(options.maxFrameBytes?.(url)) ?? MAX_BRIDGE_FRAME_BYTES;
       const socket = new NodeWebSocket(url, {
-        maxPayload: MAX_BRIDGE_FRAME_BYTES,
+        maxPayload,
         ...tls,
         ...(token !== undefined && token.length > 0 ? { headers: { 'x-pyric-session-token': token } } : {}),
       });

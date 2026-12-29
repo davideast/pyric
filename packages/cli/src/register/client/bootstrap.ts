@@ -38,6 +38,7 @@ import {
   resolveLoopbackTlsTrustForTarget,
   resolveSessionTokenForTarget,
 } from '../../serve/local-session-token.js';
+import { normalizeAdvertisedMaxFrameBytes } from '../../bridge/frame-limits.js';
 import { discoverProjectPointer, resolveRemoteHost } from '../../remote/resolve-host.js';
 import { versionSkewGuidance } from '../../remote/version-skew.js';
 import { createNodeSocketRealm } from './node-realm.js';
@@ -48,6 +49,22 @@ function inProcessActivation(): ProcessActivation | undefined {
   const setting = process.env.PYRIC_SANDBOX ?? '';
   const isEnvUnset = setting.trim().length === 0;
   return isEnvUnset ? processActivation() : undefined;
+}
+
+const hostMaxFrameBytes = new Map<string, number>();
+
+function hostKeyOf(rawUrl: string): string | null {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return null;
+  }
+}
+
+function rememberMaxFrameBytes(rawUrl: string, value: unknown): void {
+  const key = hostKeyOf(rawUrl);
+  const limit = normalizeAdvertisedMaxFrameBytes(value);
+  if (key !== null && limit !== undefined) hostMaxFrameBytes.set(key, limit);
 }
 
 function resolveHost(): Promise<string> {
@@ -62,7 +79,10 @@ function resolveHost(): Promise<string> {
     probe: configuredUrl?.startsWith('https://')
       ? (url) => probeHttpsHostUrl(url, cwd)
       : undefined,
-  }).then(({ wsBase }) => wsBase);
+  }).then(({ wsBase, maxFrameBytes }) => {
+    rememberMaxFrameBytes(wsBase, maxFrameBytes);
+    return wsBase;
+  });
 }
 
 let skewReported = false;
@@ -101,6 +121,7 @@ function hostOnce(): Promise<string> {
 /** A lost connection resolves the host again at the next call; a host that moved is found where it now runs. */
 function forgetHost(): void {
   host = undefined;
+  hostMaxFrameBytes.clear();
 }
 
 const socketRealm = createNodeSocketRealm({
@@ -116,6 +137,10 @@ const socketRealm = createNodeSocketRealm({
     cwd: process.env.PYRIC_LIVE_PROJECT_ROOT || process.cwd(),
     env: process.env,
   }),
+  maxFrameBytes: url => {
+    const key = hostKeyOf(url);
+    return key === null ? undefined : hostMaxFrameBytes.get(key);
+  },
 });
 // The in-process host ended for good (its dev server closed): let the process go.
 onProcessActivationEnd(() => socketRealm.releaseAll());

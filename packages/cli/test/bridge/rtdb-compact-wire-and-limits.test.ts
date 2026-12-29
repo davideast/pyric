@@ -66,10 +66,14 @@ describe('bridge frame limits and dynamic messages', () => {
     expect(MAX_QUEUED_OPERATION_BYTES).toBe(128 * 1024 * 1024);
     expect(MAX_PENDING_OBSERVATION_BYTES).toBe(16 * 1024 * 1024);
     expect(MAX_OBSERVATION_FRAME_BYTES).toBe(16 * 1024 * 1024);
-    expect(BRIDGE_FRAME_LIMIT_MESSAGE).toBe(`Bridge response exceeds the ${frameMiB} encoded frame limit.`);
-    expect(BRIDGE_REQUEST_LIMIT_ERROR.message).toBe(`Bridge request exceeds the ${frameMiB} encoded frame limit.`);
+    expect(BRIDGE_FRAME_LIMIT_MESSAGE).toContain(`Bridge response exceeds ${frameMiB} frame limit.`);
+    expect(BRIDGE_FRAME_LIMIT_MESSAGE).toContain('bridge.maxFrameMiB');
+    expect(BRIDGE_REQUEST_LIMIT_ERROR.message).toContain(`Bridge request exceeds ${frameMiB} frame limit.`);
+    expect(BRIDGE_REQUEST_LIMIT_ERROR.message).toContain('bridge.maxFrameMiB');
     expect(BRIDGE_BACKLOG_CLOSE_MESSAGE).toContain(backlogMiB);
+    expect(BRIDGE_BACKLOG_CLOSE_MESSAGE).toContain('bridge.maxFrameMiB');
     expect(Buffer.byteLength(BRIDGE_FRAME_LIMIT_MESSAGE)).toBeLessThanOrEqual(123);
+    expect(Buffer.byteLength(BRIDGE_BACKLOG_CLOSE_MESSAGE)).toBeLessThanOrEqual(123);
 
     const encodedOver = encodeBridgeMessage({
       type: 'worker-res',

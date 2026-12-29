@@ -1,6 +1,6 @@
 import { FirebaseError } from 'pyric/app';
 import {
-  BRIDGE_FRAME_LIMIT_MESSAGE,
+  bridgeFrameLimitMessage,
   BROWSER_FRAME_LIMIT_CLOSE_CODE,
   exceedsUtf8ByteLimit,
 } from '../../../bridge/frame-output.js';
@@ -16,14 +16,18 @@ type ParsedInboundFrame =
   | { ok: true; message: BridgeMessage }
   | { ok: false; error: string; closeCode?: number; closeReason?: string };
 
-export function parseInboundBridgeFrame(rawData: string): ParsedInboundFrame {
-  const exceedsFrameLimit = exceedsUtf8ByteLimit(rawData, MAX_BRIDGE_FRAME_BYTES);
+export function parseInboundBridgeFrame(
+  rawData: string,
+  maxFrameBytes: number = MAX_BRIDGE_FRAME_BYTES,
+): ParsedInboundFrame {
+  const exceedsFrameLimit = exceedsUtf8ByteLimit(rawData, maxFrameBytes);
   if (exceedsFrameLimit) {
+    const message = bridgeFrameLimitMessage(maxFrameBytes);
     return {
       ok: false,
-      error: BRIDGE_FRAME_LIMIT_MESSAGE,
+      error: message,
       closeCode: BROWSER_FRAME_LIMIT_CLOSE_CODE,
-      closeReason: BRIDGE_FRAME_LIMIT_MESSAGE,
+      closeReason: message,
     };
   }
   let parsed: unknown;

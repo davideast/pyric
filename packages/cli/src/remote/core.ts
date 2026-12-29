@@ -16,6 +16,7 @@ import {
   NO_SANDBOX_ERROR_MESSAGE,
   RTDB_SNAPSHOT_ENCODING_CAPABILITY,
 } from '../bridge/protocol.js';
+import { deriveBridgeFrameLimits, normalizeAdvertisedMaxFrameBytes } from '../bridge/frame-limits.js';
 import { createOperationBudget } from '../bridge/operation-budget.js';
 import { hasValidReplyOutcome, snapshotError } from '../serve/worker/outbound-validation.js';
 import type { ReleasedOp } from './held-calls.js';
@@ -41,6 +42,7 @@ export function createRemoteSandboxCore(
     serveUrl: string;
     appOrigin?: string;
     opTimeoutMs?: number;
+    maxFrameBytes?: number;
     clientInfo?: AttachFromConsumer['clientInfo'];
   },
 ): RemoteSandboxCore {
@@ -48,7 +50,7 @@ export function createRemoteSandboxCore(
   const appOrigin = opts.appOrigin;
   const opTimeoutMs = opts.opTimeoutMs ?? DEFAULT_OP_TIMEOUT_MS;
 
-  const operationBudget = createOperationBudget();
+  const operationBudget = createOperationBudget(deriveBridgeFrameLimits(opts.maxFrameBytes).maxQueuedOperationBytes);
   let opCounter = 0;
   let subCounter = 0;
   let disposed: string | null = null;
@@ -193,6 +195,10 @@ export function createRemoteSandboxCore(
           process.stderr.write(`pyric: ${versionSkewGuidance}\n`);
         }
         advertised = Array.isArray(msg.capabilities) ? msg.capabilities.filter(item => typeof item === 'string') : [];
+        const advertisedLimit = normalizeAdvertisedMaxFrameBytes(msg.maxFrameBytes);
+        if (advertisedLimit !== undefined) {
+          operationBudget.setLimit(deriveBridgeFrameLimits(advertisedLimit).maxQueuedOperationBytes);
+        }
         const hasPeer = msg.peerConnected;
         if (hasPeer) readyResolve();
         else readyReject(noTabError(serveUrl, appOrigin));

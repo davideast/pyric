@@ -1,4 +1,5 @@
 import { boundedRequest, type BoundedResponse } from '../bounded-request.js';
+import { normalizeAdvertisedMaxFrameBytes } from '../bridge/frame-limits.js';
 import { formatUrlHost, portSuffix, stripHostBrackets } from './advertised-host.js';
 import { isLoopbackAddress } from './peer.js';
 
@@ -14,12 +15,15 @@ export interface HealthLite {
   instanceId?: string;
   /** Whether a browser tab is currently connected as the sandbox peer. */
   sandboxConnected?: boolean;
+  /** Maximum encoded bridge frame size in bytes enforced by this host. */
+  maxFrameBytes?: number;
 }
 
 /** A host that answered a health probe: the base it answered on and its identity. */
 export interface AnsweringHost {
   base: string;
   instanceId: string | null;
+  maxFrameBytes?: number;
 }
 
 function explicitLoopbackHost(pointerUrl: string | undefined): string | null {
@@ -163,10 +167,10 @@ function sandboxHealthOf(response: BoundedResponse): HealthLite | null {
 }
 
 /** Bounded by {@link HEALTH_PROBE_DEADLINE_MS} and leaves no socket behind (#1162). */
-async function healthAnswer(base: string): Promise<HealthAnswer> {
+async function healthAnswer(base: string, deadlineMs: number = HEALTH_PROBE_DEADLINE_MS): Promise<HealthAnswer> {
   const response = await boundedRequest(`${base}/__pyric/health`, {
     headers: { accept: 'application/json' },
-    deadlineMs: HEALTH_PROBE_DEADLINE_MS,
+    deadlineMs,
   });
   if (response === null) return NO_HEALTH_ANSWER;
   const isClosingHost = response.status === 503;
@@ -180,8 +184,11 @@ async function healthAnswer(base: string): Promise<HealthAnswer> {
 
 /** A sandbox bridge's health at `base`, or `null`. Bounded by
  *  {@link HEALTH_PROBE_DEADLINE_MS} and leaves no socket behind (#1162). */
-export async function probeHealth(base: string): Promise<HealthLite | null> {
-  const answer = await healthAnswer(base);
+export async function probeHealth(
+  base: string,
+  deadlineMs: number = HEALTH_PROBE_DEADLINE_MS,
+): Promise<HealthLite | null> {
+  const answer = await healthAnswer(base, deadlineMs);
   if (answer.kind === 'sandbox') return answer.health;
   return null;
 }
@@ -210,7 +217,8 @@ export async function probePort(
       otherAnswered = true;
       continue;
     }
-    return { match: { base, instanceId: id }, otherAnswered };
+    const maxFrameBytes = normalizeAdvertisedMaxFrameBytes(health.maxFrameBytes);
+    return { match: { base, instanceId: id, ...(maxFrameBytes !== undefined ? { maxFrameBytes } : {}) }, otherAnswered };
   }
   return { match: null, otherAnswered };
 }
@@ -227,7 +235,7 @@ export async function healthyBase(
   port: number,
   expectedInstanceId?: string | null,
   pointerUrl?: string,
-): Promise<{ base: string; instanceId: string | null } | null> {
+): Promise<AnsweringHost | null> {
   return (await probePort(port, expectedInstanceId, pointerUrl)).match;
 }
 
@@ -299,7 +307,15 @@ export async function probeHostUrlAnswer(url: string): Promise<HostUrlAnswer> {
   for (const base of basesForHostUrl(url)) {
     const answer = await healthAnswer(base);
     if (answer.kind === 'sandbox') {
-      return { kind: 'host', host: { base, instanceId: answer.health.instanceId ?? null } };
+      const maxFrameBytes = normalizeAdvertisedMaxFrameBytes(answer.health.maxFrameBytes);
+      return {
+        kind: 'host',
+        host: {
+          base,
+          instanceId: answer.health.instanceId ?? null,
+          ...(maxFrameBytes !== undefined ? { maxFrameBytes } : {}),
+        },
+      };
     }
     if (answer.kind === 'forbidden') {
       refused ??= { base, detail: answer.detail };

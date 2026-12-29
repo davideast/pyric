@@ -44,6 +44,8 @@ export interface HealthReport {
    * alone can't tell them apart. (Not `version` — that's hardcoded.)
    */
   instanceId: string;
+  /** Maximum encoded bridge frame size in bytes enforced by this host (additive). */
+  maxFrameBytes?: number;
 }
 
 /** Default port the standalone bridge binds to. */
@@ -129,6 +131,8 @@ export interface HelloFromBridge {
   protocol: 1;
   /** Bridge version, for compatibility checks. */
   bridgeVersion: string;
+  /** Maximum encoded bridge frame size in bytes enforced by this host (additive). */
+  maxFrameBytes?: number;
 }
 
 /** Bridge → browser: please dispatch this tool call into the sandbox. */
@@ -364,6 +368,8 @@ export interface AttachAckFromBridge {
   resumeToken?: string;
   /** Process identity, independent of the stable project identity. */
   hostInstanceId?: string;
+  /** Maximum encoded bridge frame size in bytes enforced by this host (additive). */
+  maxFrameBytes?: number;
 }
 
 /** Toward the worker: dispatch this one-shot op. (consumer→bridge and
