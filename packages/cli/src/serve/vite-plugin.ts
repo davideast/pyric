@@ -294,6 +294,7 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
   let releaseProcessStop: (() => void) | undefined;
   let hostedProjectKey: string | undefined;
   let hostedInstanceId: string | undefined;
+  let hostedMaxFrameBytes: number | undefined;
   let activeSessionToken: string | undefined;
   let activeRemoteAccess: { allowedHosts: string[]; remoteAccess?: RemoteAccessOptions } = {
     allowedHosts: [],
@@ -531,9 +532,10 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
         };
         const generation = await createViteSandboxGeneration(generationInput);
         slot.set(generation);
-        const ssrActivation = attachViteSsrActivation(server, options.hosted === true);
+        const ssrActivation = attachViteSsrActivation(server, options.hosted === true, process.env, { maxFrameBytes: generation.maxFrameBytes });
         hostedProjectKey = options.hosted ? projectDir : undefined;
         hostedInstanceId = options.hosted ? generation.instanceId : undefined;
+        hostedMaxFrameBytes = options.hosted ? generation.maxFrameBytes : undefined;
         const stopProxyReport = attachViteProxyCheck(server, {
           mode: supplied === undefined ? 'sandbox' : 'live',
           instanceId: generation.instanceId,
@@ -578,7 +580,7 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
         stampProject = clientProjectKey(hostedProjectKey, isRemoteClient);
         stampInstanceId = hostedInstanceId;
       }
-      const stampOptions = hostedProjectKey !== undefined ? { hosted: true } : undefined;
+      const stampOptions = hostedProjectKey !== undefined ? { hosted: true, maxFrameBytes: canStampHostedIdentity ? hostedMaxFrameBytes : undefined } : undefined;
       return stampHostedTarget(
         pageRuntime.transformIndexHtml(html),
         stampProject,

@@ -1,5 +1,7 @@
 import type { WorkerInitPayload } from '../init-payload.js';
 import type { OwnersConfig } from '../owners-config.js';
+import { normalizeAdvertisedMaxFrameBytes } from '../../bridge/frame-limits.js';
+import { MAX_BRIDGE_FRAME_BYTES } from '../../bridge/protocol.js';
 
 /** Per-boot session capability token stamped into served HTML or bundled worker init. */
 export function stampedSessionToken(): string | undefined {
@@ -28,6 +30,8 @@ export function readHostedTarget(): { url: string; projectKey: string } | null {
 /** Optional hosted override when a host declares Node mode without stamping its project path. */
 export interface HostedStampOptions {
   hosted?: boolean;
+  /** Configured maximum bridge frame size in bytes (omitted when at default). */
+  maxFrameBytes?: number;
 }
 
 /**
@@ -52,6 +56,10 @@ export function workerInitPayload(
   if (owners !== undefined) payload.owners = owners;
   if (hasProjectKey && instanceId !== undefined) payload.instanceId = instanceId;
   if (sessionToken !== undefined && sessionToken.length > 0) payload.sessionToken = sessionToken;
+  const maxFrameBytes = normalizeAdvertisedMaxFrameBytes(options?.maxFrameBytes);
+  if (hasProjectKey && maxFrameBytes !== undefined && maxFrameBytes !== MAX_BRIDGE_FRAME_BYTES) {
+    payload.maxFrameBytes = maxFrameBytes;
+  }
   return payload;
 }
 

@@ -92,6 +92,15 @@ export function releaseUpgradedSocket(
   });
 }
 
+export function applySocketReceiverMaxPayload(socket: unknown, maxFrameBytes: number): void {
+  const limit = normalizeAdvertisedMaxFrameBytes(maxFrameBytes);
+  if (limit === undefined) return;
+  const receiver = (socket as { _receiver?: { _maxPayload?: number } } | null | undefined)?._receiver;
+  if (receiver !== undefined && typeof receiver._maxPayload === 'number') {
+    receiver._maxPayload = limit;
+  }
+}
+
 export interface NodeSocketRealm extends HostedSocketRealm {
   /** Whether the realm is holding the process (for tests). */
   holdsProcess(): boolean;
@@ -171,6 +180,9 @@ export function createNodeSocketRealm(options: NodeSocketRealmOptions = {}): Nod
     platform: 'node',
     maxFrameBytes(url) {
       return normalizeAdvertisedMaxFrameBytes(options.maxFrameBytes?.(url));
+    },
+    applyMaxPayload(socket, maxFrameBytes) {
+      applySocketReceiverMaxPayload(socket, maxFrameBytes);
     },
     createSocket(url) {
       const trust = options.trust?.(url);

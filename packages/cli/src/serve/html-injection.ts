@@ -30,6 +30,8 @@ export interface ServeTagOptions {
   owners?: OwnersConfig;
   /** Per-boot session capability token stamped for local-peer navigations only. */
   sessionToken?: string;
+  /** Configured maximum bridge frame size in bytes (omitted when at default). */
+  maxFrameBytes?: number;
   /**
    * True when serving HTML to a non-loopback peer. Declares the Node host
    * without stamping the project path, host instance id, or session token so
@@ -43,7 +45,10 @@ export function injectServeTags(html: string, options: ServeTagOptions = {}): st
   const projectKey = isRemotePeer ? undefined : options.hosted?.projectKey;
   const instanceId = isRemotePeer ? undefined : options.hosted?.instanceId;
   const sessionToken = isRemotePeer ? undefined : options.sessionToken;
-  const stampOptions = options.hosted !== undefined ? { hosted: true } : undefined;
+  const stampOptions =
+    options.hosted !== undefined
+      ? { hosted: true, maxFrameBytes: isRemotePeer ? undefined : options.maxFrameBytes }
+      : undefined;
   return stampHostedTarget(
     injectRuntimeTags(html, options),
     projectKey,

@@ -21,6 +21,7 @@ import { heldDatabaseInstances } from 'pyric/database/internal';
 import { installServedFirestoreRules } from '../firestore-rules-install.js';
 import { awaitPendingStorageRules, installServedStorageRules } from '../storage-rules-install.js';
 import { getAuth, sandbox as authOps, type SeedUser } from 'pyric/auth';
+import { normalizeAdvertisedMaxFrameBytes } from '../../bridge/frame-limits.js';
 import type { ConnectedBridge } from '../../bridge/client/bridge.js';
 import {
   callTool as workerCallTool,
@@ -104,7 +105,7 @@ let workerRuntimeStarted = false;
 let provenanceWired = false;
 let inPageStart: Promise<void> | null = null;
 
-async function connectBridgePeer(rawUrl: string): Promise<ConnectedBridge | null> {
+async function connectBridgePeer(rawUrl: string, initialMaxFrameBytes?: number): Promise<ConnectedBridge | null> {
   if (useHosted) return null;
   const url = toPageOriginWsUrl(rawUrl, window.location);
   const { connectBridge } = await import('../../bridge/client/bridge.js');
@@ -112,8 +113,13 @@ async function connectBridgePeer(rawUrl: string): Promise<ConnectedBridge | null
   const hasWorkerBridge = useWorker && wdb !== null;
   let connected: ConnectedBridge;
   if (hasWorkerBridge) {
+    const seededLimit = normalizeAdvertisedMaxFrameBytes(initialMaxFrameBytes);
+    if (seededLimit !== undefined) wdb.port.maxFrameBytes = seededLimit;
     connected = connectBridge(sandbox, {
       url,
+      onMaxFrameBytes: (bytes) => {
+        wdb.port.maxFrameBytes = bytes;
+      },
       dispatcher: (_sandbox, name, args, actAs, callerId) => workerCallTool(wdb, name, args, actAs, callerId),
       methodDispatcher: (_sandbox, key, args, allowProduction, identity, callerId) =>
         callWorkerMethod(wdb, key, args, allowProduction, identity, callerId),
@@ -241,7 +247,7 @@ function ensureWorkerPageRuntime(): void {
     try {
       const url = payload?.bridgeUrl ?? null;
       if (url) {
-        const connected = await connectBridgePeer(url);
+        const connected = await connectBridgePeer(url, payload?.maxFrameBytes);
         if (connected !== null) diagnostics.bridgeConnected = true;
       }
     } catch (e) {
