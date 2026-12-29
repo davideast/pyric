@@ -6,7 +6,7 @@
 import { Socket } from 'node:net';
 import { WebSocket } from 'ws';
 import { hasValidAttachFields } from '../bridge/attach-validation.js';
-import { encodeBridgeMessage } from '../bridge/frame-output.js';
+import { BRIDGE_REQUEST_LIMIT_ERROR, encodeBridgeMessage } from '../bridge/frame-output.js';
 import {
   isBridgeMessage,
   MAX_BRIDGE_FRAME_BYTES,
@@ -157,7 +157,7 @@ export async function connectRemoteSandbox(
         const payload = encodeBridgeMessage(msg);
         const exceedsFrameLimit = payload === undefined;
         if (exceedsFrameLimit) {
-          const error = { code: 'resource-exhausted', message: 'Bridge request exceeds the 12 MiB encoded frame limit.' };
+          const error = BRIDGE_REQUEST_LIMIT_ERROR;
           // Deliver local refusal through the same owner that settles replies and releases work.
           const isOperation = msg.type === 'worker-op';
           if (isOperation) {

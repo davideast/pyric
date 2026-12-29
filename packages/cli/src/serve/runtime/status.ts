@@ -1,3 +1,4 @@
+import { formatByteLimitMiB, MAX_OBSERVATION_FRAME_BYTES } from '../../bridge/frame-output.js';
 import type { HostedConnectionState } from '../worker/client/websocket-connection.js';
 import type { SandboxEvent } from 'pyric/sandbox';
 import type { PyricRuntimeManifest } from './manifest.js';
@@ -158,7 +159,8 @@ function isFunctionsFailedEvent(event: SandboxEvent): boolean {
 function observationGapError(event: SandboxEvent): PyricRuntimeError | null {
   const isObservationGap = event.kind === 'observation_gap';
   if (isObservationGap) {
-    let message = 'Sandbox activity is incomplete because an observation batch exceeded the 12 MiB size limit.';
+    let message =
+      `Sandbox activity is incomplete because an observation batch exceeded the ${formatByteLimitMiB(MAX_OBSERVATION_FRAME_BYTES)} size limit.`;
     if (event.reason === 'history-limit') {
       message = 'Older sandbox activity was evicted from the bounded observation history.';
     }

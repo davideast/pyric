@@ -18,7 +18,7 @@ import {
   ChildWindowDiffer,
   isChildEventType,
 } from './child-diff.js';
-import { buildSandboxSnap } from './data-snapshot.js';
+import { buildSandboxSnap, storedChildAt } from './data-snapshot.js';
 import type { AdminListenerTable } from './listener-table.js';
 import { toWireQuerySpec, type WireQuerySpec } from './query.js';
 import { joinPath, pathSegments } from './tree-store.js';
@@ -37,7 +37,7 @@ const REMOTE_ADMIN_LENS = { mode: 'admin' } as const;
 
 interface RemoteWireEntry {
   key: string;
-  value: unknown;
+  value?: unknown;
   priority?: string | number | null;
   exportValue?: unknown;
 }
@@ -156,15 +156,18 @@ export function hydrateRemoteWireSnapshot(
   canonical: string,
   wire: RemoteWireSnapshot,
 ): DataSnapshot {
+  const stored = normalizeNode(wire.value ?? null);
   const orderedEntries = wire.entries?.map((entry) => ({
     key: entry.key,
-    value: normalizeNode(entry.value ?? null),
+    value: Object.hasOwn(entry, 'value')
+      ? normalizeNode(entry.value ?? null)
+      : storedChildAt(stored, entry.key),
     exportValue: entry.exportValue,
   }));
   return buildSandboxSnap(
     refAt,
     canonical,
-    normalizeNode(wire.value ?? null),
+    stored,
     wire.exportValue,
     orderedEntries,
   );
@@ -468,7 +471,7 @@ export function attachRemoteListener(
     }
     if (isDefaultQuerySpec(spec)) {
       const wireStored = normalizeNode(wire.value ?? null);
-      const wireExport = (wire.exportValue ?? null) as JsonValue;
+      const wireExport = (wire.exportValue !== undefined ? wire.exportValue : wireStored) as JsonValue;
       const wireComparable: JsonValue = [wire.exists, wireStored, wireExport];
       if (hasDeliveredValue && jsonEqual(lastDeliveredValue, wireComparable)) {
         return;
