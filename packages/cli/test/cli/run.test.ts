@@ -1,11 +1,16 @@
 import { afterEach, describe, it, expect } from 'bun:test';
+import { writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { parseArgs } from '../../src/cli/parse-args.js';
 import { DEFAULT_WAIT_SECONDS, hostRefusedMessage, notAHostMessage, parseRunInvocation, pollUntil } from '../../src/cli/run.js';
+import { useTempDirs } from '../use-temp-dirs.js';
 import { runDispatch } from './run-cli.js';
 
-const parse = (argv: string[], env: NodeJS.ProcessEnv = {}) => parseRunInvocation(parseArgs(['run', ...argv]), env);
+const makeTempDir = useTempDirs('pyric-run-');
+const parse = (argv: string[], env: NodeJS.ProcessEnv = {}, defaultWaitSeconds?: number) =>
+  parseRunInvocation(parseArgs(['run', ...argv]), env, defaultWaitSeconds);
 
 describe('parseRunInvocation', () => {
   it('runs the command after -- against the host --sandbox names', () => {
@@ -55,6 +60,17 @@ describe('parseRunInvocation', () => {
       const invocation = parse(['--sandbox', 'http://localhost:1', ...flags, '--', 'node']);
       expect(typeof invocation === 'string' ? invocation : invocation.waitMs).toBe(90_000);
     }
+  });
+
+  it('uses configured defaultWaitSeconds for bare --wait and lets explicit --wait=N win', () => {
+    const bare = parse(['--sandbox', 'http://localhost:1', '--wait', '--', 'node'], {}, 75);
+    expect(typeof bare === 'string' ? bare : bare.waitMs).toBe(75_000);
+
+    const explicit = parse(['--sandbox', 'http://localhost:1', '--wait=12', '--', 'node'], {}, 75);
+    expect(typeof explicit === 'string' ? explicit : explicit.waitMs).toBe(12_000);
+
+    const omitted = parse(['--sandbox', 'http://localhost:1', '--', 'node'], {}, 75);
+    expect(typeof omitted === 'string' ? omitted : omitted.waitMs).toBe(0);
   });
 
   it('refuses a --wait that is not a positive number of seconds', () => {
@@ -155,6 +171,36 @@ describe('pyric run --sandbox against a server that is not a sandbox host (#1568
     expect(stderr).not.toContain('not a sandbox host');
     expect(stderr).not.toContain(`Use a loopback URL such as http://localhost:${port}`);
     expect(ms).toBeLessThan(4000);
+  });
+
+  it('includes --wait and pyric.json waitSeconds hints on --sandbox timeout and reads waitSeconds', async () => {
+    const tmp = makeTempDir('pyric-run-wait-');
+    writeFileSync(join(tmp, 'pyric.json'), JSON.stringify({ waitSeconds: 0.05 }));
+    const prevCwd = process.cwd();
+    process.chdir(tmp);
+    try {
+      const { code, stderr } = await runDispatch(['run', '--sandbox', 'http://127.0.0.1:1', '--wait', '--', 'node', '-e', '0']);
+      expect(code).toBe(2);
+      expect(stderr).toContain('no sandbox host answers at http://127.0.0.1:1/__pyric/health after waiting 0.05s.');
+      expect(stderr).toContain('--wait=<seconds>');
+      expect(stderr).toContain('waitSeconds in pyric.json');
+    } finally {
+      process.chdir(prevCwd);
+    }
+  });
+
+  it('exits 2 when pyric.json has an invalid waitSeconds', async () => {
+    const tmp = makeTempDir('pyric-run-bad-wait-');
+    writeFileSync(join(tmp, 'pyric.json'), JSON.stringify({ waitSeconds: -1 }));
+    const prevCwd = process.cwd();
+    process.chdir(tmp);
+    try {
+      const { code, stderr } = await runDispatch(['run', '--sandbox', 'http://127.0.0.1:1', '--', 'node', '-e', '0']);
+      expect(code).toBe(2);
+      expect(stderr).toContain("invalid 'waitSeconds' in pyric.json");
+    } finally {
+      process.chdir(prevCwd);
+    }
   });
 
   it('omits HTML markup when a server returns an HTML 403 page', async () => {

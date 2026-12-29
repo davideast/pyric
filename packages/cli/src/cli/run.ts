@@ -22,6 +22,7 @@ import { portSuffix } from '../serve/advertised-host.js';
 import { fetchLoopbackTarget, resolveSessionTokenForTarget } from '../serve/local-session-token.js';
 import { viteConfigIn } from './public-dir-hint.js';
 import { checkSandboxChildLaunch } from './unsupported-runtime.js';
+import { readPyricConfig } from './pyric-config.js';
 
 export interface RunInvocation {
   /** The host URL named by `--sandbox` or `PYRIC_SANDBOX=remote:<url>`; null to discover it. */
@@ -50,7 +51,11 @@ function hostUrlOf(value: string | undefined): string | null {
  * the project's running host. Returns a usage error string when the command or
  * the flag is missing or malformed.
  */
-export function parseRunInvocation(parsed: ParsedArgs, env: NodeJS.ProcessEnv): RunInvocation | string {
+export function parseRunInvocation(
+  parsed: ParsedArgs,
+  env: NodeJS.ProcessEnv,
+  defaultWaitSeconds: number = DEFAULT_WAIT_SECONDS,
+): RunInvocation | string {
   const passthrough = parsed.passthrough ?? [];
   const argv = passthrough.length > 0 ? passthrough : parsed.positional;
   if (argv.length === 0) return `pyric run: no command to run.\n${RUN_USAGE}`;
@@ -67,7 +72,7 @@ export function parseRunInvocation(parsed: ParsedArgs, env: NodeJS.ProcessEnv): 
   const wait = parsed.flags.get('wait');
   let waitMs = 0;
   if (wait === true) {
-    waitMs = DEFAULT_WAIT_SECONDS * 1000;
+    waitMs = defaultWaitSeconds * 1000;
   } else if (wait !== undefined) {
     const seconds = typeof wait === 'string' ? Number(wait) : Number.NaN;
     const isDuration = Number.isFinite(seconds) && seconds > 0;
@@ -186,14 +191,22 @@ async function isLiveHostAt(base: string, sessionToken: string | undefined, cwd:
 }
 
 export async function runRun(parsed: ParsedArgs): Promise<number> {
-  const invocation = parseRunInvocation(parsed, process.env);
+  const cwd = process.cwd();
+  let defaultWaitSeconds = DEFAULT_WAIT_SECONDS;
+  try {
+    const pyricConfig = await readPyricConfig(cwd);
+    if (pyricConfig.waitSeconds !== undefined) defaultWaitSeconds = pyricConfig.waitSeconds;
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    return 2;
+  }
+  const invocation = parseRunInvocation(parsed, process.env, defaultWaitSeconds);
   if (typeof invocation === 'string') {
     checkSandboxChildLaunch(null, 'pyric run');
     process.stderr.write(invocation);
     return 1;
   }
   if (checkSandboxChildLaunch(invocation.plan, 'pyric run')) return 1;
-  const cwd = process.cwd();
   let serveUrl: string;
   let instanceId: string | null;
   let discoveredToken: string | undefined;
@@ -206,7 +219,10 @@ export async function runRun(parsed: ParsedArgs): Promise<number> {
     }, { timeoutMs: invocation.waitMs });
     if (answer === null) {
       const waited = invocation.waitMs > 0 ? ` after waiting ${invocation.waitMs / 1000}s` : '';
-      process.stderr.write(`pyric run: no sandbox host answers at ${hostUrl}/__pyric/health${waited}.\n`);
+      process.stderr.write(
+        `pyric run: no sandbox host answers at ${hostUrl}/__pyric/health${waited}. ` +
+          'Pass --wait=<seconds> or set waitSeconds in pyric.json to wait longer.\n',
+      );
       return 2;
     }
     if (answer.kind === 'host-refused') {
@@ -227,7 +243,10 @@ export async function runRun(parsed: ParsedArgs): Promise<number> {
       { timeoutMs: invocation.waitMs },
     );
     if (host === null) {
-      process.stderr.write('pyric run: no running sandbox host found; pass --sandbox <url>.\n');
+      const waited = invocation.waitMs > 0 ? ` after waiting ${invocation.waitMs / 1000}s` : '';
+      process.stderr.write(
+        `pyric run: no running sandbox host found${waited}; pass --sandbox <url>, pass --wait=<seconds>, or set waitSeconds in pyric.json.\n`,
+      );
       return 2;
     }
     serveUrl = host.base;

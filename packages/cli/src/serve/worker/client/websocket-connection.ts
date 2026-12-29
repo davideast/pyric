@@ -1,6 +1,7 @@
 import { FirebaseError } from 'pyric/app';
-import { BRIDGE_REQUEST_LIMIT_ERROR, encodeBridgeMessage } from '../../../bridge/frame-output.js';
-import { DOC_VALUE_ENCODING_CAPABILITY, RTDB_SNAPSHOT_ENCODING_CAPABILITY, WORKER_SESSION_EXPIRED_CLOSE_CODE, WORKER_SESSION_RETENTION_MS, type BridgeMessage } from '../../../bridge/protocol.js';
+import { bridgeRequestLimitError, normalizeAdvertisedMaxFrameBytes } from '../../../bridge/frame-limits.js';
+import { encodeBridgeMessage } from '../../../bridge/frame-output.js';
+import { DOC_VALUE_ENCODING_CAPABILITY, MAX_BRIDGE_FRAME_BYTES, RTDB_SNAPSHOT_ENCODING_CAPABILITY, WORKER_SESSION_EXPIRED_CLOSE_CODE, WORKER_SESSION_RETENTION_MS, type BridgeMessage } from '../../../bridge/protocol.js';
 import { recordDiagnostic } from '../../runtime/diagnostics-client.js';
 import type { DiagnosticEvent } from '../../runtime/diagnostics-report.js';
 import type { HostRestart } from '../../runtime/host-restart.js';
@@ -61,8 +62,10 @@ export interface HostedSocketRealm {
   releaseTimer(timer: ReturnType<typeof setTimeout>): void;
   /** After a frame is sent or delivered, and when the connection closes or drops. */
   traffic(port: ClientPort, event: { sent?: InboundMessage; closed?: boolean }): void;
-  /** The host's attach acknowledgment, for its version stamp. */
-  attached?(ack: { serveVersion?: unknown }): void;
+  /** The host's attach acknowledgment, for its version stamp and advertised frame limit. */
+  attached?(ack: { serveVersion?: unknown; maxFrameBytes?: unknown }): void;
+  /** Optional host-advertised maximum bridge frame size (bytes) known before opening `url`. */
+  maxFrameBytes?(url: string): number | undefined;
   /** How HTTP requests reach the host (`init.json`, the Storage byte route), when not the global fetch. */
   fetch?: (input: string | URL, init?: RequestInit) => Promise<Response>;
 }
@@ -124,6 +127,7 @@ export function getHostedFirestore(
   let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
   let hostSilence = watchHostSilence(0);
   const realm = target.realm;
+  let maxFrameBytes = normalizeAdvertisedMaxFrameBytes(realm?.maxFrameBytes?.(socketUrl)) ?? MAX_BRIDGE_FRAME_BYTES;
   const isPageRealm =
     realm === undefined && target.platform !== 'studio' && !isServiceWorkerRealm();
   /** A page tab announces the live reads it answers (`tab-reads.ts`); a Node process or service worker does not. */
@@ -150,6 +154,7 @@ export function getHostedFirestore(
 
   const port: ClientPort = Object.assign(existingPort ?? {}, {
     onmessage: existingPort?.onmessage ?? null,
+    maxFrameBytes,
     postMessage(message) {
       const isClosed = state === 'closed';
       if (isClosed) throw new FirebaseError('unavailable', CONNECTION_CLOSED);
@@ -250,9 +255,9 @@ export function getHostedFirestore(
   }
 
   function encodeRequest(message: BridgeMessage): string {
-    const payload = encodeBridgeMessage(message);
+    const payload = encodeBridgeMessage(message, maxFrameBytes);
     const exceedsFrameLimit = payload === undefined;
-    if (exceedsFrameLimit) throw new FirebaseError('resource-exhausted', BRIDGE_REQUEST_LIMIT_ERROR.message);
+    if (exceedsFrameLimit) throw new FirebaseError('resource-exhausted', bridgeRequestLimitError(maxFrameBytes).message);
     return payload;
   }
 
@@ -470,7 +475,7 @@ export function getHostedFirestore(
     connection.addEventListener('message', (event: MessageEvent<string>) => {
       const isStaleConnection = !isCurrent(connection);
       if (isStaleConnection) return;
-      const parsedFrame = parseInboundBridgeFrame(event.data);
+      const parsedFrame = parseInboundBridgeFrame(event.data, maxFrameBytes);
       if (!parsedFrame.ok) {
         if (parsedFrame.closeCode !== undefined) {
           connection.close(parsedFrame.closeCode, parsedFrame.closeReason);
@@ -497,6 +502,11 @@ export function getHostedFirestore(
           }
           settleByteRoute();
           realm?.attached?.(message);
+          maxFrameBytes =
+            normalizeAdvertisedMaxFrameBytes(message.maxFrameBytes) ??
+            normalizeAdvertisedMaxFrameBytes(realm?.maxFrameBytes?.(socketUrl)) ??
+            MAX_BRIDGE_FRAME_BYTES;
+          port.maxFrameBytes = maxFrameBytes;
           const session = classifyAttachAckSession(message, {
             projectKey: target.projectKey,
             hasEverAttached,

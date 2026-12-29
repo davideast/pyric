@@ -12,13 +12,12 @@ import { setAiEvidence } from 'pyric/ai/internal';
  */
 import type { InboundMessage, OutboundMessage, RuntimeReloadMessage, SerializedError } from '../protocol.js';
 import { isMessagingSub } from '../protocol/subscriptions.js';
-// TYPE-ONLY — the auth-lens contract + the cross-service event envelope, shared
-// with the worker host + the sandbox's event provenance. Erased at build, so the
-// leaf client bundle stays engine-free.
+// TYPE-ONLY — auth-lens contract + cross-service event envelope (erased at build).
 import type { AuthLens, SandboxEvent } from 'pyric/sandbox';
 import { FirebaseError } from 'pyric/app';
 import { receiveClockState } from './clock.js';
 import type { ClientPort } from './handles.js';
+import { deriveBridgeFrameLimits } from '../../../bridge/frame-limits.js';
 import { createOperationBudget } from '../../../bridge/operation-budget.js';
 import { requestInstance } from '../request-instance.js';
 import { rtdbFateAtDrop } from '../rtdb-drop-fates.js';
@@ -869,13 +868,14 @@ export function rawRpc(
 }
 
 function operationBudget(port: ClientPort, clientSessionId: string | undefined): ReturnType<typeof createOperationBudget> {
+  const limit = deriveBridgeFrameLimits(port.maxFrameBytes).maxQueuedOperationBytes;
   for (const request of _pending.values()) {
-    const belongsToClient = request.port === port && request.clientSessionId === clientSessionId;
-    const budget = request.budget;
-    const hasClientBudget = belongsToClient && budget !== undefined;
-    if (hasClientBudget) return budget;
+    if (request.port === port && request.clientSessionId === clientSessionId && request.budget !== undefined) {
+      request.budget.setLimit(limit);
+      return request.budget;
+    }
   }
-  return createOperationBudget();
+  return createOperationBudget(limit);
 }
 
 /** Removing correlation releases its operation charge, including local cancellation. */

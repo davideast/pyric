@@ -334,7 +334,7 @@ async function startServeRuntime(
         hosted: opts.hosted,
         project: opts.project,
         projectKey: opts.cwd,
-        disableAuditLog: opts.disableAuditLog,
+        disableAuditLog: opts.disableAuditLog, maxFrameMiB: pyricConfig.bridge?.maxFrameMiB,
         liveHost,
         ownWriteRefusal: liveStart?.writeRefusal,
         upgradeGuard: { boundHost: opts.host ?? 'localhost', allowedHosts: effectiveAllowedHosts },

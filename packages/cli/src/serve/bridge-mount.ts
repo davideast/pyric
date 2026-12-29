@@ -56,14 +56,15 @@ import {
   isLocalPeer,
 } from './loopback-guard.js';
 import { createAppPorts, type AppPorts } from './app-ports.js';
-import { MAX_BRIDGE_FRAME_BYTES, MAX_MOUNTED_MCP_SESSIONS, STORAGE_BYTE_ROUTE_CAPABILITY, WORKER_PORT_CAPABILITY, WORKER_RELAY_CAPABILITY } from '../bridge/protocol.js';
+import { MAX_MOUNTED_MCP_SESSIONS, STORAGE_BYTE_ROUTE_CAPABILITY, WORKER_PORT_CAPABILITY, WORKER_RELAY_CAPABILITY } from '../bridge/protocol.js';
+import { bridgeMaxFrameBytesFromMiB } from '../bridge/frame-limits.js';
 import type { BridgeMessage } from '../bridge/protocol.js';
 import type { LiveHostState } from './live-host-state.js';
 import { isLiveSessionRoute, liveSessionRouteContext, serveLiveSessionRoute, withLiveObservedSession } from './live-session-routes.js';
 import { STORAGE_ROUTE_PREFIX } from './worker/protocol/storage.js';
 import type { InitPayload, RulesDestination } from './init-payload.js';
 import type { createHostedRuntime, HostedRuntimeOptions } from './hosted/runtime.js';
-import { HOSTED_METHOD_PATH, HOSTED_METHOD_BODY_LIMIT, HOSTED_REPRO_PATH, hostedReproRequest } from './hosted/method-protocol.js';
+import { HOSTED_METHOD_PATH, HOSTED_REPRO_PATH, hostedReproRequest } from './hosted/method-protocol.js';
 import { tabCallRoute } from './hosted/live-reads.js';
 import { handleHostedMethodRoute } from './hosted/shared-worker-method.js';
 import type { PyricWrite, PyricWriteRefusal } from './hosted/own-writes.js';
@@ -99,6 +100,8 @@ export interface BridgeMountOptions {
   project?: string;
   projectKey?: string;
   disableAuditLog?: boolean;
+  /** Maximum encoded bridge frame size in MiB (1–512, default 64). */
+  maxFrameMiB?: number;
   /** WS-upgrade rebinding/origin guard config. The upgrade path bypasses the
    *  static server's request-time `isAllowedHost`, so the mount guards it here
    *  with the SAME allow rule (bound host + loopback + `--allowed-host`).
@@ -142,6 +145,8 @@ export interface BridgeMount {
   readonly instanceId: string;
   /** Canonical project identity used by health, audit, URLs, and discovery. */
   readonly project: string;
+  /** Maximum encoded bridge frame size in bytes enforced by this mount. */
+  readonly maxFrameBytes: number;
   /** Namespace-handler tier: returns true when the request was handled. */
   handler(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean>;
   /** Attach all bridge-owned host resources and return their explicit owner. */
@@ -242,19 +247,13 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
   let activeWriteRefusal: PyricWriteRefusal | undefined =
     opts.ownWriteRefusal ?? (isLiveMode ? fallbackLiveWriteRefusal : undefined);
   const project = opts.project ?? 'sandbox';
+  const maxFrameBytes = bridgeMaxFrameBytesFromMiB(opts.maxFrameMiB, "'bridge.maxFrameMiB'");
   const disablesAuditLog = Boolean(opts.disableAuditLog);
   const auditWriter = disablesAuditLog ? null : createAuditWriter(project);
   const recordsAudit = auditWriter !== null;
 
   const bridgeVersion = cliVersion();
-  const bridge = createBridge({
-    mode: isLiveMode ? 'live' : 'sandbox',
-    project,
-    projectKey: opts.projectKey,
-    version: bridgeVersion,
-    onToolEvent: recordsAudit ? (event: BridgeToolEvent) => auditWriter.write(event) : undefined,
-    tabRoute: opts.liveHost === undefined ? undefined : tabCallRoute,
-  });
+  const bridge = createBridge({ mode: isLiveMode ? 'live' : 'sandbox', project, projectKey: opts.projectKey, version: bridgeVersion, maxFrameBytes, onToolEvent: recordsAudit ? (event: BridgeToolEvent) => auditWriter.write(event) : undefined, tabRoute: opts.liveHost === undefined ? undefined : tabCallRoute });
 
   // STATEFUL MCP: a per-session transport+server map, mirroring the standalone
   // bridge (`bridge/server/standalone.ts`). Each Streamable-HTTP client gets an
@@ -412,11 +411,7 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
           liveHost?.outbound(message);
           bridge.handleSandboxMessage(message);
         };
-        const hostOptions = {
-          ...withLiveObservedSession(ai, liveHost?.sessionData, liveHost?.crashlyticsData),
-          ownWriteRefusal: activeWriteRefusal,
-          requireSessionToken: requiresSessionToken,
-        };
+        const hostOptions = { ...withLiveObservedSession(ai, liveHost?.sessionData, liveHost?.crashlyticsData), ownWriteRefusal: activeWriteRefusal, requireSessionToken: requiresSessionToken, maxFrameBytes };
         hostedRuntime = await createHostedRuntime(payload, baseUrl, fromSandbox, opts.projectKey ?? process.cwd(), hostOptions);
         if (closed) throw new Error('The hosted sandbox closed during startup.');
         liveHost?.readClientIds(hostedRuntime.clientIdOf);
@@ -440,6 +435,7 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
       }
     },
     project,
+    maxFrameBytes,
     instanceId: bridge.instanceId,
 
     async handler(req, res, url) {
@@ -545,12 +541,7 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
           const proxied = proxyTargets === undefined ? {} : { proxyTargets };
           body = { ...fullHealth, ...live, ...proxied };
         } else {
-          body = {
-            status: fullHealth.status,
-            mode: fullHealth.mode,
-            instanceId: fullHealth.instanceId,
-            sandboxConnected: fullHealth.sandboxConnected,
-          };
+          body = { status: fullHealth.status, mode: fullHealth.mode, instanceId: fullHealth.instanceId, sandboxConnected: fullHealth.sandboxConnected, maxFrameBytes: fullHealth.maxFrameBytes };
         }
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body));
@@ -661,7 +652,7 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
         return runtime.storageHttp(req, res, url);
       }
       if (isLiveRoute) {
-        return serveLiveSessionRoute(url.pathname, req, res, liveSessionRouteContext(opts.liveHost, hostedRuntime, bridge.instanceId));
+        return serveLiveSessionRoute(url.pathname, req, res, liveSessionRouteContext(opts.liveHost, hostedRuntime, bridge.instanceId, maxFrameBytes));
       }
       if (isHostedRepro) {
         const runtime = hostedRuntime;
@@ -676,7 +667,7 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
           return true;
         }
         try {
-          const call = hostedReproRequest.parse(await collectBody(req, HOSTED_METHOD_BODY_LIMIT));
+          const call = hostedReproRequest.parse(await collectBody(req, maxFrameBytes));
           const targetsAnotherInstance = call.instanceId !== bridge.instanceId;
           if (targetsAnotherInstance) {
             res.writeHead(409, { 'content-type': 'application/json' });
@@ -697,16 +688,7 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
         return true;
       }
       if (isHostedMethod) {
-        await handleHostedMethodRoute({
-          req,
-          res,
-          bridge,
-          hostedRuntime,
-          isHostedOnly: opts.hosted === true,
-          isLiveMode,
-          ownedProjectDir: captureProjectDir,
-          activeWriteRefusal,
-        });
+        await handleHostedMethodRoute({ req, res, bridge, hostedRuntime, isHostedOnly: opts.hosted === true, isLiveMode, ownedProjectDir: captureProjectDir, activeWriteRefusal, bodyLimitBytes: maxFrameBytes });
         return true;
       }
       if (isMcpRequest) {
@@ -786,7 +768,7 @@ export function createBridgeMount(opts: BridgeMountOptions = {}): BridgeMount {
     }) {
       if (closed) throw new Error('pyric bridge: cannot attach a closed mount');
       captureProjectDir = projectDir;
-      const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_BRIDGE_FRAME_BYTES });
+      const wss = new WebSocketServer({ noServer: true, maxPayload: maxFrameBytes });
       const guard = opts.upgradeGuard;
       const pointer = join(projectDir, '.pyric', 'serve.json');
       const upgradedSockets = new Set<Duplex>();

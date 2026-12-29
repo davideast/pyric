@@ -15,22 +15,9 @@
 
 import { randomUUID } from 'node:crypto';
 import type { ToolResult } from 'pyric/sandbox/internal';
-import type {
-  BridgeMessage,
-  HealthReport,
-  IdentityInput,
-  RemoteSetLensAckFrame,
-  ToolCallRequest,
-  WorkerOpPayload,
-  WorkerSubPayload,
-  WorkerMessageFrame,
-} from '../protocol.js';
-import {
-  NO_SANDBOX_ERROR_MESSAGE,
-  NO_WORKER_RELAY_ERROR_MESSAGE,
-  WORKER_RELAY_CAPABILITY,
-  WORKER_PORT_CAPABILITY,
-} from '../protocol.js';
+import type { BridgeMessage, HealthReport, IdentityInput, RemoteSetLensAckFrame, ToolCallRequest, WorkerOpPayload, WorkerSubPayload, WorkerMessageFrame } from '../protocol.js';
+import { MAX_BRIDGE_FRAME_BYTES, NO_SANDBOX_ERROR_MESSAGE, NO_WORKER_RELAY_ERROR_MESSAGE, WORKER_RELAY_CAPABILITY, WORKER_PORT_CAPABILITY } from '../protocol.js';
+import { deriveBridgeFrameLimits } from '../frame-limits.js';
 import { createConsoleLogger, type BridgeLogger } from './logger.js';
 import { createOperationBudget } from '../operation-budget.js';
 import { createPeerCallRegistry } from './peer-call.js';
@@ -63,6 +50,8 @@ export interface BridgeOptions {
    * "sandbox call timed out" error after this.
    */
   callTimeoutMs?: number;
+  /** Maximum encoded bridge frame size in bytes; defaults to `MAX_BRIDGE_FRAME_BYTES`. */
+  maxFrameBytes?: number;
   /**
    * Hook called whenever a tool finishes (success or failure).
    * Use this for the audit log — write the entry to disk here.
@@ -143,6 +132,8 @@ export interface Bridge {
   readonly startedAt: string;
   /** Stable per-process identity (see HealthReport.instanceId). */
   readonly instanceId: string;
+  /** Maximum encoded bridge frame size in bytes enforced by this bridge. */
+  readonly maxFrameBytes: number;
   /** Registry of connected remote consumers. */
   readonly consumers: ConsumerRegistry;
   readonly workerSessions: ReturnType<typeof createWorkerSessions>;
@@ -314,6 +305,8 @@ export function createBridge(opts: BridgeOptions): Bridge {
   const project = opts.project ?? 'sandbox';
   const version = opts.version;
   const callTimeoutMs = opts.callTimeoutMs ?? 30_000;
+  const maxFrameBytes = opts.maxFrameBytes ?? MAX_BRIDGE_FRAME_BYTES;
+  const limits = deriveBridgeFrameLimits(maxFrameBytes);
   const startedAt = new Date().toISOString();
   const instanceId = randomUUID();
   const onToolEvent = opts.onToolEvent;
@@ -324,7 +317,7 @@ export function createBridge(opts: BridgeOptions): Bridge {
   let generation = 0;
   const workerPending = new Map<string, PendingWorkerOp>();
   const workerSubs = new Map<string, WorkerSubEntry>();
-  const consumers = createConsumerRegistry();
+  const consumers = createConsumerRegistry(maxFrameBytes);
   const workerSessions = createWorkerSessions({
     detach: interruptConsumer,
     close: disconnectConsumer,
@@ -522,7 +515,7 @@ export function createBridge(opts: BridgeOptions): Bridge {
       const belongsToClient = operation.clientSessionId === clientSessionId;
       if (belongsToClient) return operation.budget;
     }
-    return createOperationBudget();
+    return createOperationBudget(limits.maxQueuedOperationBytes);
   }
 
   function dispatchWorkerOp(op: WorkerOpPayload, clientSessionId?: string, socket?: object): Promise<unknown> {
@@ -751,6 +744,7 @@ export function createBridge(opts: BridgeOptions): Bridge {
       version,
       startedAt,
       instanceId,
+      maxFrameBytes,
     };
   }
 
@@ -768,6 +762,7 @@ export function createBridge(opts: BridgeOptions): Bridge {
     version,
     startedAt,
     instanceId,
+    maxFrameBytes,
     consumers,
     workerSessions,
     callerIdentity,

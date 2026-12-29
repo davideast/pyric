@@ -60,6 +60,8 @@ export interface Discovered {
   instanceId: string | null;
   /** Per-boot session capability token from `.pyric/serve.json` or in-process registry. */
   token?: string;
+  /** Maximum encoded bridge frame size in bytes advertised by the host's health report. */
+  maxFrameBytes?: number;
   source: string;
 }
 
@@ -113,7 +115,7 @@ function urlNamesHost(url: string, host: Discovered): boolean {
 /** How an explicit `PYRIC_SANDBOX=remote:<url>` resolves. */
 export type ExplicitHostChoice =
   /** The URL answers as this project's host: attach there. */
-  | { kind: 'explicit'; serveUrl: string; base: string; token?: string }
+  | { kind: 'explicit'; serveUrl: string; base: string; token?: string; maxFrameBytes?: number }
   /** The URL is stale or names another host, and this project has a running
    *  host: attach to that one, after showing `notice` once. */
   | { kind: 'project'; host: Discovered; notice: string }
@@ -144,6 +146,7 @@ export async function selectExplicitHost(input: {
     const token = resolveSessionTokenForTarget({ url: answered.base, cwd: input.cwd });
     const choice: ExplicitHostChoice = { kind: 'explicit', serveUrl, base: answered.base };
     if (token !== undefined) choice.token = token;
+    if (answered.maxFrameBytes !== undefined) choice.maxFrameBytes = answered.maxFrameBytes;
     return choice;
   }
 
@@ -155,6 +158,8 @@ export async function selectExplicitHost(input: {
     const token = project.token ?? resolveSessionTokenForTarget({ url: answered.base, cwd: input.cwd });
     const choice: ExplicitHostChoice = { kind: 'explicit', serveUrl, base: answered.base };
     if (token !== undefined) choice.token = token;
+    const maxFrameBytes = answered.maxFrameBytes ?? project.maxFrameBytes;
+    if (maxFrameBytes !== undefined) choice.maxFrameBytes = maxFrameBytes;
     return choice;
   }
   const projectAnswersAtUrl = answered === null && project !== null && urlNamesHost(serveUrl, project);
@@ -162,6 +167,7 @@ export async function selectExplicitHost(input: {
     const token = project.token ?? resolveSessionTokenForTarget({ url: project.base, cwd: input.cwd });
     const choice: ExplicitHostChoice = { kind: 'explicit', serveUrl, base: project.base };
     if (token !== undefined) choice.token = token;
+    if (project.maxFrameBytes !== undefined) choice.maxFrameBytes = project.maxFrameBytes;
     return choice;
   }
 
@@ -464,6 +470,7 @@ async function probePointer(pointerPath: string): Promise<PointerOutcome> {
     source: `pointer ${pointerPath}`,
   };
   if (token !== undefined) host.token = token;
+  if (match.maxFrameBytes !== undefined) host.maxFrameBytes = match.maxFrameBytes;
   return { kind: 'found', host };
 }
 
@@ -526,6 +533,7 @@ export async function discoverServe(
         url: canonicalServeUrl(port),
         base: hit.base,
         instanceId: hit.instanceId,
+        ...(hit.maxFrameBytes !== undefined ? { maxFrameBytes: hit.maxFrameBytes } : {}),
         source: `port scan (:${port})`,
       };
     }

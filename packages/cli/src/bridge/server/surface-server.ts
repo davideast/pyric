@@ -17,6 +17,7 @@
  * sees both the name the client sent and the operation it reached.
  */
 import { z } from 'zod';
+import { deriveBridgeFrameLimits } from '../frame-limits.js';
 import { createOperationBudget } from '../operation-budget.js';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -395,7 +396,7 @@ export function registerRenderedSurface(
   ctx: SurfaceContext,
   options: RegisterRenderedSurfaceOptions = {},
 ): McpServer {
-  const budget = createOperationBudget();
+  const budget = createOperationBudget(deriveBridgeFrameLimits(bridge.maxFrameBytes).maxQueuedOperationBytes);
   let handlerRan: WeakSet<object> | null = null;
   const onCallRejected = options.onCallRejected;
   const observesRejections = onCallRejected !== undefined;

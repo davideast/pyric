@@ -68,6 +68,8 @@ export interface LiveSessionRouteContext {
   readonly runtime: ObservedSessionSeeder | undefined;
   /** This host's instance id, which a seed request must name when it names one. */
   readonly instanceId: string;
+  /** Maximum JSON request body size in bytes for `/__pyric/live/seed-sandbox`. */
+  readonly bodyLimitBytes?: number;
 }
 
 /** A seed request's checked body, or the status and body that refuse it. */
@@ -142,7 +144,7 @@ export async function serveLiveSeedSandbox(
     return true;
   }
   try {
-    const request = readSeedRequest((await collectBody(req, HOSTED_METHOD_BODY_LIMIT)) ?? {}, context.instanceId);
+    const request = readSeedRequest((await collectBody(req, context.bodyLimitBytes ?? HOSTED_METHOD_BODY_LIMIT)) ?? {}, context.instanceId);
     if (!request.ok) return answer(res, request.status, request.body);
     const snapshot = sessionData.snapshot();
     const seeded = await runtime.seedFromObservedSession(snapshot, { mode: request.mode, callerProjectDir: request.projectDir });
@@ -226,8 +228,9 @@ export function liveSessionRouteContext(
   liveHost: LiveHostState | undefined,
   runtime: ObservedSessionSeeder | undefined,
   instanceId: string,
+  bodyLimitBytes?: number,
 ): LiveSessionRouteContext {
-  return { sessionData: liveHost?.sessionData, liveCrashlytics: liveHost?.crashlyticsData, runtime, instanceId };
+  return { sessionData: liveHost?.sessionData, liveCrashlytics: liveHost?.crashlyticsData, runtime, instanceId, bodyLimitBytes };
 }
 
 export function serveLiveSessionRoute(

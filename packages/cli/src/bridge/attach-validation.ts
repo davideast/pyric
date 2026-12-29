@@ -10,5 +10,7 @@ export function hasValidAttachFields(frame: AttachAckFromBridge): boolean {
   const hasValidCapabilities = capabilities === undefined
     || Array.isArray(capabilities) && capabilities.every(value => typeof value === 'string');
   const hasValidPresence = frame.sandboxConnected === undefined || typeof frame.sandboxConnected === 'boolean';
-  return hasRequiredFields && hasValidText && hasValidCapabilities && hasValidPresence;
+  const hasValidMaxFrame = frame.maxFrameBytes === undefined
+    || (typeof frame.maxFrameBytes === 'number' && Number.isFinite(frame.maxFrameBytes) && frame.maxFrameBytes > 0);
+  return hasRequiredFields && hasValidText && hasValidCapabilities && hasValidPresence && hasValidMaxFrame;
 }

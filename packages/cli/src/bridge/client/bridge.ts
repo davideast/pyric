@@ -30,19 +30,9 @@
  */
 
 import type { LocalSandbox } from 'pyric/sandbox';
-import { BROWSER_FRAME_LIMIT_CLOSE_CODE, BRIDGE_FRAME_LIMIT_MESSAGE, encodeBridgeMessage, exceedsUtf8ByteLimit } from '../frame-output.js';
-import type {
-  AuthLens,
-  BridgeMessage,
-  HelloFromClient,
-  MethodCallRequest,
-  ToolCallRequest,
-  WorkerOpFrame,
-  WorkerResFrame,
-  WorkerSubFrame,
-  WorkerOpPayload,
-  WorkerSubPayload,
-} from '../protocol.js';
+import { bridgeFrameLimitMessage, BROWSER_FRAME_LIMIT_CLOSE_CODE, encodeBridgeMessage, exceedsUtf8ByteLimit } from '../frame-output.js';
+import { normalizeAdvertisedMaxFrameBytes } from '../frame-limits.js';
+import type { AuthLens, BridgeMessage, HelloFromClient, MethodCallRequest, ToolCallRequest, WorkerOpFrame, WorkerResFrame, WorkerSubFrame, WorkerOpPayload, WorkerSubPayload } from '../protocol.js';
 import {
   isBridgeMessage,
   MAX_BRIDGE_FRAME_BYTES,
@@ -225,7 +215,7 @@ export function connectBridge(
   let attempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let standbyTimer: ReturnType<typeof setTimeout> | null = null;
-  let standbyPollFailures = 0;
+  let standbyPollFailures = 0; let maxFrameBytes = MAX_BRIDGE_FRAME_BYTES;
   let currentState: ConnectedBridgeState = { kind: 'connecting' };
   /** Live relay subscriptions (bridge subId → worker unsubscribe). Torn down
    *  on every socket close: the bridge re-issues its registry to the NEXT
@@ -255,10 +245,10 @@ export function connectBridge(
     const canSend = socket !== null && socket.readyState === WebSocket.OPEN;
     if (canSend) {
       try {
-        const payload = encodeBridgeMessage(msg);
+        const payload = encodeBridgeMessage(msg, maxFrameBytes);
         const exceedsFrameLimit = payload === undefined;
         if (exceedsFrameLimit) {
-          socket.close(BROWSER_FRAME_LIMIT_CLOSE_CODE, BRIDGE_FRAME_LIMIT_MESSAGE);
+          socket.close(BROWSER_FRAME_LIMIT_CLOSE_CODE, bridgeFrameLimitMessage(maxFrameBytes));
           return;
         }
         socket.send(payload);
@@ -298,9 +288,9 @@ export function connectBridge(
     socket.onmessage = (event: MessageEvent<unknown>) => {
       const data = event.data;
       const isText = typeof data === 'string';
-      const exceedsFrameLimit = isText && exceedsUtf8ByteLimit(data, MAX_BRIDGE_FRAME_BYTES);
+      const exceedsFrameLimit = isText && exceedsUtf8ByteLimit(data, maxFrameBytes);
       if (exceedsFrameLimit) {
-        socket.close(BROWSER_FRAME_LIMIT_CLOSE_CODE, BRIDGE_FRAME_LIMIT_MESSAGE);
+        socket.close(BROWSER_FRAME_LIMIT_CLOSE_CODE, bridgeFrameLimitMessage(maxFrameBytes));
         return;
       }
       let value: unknown;
@@ -335,6 +325,7 @@ export function connectBridge(
           socket.close(1000, reason);
           return;
         }
+        maxFrameBytes = normalizeAdvertisedMaxFrameBytes(parsed.maxFrameBytes) ?? MAX_BRIDGE_FRAME_BYTES;
         setState({ kind: 'connected', bridgeVersion: parsed.bridgeVersion });
         return;
       }

@@ -14,6 +14,7 @@ import type { ToolHandler } from 'pyric/sandbox/internal';
 import type { Bridge, BridgeToolResult } from './bridge.js';
 import type { ToolMetadata } from './tool-metadata.js';
 import { jsonSchemaToZodShape } from './json-schema-to-zod.js';
+import { deriveBridgeFrameLimits } from '../frame-limits.js';
 import { createOperationBudget } from '../operation-budget.js';
 import { toolFamilies } from '../tool-families.js';
 import type { PyricWriteRefusal } from '../../serve/hosted/own-writes.js';
@@ -175,7 +176,7 @@ export function buildMcpServer(
     { instructions },
   );
   const registerTool = server.tool as RegisterMcpTool;
-  const operationBudget = createOperationBudget();
+  const operationBudget = createOperationBudget(deriveBridgeFrameLimits(bridge.maxFrameBytes).maxQueuedOperationBytes);
   const callerId = crypto.randomUUID();
   const bridgeMode: 'sandbox' | 'live' = options.mode ?? 'sandbox';
   const inProcessEffects = new Map<string, 'read' | 'write'>(

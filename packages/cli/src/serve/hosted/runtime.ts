@@ -20,6 +20,7 @@ import { runHostedClearMethod } from './capture-preservation.js';
 import { SERVE_HISTORY_LIMITS } from '../observation-limits.js';
 import { randomUUID } from 'node:crypto';
 import { createOperationBudget } from '../../bridge/operation-budget.js';
+import { deriveBridgeFrameLimits } from '../../bridge/frame-limits.js';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -137,7 +138,7 @@ export interface HostedRuntimeOptions {
   /** Create an ephemeral in-memory Crashlytics broker for live-mode local capture. */
   liveCrashlyticsCapture?: boolean;
   /** Require `x-pyric-session-token` on SDK Storage byte-route reads. */
-  requireSessionToken?: boolean;
+  requireSessionToken?: boolean; maxFrameBytes?: number;
 }
 
 /** One Node-owned sandbox; each admitted consumer owns its ordered work. */
@@ -148,18 +149,16 @@ export async function createHostedRuntime(
   projectDir: string,
   ai: HostedRuntimeOptions = {},
 ) {
+  const maxQueuedOperationBytes = deriveBridgeFrameLimits(ai.maxFrameBytes).maxQueuedOperationBytes;
   const ownedProjectDir = realpathSync(projectDir);
   /** Whether a caller's project directory is this host's project or inside it. */
-  const isInOwnedProject = (callerProjectDir: string): boolean =>
-    isPathInside(ownedProjectDir, resolveRealPath(callerProjectDir));
+  const isInOwnedProject = (callerProjectDir: string): boolean => isPathInside(ownedProjectDir, resolveRealPath(callerProjectDir));
   const ownsPersistence = ai.persistence === undefined;
   const persistence = ai.persistence ?? await createHostedPersistence(ownedProjectDir);
   // The session prints the repairs it opened; this path prints its own.
   const reportsRepairs = ai.persistence === undefined;
   if (reportsRepairs) for (const line of formatStorageRepairs(persistence.repairedObjects)) ai.logger?.note(line);
-  const closeOwnedPersistence = () => {
-    if (ownsPersistence) persistence.close();
-  };
+  const closeOwnedPersistence = () => { if (ownsPersistence) persistence.close(); };
   const sandbox = createSandboxRoot(SERVE_HISTORY_LIMITS);
   const deployedLiveContext = getDeployedRulesLiveContext(ai.observedSession);
   let unsubscribeDeployedRules: (() => void) | undefined;
@@ -416,7 +415,7 @@ export async function createHostedRuntime(
       } });
       return;
     }
-    const owned = existing ?? { pending: Promise.resolve(), budget: createOperationBudget() };
+    const owned = existing ?? { pending: Promise.resolve(), budget: createOperationBudget(maxQueuedOperationBytes) };
     const reservation = owned.budget.reserve(message);
     const isRefused = !reservation.accepted;
     if (isRefused) {
@@ -479,7 +478,7 @@ export async function createHostedRuntime(
       },
       transport,
       pending: Promise.resolve(),
-      budget: createOperationBudget(),
+      budget: createOperationBudget(maxQueuedOperationBytes),
     };
     ports.set(clientSessionId, owned);
     return owned;
@@ -785,7 +784,7 @@ export async function createHostedRuntime(
           summary: `The hosted sandbox is at its direct-command connection cap (${MAX_HOSTED_METHOD_OWNERS}).`,
         });
       }
-      const owned = existing ?? { pending: Promise.resolve(), budget: createOperationBudget() };
+      const owned = existing ?? { pending: Promise.resolve(), budget: createOperationBudget(maxQueuedOperationBytes) };
       const reservation = owned.budget.reserve({ ...call, args });
       const isRefused = !reservation.accepted;
       if (isRefused) return Promise.resolve({ ok: false, summary: reservation.error.message });

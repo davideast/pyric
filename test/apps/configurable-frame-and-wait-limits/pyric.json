@@ -1,0 +1,6 @@
+{
+  "bridge": {
+    "maxFrameMiB": 2
+  },
+  "waitSeconds": 0.2
+}

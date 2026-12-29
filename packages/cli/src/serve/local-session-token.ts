@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { HostTrust } from 'pyric/sandbox/internal';
+import { normalizeAdvertisedMaxFrameBytes } from '../bridge/frame-limits.js';
 import { honorsCertificatePin, trustedFetch } from '../remote/loopback-tls.js';
 import type { AnsweringHost, Discovered } from './discovery.js';
 import { writeMode600FileSync } from './mode600-file.js';
@@ -479,12 +480,15 @@ export async function probeHttpsHostUrl(
         mode?: unknown;
         instanceId?: unknown;
         sandboxConnected?: unknown;
+        maxFrameBytes?: unknown;
       };
       if (body?.mode !== 'sandbox') continue;
       const instanceId = typeof body.instanceId === 'string' ? body.instanceId : null;
+      const maxFrameBytes = normalizeAdvertisedMaxFrameBytes(body.maxFrameBytes);
       return {
         base: answeredBase(base),
         instanceId,
+        ...(maxFrameBytes !== undefined ? { maxFrameBytes } : {}),
       };
     } catch {
       // Try next loopback family.
@@ -534,6 +538,9 @@ export async function discoverHttpsPointer(cwd: string): Promise<Discovered | nu
       };
       if (token !== undefined) {
         discovered.token = token;
+      }
+      if (answered.maxFrameBytes !== undefined) {
+        discovered.maxFrameBytes = answered.maxFrameBytes;
       }
       return discovered;
     } catch {

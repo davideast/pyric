@@ -99,6 +99,43 @@ describe('pyric-config', () => {
     await expect(readPyricConfig(badEngine)).rejects.toThrow("invalid 'ai.engine' in pyric.json");
   });
 
+  it('parses valid bridge.maxFrameMiB and waitSeconds', async () => {
+    for (const [maxFrameMiB, waitSeconds] of [
+      [1, 0.5],
+      [64, 30],
+      [128.5, 90],
+      [512, 300],
+    ] as const) {
+      const tmp = makeTempDir('pyric-config-limits-');
+      writeFileSync(
+        join(tmp, 'pyric.json'),
+        JSON.stringify({ bridge: { maxFrameMiB }, waitSeconds }),
+      );
+      const config = await readPyricConfig(tmp);
+      expect(config.bridge).toEqual({ maxFrameMiB });
+      expect(config.waitSeconds).toBe(waitSeconds);
+    }
+  });
+
+  it('rejects invalid bridge and waitSeconds values in pyric.json', async () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ bridge: 64 }, "invalid 'bridge' in pyric.json"],
+      [{ bridge: { extra: true } }, "unknown 'bridge.extra' in pyric.json"],
+      [{ bridge: { maxFrameMiB: 0 } }, "invalid 'bridge.maxFrameMiB' in pyric.json"],
+      [{ bridge: { maxFrameMiB: -4 } }, "invalid 'bridge.maxFrameMiB' in pyric.json"],
+      [{ bridge: { maxFrameMiB: 513 } }, "invalid 'bridge.maxFrameMiB' in pyric.json"],
+      [{ bridge: { maxFrameMiB: '128' } }, "invalid 'bridge.maxFrameMiB' in pyric.json"],
+      [{ waitSeconds: 0 }, "invalid 'waitSeconds' in pyric.json"],
+      [{ waitSeconds: -10 }, "invalid 'waitSeconds' in pyric.json"],
+      [{ waitSeconds: '60' }, "invalid 'waitSeconds' in pyric.json"],
+    ];
+    for (const [payload, pattern] of cases) {
+      const tmp = makeTempDir('pyric-config-bad-limit-');
+      writeFileSync(join(tmp, 'pyric.json'), JSON.stringify(payload));
+      await expect(readPyricConfig(tmp)).rejects.toThrow(pattern);
+    }
+  });
+
   it('throws descriptive error on malformed JSON', async () => {
     const tmp = makeTempDir('pyric-config-malformed-');
     writeFileSync(join(tmp, 'pyric.json'), '{ malformed');

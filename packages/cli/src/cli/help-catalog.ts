@@ -37,7 +37,7 @@ export const TOP_LEVEL_COMMANDS: Readonly<Record<string, CommandHelpEntry>> = {
         '--sandbox URL',
         'Host URL of a running hosted sandbox (`pyric sandbox --hosted` or Vite `pyric({ hosted: true })`). Overrides PYRIC_SANDBOX=remote:<url> and .pyric/serve.json.',
       ],
-      ['--wait[=SECONDS]', 'Poll host health until it answers before starting the command (default 30s).'],
+      ['--wait[=SECONDS]', 'Poll host health until it answers before starting the command (default 30s, or waitSeconds in pyric.json).'],
     ],
   },
   init: {

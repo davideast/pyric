@@ -44,6 +44,8 @@ export interface ClientPort {
    * ends. Undefined once known. Absent on transports that never have a byte route.
    */
   byteRouteSettled?(): Promise<void> | undefined;
+  /** Maximum encoded bridge frame size in bytes advertised by the connected host. */
+  maxFrameBytes?: number;
 }
 
 /** How a client reaches the host's HTTP byte route. */

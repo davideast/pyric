@@ -30,6 +30,7 @@ export interface HostedMethodRouteDeps {
   isLiveMode: boolean;
   ownedProjectDir: string;
   activeWriteRefusal?: PyricWriteRefusal;
+  bodyLimitBytes?: number;
 }
 
 function resolveRealPath(path: string): string {
@@ -197,7 +198,7 @@ export async function handleHostedMethodRoute(deps: HostedMethodRouteDeps): Prom
     return;
   }
   try {
-    const call = hostedMethodRequest.parse(await collectBody(req, HOSTED_METHOD_BODY_LIMIT));
+    const call = hostedMethodRequest.parse(await collectBody(req, deps.bodyLimitBytes ?? HOSTED_METHOD_BODY_LIMIT));
     if (call.instanceId !== bridge.instanceId) {
       res.writeHead(409, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: false, summary: 'The discovered host instance has changed.' }));

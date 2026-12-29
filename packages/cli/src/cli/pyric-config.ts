@@ -12,6 +12,7 @@ import type { FlowConfig } from '../serve/flow-config.js';
 import type { RemoteAccessOptions } from '../serve/guard-policy.js';
 import type { OwnersConfig } from '../serve/owners-config.js';
 import type { PyricAiOptions } from '../serve/vite-ai-config.js';
+import { assertValidBridgeMaxFrameMiB } from '../bridge/frame-limits.js';
 
 interface PyricRulesConfig {
   firestore?: string;
@@ -35,6 +36,10 @@ export interface PyricConfig {
   rules?: string | PyricRulesConfig;
   /** Project ID label for emulation. */
   project?: string;
+  /** Bridge transport settings (`maxFrameMiB`: 1–512, default 64). */
+  bridge?: { maxFrameMiB?: number };
+  /** Default wait timeout in seconds when `pyric run --wait` is passed without a value (default 30). */
+  waitSeconds?: number;
   /** Require a per-boot session capability token on every local route in sandbox and bridge modes. */
   sessionToken?: boolean;
   /** Extra hostnames or leading-dot suffixes (`>= 2` labels) allowed past the DNS-rebinding guard. */
@@ -50,6 +55,7 @@ export interface PyricConfig {
 
 const ALLOWED_AI_KEYS = new Set(['mode', 'model', 'engine', 'proxyUpstream']);
 const ALLOWED_AI_ENGINE_KINDS = new Set(['openai', 'gemini', 'scripted']);
+const ALLOWED_BRIDGE_KEYS = new Set(['maxFrameMiB']);
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -85,6 +91,28 @@ function validatePyricAiConfig(rawAi: unknown): void {
   }
 }
 
+function validatePyricBridgeConfig(rawBridge: unknown): void {
+  if (rawBridge === undefined) return;
+  if (!isPlainRecord(rawBridge)) {
+    throw new Error("pyric: invalid 'bridge' in pyric.json: expected an object.");
+  }
+  for (const key of Object.keys(rawBridge)) {
+    if (!ALLOWED_BRIDGE_KEYS.has(key)) {
+      throw new Error(`pyric: unknown 'bridge.${key}' in pyric.json (expected maxFrameMiB).`);
+    }
+  }
+  if (rawBridge.maxFrameMiB !== undefined) {
+    assertValidBridgeMaxFrameMiB(rawBridge.maxFrameMiB, "'bridge.maxFrameMiB' in pyric.json");
+  }
+}
+
+function validatePyricWaitSeconds(rawWaitSeconds: unknown): void {
+  if (rawWaitSeconds === undefined) return;
+  if (typeof rawWaitSeconds !== 'number' || !Number.isFinite(rawWaitSeconds) || rawWaitSeconds <= 0) {
+    throw new Error("pyric: invalid 'waitSeconds' in pyric.json: expected a positive finite number.");
+  }
+}
+
 export async function readPyricConfig(cwd: string = process.cwd()): Promise<PyricConfig> {
   const path = join(cwd, 'pyric.json');
   let raw: string;
@@ -106,5 +134,7 @@ export async function readPyricConfig(cwd: string = process.cwd()): Promise<Pyri
     throw new Error('pyric: invalid pyric.json: expected a JSON object.');
   }
   validatePyricAiConfig(parsed.ai);
+  validatePyricBridgeConfig(parsed.bridge);
+  validatePyricWaitSeconds(parsed.waitSeconds);
   return parsed as PyricConfig;
 }

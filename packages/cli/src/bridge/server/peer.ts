@@ -89,15 +89,9 @@ export function attachPeer(
       // The worker-port client is the web hosted client, which heartbeats.
       if (ownsWorkerPort) liveness.start();
       const requestedSessionId = ownsWorkerPort ? undefined : msg.clientSessionId ?? msg.sessionId;
-      consumer = createConsumerSession(
-        bridge,
-        (out: BridgeMessage) => {
-          try {
-            sendBridgeMessage(ws, out);
-          } catch {}
-        },
-        requestedSessionId,
-      );
+      consumer = createConsumerSession(bridge, (out: BridgeMessage) => {
+        try { sendBridgeMessage(ws, out, undefined, bridge.maxFrameBytes); } catch {}
+      }, requestedSessionId);
       try {
         consumer.handleMessage(msg); // acks with attach-ack
       } catch (error) {
@@ -126,9 +120,7 @@ export function attachPeer(
       const capabilities = msg.capabilities ?? [];
       disconnect = bridge.registerSandboxPeer(
         (out: BridgeMessage) => {
-          try {
-            sendBridgeMessage(ws, out, bridge.handleSandboxMessage);
-          } catch {}
+          try { sendBridgeMessage(ws, out, bridge.handleSandboxMessage, bridge.maxFrameBytes); } catch {}
         },
         msg.tools,
         msg.sandboxId,
@@ -149,11 +141,7 @@ export function attachPeer(
       );
       peerGen = bridge.peerGeneration();
       try {
-        sendBridgeMessage(ws, {
-          type: 'hello-ack',
-          protocol: 1,
-          bridgeVersion: bridge.version,
-        });
+        sendBridgeMessage(ws, { type: 'hello-ack', protocol: 1, bridgeVersion: bridge.version, maxFrameBytes: bridge.maxFrameBytes }, undefined, bridge.maxFrameBytes);
       } catch {
         // Socket died between hello and ack — the close handler unwinds.
       }
@@ -333,6 +321,7 @@ export function createConsumerSession(
           sessionId: clientSessionId,
           resumeToken: workerSession?.resumeToken,
           hostInstanceId: bridge.instanceId,
+          maxFrameBytes: bridge.maxFrameBytes,
         });
         bridge.broadcastConsumerPresence();
         return;

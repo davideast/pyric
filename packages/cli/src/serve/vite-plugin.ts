@@ -105,7 +105,7 @@ export interface PyricOptions {
    *  page dials the bridge WS and relays agent tool-calls THROUGH the worker
    *  (`connectBridgePeer`), so multi-tab stays on. The in-page fallback engages
    *  only when the worker bundle itself fails, bridge or not. */
-  bridge?: boolean | { project?: string; disableAuditLog?: boolean };
+  bridge?: boolean | { project?: string; disableAuditLog?: boolean; maxFrameMiB?: number };
   /** Serve the **Pyric Studio** app at `/__pyric/ui/` on Vite's dev origin (the
    *  `pyric sandbox --ui` equivalent). Mounts the disk-backed workspace/project
    *  routes Studio's `local` mode talks to AND serves the unified Astro site
@@ -284,7 +284,7 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
   });
 
   const bridgeSetting = options.bridge;
-  let bridgeOpts: { project?: string; disableAuditLog?: boolean } | null = null;
+  let bridgeOpts: { project?: string; disableAuditLog?: boolean; maxFrameMiB?: number } | null = null;
   if (bridgeSetting === true) {
     bridgeOpts = {};
   } else if (bridgeSetting) {
@@ -504,6 +504,7 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
           fresh: options.fresh,
           capture: options.capture,
           bridge: bridgeOpts,
+          bridgeMaxFrameMiB: pyricConfig.bridge?.maxFrameMiB,
           ui: uiEnabled,
           functions: functionsOptions,
           avatars: options.avatars,

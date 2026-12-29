@@ -1,11 +1,15 @@
 import type { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
 import {
-  BRIDGE_BACKLOG_CLOSE_MESSAGE,
+  bridgeBacklogCloseMessage,
+  bridgeFrameLimitMessage,
+  bridgeRequestLimitError,
+  deriveBridgeFrameLimits,
+  type BridgeFrameLimits,
+} from '../frame-limits.js';
+import {
   BRIDGE_BACKLOG_UNDELIVERED_ERROR,
   BRIDGE_BACKLOG_UNSENT_ERROR,
-  BRIDGE_FRAME_LIMIT_MESSAGE,
-  BRIDGE_REQUEST_LIMIT_ERROR,
   ConsumerObservationQueue,
   MAX_BACKLOG_REFUSAL_BYTES,
   MAX_PENDING_OBSERVATION_BYTES,
@@ -18,6 +22,7 @@ import {
   refuseBridgeRequest,
 } from '../frame-output.js';
 import {
+  MAX_BRIDGE_FRAME_BYTES,
   MAX_PENDING_OPERATIONS,
   MAX_QUEUED_OPERATION_BYTES,
   type BridgeMessage,
@@ -37,6 +42,7 @@ const backlogOvershoot = new WeakMap<WebSocket, number>();
 
 interface SocketObservationState {
   readonly queue: ConsumerObservationQueue;
+  readonly maxQueuedOperationBytes: number;
   pollTimer: ReturnType<typeof setTimeout> | undefined;
   closeAttached: boolean;
   drainTarget: EventEmitter | undefined;
@@ -109,10 +115,14 @@ function attachObservationWatchers(socket: WebSocket, state: SocketObservationSt
   scheduleObservationDrainPoll(socket, state);
 }
 
-function hasSocketRoomForObservation(socket: WebSocket, frameBytes: number): boolean {
+function hasSocketRoomForObservation(
+  socket: WebSocket,
+  frameBytes: number,
+  maxQueuedOperationBytes: number = MAX_QUEUED_OPERATION_BYTES,
+): boolean {
   if (socket.bufferedAmount > OBSERVATION_SOCKET_HIGH_WATER_BYTES) return false;
   if (socket.bufferedAmount + frameBytes > MAX_PENDING_OBSERVATION_BYTES) return false;
-  return socket.bufferedAmount + frameBytes <= MAX_QUEUED_OPERATION_BYTES;
+  return socket.bufferedAmount + frameBytes <= maxQueuedOperationBytes;
 }
 
 function drainSocketObservations(socket: WebSocket): void {
@@ -129,7 +139,7 @@ function drainSocketObservations(socket: WebSocket): void {
   while (!state.queue.isEmpty) {
     const head = state.queue.peek();
     if (head === undefined) break;
-    if (!hasSocketRoomForObservation(socket, head.bytes)) break;
+    if (!hasSocketRoomForObservation(socket, head.bytes, state.maxQueuedOperationBytes)) break;
     const next = state.queue.shift();
     if (next === undefined) break;
     backlogOvershoot.delete(socket);
@@ -151,7 +161,10 @@ function drainSocketObservations(socket: WebSocket): void {
   attachObservationWatchers(socket, state);
 }
 
-function ensureObservationState(socket: WebSocket): SocketObservationState {
+function ensureObservationState(
+  socket: WebSocket,
+  maxQueuedOperationBytes: number,
+): SocketObservationState {
   const existing = activeObservationQueues.get(socket);
   if (existing !== undefined) return existing;
   const state: SocketObservationState = {
@@ -159,6 +172,7 @@ function ensureObservationState(socket: WebSocket): SocketObservationState {
       MAX_PENDING_OBSERVATION_EVENTS,
       MAX_PENDING_OBSERVATION_BYTES,
     ),
+    maxQueuedOperationBytes,
     pollTimer: undefined,
     closeAttached: false,
     drainTarget: undefined,
@@ -174,20 +188,21 @@ function sendObservationFrame(
   frame: Extract<BridgeMessage, { type: 'worker-message-result' }> & {
     message: Extract<BridgeMessage, { type: 'worker-message-result' }>['message'] & { t: 'event' };
   },
+  limits: BridgeFrameLimits,
 ): void {
-  const prepared = prepareObservationBridgeFrame(frame);
+  const prepared = prepareObservationBridgeFrame(frame, limits.maxObservationFrameBytes);
   if (prepared === undefined) {
-    closeSocketCleanly(socket, 1009, BRIDGE_FRAME_LIMIT_MESSAGE);
+    closeSocketCleanly(socket, 1009, bridgeFrameLimitMessage(limits.maxFrameBytes));
     return;
   }
   const existingState = activeObservationQueues.get(socket);
-  if (existingState === undefined && hasSocketRoomForObservation(socket, prepared.bytes)) {
+  if (existingState === undefined && hasSocketRoomForObservation(socket, prepared.bytes, limits.maxQueuedOperationBytes)) {
     backlogOvershoot.delete(socket);
     socket.send(prepared.payload);
     return;
   }
   if (prepared.kind === 'empty') return;
-  const state = ensureObservationState(socket);
+  const state = ensureObservationState(socket, limits.maxQueuedOperationBytes);
   state.queue.enqueue(prepared);
   drainSocketObservations(socket);
 }
@@ -197,32 +212,34 @@ export function sendBridgeMessage(
   socket: WebSocket,
   frame: BridgeMessage,
   receiveRefusal?: (response: BridgeMessage) => void,
+  maxFrameBytes: number = MAX_BRIDGE_FRAME_BYTES,
 ): void {
   const isClosed = socket.readyState !== socket.OPEN;
   if (isClosed) {
     cleanupSocketObservations(socket);
     return;
   }
+  const limits = deriveBridgeFrameLimits(maxFrameBytes);
   if (isObservationBridgeFrame(frame)) {
-    sendObservationFrame(socket, frame);
+    sendObservationFrame(socket, frame, limits);
     return;
   }
-  const payload = encodeBridgeMessage(frame);
+  const payload = encodeBridgeMessage(frame, limits.maxFrameBytes);
   const exceedsFrameLimit = payload === undefined;
   if (exceedsFrameLimit) {
-    const refusal = refuseBridgeRequest(frame, BRIDGE_REQUEST_LIMIT_ERROR);
+    const refusal = refuseBridgeRequest(frame, bridgeRequestLimitError(limits.maxFrameBytes));
     const canRefuseRequest = refusal !== undefined && receiveRefusal !== undefined;
     if (canRefuseRequest) {
       receiveRefusal(refusal);
       return;
     }
-    closeSocketCleanly(socket, 1009, BRIDGE_FRAME_LIMIT_MESSAGE);
+    closeSocketCleanly(socket, 1009, bridgeFrameLimitMessage(limits.maxFrameBytes));
     return;
   }
   const exceedsBacklog =
-    socket.bufferedAmount + Buffer.byteLength(payload) > MAX_QUEUED_OPERATION_BYTES;
+    socket.bufferedAmount + Buffer.byteLength(payload) > limits.maxQueuedOperationBytes;
   if (exceedsBacklog) {
-    refuseBacklogFrame(socket, frame, payload, receiveRefusal);
+    refuseBacklogFrame(socket, frame, payload, limits, receiveRefusal);
     return;
   }
   backlogOvershoot.delete(socket);
@@ -239,8 +256,10 @@ function refuseBacklogFrame(
   socket: WebSocket,
   frame: BridgeMessage,
   payload: string,
+  limits: BridgeFrameLimits,
   receiveRefusal?: (response: BridgeMessage) => void,
 ): void {
+  const backlogCloseMessage = bridgeBacklogCloseMessage(limits.maxQueuedOperationBytes);
   const requestRefusal = refuseBridgeRequest(frame, BRIDGE_BACKLOG_UNSENT_ERROR);
   const canRefuseRequest = requestRefusal !== undefined && receiveRefusal !== undefined;
   if (canRefuseRequest) {
@@ -250,26 +269,26 @@ function refuseBacklogFrame(
   const errorResponse = failBridgeResponse(frame, BRIDGE_BACKLOG_UNDELIVERED_ERROR);
   const hasNoCorrelatedResponse = errorResponse === undefined;
   if (hasNoCorrelatedResponse) {
-    closeSocketCleanly(socket, 1013, BRIDGE_BACKLOG_CLOSE_MESSAGE);
+    closeSocketCleanly(socket, 1013, backlogCloseMessage);
     return;
   }
   // A response no larger than its replacement costs the backlog the same, so
   // it is delivered: the acknowledgment of a finished write must not turn into
   // a failure its caller retries.
   const deliversResponse = Buffer.byteLength(payload) <= MAX_BACKLOG_REFUSAL_BYTES;
-  const refusalPayload = deliversResponse ? payload : encodeBridgeMessage(errorResponse);
+  const refusalPayload = deliversResponse ? payload : encodeBridgeMessage(errorResponse, limits.maxFrameBytes);
   // This write lands on a socket already past the limit, so it is admitted
   // only while each frame and their running total stay bounded.
   const exceedsRefusalBound =
     refusalPayload === undefined || Buffer.byteLength(refusalPayload) > MAX_BACKLOG_REFUSAL_BYTES;
   if (exceedsRefusalBound) {
-    closeSocketCleanly(socket, 1013, BRIDGE_BACKLOG_CLOSE_MESSAGE);
+    closeSocketCleanly(socket, 1013, backlogCloseMessage);
     return;
   }
   const overshoot = (backlogOvershoot.get(socket) ?? 0) + Buffer.byteLength(refusalPayload);
   const exceedsOvershootBound = overshoot > MAX_BACKLOG_OVERSHOOT_BYTES;
   if (exceedsOvershootBound) {
-    closeSocketCleanly(socket, 1013, BRIDGE_BACKLOG_CLOSE_MESSAGE);
+    closeSocketCleanly(socket, 1013, backlogCloseMessage);
     return;
   }
   backlogOvershoot.set(socket, overshoot);
