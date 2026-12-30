@@ -1,0 +1,13 @@
+{
+  "sequence": {
+    "seed": 26,
+    "steps": [
+      { "op": "listenAuth", "id": 0, "kind": "idToken" },
+      { "op": "signOut" }
+    ]
+  },
+  "mismatch": {
+    "where": "events.L0 idToken",
+    "kind": "events idToken"
+  }
+}

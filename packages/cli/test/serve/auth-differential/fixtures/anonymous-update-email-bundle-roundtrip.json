@@ -1,0 +1,13 @@
+{
+  "sequence": {
+    "seed": 7,
+    "steps": [
+      { "op": "signInAnon" },
+      { "op": "updateEmail", "email": "alice@example.test" }
+    ]
+  },
+  "mismatch": {
+    "where": "bundleRoundTrip.sandbox",
+    "kind": "bundleRoundTrip.sandbox"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "sequence": {
+    "seed": 218867,
+    "steps": [
+      { "op": "createUser", "email": "erin@example.test", "password": "pass-alpha-123" },
+      { "op": "unlinkProvider", "providerId": "password" },
+      { "op": "adminSetDisabled", "target": "known", "targetIndex": 0, "disabled": true },
+      { "op": "linkEmail", "email": "erin@example.test", "password": "pass-delta-321" }
+    ]
+  },
+  "mismatch": {
+    "where": "steps[3]",
+    "kind": "step linkEmail"
+  }
+}

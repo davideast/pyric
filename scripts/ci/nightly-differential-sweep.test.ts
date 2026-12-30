@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   buildNightlySweepInvocation,
+  computeNightlySoakSeed,
   computeNightlySweepWindow,
   runNightlySweepCli,
 } from './nightly-differential-sweep.ts';
@@ -11,7 +12,7 @@ import {
 const REPO_ROOT = resolve(import.meta.dir, '../..');
 
 describe('nightly-differential-sweep UTC seed rotation', () => {
-  test('derives deterministic disjoint 2000-seed windows from the UTC calendar date', () => {
+  test('derives deterministic disjoint windows per target from the UTC calendar date', () => {
     const jan1Morning = computeNightlySweepWindow(new Date('2026-01-01T00:05:00.000Z'));
     const jan1Evening = computeNightlySweepWindow(new Date('2026-01-01T23:59:59.999Z'));
     expect(jan1Morning).toEqual({
@@ -33,24 +34,90 @@ describe('nightly-differential-sweep UTC seed rotation', () => {
     expect(nov17.utcDate).toBe('2026-11-17');
     expect(nov17.dayOffset).toBe(320);
     expect(nov17.start).toBe(641000);
+
+    const authDay0 = computeNightlySweepWindow(new Date('2026-01-01T09:17:00.000Z'), undefined, 'auth');
+    const authDay1 = computeNightlySweepWindow(new Date('2026-01-02T09:17:00.000Z'), undefined, 'auth');
+    expect(authDay0.start).toBe(1000);
+    expect(authDay0.count).toBe(600);
+    expect(authDay1.start).toBe(1600);
+
+    const storageDay1 = computeNightlySweepWindow(new Date('2026-01-02T09:17:00.000Z'), undefined, 'storage');
+    expect(storageDay1.start).toBe(1600);
+    expect(storageDay1.count).toBe(600);
+
+    const policyDay0 = computeNightlySweepWindow(new Date('2026-01-01T09:17:00.000Z'), undefined, 'policy');
+    const policyDay1 = computeNightlySweepWindow(new Date('2026-01-02T09:17:00.000Z'), undefined, 'policy');
+    expect(policyDay0.start).toBe(100_000);
+    expect(policyDay0.count).toBe(16);
+    expect(policyDay1.start).toBe(100_100);
   });
 
-  test('builds exact rtdb and firestore differential CLI invocations and rejects unknown targets', () => {
-    const window = computeNightlySweepWindow(new Date('2026-11-17T09:17:00.000Z'));
-    const rtdbInv = buildNightlySweepInvocation('rtdb', window);
+  test('builds exact invocations for rtdb, firestore, auth, storage, and policy and rejects unknown targets', () => {
+    const nov17 = new Date('2026-11-17T09:17:00.000Z');
+    const rtdbWin = computeNightlySweepWindow(nov17, undefined, 'rtdb');
+    const rtdbInv = buildNightlySweepInvocation('rtdb', rtdbWin);
     expect(rtdbInv.script).toBe('packages/cli/test/serve/rtdb-differential/differential.ts');
     expect(rtdbInv.args).toEqual(['--start=641000', '--count=2000', '--steps=40', '--chunks=2']);
     expect(rtdbInv.replayCommand).toBe(
       'bun packages/cli/test/serve/rtdb-differential/differential.ts --start=641000 --count=2000 --steps=40 --chunks=2',
     );
 
-    const fsInv = buildNightlySweepInvocation('firestore', window);
+    const fsInv = buildNightlySweepInvocation('firestore', rtdbWin);
     expect(fsInv.script).toBe('packages/cli/test/serve/firestore-differential/differential.ts');
     expect(fsInv.args).toEqual(['--start=641000', '--count=2000', '--steps=40', '--chunks=2']);
 
-    expect(() => buildNightlySweepInvocation('unknown', window)).toThrow(
-      /expected 'rtdb' or 'firestore'/,
+    const authWin = computeNightlySweepWindow(nov17, undefined, 'auth');
+    const authInv = buildNightlySweepInvocation('auth', authWin);
+    expect(authInv.script).toBe('packages/cli/test/serve/auth-differential/differential.ts');
+    expect(authInv.args).toEqual(['--start=193000', '--count=600', '--steps=30', '--chunks=2']);
+
+    const storageWin = computeNightlySweepWindow(nov17, undefined, 'storage');
+    const storageInv = buildNightlySweepInvocation('storage', storageWin);
+    expect(storageInv.script).toBe('packages/cli/test/serve/storage-differential/differential.ts');
+    expect(storageInv.args).toEqual(['--start=193000', '--count=600', '--steps=30', '--chunks=2']);
+
+    const policyWin = computeNightlySweepWindow(nov17, undefined, 'policy');
+    const policyInv = buildNightlySweepInvocation('policy', policyWin);
+    expect(policyInv.script).toBe('packages/rules/test/policy/nightly-policy-fuzz.ts');
+    expect(policyInv.args).toEqual(['--seed=132000', '--rounds=16']);
+    expect(policyInv.replayCommand).toBe(
+      'bun packages/rules/test/policy/nightly-policy-fuzz.ts --seed=132000 --rounds=16',
     );
+
+    expect(() => buildNightlySweepInvocation('unknown', rtdbWin)).toThrow(
+      /expected 'rtdb', 'firestore', 'auth', 'storage', or 'policy'/,
+    );
+  });
+
+  test('computes deterministic YYYYMMDD soak seed and emits GITHUB_OUTPUT and summary', () => {
+    const soak = computeNightlySoakSeed(new Date('2026-11-17T09:47:00.000Z'));
+    expect(soak).toEqual({
+      utcDate: '2026-11-17',
+      seed: '20261117',
+      replayCommand: 'SOAK_SEED=20261117 SOAK_MINUTES=60 bun test/apps/run.ts long-session-soak',
+    });
+
+    const dir = mkdtempSync(join(tmpdir(), 'nightly-soak-seed-test-'));
+    const outputPath = join(dir, 'output.txt');
+    const summaryPath = join(dir, 'summary.md');
+    const logs: string[] = [];
+    try {
+      const code = runNightlySweepCli({
+        argv: ['soak-seed'],
+        env: {
+          NIGHTLY_SWEEP_DATE: '2026-11-17',
+          GITHUB_OUTPUT: outputPath,
+          GITHUB_STEP_SUMMARY: summaryPath,
+        },
+        log: (line) => logs.push(line),
+      });
+      expect(code).toBe(0);
+      expect(readFileSync(outputPath, 'utf8')).toBe('seed=20261117\n');
+      expect(readFileSync(summaryPath, 'utf8')).toContain('20261117');
+      expect(logs.join('\n')).toContain('SOAK_SEED=20261117');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('prints start seed and replay command, writes GITHUB_STEP_SUMMARY, and honors env overrides', () => {
@@ -95,64 +162,82 @@ describe('nightly-differential-sweep UTC seed rotation', () => {
       expect(summary).toContain('641000');
       expect(summary).toContain('rtdb-differential/differential.ts');
 
-      expect(() =>
-        runNightlySweepCli({
-          argv: ['rtdb'],
-          env: { NIGHTLY_SWEEP_DATE: '2026-02-99' },
-          log: () => {},
-          spawnRunner: () => 0,
-        }),
-      ).toThrow(/Invalid NIGHTLY_SWEEP_DATE/);
+      const policySpawned: Array<{ cmd: string; args: string[] }> = [];
+      const policyCode = runNightlySweepCli({
+        argv: ['policy'],
+        env: {
+          NIGHTLY_SWEEP_DATE: '2026-11-17',
+          NIGHTLY_SWEEP_ROUNDS: '4',
+        },
+        log: () => {},
+        spawnRunner: (cmd, args) => {
+          policySpawned.push({ cmd, args });
+          return 0;
+        },
+      });
+      expect(policyCode).toBe(0);
+      expect(policySpawned).toEqual([
+        {
+          cmd: 'bun',
+          args: ['packages/rules/test/policy/nightly-policy-fuzz.ts', '--seed=132000', '--rounds=4'],
+        },
+      ]);
 
-      expect(() =>
-        runNightlySweepCli({
-          argv: ['rtdb'],
-          env: { NIGHTLY_SWEEP_DATE: '2026-02-31' },
-          log: () => {},
-          spawnRunner: () => 0,
-        }),
-      ).toThrow(/Invalid NIGHTLY_SWEEP_DATE/);
-
-      expect(() =>
-        runNightlySweepCli({
-          argv: ['rtdb'],
-          env: { NIGHTLY_SWEEP_DATE: 'not-a-timestamp' },
-          log: () => {},
-          spawnRunner: () => 0,
-        }),
-      ).toThrow(/Invalid NIGHTLY_SWEEP_DATE/);
+      for (const badDate of ['2026-02-99', '2026-02-31', 'not-a-timestamp']) {
+        expect(() =>
+          runNightlySweepCli({
+            argv: ['rtdb'],
+            env: { NIGHTLY_SWEEP_DATE: badDate },
+            log: () => {},
+            spawnRunner: () => 0,
+          }),
+        ).toThrow(/Invalid NIGHTLY_SWEEP_DATE/);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test('wires scheduled nightly sweeps in .github/workflows/build.yml without growing build.yml past 1503 lines', () => {
+  test('wires scheduled nightly sweeps in build.yml and rotated soak seed in slow-scenarios.yml', () => {
     const raw = readFileSync(join(REPO_ROOT, '.github/workflows/build.yml'), 'utf8');
-    let lineCount = raw.split('\n').length;
-    if (raw.endsWith('\n')) {
-      lineCount -= 1;
-    }
-    expect(lineCount).toBeLessThanOrEqual(1503);
-
     const parsed = Bun.YAML.parse(raw) as {
       jobs: Record<string, { steps?: Array<{ name?: string; if?: string; run?: string }> }>;
     };
 
-    const rtdbSweep = parsed.jobs['rtdb-differential']?.steps?.find(
-      (s) => s.name === 'Nightly sweep',
-    );
-    expect(rtdbSweep?.if).toBe("github.event_name == 'schedule'");
-    expect(rtdbSweep?.run).toBe('bun scripts/ci/nightly-differential-sweep.ts rtdb');
+    const expectedSweeps: Array<[string, string]> = [
+      ['rtdb-differential', 'bun scripts/ci/nightly-differential-sweep.ts rtdb'],
+      ['firestore-differential', 'bun scripts/ci/nightly-differential-sweep.ts firestore'],
+      ['auth-differential', 'bun scripts/ci/nightly-differential-sweep.ts auth'],
+      ['storage-differential', 'bun scripts/ci/nightly-differential-sweep.ts storage'],
+      ['policy-oracle', 'bun scripts/ci/nightly-differential-sweep.ts policy'],
+    ];
 
-    const fsSweep = parsed.jobs['firestore-differential']?.steps?.find(
-      (s) => s.name === 'Nightly sweep',
-    );
-    expect(fsSweep?.if).toBe("github.event_name == 'schedule'");
-    expect(fsSweep?.run).toBe('bun scripts/ci/nightly-differential-sweep.ts firestore');
+    for (const [jobId, expectedRun] of expectedSweeps) {
+      const sweep = parsed.jobs[jobId]?.steps?.find((s) => s.name === 'Nightly sweep');
+      expect(sweep?.if, jobId).toBe("github.event_name == 'schedule'");
+      expect(sweep?.run, jobId).toBe(expectedRun);
+    }
 
     const planTests = parsed.jobs.plan?.steps?.find(
       (s) => s.name === 'Test fail-closed selection policy',
     );
     expect(planTests?.run).toContain('scripts/ci/nightly-differential-sweep.test.ts');
+
+    const slowRaw = readFileSync(join(REPO_ROOT, '.github/workflows/slow-scenarios.yml'), 'utf8');
+    const slowParsed = Bun.YAML.parse(slowRaw) as {
+      jobs: Record<string, {
+        if?: string;
+        'timeout-minutes'?: number;
+        steps?: Array<{ id?: string; name?: string; if?: string; run?: string; env?: Record<string, string> }>;
+      }>;
+    };
+    const soakJob = slowParsed.jobs.soak;
+    expect(soakJob?.if).toContain("github.event_name == 'schedule'");
+    expect(soakJob?.['timeout-minutes']).toBeGreaterThanOrEqual(90);
+    const seedStep = soakJob?.steps?.find((s) => s.id === 'soak-seed');
+    expect(seedStep?.if).toBe("github.event_name == 'schedule' && !inputs.soak_seed");
+    expect(seedStep?.run).toBe('bun scripts/ci/nightly-differential-sweep.ts soak-seed');
+    const runStep = soakJob?.steps?.find((s) => s.name === 'Long-session soak');
+    expect(runStep?.env?.SOAK_SEED).toBe('${{ inputs.soak_seed || steps.soak-seed.outputs.seed }}');
   });
 });

@@ -207,10 +207,17 @@ jobs:
         with:
           mode: standalone
           apps-args: '--apps long-session-soak'
+      - name: Resolve nightly soak seed
+        # Scheduled runs rotate SOAK_SEED deterministically by UTC date (YYYYMMDD)
+        # and log the replay command; manual dispatches honor inputs.soak_seed or
+        # fall back to the fixed scenario default.
+        id: soak-seed
+        if: github.event_name == 'schedule' && !inputs.soak_seed
+        run: bun scripts/ci/nightly-differential-sweep.ts soak-seed
       - name: Long-session soak
         env:
           SOAK_MINUTES: ${{ inputs.soak_minutes || '60' }}
-          SOAK_SEED: ${{ inputs.soak_seed }}
+          SOAK_SEED: ${{ inputs.soak_seed || steps.soak-seed.outputs.seed }}
           SOAK_HEAP_SNAPSHOTS: ${{ inputs.soak_heap_snapshots }}
           PYRIC_APPS_OFFLINE: '1'
         run: |

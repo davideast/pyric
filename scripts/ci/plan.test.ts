@@ -11,11 +11,13 @@ import {
 import {
   appSelectionFile,
   CREATE_PYRIC_TEMPLATE_SCENARIOS,
+  determineAuthDifferential,
   determineFirestoreDifferential,
   determinePackaging,
   determinePolicyOracle,
   determineReleaseProof,
   determineRtdbDifferential,
+  determineStorageDifferential,
   parseNameStatus,
   scenariosNamedIn,
   selectAppScenarios,
@@ -392,6 +394,39 @@ describe('Firestore differential selection', () => {
     expect(determineFirestoreDifferential({ event: 'schedule', paths: [] })).toBe(true);
     expect(determineFirestoreDifferential({ event: 'push', paths: [] })).toBe(true);
     expect(determineFirestoreDifferential({ event: 'merge_group', paths: [] })).toBe(true);
+  });
+});
+
+describe('Auth and Storage differential selection', () => {
+  test('selects Auth differential on Auth, served host, or harness changes and skips unrelated services', () => {
+    for (const path of [
+      'packages/pyric/src/auth/sandbox-backend.ts',
+      'packages/cli/src/serve/worker/host-auth.ts',
+      'packages/cli/src/register/client/auth.ts',
+      'packages/cli/test/serve/auth-differential/generator.ts',
+    ]) {
+      expect(determineAuthDifferential({ event: 'pull_request', paths: [{ path }] }), path).toBe(true);
+    }
+    expect(determineAuthDifferential({ event: 'pull_request', paths: [{ path: 'packages/pyric/src/storage/index.ts' }] })).toBe(false);
+    expect(determineAuthDifferential({ event: 'schedule', paths: [] })).toBe(true);
+    expect(determineAuthDifferential({ event: 'push', paths: [] })).toBe(true);
+    expect(determineAuthDifferential({ event: 'merge_group', paths: [] })).toBe(true);
+  });
+
+  test('selects Storage differential on Storage, served host, rules, or harness changes and skips unrelated services', () => {
+    for (const path of [
+      'packages/pyric/src/storage/metadata.ts',
+      'packages/cli/src/serve/worker/host/storage.ts',
+      'packages/cli/src/register/client/storage.ts',
+      'packages/rules/src/simulator/evaluator.ts',
+      'packages/cli/test/serve/storage-differential/generator.ts',
+    ]) {
+      expect(determineStorageDifferential({ event: 'pull_request', paths: [{ path }] }), path).toBe(true);
+    }
+    expect(determineStorageDifferential({ event: 'pull_request', paths: [{ path: 'packages/pyric/src/database/index.ts' }] })).toBe(false);
+    expect(determineStorageDifferential({ event: 'schedule', paths: [] })).toBe(true);
+    expect(determineStorageDifferential({ event: 'push', paths: [] })).toBe(true);
+    expect(determineStorageDifferential({ event: 'merge_group', paths: [] })).toBe(true);
   });
 });
 

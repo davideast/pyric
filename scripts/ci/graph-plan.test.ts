@@ -5,15 +5,19 @@ import {
   buildWorkspaceGraph,
   forwardClosure,
   isEveryAppPipelineInput,
+  matchesAuthDifferentialGraph,
   matchesFirestoreDifferentialGraph,
   matchesPolicyOracleGraph,
   matchesRtdbDifferentialGraph,
+  matchesStorageDifferentialGraph,
   selectGraphAppSignals,
 } from './graph-plan.ts';
 import {
   CREATE_PYRIC_TEMPLATE_SCENARIOS,
+  determineAuthDifferential,
   determineFirestoreDifferential,
   determineRtdbDifferential,
+  determineStorageDifferential,
   selectAppScenarios,
   SMOKE_SCENARIOS,
 } from './plan.ts';
@@ -96,15 +100,27 @@ describe('workspace manifest and module import graph selector', () => {
       event: 'pull_request',
       paths: [{ path: 'packages/cli/test/serve/firestore-differential/fixtures/new-seed.json' }],
     })).toBe(true);
+    expect(determineAuthDifferential({
+      event: 'pull_request',
+      paths: [{ path: 'packages/cli/test/serve/auth-differential/fixtures/new-seed.json' }],
+    })).toBe(true);
+    expect(determineStorageDifferential({
+      event: 'pull_request',
+      paths: [{ path: 'packages/cli/test/serve/storage-differential/fixtures/new-seed.json' }],
+    })).toBe(true);
   });
 
-  test('RTDB and Firestore differential graphs isolate unrelated sibling service adapters while catching transitive deps', () => {
-    // Transitive deps imported through pyric/database, pyric/firestore, and pyric/sandbox/internal
+  test('differential graphs isolate unrelated sibling service adapters while catching transitive deps', () => {
+    // Transitive deps imported through service entries and pyric/sandbox/internal
     expect(matchesRtdbDifferentialGraph([{ path: 'packages/pyric/src/database/replay.ts' }], ROOT)).toBe(true);
     expect(matchesFirestoreDifferentialGraph([{ path: 'packages/pyric/src/sandbox/internal/index.ts' }], ROOT)).toBe(true);
+    expect(matchesAuthDifferentialGraph([{ path: 'packages/pyric/src/auth/providers.ts' }], ROOT)).toBe(true);
+    expect(matchesStorageDifferentialGraph([{ path: 'packages/pyric/src/storage/metadata.ts' }], ROOT)).toBe(true);
     // Sibling service adapters remain isolated
     expect(matchesRtdbDifferentialGraph([{ path: 'packages/pyric/src/storage/index.ts' }], ROOT)).toBe(false);
     expect(matchesFirestoreDifferentialGraph([{ path: 'packages/pyric/src/storage/index.ts' }], ROOT)).toBe(false);
+    expect(matchesAuthDifferentialGraph([{ path: 'packages/pyric/src/storage/index.ts' }], ROOT)).toBe(false);
+    expect(matchesStorageDifferentialGraph([{ path: 'packages/pyric/src/database/index.ts' }], ROOT)).toBe(false);
   });
 
   test('policy oracle graph covers @pyric/rules exports, grammars, stdlib, and oracle files while isolating unrelated packages', () => {

@@ -102,6 +102,30 @@ describe('required CI result', () => {
     expect(requiredJob).toContain('CI_REQUIRE_FIRESTORE_DIFFERENTIAL: ${{ needs.plan.outputs.firestore-differential }}');
   });
 
+  test('requires Auth and Storage differential gates only when selected and wires both into required', () => {
+    expect(requiredFailures({
+      checkSet: 'full', requirePackaging: false, requireAuthDifferential: false, requireStorageDifferential: false,
+      results: { ...success, 'auth-differential': 'skipped', 'storage-differential': 'skipped' },
+    })).toEqual([]);
+    expect(requiredFailures({
+      checkSet: 'full', requirePackaging: false, requireAuthDifferential: true, requireStorageDifferential: true,
+      results: { ...success, 'auth-differential': 'skipped', 'storage-differential': 'failure' },
+    })).toEqual(['auth-differential: skipped', 'storage-differential: failure']);
+    expect(requiredFailures({
+      checkSet: 'full', requirePackaging: false, requireAuthDifferential: true, requireStorageDifferential: true,
+      results: { ...success, 'auth-differential': 'success', 'storage-differential': 'success' },
+    })).toEqual([]);
+
+    const workflow = readFileSync(resolve(import.meta.dir, '../../.github/workflows/build.yml'), 'utf8');
+    const requiredJob = workflow.slice(workflow.indexOf('\n  required:'));
+    const needsLine = requiredJob.match(/\n    needs: \[([^\]]+)\]/)?.[1] ?? '';
+    const needed = needsLine.split(',').map((job) => job.trim());
+    expect(needed).toContain('auth-differential');
+    expect(needed).toContain('storage-differential');
+    expect(requiredJob).toContain('CI_REQUIRE_AUTH_DIFFERENTIAL: ${{ needs.plan.outputs.auth-differential }}');
+    expect(requiredJob).toContain('CI_REQUIRE_STORAGE_DIFFERENTIAL: ${{ needs.plan.outputs.storage-differential }}');
+  });
+
   test('requires the policy oracle gate only when the plan selected it', () => {
     expect(requiredFailures({
       checkSet: 'full', requirePackaging: false, requirePolicyOracle: false,
