@@ -161,7 +161,11 @@ export interface CreateWriteStreamOptions {
 
 /** Options bag for {@link File.createResumableUpload}. Subset of `@google-cloud/storage`'s `CreateResumableUploadOptions`. */
 export interface CreateResumableUploadOptions {
-  /** The object's metadata, as {@link SaveOptions.metadata} takes it. */
+  /**
+   * The object's metadata, as {@link SaveOptions.metadata} takes it.
+   * When `metadata.contentLength` is a non-negative safe integer, the upload
+   * session enforces that exact byte length on the byte route.
+   */
   metadata?: Record<string, unknown>;
   /** The page origin whose cross-origin requests the session URL answers. */
   origin?: string;

@@ -31,6 +31,15 @@ import {
 import { STORAGE_ROUTE_PREFIX } from '../worker/protocol/storage.js';
 import type { PyricWriteRefusal } from './own-writes.js';
 import { UploadOffsetError, type ScopedStorageBackend, type UploadProgress } from './persistence/storage.js';
+import {
+  receiveUploadSession,
+  uploadSessionAllowsOrigin,
+  type UploadSessionRouteContext,
+  type UploadSessions,
+  type UploadSessionView,
+} from './storage-upload-session.js';
+
+export type { UploadSessionView };
 
 export interface StorageByteRouteOptions {
   storage: Pick<ScopedStorageBackend, 'objectFile' | 'appendUpload' | 'uploadProgress'>;
@@ -44,26 +53,10 @@ export interface StorageByteRouteOptions {
   bucketOf?(name: string): string;
   /** Upload sessions, which this route commits when their last byte arrives. */
   sessions?: UploadSessions;
+  /** Clock used when checking upload session expiry (defaults to `Date.now`). */
+  now?: () => number;
   /** Live mode's refusal of pyric's own writes; refuses every byte-route upload before it runs. */
   ownWriteRefusal?: PyricWriteRefusal;
-}
-
-/** A pending upload session, as the route sees it. */
-export interface UploadSessionView {
-  /** Authorizes sending this session's bytes, and nothing else. */
-  token: string;
-  /** The page origin whose cross-origin requests the session answers. */
-  origin?: string;
-  /** The upload holding the session's bytes, once its size is known. */
-  uploadId?: string;
-}
-
-interface UploadSessions {
-  get(sessionId: string): UploadSessionView | undefined;
-  /** Begin the upload that holds the session's `size` bytes; resolves its upload id. */
-  open(sessionId: string, size: number): Promise<string>;
-  /** Create the session's object from its complete upload; resolves the object's metadata. */
-  finish(sessionId: string): Promise<unknown>;
 }
 
 type Target = { kind: 'object'; bucket: string; path: string } | { kind: 'upload'; bucket: string };
@@ -162,6 +155,7 @@ function receivedRange(progress: UploadProgress): Record<string, string> {
 }
 
 export function createStorageByteRoute(opts: StorageByteRouteOptions) {
+  const now = opts.now ?? Date.now;
   const requiresToken = opts.requireSessionToken ?? opts.sessionToken !== undefined;
   const presentsSdkHeader = (req: IncomingMessage): boolean => {
     if (!requiresToken && getHeader(req, 'x-pyric-byte-route') === '1') {
@@ -228,6 +222,7 @@ export function createStorageByteRoute(opts: StorageByteRouteOptions) {
     start: number,
     initialProgress: UploadProgress,
     expectedBytes?: number,
+    expectedLabel = 'Content-Range',
   ): Promise<{ ok: true; latest: UploadProgress } | { ok: false; error: unknown }> {
     return new Promise((resolve) => {
       let offset = start;
@@ -255,10 +250,10 @@ export function createStorageByteRoute(opts: StorageByteRouteOptions) {
         settled = true;
         cleanup();
         if (expectedBytes !== undefined && transferred !== expectedBytes) {
-          resolve({
-            ok: false,
-            error: new Error(`Content-Range declares ${expectedBytes} bytes, received ${transferred}.`),
-          });
+          const message = expectedLabel === 'Content-Range'
+            ? `Content-Range declares ${expectedBytes} bytes, received ${transferred}.`
+            : `${expectedLabel} expects ${expectedBytes} bytes, received ${transferred}.`;
+          resolve({ ok: false, error: new Error(message) });
           return;
         }
         resolve({ ok: true, latest });
@@ -267,7 +262,10 @@ export function createStorageByteRoute(opts: StorageByteRouteOptions) {
       const onData = (chunk: Buffer) => {
         if (settled) return;
         if (expectedBytes !== undefined && transferred + chunk.byteLength > expectedBytes) {
-          fail(new Error(`Content-Range declares ${expectedBytes} bytes, body exceeded that range.`));
+          const message = expectedLabel === 'Content-Range'
+            ? `Content-Range declares ${expectedBytes} bytes, body exceeded that range.`
+            : `${expectedLabel} expects ${expectedBytes} bytes, body exceeded that limit.`;
+          fail(new Error(message));
           return;
         }
         writing = true;
@@ -321,6 +319,7 @@ export function createStorageByteRoute(opts: StorageByteRouteOptions) {
     progress: UploadProgress,
     headers: Record<string, string>,
     expectedBytes?: number,
+    expectedLabel = 'Content-Range',
   ): Promise<UploadProgress | undefined> {
     const misplaced = start !== progress.received;
     if (misplaced) {
@@ -330,11 +329,14 @@ export function createStorageByteRoute(opts: StorageByteRouteOptions) {
     if (expectedBytes !== undefined) {
       const contentLength = getHeader(req, 'content-length');
       if (contentLength !== undefined && Number(contentLength) !== expectedBytes) {
-        refuse(req, res, 400, `Content-Range declares ${expectedBytes} bytes, Content-Length declares ${contentLength}.`, headers);
+        const message = expectedLabel === 'Content-Range'
+          ? `Content-Range declares ${expectedBytes} bytes, Content-Length declares ${contentLength}.`
+          : `${expectedLabel} expects ${expectedBytes} bytes, Content-Length declares ${contentLength}.`;
+        refuse(req, res, 400, message, headers);
         return undefined;
       }
     }
-    const streamed = await streamUploadChunks(req, uploadId, start, progress, expectedBytes);
+    const streamed = await streamUploadChunks(req, uploadId, start, progress, expectedBytes, expectedLabel);
     if (!streamed.ok) {
       const error = streamed.error;
       const conflict = error instanceof UploadOffsetError;
@@ -358,12 +360,33 @@ export function createStorageByteRoute(opts: StorageByteRouteOptions) {
     }
     const uploadId = url.searchParams.get('upload_id') ?? '';
     const session = opts.sessions?.get(uploadId);
-    const isSession = session !== undefined;
-    if (isSession) return receiveSession(req, res, url, uploadId, session);
+    const isSession = session !== undefined && opts.sessions !== undefined;
+    if (isSession) {
+      const sessionCtx: UploadSessionRouteContext = {
+        storage: opts.storage,
+        sessions: opts.sessions!,
+        now,
+        refuse,
+        endOrCloseIfUnread,
+        appendBody,
+        reportProgress,
+      };
+      return receiveUploadSession(sessionCtx, req, res, url, uploadId, session);
+    }
+    const presentedToken = url.searchParams.get('upload_token') ?? undefined;
+    const bound = opts.uploadToken(uploadId);
+    if (bound === undefined && opts.sessions !== undefined) {
+      if (req.method !== 'PUT' && req.method !== 'OPTIONS') {
+        return refuse(req, res, 405, 'An upload sends its bytes with PUT.', { allow: 'PUT' });
+      }
+      if (!presentedToken) {
+        return refuse(req, res, 403, 'This URL carries no token for this upload.');
+      }
+      return refuse(req, res, 404, 'Upload session not found or has expired.');
+    }
     const sends = req.method === 'PUT';
     if (!sends) return refuse(req, res, 405, 'An upload sends its bytes with PUT.', { allow: 'PUT' });
-    const bound = opts.uploadToken(uploadId);
-    const authorized = bound !== undefined && timingSafeTokenMatch(url.searchParams.get('upload_token') ?? undefined, bound);
+    const authorized = bound !== undefined && timingSafeTokenMatch(presentedToken, bound);
     if (!authorized) {
       return refuse(req, res, 403, 'This URL carries no token for this upload.');
     }
@@ -407,122 +430,6 @@ export function createStorageByteRoute(opts: StorageByteRouteOptions) {
     return reportProgress(req, res, latest);
   }
 
-  /** CORS headers for the session's origin, when the request comes from it. */
-  function corsFor(req: IncomingMessage, session: UploadSessionView): Record<string, string> {
-    const origin = getHeader(req, 'origin');
-    const fromSessionOrigin = origin !== undefined && session.origin !== undefined && origin === session.origin;
-    if (!fromSessionOrigin) return {};
-    return { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'range', vary: 'origin' };
-  }
-
-  async function receiveSession(req: IncomingMessage, res: ServerResponse, url: URL, sessionId: string, session: UploadSessionView): Promise<void> {
-    const sessions = opts.sessions;
-    if (sessions === undefined) {
-      return refuse(req, res, 404, 'No such upload.');
-    }
-    const authorized = timingSafeTokenMatch(url.searchParams.get('upload_token') ?? undefined, session.token);
-    const cors = authorized ? corsFor(req, session) : {};
-    const preflight = req.method === 'OPTIONS';
-    if (preflight) {
-      const allowed = Object.keys(cors).length > 0;
-      if (!allowed) return refuse(req, res, 403, 'This upload session does not answer requests from this origin.');
-      const requested = getHeader(req, 'access-control-request-headers');
-      const preflightHeaders: Record<string, string> = {
-        ...cors,
-        'access-control-allow-methods': 'PUT',
-        'access-control-max-age': '3600',
-      };
-      if (requested !== undefined) {
-        preflightHeaders['access-control-allow-headers'] = requested;
-      }
-      endOrCloseIfUnread(req, res, 204, preflightHeaders);
-      return;
-    }
-    const sends = req.method === 'PUT';
-    if (!sends) {
-      return refuse(req, res, 405, 'An upload session takes its bytes with PUT.', { ...cors, allow: 'PUT, OPTIONS' });
-    }
-    if (!authorized) {
-      return refuse(req, res, 403, 'This URL carries no token for this upload.');
-    }
-    // No Content-Range sends the whole object; `bytes a-b/total` sends a
-    // slice; `bytes */total` asks what the host holds.
-    const contentRange = getHeader(req, 'content-range')?.trim();
-    const asking = contentRange !== undefined && /^bytes \*\/(\d+|\*)$/.test(contentRange);
-    const slice = contentRange === undefined ? undefined : /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(contentRange);
-    const unreadable = contentRange !== undefined && !asking && slice === null;
-    if (unreadable) {
-      return refuse(req, res, 400, 'Content-Range must be "bytes a-b/total" or "bytes */total".', cors);
-    }
-    let uploadId = session.uploadId;
-    if (asking) {
-      const progress = uploadId !== undefined ? await opts.storage.uploadProgress(uploadId) : undefined;
-      // Nothing received yet: Resume Incomplete with no Range.
-      return reportProgress(req, res, progress ?? { received: 0, size: Number.POSITIVE_INFINITY }, cors);
-    }
-    const whole = slice === undefined || slice === null;
-    const total = whole ? undefined : slice[3];
-    let sliceStart = 0;
-    let expectedBytes: number | undefined;
-    if (!whole) {
-      sliceStart = Number(slice[1]);
-      const sliceEnd = Number(slice[2]);
-      const backwards = !Number.isSafeInteger(sliceStart) || !Number.isSafeInteger(sliceEnd) || sliceEnd < sliceStart;
-      if (backwards) {
-        return refuse(req, res, 400, 'Content-Range end byte must be at least start byte.', cors);
-      }
-      if (total !== undefined && total !== '*') {
-        const parsedTotal = Number(total);
-        if (!Number.isSafeInteger(parsedTotal) || sliceEnd >= parsedTotal) {
-          return refuse(req, res, 400, `Content-Range end byte ${sliceEnd} exceeds declared total ${total}.`, cors);
-        }
-      }
-      expectedBytes = sliceEnd - sliceStart + 1;
-    }
-    if (uploadId === undefined) {
-      // The session's size: the whole body's length, or the total the first slice names.
-      const declared = whole ? getHeader(req, 'content-length') : total;
-      const size = declared === undefined || declared === '*' ? Number.NaN : Number(declared);
-      const sized = Number.isSafeInteger(size) && size >= 0;
-      if (!sized) {
-        let message = 'The first Content-Range of an upload session must name the total size ("bytes a-b/total"). This sandbox does not take an unknown total.';
-        if (whole) {
-          message = 'Send the object in one PUT with Content-Length, or in Content-Range slices whose first one names the total size.';
-        }
-        return refuse(req, res, whole ? 411 : 400, message, cors);
-      }
-      try {
-        uploadId = await sessions.open(sessionId, size);
-      } catch (error) {
-        return refuse(req, res, 400, error instanceof Error ? error.message : String(error), cors);
-      }
-    }
-    const progress = await opts.storage.uploadProgress(uploadId);
-    const lost = progress === undefined;
-    if (lost) {
-      return refuse(req, res, 404, 'No such upload.', cors);
-    }
-    const contradicts = total !== undefined && total !== '*' && Number(total) !== progress.size;
-    if (contradicts) {
-      return refuse(req, res, 400, `The upload session holds an object of ${progress.size} bytes; Content-Range names ${total}.`, cors);
-    }
-    if (!whole && expectedBytes !== undefined && sliceStart + expectedBytes > progress.size) {
-      return refuse(req, res, 400, `Content-Range end byte exceeds upload session size ${progress.size}.`, cors);
-    }
-    const start = whole ? 0 : sliceStart;
-    const latest = await appendBody(req, res, uploadId, start, progress, cors, expectedBytes);
-    const refused = latest === undefined;
-    if (refused) return;
-    const complete = latest.received === latest.size;
-    if (!complete) return reportProgress(req, res, latest, cors);
-    try {
-      const metadata = await sessions.finish(sessionId);
-      res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify(metadata));
-    } catch (error) {
-      refuse(req, res, 500, error instanceof Error ? error.message : String(error), cors);
-    }
-  }
-
   function reportProgress(
     req: IncomingMessage,
     res: ServerResponse,
@@ -544,15 +451,14 @@ export function createStorageByteRoute(opts: StorageByteRouteOptions) {
     endOrCloseIfUnread(req, res, 308, { ...headers, ...receivedRange(progress) });
   }
 
-  /** Whether `origin` may reach `url`: an upload session's URL, with its token, from the session's origin. */
+  /** Whether `origin` may reach `url`: an active upload session's URL, with its token, from the session's origin. */
   function allowsOrigin(url: URL, origin: string | undefined): boolean {
     if (opts.ownWriteRefusal !== undefined) return false;
     const target = targetOf(url.pathname);
     const isUpload = target?.kind === 'upload';
     if (!isUpload || origin === undefined) return false;
     const session = opts.sessions?.get(url.searchParams.get('upload_id') ?? '');
-    const fromSessionOrigin = session !== undefined && session.origin === origin;
-    return fromSessionOrigin && timingSafeTokenMatch(url.searchParams.get('upload_token') ?? undefined, session.token);
+    return uploadSessionAllowsOrigin(session, url.searchParams.get('upload_token') ?? undefined, origin, now);
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {

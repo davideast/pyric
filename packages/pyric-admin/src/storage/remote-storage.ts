@@ -290,6 +290,9 @@ class RemoteFile implements File, DownloadUrlSource {
     if (normalizedOptions.origin !== undefined) {
       opPayload.origin = normalizedOptions.origin;
     }
+    if (normalizedOptions.expectedSize !== undefined) {
+      opPayload.expectedSize = normalizedOptions.expectedSize;
+    }
     const { uploadUrl } = (await this.channel.op(opPayload)) as { uploadUrl: string };
     return [new URL(uploadUrl, route.baseUrl).href];
   }

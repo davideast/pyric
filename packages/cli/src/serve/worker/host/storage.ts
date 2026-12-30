@@ -25,7 +25,6 @@ import {
   getBytes as storageGetBytes,
   deleteObject as storageDeleteObject,
   type FirebaseStorage,
-  type FullMetadata,
   type ListOptions,
   type SettableMetadata,
 } from 'pyric/storage';
@@ -47,11 +46,10 @@ import {
   enforceRules,
   requestResourceFor,
   resourceFromStored,
-  uploadObject,
   uploadObjectReplacing,
 } from 'pyric/storage/internal';
 import { FirebaseError } from 'pyric/app';
-import type { AuthLens, EventProvenance } from 'pyric/sandbox';
+import type { AuthLens } from 'pyric/sandbox';
 import { bindOperationContext, getClock, randomUuid } from 'pyric/sandbox/internal';
 
 import type { OpMessage, StorageBucketWire } from '../protocol.js';
@@ -74,6 +72,14 @@ import { type HostCtx, type PortLike, ok, fail, bestEffortFlush } from '../host-
 import { authStateForLens, lensCacheKey, opProvenance, sessionCacheKey } from './core.js';
 import { portSession } from '../host-auth.js';
 import { redeemRollbackGrant, replacedForRollback, rollBackCommit, rollbackReceipt } from './upload-rollback.js';
+import {
+  createUploadSession,
+  finishUploadSession,
+  openUploadSession,
+  uploadSessionOf,
+} from './upload-sessions.js';
+
+export { finishUploadSession, openUploadSession, uploadSessionOf };
 
 /** An upload between `storage.beginUpload` and `storage.finishUpload`. */
 interface PendingUpload {
@@ -205,90 +211,6 @@ function bucketNameOf(ctx: HostCtx, msg: StorageBucketWire, stored: string): str
 /** Object metadata under the bucket name its caller knows the bucket by. */
 function namedMetadata<T extends { bucket: string }>(ctx: HostCtx, msg: StorageBucketWire, metadata: T): T {
   return { ...metadata, bucket: bucketNameOf(ctx, msg, metadata.bucket) };
-}
-
-// ─── Upload sessions ──────────────────────────────────────────────────────
-
-/**
- * An upload session from `storage.createUploadSession`. Its bytes arrive over
- * the byte route; the upload that holds them begins once their size is known,
- * and the object is created on the admin plane when the last byte arrives.
- */
-interface UploadSession {
-  bucket: string;
-  bucketName: string;
-  path: string;
-  settable: SettableMetadata;
-  downloadTokens?: string;
-  origin?: string;
-  token: string;
-  provenance?: EventProvenance;
-  uploadId?: string;
-}
-
-const uploadSessionsByHost = new WeakMap<HostCtx, Map<string, UploadSession>>();
-
-function uploadSessions(ctx: HostCtx): Map<string, UploadSession> {
-  let sessions = uploadSessionsByHost.get(ctx);
-  if (sessions === undefined) {
-    sessions = new Map();
-    uploadSessionsByHost.set(ctx, sessions);
-  }
-  return sessions;
-}
-
-/** What the byte route needs of a pending upload session, or undefined for any other id. */
-export function uploadSessionOf(ctx: HostCtx, sessionId: string): { token: string; origin?: string; uploadId?: string } | undefined {
-  const session = uploadSessions(ctx).get(sessionId);
-  if (session === undefined) return undefined;
-  return {
-    token: session.token,
-    ...(session.origin !== undefined ? { origin: session.origin } : {}),
-    ...(session.uploadId !== undefined ? { uploadId: session.uploadId } : {}),
-  };
-}
-
-function sessionOf(ctx: HostCtx, sessionId: string): UploadSession {
-  const session = uploadSessions(ctx).get(sessionId);
-  if (session === undefined) throw new FirebaseError('storage/object-not-found', `Upload session '${sessionId}' not found or already completed.`);
-  return session;
-}
-
-/** Begin the upload that holds a session's `size` bytes, once the first request names its size. */
-export async function openUploadSession(ctx: HostCtx, sessionId: string, size: number): Promise<string> {
-  const session = sessionOf(ctx, sessionId);
-  const begun = session.uploadId !== undefined;
-  if (begun) return session.uploadId!;
-  const tooLarge = size > MAX_STORAGE_OBJECT_BYTES;
-  if (tooLarge) throw storageQuotaExceeded(size, `the upload session for '${session.path}'`);
-  const storage = getAdminStorageSandbox(ctx.sandbox, { bucket: session.bucket });
-  const service = await getStorageService(storage);
-  if (!service.backend.beginUpload) {
-    throw new FirebaseError('storage/unsupported', 'Current storage backend does not support chunked uploads.');
-  }
-  const contentType = session.settable.contentType ?? 'application/octet-stream';
-  session.uploadId = await service.backend.beginUpload(targetOf(storage).bucket, session.path, size, contentType, session.settable.customMetadata);
-  return session.uploadId;
-}
-
-/** Create a session's object on the admin plane from its complete upload. */
-export async function finishUploadSession(ctx: HostCtx, sessionId: string): Promise<FullMetadata> {
-  const session = sessionOf(ctx, sessionId);
-  const uploadId = session.uploadId;
-  if (uploadId === undefined) throw new FirebaseError('storage/invalid-argument', `Upload session '${sessionId}' has received no bytes.`);
-  const storage = bindStorageOperationContext(getAdminStorageSandbox(ctx.sandbox, { bucket: session.bucket }), session.provenance);
-  const service = await getStorageService(storage);
-  if (!service.backend.readUpload) {
-    throw new FirebaseError('storage/unsupported', 'Current storage backend does not support chunked uploads.');
-  }
-  const staged = await service.backend.readUpload(uploadId);
-  const result = await uploadObject(storageRef(storage, session.path), staged, session.settable, {
-    ...(session.downloadTokens !== undefined ? { downloadTokens: session.downloadTokens } : {}),
-  });
-  uploadSessions(ctx).delete(sessionId);
-  await service.backend.abortUpload?.(uploadId);
-  await bestEffortFlush(ctx, 'storage.finishUpload');
-  return { ...result.metadata, bucket: session.bucketName };
 }
 
 /** The shared Storage handle, lazily created (Pyric Studio data browse): one per
@@ -981,21 +903,21 @@ export async function handleStorageOp(
         if (r.fullPath === '') {
           throw new FirebaseError('storage/invalid-root-operation', 'storage.createUploadSession cannot operate on root reference.');
         }
-        const sessionId = randomUuid();
-        const token = mintCapabilityToken();
         const downloadTokens = uploadDownloadTokens(msg);
         const provenance = opProvenance(msg);
-        uploadSessions(ctx).set(sessionId, {
+        const bucketName = bucketNameOf(ctx, msg, bucket);
+        const { sessionId, token } = createUploadSession(ctx, {
           bucket,
-          bucketName: bucketNameOf(ctx, msg, bucket),
+          bucketName,
           path: r.fullPath,
           settable: toSettableMetadata(msg),
-          token,
           ...(downloadTokens !== undefined ? { downloadTokens } : {}),
           ...(msg.origin !== undefined ? { origin: msg.origin } : {}),
+          ...(msg.expectedSize !== undefined ? { expectedSize: msg.expectedSize } : {}),
+          ...(msg.metadata !== undefined ? { metadata: msg.metadata } : {}),
           ...(provenance !== undefined ? { provenance } : {}),
         });
-        ok(port, msg.id, { uploadUrl: storageUploadPath(bucketNameOf(ctx, msg, bucket), r.fullPath, sessionId, token) });
+        ok(port, msg.id, { uploadUrl: storageUploadPath(bucketName, r.fullPath, sessionId, token) });
       } catch (e) { fail(port, msg.id, e); }
       break;
     }
