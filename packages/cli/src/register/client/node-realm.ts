@@ -26,7 +26,7 @@
 import { Socket } from 'node:net';
 import { WebSocket as NodeWebSocket } from 'ws';
 import type { HostTrust } from 'pyric/sandbox/internal';
-import { tlsOptionsFor, trustedFetch, type HostFetch } from '../../remote/loopback-tls.js';
+import { isTrustedOrigin, tlsOptionsFor, trustedFetch, type HostFetch } from '../../remote/loopback-tls.js';
 import { normalizeAdvertisedMaxFrameBytes } from '../../bridge/frame-limits.js';
 import { MAX_BRIDGE_FRAME_BYTES } from '../../bridge/protocol.js';
 import { outstandingWorkOn } from '../../serve/worker/client/core.js';
@@ -166,14 +166,22 @@ export function createNodeSocketRealm(options: NodeSocketRealmOptions = {}): Nod
     return state;
   };
 
-  const fetchers = new WeakMap<HostTrust, HostFetch>();
+  const fetchers = new Map<string, HostFetch>();
   const fetchFor = (trust: HostTrust): HostFetch => {
-    let fetcher = fetchers.get(trust);
+    const key = `${trust.origin}\0${trust.fingerprint256}`;
+    let fetcher = fetchers.get(key);
     if (fetcher === undefined) {
+      if (fetchers.size >= 16) fetchers.clear();
       fetcher = trustedFetch(trust);
-      fetchers.set(trust, fetcher);
+      fetchers.set(key, fetcher);
     }
     return fetcher;
+  };
+
+  const scopedTrustFor = (url: string): HostTrust | undefined => {
+    const trust = options.trust?.(url);
+    if (trust === undefined || !isTrustedOrigin(trust, url)) return undefined;
+    return trust;
   };
 
   return {
@@ -185,7 +193,7 @@ export function createNodeSocketRealm(options: NodeSocketRealmOptions = {}): Nod
       applySocketReceiverMaxPayload(socket, maxFrameBytes);
     },
     createSocket(url) {
-      const trust = options.trust?.(url);
+      const trust = scopedTrustFor(url);
       const tls = trust === undefined ? {} : tlsOptionsFor(trust);
       const token = options.sessionToken?.(url);
       const maxPayload = normalizeAdvertisedMaxFrameBytes(options.maxFrameBytes?.(url)) ?? MAX_BRIDGE_FRAME_BYTES;
@@ -232,7 +240,7 @@ export function createNodeSocketRealm(options: NodeSocketRealmOptions = {}): Nod
         }
         nextInit = { ...init, headers: Object.fromEntries(headers.entries()) };
       }
-      const trust = options.trust?.(urlString);
+      const trust = scopedTrustFor(urlString);
       const isPlainDial = trust === undefined;
       if (isPlainDial) return fetch(input, nextInit);
       return fetchFor(trust)(input, nextInit);

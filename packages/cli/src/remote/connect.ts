@@ -17,12 +17,15 @@ import {
   MAX_BRIDGE_FRAME_BYTES,
   STORAGE_BYTE_ROUTE_CAPABILITY,
 } from '../bridge/protocol.js';
-import { resolveSessionTokenForTarget } from '../serve/local-session-token.js';
+import {
+  resolveLoopbackTlsTrustForTarget,
+  resolveSessionTokenForTarget,
+} from '../serve/local-session-token.js';
 import type { RemoteByteRoute } from 'pyric/storage/internal';
 import { createRemoteSandboxCore } from './core.js';
 import { byteRouteAt, createRemoteSandboxHandle } from './handle.js';
 import { watchHostLiveness, type HostLiveness } from './host-liveness.js';
-import { isTrustedOrigin, tlsOptionsFor } from './loopback-tls.js';
+import { honorsCertificatePin, isTrustedOrigin, tlsOptionsFor } from './loopback-tls.js';
 import { resolveRemoteHost } from './resolve-host.js';
 import {
   ATTACH_TIMEOUT_MS,
@@ -128,7 +131,12 @@ export async function connectRemoteSandbox(
     cwd,
   });
   // The trust covers its own origin only; a socket elsewhere verifies as usual.
-  const trust = options.trust !== undefined && isTrustedOrigin(options.trust, wsUrl) ? options.trust : undefined;
+  const candidateTrust =
+    options.trust ??
+    (wsUrl.startsWith('wss://') && honorsCertificatePin()
+      ? resolveLoopbackTlsTrustForTarget({ cwd, url: wsBase })
+      : undefined);
+  const trust = candidateTrust !== undefined && isTrustedOrigin(candidateTrust, wsUrl) ? candidateTrust : undefined;
   const tls = trust === undefined ? {} : tlsOptionsFor(trust);
   const ws = new WebSocket(wsUrl, {
     maxPayload: activeMaxFrameBytes,

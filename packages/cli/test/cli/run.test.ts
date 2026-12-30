@@ -1,10 +1,19 @@
 import { afterEach, describe, it, expect } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { parseArgs } from '../../src/cli/parse-args.js';
-import { DEFAULT_WAIT_SECONDS, hostRefusedMessage, notAHostMessage, parseRunInvocation, pollUntil } from '../../src/cli/run.js';
+import {
+  DEFAULT_WAIT_SECONDS,
+  hostRefusedMessage,
+  httpsSchemeMismatchMessage,
+  notAHostMessage,
+  parseRunInvocation,
+  pollUntil,
+} from '../../src/cli/run.js';
 import { useTempDirs } from '../use-temp-dirs.js';
 import { runDispatch } from './run-cli.js';
 
@@ -219,6 +228,58 @@ describe('pyric run --sandbox against a server that is not a sandbox host (#1568
     expect(stderr).not.toContain('<html');
     expect(stderr).not.toContain('not a sandbox host');
     expect(ms).toBeLessThan(4000);
+  });
+
+  it('fails fast with a scheme-mismatch error when --sandbox http:// hits a local HTTPS server', async () => {
+    const tmp = makeTempDir('pyric-run-scheme-mismatch-');
+    const keyPath = join(tmp, 'key.pem');
+    const certPath = join(tmp, 'cert.pem');
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-days',
+        '1',
+        '-subj',
+        '/CN=localhost',
+        '-keyout',
+        keyPath,
+        '-out',
+        certPath,
+      ],
+      { stdio: 'ignore' },
+    );
+    const httpsServer = createHttpsServer(
+      { key: readFileSync(keyPath, 'utf8'), cert: readFileSync(certPath, 'utf8') },
+      (_req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ mode: 'sandbox' })),
+    );
+    servers.push(httpsServer as unknown as Server);
+    await new Promise<void>((done) => httpsServer.listen(0, '127.0.0.1', () => done()));
+    const port = (httpsServer.address() as AddressInfo).port;
+    const { code, stderr, ms } = await runAgainst(`http://127.0.0.1:${port}`);
+    expect(code).toBe(2);
+    expect(stderr).toContain('scheme mismatch');
+    expect(stderr).toContain(`--sandbox https://127.0.0.1:${port}`);
+    expect(stderr).toContain('.pyric/serve.json');
+    expect(ms).toBeLessThan(4000);
+  });
+});
+
+describe('httpsSchemeMismatchMessage', () => {
+  it('points to https:// and auto-discovery from .pyric/serve.json', () => {
+    const confirmed = httpsSchemeMismatchMessage('http://localhost:5173', 'https://localhost:5173', true);
+    expect(confirmed).toContain('is serving an HTTPS pyric sandbox host, not HTTP');
+    expect(confirmed).toContain('--sandbox https://localhost:5173');
+    expect(confirmed).toContain('.pyric/serve.json');
+
+    const detected = httpsSchemeMismatchMessage('http://localhost:5173', 'https://localhost:5173', false);
+    expect(detected).toContain('appears to be serving HTTPS, not HTTP');
+    expect(detected).toContain('--sandbox https://localhost:5173');
+    expect(detected).toContain('.pyric/serve.json');
   });
 });
 

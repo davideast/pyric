@@ -57,7 +57,7 @@ import {
   type LazyRemoteSandbox,
   type RemoteSandboxChannel,
 } from '../remote/index.js';
-import { honorsCertificatePin, hostTrustFor, isTrustedOrigin } from '../remote/loopback-tls.js';
+import { honorsCertificatePin, hostTrustFromTlsServer, isTrustedOrigin } from '../remote/loopback-tls.js';
 import { resolveAiMode, type AiMode } from './firebase-module-swap.js';
 import { inProcessSessionTokenForUrl } from './local-session-token.js';
 import { servesHttps } from './vite-https.js';
@@ -275,7 +275,8 @@ async function trustFor(current: ServerInForce): Promise<HostTrust | null> {
   if (isPlainHttp) return null;
   const skipsPin = !current.honorsPin;
   if (skipsPin) throw httpsUnderBunRefusal();
-  current.trust ??= hostTrustFor(base, current.server.config?.server?.https) ?? undefined;
+  current.trust ??=
+    hostTrustFromTlsServer(base, current.server.httpServer, current.server.config?.server?.https) ?? undefined;
   const trust = current.trust;
   if (trust === undefined) throw httpsCertificateRefusal();
   return trust;

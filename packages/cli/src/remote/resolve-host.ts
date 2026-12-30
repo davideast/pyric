@@ -21,7 +21,11 @@ import {
   type AnsweringHost,
   type Discovered,
 } from '../serve/discovery.js';
-import { resolveSessionTokenForTarget } from '../serve/local-session-token.js';
+import {
+  discoverHttpsPointer,
+  probeHttpsHostUrl,
+  resolveSessionTokenForTarget,
+} from '../serve/local-session-token.js';
 
 export interface ResolveRemoteHostOptions {
   /** Project root for `.pyric/serve.json` discovery. */
@@ -67,17 +71,22 @@ function warnOncePerUrl(url: string, message: string, warn?: (message: string) =
 }
 
 /** The project's host as its `.pyric/serve.json` names it; no port scan. */
-export function discoverProjectPointer(cwd: string): Promise<Discovered | null> {
+export async function discoverProjectPointer(cwd: string): Promise<Discovered | null> {
+  const httpsHost = await discoverHttpsPointer(cwd);
+  if (httpsHost !== null) return httpsHost;
   return discoverServe(cwd, () => {}, []);
 }
 
 async function resolveConfiguredHost(configuredUrl: string, options: ResolveRemoteHostOptions): Promise<ResolvedRemoteHost> {
+  const defaultProbe = configuredUrl.startsWith('https://')
+    ? (url: string) => probeHttpsHostUrl(url, options.cwd, options.instanceId)
+    : undefined;
   const choice = await selectExplicitHost({
     url: configuredUrl,
     cwd: options.cwd,
     launcherInstanceId: options.instanceId,
     discover: options.discover ?? discoverProjectPointer,
-    probe: options.probe,
+    probe: options.probe ?? defaultProbe,
   });
   if (choice.kind === 'stale') throw hostError('not-found', choice.message);
   if (choice.kind === 'refused') throw hostError('failed-precondition', choice.message);

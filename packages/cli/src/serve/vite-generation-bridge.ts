@@ -11,7 +11,7 @@ import type {
   BridgeOrigin,
 } from './bridge-mount.js';
 import { advertisedHost } from './advertised-host.js';
-import { servesHttps } from './vite-https.js';
+import { attachViteTlsPointer, servesHttps } from './vite-https.js';
 
 function resolveAllowedHosts(allowedHosts: true | string[] | undefined): true | string[] {
   if (allowedHosts === true) return true;
@@ -98,5 +98,17 @@ export function attachViteGenerationBridge(input: {
     collision: server.config.logger,
     closeOnServerClose: false,
   };
-  return bridge.attachHost(hostOptions);
+  const attachment = bridge.attachHost(hostOptions);
+  if (!secure) return attachment;
+  const disposeTlsPointer = attachViteTlsPointer({
+    server,
+    projectDir,
+    instanceId: bridge.instanceId,
+  });
+  return {
+    async close(): Promise<void> {
+      disposeTlsPointer();
+      await attachment.close();
+    },
+  };
 }
