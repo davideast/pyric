@@ -106,6 +106,13 @@ interface GenerateHelpersOutcome {
   helperFirstCallArgsHasCity: boolean;
 }
 
+interface DeletedAiOperationOutcome {
+  threw: boolean;
+  isAIError: boolean;
+  code: string | null;
+  status: number | null;
+}
+
 interface DeletedAppLifecycleOutcome {
   usesDeletedApp: boolean;
   modelOnDeletedAppAi: {
@@ -120,10 +127,10 @@ interface DeletedAppLifecycleOutcome {
     isFirebaseError: boolean;
     code: string | null;
   };
-  warmCountPositive: boolean;
-  warmTextNonEmpty: boolean;
-  warmStreamChunksPositive: boolean;
-  coldCountPositive: boolean;
+  warmCountAfterDelete: DeletedAiOperationOutcome;
+  warmGenAfterDelete: DeletedAiOperationOutcome;
+  warmStreamAfterDelete: DeletedAiOperationOutcome;
+  coldCountAfterDelete: DeletedAiOperationOutcome;
   siblingCountPositive: boolean;
 }
 
@@ -212,7 +219,7 @@ function assertRoles(roles: Roles): void {
     emptyPartsIsFirebaseError: true,
     modelFirstCode: 'invalid-content',
     possibleRoles: ['user', 'model', 'function', 'system'],
-    errorCodeCount: 15,
+    errorCodeCount: 16,
     constructedError: {
       isAIError: true,
       isFirebaseError: true,
@@ -289,6 +296,12 @@ function assertRoles(roles: Roles): void {
     helperFirstCallArgsHasCity: true,
   });
 
+  const expected401 = {
+    threw: true,
+    isAIError: true,
+    code: 'fetch-error',
+    status: 401,
+  };
   assert.deepEqual(roles.deletedAppLifecycle, {
     usesDeletedApp: true,
     modelOnDeletedAppAi: {
@@ -303,10 +316,10 @@ function assertRoles(roles: Roles): void {
       isFirebaseError: true,
       code: 'app/app-deleted',
     },
-    warmCountPositive: true,
-    warmTextNonEmpty: true,
-    warmStreamChunksPositive: true,
-    coldCountPositive: true,
+    warmCountAfterDelete: expected401,
+    warmGenAfterDelete: expected401,
+    warmStreamAfterDelete: expected401,
+    coldCountAfterDelete: expected401,
     siblingCountPositive: true,
   });
 }

@@ -51,11 +51,20 @@ export function createProbe(ctx: RtdbClimbContext): RtdbClimbProbe {
           }
         };
         const query = () => db.ref(path).orderByChild('pos');
+        const getLimited = await outcome(() => query().limitToFirst(2).get());
+        const getUnlimited = await outcome(() => query().get());
+        const onceLimited = await outcome(() => query().limitToFirst(2).once('value'));
+        // Allow the RTDB server's follow-up listen-ack (`r` frame with `w: ['no_index']`)
+        // to arrive before restoring console sinks and deleting the app. With native
+        // WebSocket (@firebase/database-compat >= 2.1.9 / firebase-admin >= 14.6.0),
+        // once('value') resolves on the `d` data frame before the subsequent `r` frame
+        // triggers PersistentConnection.warnOnListenWarnings_().
+        await new Promise((resolve) => setTimeout(resolve, 250));
         return {
-          getLimited: await outcome(() => query().limitToFirst(2).get()),
-          getUnlimited: await outcome(() => query().get()),
-          onceLimited: await outcome(() => query().limitToFirst(2).once('value')),
-          logs,
+          getLimited,
+          getUnlimited,
+          onceLimited,
+          logs: [...logs],
         };
       } finally {
         Object.assign(console, sinks);

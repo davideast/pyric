@@ -52,6 +52,7 @@ function observeSyncAiThrow(fn: () => unknown): SyncAiThrowShape {
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: [],
+  oracleTier: 'offline-sdk-bundle',
   matrixRow: 'ai#getai-default-backend',
   rowIds: [
     'ai#getai-app-dispatch',

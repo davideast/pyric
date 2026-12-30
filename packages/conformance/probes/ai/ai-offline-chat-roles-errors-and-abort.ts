@@ -67,6 +67,7 @@ async function observeAsyncCall(fn: () => Promise<unknown>): Promise<ObservedThr
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: [],
+  oracleTier: 'offline-sdk-bundle',
   matrixRow: 'ai#generate-abort-signal',
   rowIds: [
     'ai#generate-abort-signal',

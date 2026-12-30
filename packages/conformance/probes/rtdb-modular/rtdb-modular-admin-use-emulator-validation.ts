@@ -246,6 +246,7 @@ let offlineRunCounter = 0;
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: [],
+  oracleTier: 'offline-sdk-bundle',
   matrixRow: 'rtdb-admin#9',
   rowIds: ['rtdb-admin#9'],
   description:

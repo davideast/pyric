@@ -99,10 +99,11 @@ it('retained services follow Firebase deletion lifecycle', async () => {
     expect(() => getGenerativeModel(getAI(app), { model: 'gemini-2.5-flash' })).toThrow(
       expect.objectContaining({ code: 'app/app-deleted' }),
     );
-    await expect(aiModel.countTokens('still live after delete')).resolves.toEqual({
-      totalTokens: 7,
+    await expect(aiModel.countTokens('still live after delete')).rejects.toMatchObject({
+      code: 'fetch-error',
+      customErrorData: { status: 401 },
     });
-    expect(aiCalls).toBe(1);
+    expect(aiCalls).toBe(0);
   } finally {
     if (hadDebugToken) {
       debugGlobal.FIREBASE_APPCHECK_DEBUG_TOKEN = previousDebugToken;

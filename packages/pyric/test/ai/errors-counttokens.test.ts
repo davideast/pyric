@@ -167,9 +167,10 @@ describe('ai: error envelopes', () => {
     expect(facts.errorKeySet).toContain('status');
   });
 
-  rowTest('ai#error-code-vocabulary AIErrorCode exposes the 15 documented codes', () => {
+  rowTest('ai#error-code-vocabulary AIErrorCode exposes the 16 documented codes', () => {
     const expected = [
       'already-initialized',
+      'device-model-not-initialized',
       'error',
       'request-error',
       'response-error',

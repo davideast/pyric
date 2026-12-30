@@ -163,6 +163,7 @@ export async function observeFirestoreConnectEmulatorOptions<AppHandle, DbHandle
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: [],
+  oracleTier: 'offline-sdk-bundle',
   matrixRow: 'firestore#120, firestore#121',
   rowIds: ['firestore#120', 'firestore#121'],
   description:

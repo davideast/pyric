@@ -254,6 +254,54 @@ async function observeModularProbeWithRetry(
   }
 }
 
+export interface ModularProbeFailure {
+  id: string;
+  surfaceDir: string;
+  error: unknown;
+}
+
+export class ModularProbeExecutionError extends Error {
+  readonly rig: string;
+  readonly totalCount: number;
+  readonly succeededCount: number;
+  readonly failures: readonly ModularProbeFailure[];
+
+  constructor(options: {
+    rig: string;
+    totalCount: number;
+    succeededCount: number;
+    failures: readonly ModularProbeFailure[];
+    message: string;
+  }) {
+    super(options.message);
+    this.name = 'ModularProbeExecutionError';
+    this.rig = options.rig;
+    this.totalCount = options.totalCount;
+    this.succeededCount = options.succeededCount;
+    this.failures = options.failures;
+  }
+}
+
+function formatProbeError(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const rec = err as { code?: unknown; message?: unknown; name?: unknown };
+    const parts: string[] = [];
+    if (typeof rec.name === 'string' && rec.name.length > 0 && rec.name !== 'Error') {
+      parts.push(rec.name);
+    }
+    if (typeof rec.code === 'string' && rec.code.length > 0) {
+      parts.push(`[${rec.code}]`);
+    }
+    if (typeof rec.message === 'string' && rec.message.length > 0) {
+      parts.push(rec.message);
+    }
+    if (parts.length > 0) {
+      return parts.join(' ');
+    }
+  }
+  return String(err);
+}
+
 export async function executeModularProbes(options: {
   config: ModularProbeRigConfig;
   sdkVersion: string;
@@ -262,6 +310,8 @@ export async function executeModularProbes(options: {
   probes: readonly LoadedModularProbe[];
   backoffMs?: readonly number[];
   sleep?: (ms: number) => Promise<void>;
+  log?: (line: string) => void;
+  errorLog?: (line: string) => void;
 }): Promise<void> {
   const outRoot = options.observationsRoot ?? DEFAULT_OBS_ROOT;
   let backoffMs = DEFAULT_MODULAR_PROBE_BACKOFF_MS;
@@ -272,35 +322,64 @@ export async function executeModularProbes(options: {
   if (options.sleep !== undefined) {
     sleep = options.sleep;
   }
-  for (const item of options.probes) {
-    const surfaceDir = join(outRoot, item.surfaceDir);
-    mkdirSync(surfaceDir, { recursive: true });
-    const outPath = join(surfaceDir, `${item.id}.json`);
-    const linkage = resolveProbeObservationLinkage(item.probe, outPath);
+  const log = options.log ?? ((line: string) => console.log(line));
+  const errorLog = options.errorLog ?? ((line: string) => console.error(line));
 
-    const behavior = await observeModularProbeWithRetry(
-      item.id,
-      options.config.rig,
-      () => item.probe.observe(),
-      backoffMs,
-      sleep,
-    );
-    const envelope: Record<string, unknown> = {
-      name: item.id,
-      matrixRow: linkage.matrixRow,
-      rowIds: linkage.rowIds,
-      description: item.probe.description,
-      observedAt: new Date().toISOString(),
-      oracleTier: item.probe.oracleTier ?? 'live-firebase-backend',
-      [options.config.versionField]: options.sdkVersion,
-      projectId: options.projectId,
-      behavior,
-    };
-    if (item.surfaceDir.endsWith('-admin') && envelope.adminSdkVersion === undefined) {
-      envelope.adminSdkVersion = resolvedAdminVersion();
+  const failures: ModularProbeFailure[] = [];
+  let succeededCount = 0;
+
+  for (const item of options.probes) {
+    try {
+      const surfaceDir = join(outRoot, item.surfaceDir);
+      mkdirSync(surfaceDir, { recursive: true });
+      const outPath = join(surfaceDir, `${item.id}.json`);
+      const linkage = resolveProbeObservationLinkage(item.probe, outPath);
+
+      const behavior = await observeModularProbeWithRetry(
+        item.id,
+        options.config.rig,
+        () => item.probe.observe(),
+        backoffMs,
+        sleep,
+      );
+      const envelope: Record<string, unknown> = {
+        name: item.id,
+        matrixRow: linkage.matrixRow,
+        rowIds: linkage.rowIds,
+        description: item.probe.description,
+        observedAt: new Date().toISOString(),
+        oracleTier: item.probe.oracleTier ?? 'live-firebase-backend',
+        [options.config.versionField]: options.sdkVersion,
+        projectId: options.projectId,
+        behavior,
+      };
+      if (item.surfaceDir.endsWith('-admin') && envelope.adminSdkVersion === undefined) {
+        envelope.adminSdkVersion = resolvedAdminVersion();
+      }
+      writeFileSync(outPath, `${JSON.stringify(envelope, null, 2)}\n`);
+      succeededCount += 1;
+      log(`[${options.config.rig}] wrote observations/${item.surfaceDir}/${item.id}.json`);
+    } catch (err) {
+      failures.push({ id: item.id, surfaceDir: item.surfaceDir, error: err });
+      errorLog(`[${options.config.rig}] FAILED ${item.id}: ${formatProbeError(err)}`);
     }
-    writeFileSync(outPath, `${JSON.stringify(envelope, null, 2)}\n`);
-    console.log(`[${options.config.rig}] wrote observations/${item.surfaceDir}/${item.id}.json`);
+  }
+
+  if (failures.length > 0) {
+    const summaryLines = [
+      `[${options.config.rig}] ${failures.length} of ${options.probes.length} probe(s) failed (${succeededCount} succeeded):`,
+      ...failures.map((failure) => `  - ${failure.id}: ${formatProbeError(failure.error)}`),
+    ];
+    for (const line of summaryLines) {
+      errorLog(line);
+    }
+    throw new ModularProbeExecutionError({
+      rig: options.config.rig,
+      totalCount: options.probes.length,
+      succeededCount,
+      failures,
+      message: summaryLines.join('\n'),
+    });
   }
 }
 

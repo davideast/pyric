@@ -543,6 +543,7 @@ export async function observeSocketDropInFlightFates(): Promise<SocketDropInFlig
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: [],
+  oracleTier: 'wire-loopback',
   matrixRow: 'rtdb-modular#HD1, rtdb-modular#HD2',
   rowIds: ['rtdb-modular#HD1', 'rtdb-modular#HD2'],
   description:
