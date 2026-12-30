@@ -198,14 +198,22 @@ export function diffCrashlytics(
       ...new Set([...Object.keys(beforeApp.customKeys), ...Object.keys(afterApp.customKeys)]),
     ].sort(compareText);
     for (const key of customKeys) {
-      if (beforeApp.customKeys[key] === afterApp.customKeys[key]) continue;
+      let beforeValue: string | number | boolean | undefined;
+      if (Object.hasOwn(beforeApp.customKeys, key)) {
+        beforeValue = beforeApp.customKeys[key];
+      }
+      let afterValue: string | number | boolean | undefined;
+      if (Object.hasOwn(afterApp.customKeys, key)) {
+        afterValue = afterApp.customKeys[key];
+      }
+      if (beforeValue === afterValue) continue;
       out.push(
         helpers.divergenceAt(
           'crashlytics',
           appPath,
           `customKeys.${key}`,
-          beforeApp.customKeys[key],
-          afterApp.customKeys[key],
+          beforeValue,
+          afterValue,
         ),
       );
     }

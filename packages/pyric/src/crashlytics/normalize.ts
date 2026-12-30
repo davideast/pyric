@@ -3,6 +3,7 @@
  */
 import type { FirebaseApp } from '../app/types.js';
 import { FirebaseError } from '../sandbox/internal/firebase-error.js';
+import { defineOwnCrashlyticsField } from './broker-summary.js';
 import type {
   CrashlyticsAttributes,
   CrashlyticsOptions,
@@ -75,11 +76,11 @@ export function normalizeCrashlyticsAttributes(
       typeof rawValue === 'boolean' ||
       (typeof rawValue === 'number' && Number.isFinite(rawValue))
     ) {
-      normalized[key] = rawValue;
+      defineOwnCrashlyticsField(normalized, key, rawValue);
       continue;
     }
     if (Array.isArray(rawValue)) {
-      normalized[key] = JSON.stringify(rawValue);
+      defineOwnCrashlyticsField(normalized, key, JSON.stringify(rawValue));
     }
   }
   return normalized;
@@ -218,7 +219,7 @@ function cloneEnumerableValue(value: unknown): unknown {
   const cloned: Record<string, unknown> = {};
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    cloned[key] = cloneEnumerableValue(record[key]);
+    defineOwnCrashlyticsField(cloned, key, cloneEnumerableValue(record[key]));
   }
   return cloned;
 }

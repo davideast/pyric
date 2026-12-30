@@ -17,15 +17,47 @@ class LocalCrashlyticsStore {
   final List<CrashlyticsReport> reports = <CrashlyticsReport>[];
   final List<CrashlyticsReport> unsentReports = <CrashlyticsReport>[];
 
+  bool canAcceptCustomKey(String key) {
+    return customKeys.containsKey(key) ||
+        customKeys.length < maxCrashlyticsCustomKeys;
+  }
+
   void putCustomKey(String key, Object value) {
-    if (customKeys.containsKey(key) ||
-        customKeys.length < maxCrashlyticsCustomKeys) {
+    if (canAcceptCustomKey(key)) {
       customKeys[key] = value;
     }
   }
 
-  void applyCustomKeyBatch(Map<String, Object?> normalized) {
+  /// Filters a normalized batch to the mutations that fit within
+  /// [maxCrashlyticsCustomKeys]. Orders `null` deletions before upserts so
+  /// replacing a key at capacity does not depend on map order, and always
+  /// keeps `null` deletions for keys that may exist only on the broker.
+  Map<String, Object?> planCustomKeyBatch(Map<String, Object?> normalized) {
+    final projected = Set<String>.of(customKeys.keys);
+    final planned = <String, Object?>{};
     for (final entry in normalized.entries) {
+      if (entry.value == null) {
+        projected.remove(entry.key);
+        planned[entry.key] = null;
+      }
+    }
+    for (final entry in normalized.entries) {
+      final val = entry.value;
+      if (val == null) {
+        continue;
+      }
+      if (projected.contains(entry.key) ||
+          projected.length < maxCrashlyticsCustomKeys) {
+        projected.add(entry.key);
+        planned[entry.key] = val;
+      }
+    }
+    return planned;
+  }
+
+  void applyCustomKeyBatch(Map<String, Object?> normalized) {
+    final planned = planCustomKeyBatch(normalized);
+    for (final entry in planned.entries) {
       final val = entry.value;
       if (val == null) {
         customKeys.remove(entry.key);
