@@ -48,7 +48,9 @@ public final class AppCheck: NSObject, @unchecked Sendable {
     private var cachedToken: AppCheckToken?
     private var inFlightStandardMintId: UUID?
     private var inFlightStandardMintTask: Task<AppCheckToken, Error>?
-    private var mintGeneration: UInt64 = 0
+    private var invalidationEpoch: UInt64 = 0
+    private var mintSequence: UInt64 = 0
+    private var committedSequence: UInt64 = 0
     private var autoRefreshTask: Task<Void, Never>?
     private var _isTokenAutoRefreshEnabled: Bool
 
@@ -264,9 +266,10 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         forcingRefresh: Bool,
         completion handler: @escaping @Sendable (AppCheckToken?, Error?) -> Void
     ) {
+        let actionResult = Result { try beginStandardMint(forcingRefresh: forcingRefresh) }
         Task {
             do {
-                let resolved = try await self.getOrMintStandardToken(forcingRefresh: forcingRefresh)
+                let resolved = try await Self.resolveMintAction(try actionResult.get())
                 handler(resolved, nil)
             } catch {
                 handler(nil, AppCheckError.from(error) as NSError)
@@ -319,79 +322,64 @@ public final class AppCheck: NSObject, @unchecked Sendable {
     }
 
     private func getOrMintStandardToken(forcingRefresh: Bool) async throws -> AppCheckToken {
-        let action: MintAction = try {
-            stateLock.lock()
-            defer { stateLock.unlock() }
-            guard let provider = installedProvider else {
-                throw AppCheckError(
-                    code: .invalidConfiguration,
-                    message: "No AppCheckProvider installed for FirebaseApp '\(app.name)'."
-                )
-            }
-            if !forcingRefresh {
-                if let current = cachedToken, isValidLocked(current) {
-                    return .cached(current)
-                }
-                if let existingTask = inFlightStandardMintTask {
-                    return .join(existingTask)
-                }
-                let mintId = UUID()
-                mintGeneration &+= 1
-                let capturedGeneration = mintGeneration
-                let providerBox = UnsafeProviderBox(provider: provider)
-                let task = Task<AppCheckToken, Error> { [weak self] in
-                    let minted = try await providerBox.provider.getToken()
-                    if let self {
-                        self.completeStandardMint(
-                            mintId: mintId,
-                            generation: capturedGeneration,
-                            provider: providerBox.provider,
-                            minted: minted
-                        )
-                    }
-                    return minted
-                }
-                inFlightStandardMintId = mintId
-                inFlightStandardMintTask = task
-                return .awaitOwned(mintId: mintId, task: task)
-            }
+        let action = try beginStandardMint(forcingRefresh: forcingRefresh)
+        return try await Self.resolveMintAction(action)
+    }
 
-            let mintId = UUID()
-            mintGeneration &+= 1
-            let capturedGeneration = mintGeneration
-            let providerBox = UnsafeProviderBox(provider: provider)
-            let task = Task<AppCheckToken, Error> { [weak self] in
-                let minted = try await providerBox.provider.getToken()
-                if let self {
-                    self.completeStandardMint(
-                        mintId: mintId,
-                        generation: capturedGeneration,
-                        provider: providerBox.provider,
-                        minted: minted
-                    )
-                }
-                return minted
+    private func beginStandardMint(forcingRefresh: Bool) throws -> MintAction {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard let provider = installedProvider else {
+            throw AppCheckError(
+                code: .invalidConfiguration,
+                message: "No AppCheckProvider installed for FirebaseApp '\(app.name)'."
+            )
+        }
+        if !forcingRefresh {
+            if let current = cachedToken, isValidLocked(current) {
+                return .cached(current)
             }
-            return .awaitForced(task: task)
-        }()
+            if let existingTask = inFlightStandardMintTask {
+                return .awaitTask(existingTask)
+            }
+        }
 
+        let mintId = UUID()
+        let capturedEpoch = invalidationEpoch
+        mintSequence &+= 1
+        let capturedSequence = mintSequence
+        let providerBox = UnsafeProviderBox(provider: provider)
+        let task = Task<AppCheckToken, Error> { [weak self] in
+            let minted: AppCheckToken
+            do {
+                minted = try await providerBox.provider.getToken()
+            } catch {
+                if !forcingRefresh {
+                    self?.clearInFlightMint(mintId: mintId)
+                }
+                throw error
+            }
+            self?.completeStandardMint(
+                mintId: mintId,
+                epoch: capturedEpoch,
+                sequence: capturedSequence,
+                provider: providerBox.provider,
+                minted: minted
+            )
+            return minted
+        }
+        if !forcingRefresh {
+            inFlightStandardMintId = mintId
+            inFlightStandardMintTask = task
+        }
+        return .awaitTask(task)
+    }
+
+    private static func resolveMintAction(_ action: MintAction) async throws -> AppCheckToken {
         switch action {
         case .cached(let valid):
             return valid
-        case .join(let task):
-            do {
-                return try await task.value
-            } catch {
-                throw AppCheckError.from(error)
-            }
-        case .awaitOwned(let mintId, let task):
-            do {
-                return try await task.value
-            } catch {
-                clearInFlightMint(mintId: mintId)
-                throw AppCheckError.from(error)
-            }
-        case .awaitForced(let task):
+        case .awaitTask(let task):
             do {
                 return try await task.value
             } catch {
@@ -402,7 +390,8 @@ public final class AppCheck: NSObject, @unchecked Sendable {
 
     private func completeStandardMint(
         mintId: UUID,
-        generation: UInt64,
+        epoch: UInt64,
+        sequence: UInt64,
         provider: any AppCheckProvider,
         minted: AppCheckToken
     ) {
@@ -413,11 +402,13 @@ public final class AppCheck: NSObject, @unchecked Sendable {
                 inFlightStandardMintId = nil
                 inFlightStandardMintTask = nil
             }
-            guard mintGeneration == generation,
+            guard invalidationEpoch == epoch,
+                  sequence > committedSequence,
                   let activeProvider = installedProvider,
                   (activeProvider as AnyObject) === (provider as AnyObject) else {
                 return false
             }
+            committedSequence = sequence
             let previousToken = cachedToken?.token
             cachedToken = minted
             scheduleAutoRefreshLocked()
@@ -529,7 +520,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         let (observerId, deletionId, tokenId, currentClient): (UUID?, UUID?, UUID?, PyricBridgeClient) = {
             stateLock.lock()
             defer { stateLock.unlock() }
-            mintGeneration &+= 1
+            invalidationEpoch &+= 1
             autoRefreshTask?.cancel()
             autoRefreshTask = nil
             inFlightStandardMintTask?.cancel()
@@ -574,11 +565,9 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         return true
     }
 
-    private enum MintAction {
+    private enum MintAction: Sendable {
         case cached(AppCheckToken)
-        case join(Task<AppCheckToken, Error>)
-        case awaitOwned(mintId: UUID, task: Task<AppCheckToken, Error>)
-        case awaitForced(task: Task<AppCheckToken, Error>)
+        case awaitTask(Task<AppCheckToken, Error>)
     }
 }
 
