@@ -24,13 +24,13 @@ export default row({
       expect: {
         sendMessage: {
           wireFourKeysPresent: false,
-          nonFunctionOwnKeysSorted: ['candidates', 'inferenceSource', 'prompt', 'usageMetadata'],
+          nonFunctionOwnKeysSorted: ['candidates', 'inferenceSource', 'promptFeedback', 'usageMetadata'],
           candidateRole: 'model',
           finishReason: 'STOP',
           textHelperNonEmpty: true,
           historyLengthAfterSend: 2,
           historyRolesAfterSend: ['user', 'model'],
-          getHistoryReturnsSameArrayReference: true,
+          getHistoryReturnsSameArrayReference: false,
         },
       },
       probe: PROBE,

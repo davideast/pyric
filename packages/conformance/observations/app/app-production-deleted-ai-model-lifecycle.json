@@ -5,9 +5,9 @@
     "app#27"
   ],
   "description": "Live firebase/app and firebase/ai deletion lifecycle on equal-config apps with Admin-minted App Check tokens: records post-delete getAI and getGenerativeModel outcomes, retained GenerativeModel operations (countTokens, generateContent, generateContentStream) with warm and cold App Check state after deleteApp, and equal-config sibling GenerativeModel survival.",
-  "observedAt": "2026-11-20T17:17:23.846Z",
+  "observedAt": "2026-12-30T22:18:48.866Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "model": "gemini-flash-lite-latest",
@@ -49,50 +49,50 @@
     },
     "retainedModelWithWarmAppCheck": {
       "countTokens": {
-        "threw": false,
-        "isAIError": false,
-        "isFirebaseError": false,
-        "errorName": null,
-        "code": null,
-        "status": null,
+        "threw": true,
+        "isAIError": true,
+        "isFirebaseError": true,
+        "errorName": "AIError",
+        "code": "fetch-error",
+        "status": 401,
         "mentionsAppDeleted": false,
-        "hasTotalTokensKey": true,
-        "totalTokensIsPositiveInteger": true
+        "hasTotalTokensKey": false,
+        "totalTokensIsPositiveInteger": false
       },
       "generateContent": {
-        "threw": false,
-        "isAIError": false,
-        "isFirebaseError": false,
-        "errorName": null,
-        "code": null,
-        "status": null,
+        "threw": true,
+        "isAIError": true,
+        "isFirebaseError": true,
+        "errorName": "AIError",
+        "code": "fetch-error",
+        "status": 401,
         "mentionsAppDeleted": false,
-        "finishReason": "STOP",
-        "hasNonEmptyText": true
+        "finishReason": null,
+        "hasNonEmptyText": false
       },
       "generateContentStream": {
-        "threw": false,
-        "isAIError": false,
-        "isFirebaseError": false,
-        "errorName": null,
-        "code": null,
-        "status": null,
+        "threw": true,
+        "isAIError": true,
+        "isFirebaseError": true,
+        "errorName": "AIError",
+        "code": "fetch-error",
+        "status": 401,
         "mentionsAppDeleted": false,
-        "chunksYielded": 2,
-        "finishReason": "STOP"
+        "chunksYielded": 0,
+        "finishReason": null
       }
     },
     "retainedModelWithColdAppCheck": {
       "countTokens": {
-        "threw": false,
-        "isAIError": false,
-        "isFirebaseError": false,
-        "errorName": null,
-        "code": null,
-        "status": null,
+        "threw": true,
+        "isAIError": true,
+        "isFirebaseError": true,
+        "errorName": "AIError",
+        "code": "fetch-error",
+        "status": 401,
         "mentionsAppDeleted": false,
-        "hasTotalTokensKey": true,
-        "totalTokensIsPositiveInteger": true
+        "hasTotalTokensKey": false,
+        "totalTokensIsPositiveInteger": false
       }
     },
     "survivingEqualConfigSiblingModel": {
@@ -126,7 +126,7 @@
         "code": null,
         "status": null,
         "mentionsAppDeleted": false,
-        "chunksYielded": 3,
+        "chunksYielded": 2,
         "finishReason": "STOP"
       }
     }

@@ -8,9 +8,9 @@
     "ai#chat-history-threads"
   ],
   "description": "Live firebase/ai ChatSession.sendMessage(), sendMessageStream(), and getHistory() behavior on the GoogleAI backend with Admin-minted App Check token: verifies sendMessage four-key response envelope and model role, history turn threading, sendMessageStream stream/response settlement, and single-user-turn history recording.",
-  "observedAt": "2026-11-19T19:55:51.128Z",
+  "observedAt": "2026-12-30T22:13:10.252Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "model": "gemini-flash-lite-latest",
@@ -19,7 +19,7 @@
       "nonFunctionOwnKeysSorted": [
         "candidates",
         "inferenceSource",
-        "prompt",
+        "promptFeedback",
         "usageMetadata"
       ],
       "candidateRole": "model",
@@ -30,7 +30,7 @@
         "user",
         "model"
       ],
-      "getHistoryReturnsSameArrayReference": true
+      "getHistoryReturnsSameArrayReference": false
     },
     "sendMessageStream": {
       "hasAsyncIterableStream": true,
