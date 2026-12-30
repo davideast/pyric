@@ -19,11 +19,14 @@ import { parseAllowedHostsStrict } from './host-pattern.js';
 import {
   parseAllowedHostsInput,
   parseAllowRemotePeersInput,
+  parseEnvRemoteHosts,
   parseTrustProxyInput,
+  resolveEnvViteAllowedHosts,
+  type RemoteAccessSetting,
 } from './remote-access-parse.js';
 import { UNLOCK_PATH } from './unlock-route.js';
 
-export type RemoteAccessSetting = boolean | RemoteAccessOptions;
+export { resolveEnvViteAllowedHosts, type RemoteAccessSetting };
 
 export interface ResolveRemoteAccessInput {
   /** Direct programmatic option (`pyric({ remoteAccess })` or CLI option). */
@@ -36,7 +39,7 @@ export interface ResolveRemoteAccessInput {
   configRemoteAccess?: RemoteAccessOptions;
   /** Vite `server.allowedHosts`. NOTE: `true` is deliberately ignored on `/__pyric/*`. */
   viteAllowedHosts?: true | readonly string[];
-  /** Process environment (`PYRIC_ALLOWED_HOSTS`, `PYRIC_ALLOW_REMOTE_PEERS`, `PYRIC_TRUST_PROXY`). */
+  /** Process environment (`PYRIC_PROXY`, `PYRIC_ALLOWED_HOSTS`, `PYRIC_ALLOW_REMOTE_PEERS`, `PYRIC_TRUST_PROXY`). */
   env?: NodeJS.ProcessEnv;
 }
 
@@ -58,6 +61,11 @@ function appendUniqueHosts(target: string[], hosts: readonly string[] | undefine
 export function resolveRemoteAccessConfig(
   input: ResolveRemoteAccessInput,
 ): { allowedHosts: string[]; remoteAccess: RemoteAccessOptions | undefined } {
+  const opt = input.option;
+  if (opt === false) {
+    return { allowedHosts: [], remoteAccess: undefined };
+  }
+
   const env = input.env ?? {};
   const mergedHosts: string[] = [];
 
@@ -72,29 +80,26 @@ export function resolveRemoteAccessConfig(
     const validated = parseAllowedHostsStrict(input.configRemoteAccess.allowedHosts);
     appendUniqueHosts(mergedHosts, validated.map((entry) => entry.raw));
   }
-  const envAllowedRaw = env.PYRIC_ALLOWED_HOSTS?.trim();
-  if (envAllowedRaw !== undefined && envAllowedRaw.length > 0) {
-    appendUniqueHosts(mergedHosts, parseAllowedHostsInput(envAllowedRaw));
+  const envHosts = parseEnvRemoteHosts(env);
+  if (envHosts.mergedHosts.length > 0) {
+    appendUniqueHosts(mergedHosts, envHosts.mergedHosts);
   }
   if (input.allowedHosts !== undefined && input.allowedHosts.length > 0) {
     const validated = parseAllowedHostsInput(input.allowedHosts);
     appendUniqueHosts(mergedHosts, validated);
   }
 
-  const opt = input.option;
-  if (opt === false) {
-    return { allowedHosts: mergedHosts, remoteAccess: undefined };
-  }
-
   const envPeersRaw = env.PYRIC_ALLOW_REMOTE_PEERS?.trim();
   const envTrustRaw = env.PYRIC_TRUST_PROXY?.trim();
   const hasEnvPeers = envPeersRaw !== undefined && envPeersRaw.length > 0;
   const hasEnvTrust = envTrustRaw !== undefined && envTrustRaw.length > 0;
+  const hasEnvLoopbackProxy = envHosts.hasEnvProxy || envHosts.hasEnvAllowedHosts;
   const hasOptionObject = typeof opt === 'object' && opt !== null;
   const hasExplicitEnable =
     opt === true ||
     hasOptionObject ||
     input.configRemoteAccess !== undefined ||
+    hasEnvLoopbackProxy ||
     hasEnvPeers ||
     hasEnvTrust;
 
@@ -120,7 +125,8 @@ export function resolveRemoteAccessConfig(
     allowPeers = opt.allowPeers;
   }
 
-  let trustProxy: RemoteAccessOptions['trustProxy'] = opt === true ? 'loopback' : false;
+  let trustProxy: RemoteAccessOptions['trustProxy'] =
+    opt === true || hasEnvLoopbackProxy ? 'loopback' : false;
   if (input.configRemoteAccess?.trustProxy !== undefined) {
     parseTrustProxySetting(input.configRemoteAccess.trustProxy);
     trustProxy = input.configRemoteAccess.trustProxy;

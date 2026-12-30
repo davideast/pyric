@@ -50,7 +50,7 @@ import type { SuppliedRows } from './vite-supplied-rows.js';
 import type { PyricWriteRefusal } from './hosted/own-writes.js';
 import { pyricFsDeny } from './vite-state-deny.js';
 import type { RemoteAccessOptions } from './guard-policy.js';
-import type { RemoteAccessSetting } from './remote-access-config.js';
+import { resolveEnvViteAllowedHosts, type RemoteAccessSetting } from './remote-access-parse.js';
 
 /** Vite 6's `configEnvironment` hook, which the Vite 5 `Plugin` type does not declare. */
 export interface EnvironmentHooks {
@@ -199,9 +199,9 @@ export interface PyricOptions {
    *  routes always require one). Default: `false` (or `pyric.json#sessionToken`). */
   sessionToken?: boolean;
   /** Opt in to remote workstation / reverse-proxy access across `/__pyric/*`.
-   *  Passing `true` inherits Vite's array `server.allowedHosts` (never `true`),
-   *  with `allowPeers: 'loopback'`, `trustProxy: 'loopback'`, and `browserUnlock: true`.
-   *  Every non-loopback request requires the per-boot session token (`/__pyric/unlock`). */
+   *  `true` or env `PYRIC_PROXY` / `PYRIC_ALLOWED_HOSTS` enables loopback-proxy
+   *  access (`allowPeers: 'loopback'`, `trustProxy: 'loopback'`, `browserUnlock: true`);
+   *  `false` disables it even when those env vars are set. */
   remoteAccess?: RemoteAccessSetting;
 }
 
@@ -328,8 +328,12 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
         userConfig: config,
       });
       const pageConfig = pageRuntime.config(config, env);
+      const envAllowedHosts = isDevServer
+        ? resolveEnvViteAllowedHosts(options.remoteAccess, config.server?.allowedHosts, process.env)
+        : undefined;
       const serverConfig: UserConfig = {
         server: {
+          ...(envAllowedHosts !== undefined ? { allowedHosts: envAllowedHosts } : {}),
           watch: {
             ignored: ['**/.pyric/**'],
           },

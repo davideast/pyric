@@ -29,6 +29,25 @@ If your proxy runs on the same workstation and forwards local traffic over `127.
 
 ### Vite plugin (`@pyric/cli/vite`)
 
+For env-only reverse-proxy setups, keep `vite.config.ts` plain and pass `PYRIC_PROXY` (or `PYRIC_ALLOWED_HOSTS`) at launch:
+
+```ts
+import { defineConfig } from 'vite';
+import { pyric } from '@pyric/cli/vite';
+
+export default defineConfig({
+  plugins: [pyric({ hosted: true })],
+});
+```
+
+```bash
+PYRIC_PROXY=workstation.example.com vite dev
+```
+
+Setting `PYRIC_PROXY` or non-empty `PYRIC_ALLOWED_HOSTS` automatically enables fail-closed loopback-proxy `remoteAccess` (`allowPeers: 'loopback'`, `trustProxy: 'loopback'`, `browserUnlock: true`) and adds port-less allowed hosts to Vite's `server.allowedHosts`. Pass `pyric({ remoteAccess: false })` as a hard off-switch to disable remote access even when those environment variables are set.
+
+Or configure `server.allowedHosts` and `remoteAccess` explicitly in `vite.config.ts`:
+
 ```ts
 import { defineConfig } from 'vite';
 import { pyric } from '@pyric/cli/vite';
@@ -78,7 +97,8 @@ Or configure defaults in `pyric.json` or environment variables:
 
 | Environment variable | Equivalent setting |
 | --- | --- |
-| `PYRIC_ALLOWED_HOSTS` | Comma-separated hostnames or leading-dot suffixes (`>= 2` labels). |
+| `PYRIC_PROXY` | Comma-separated hostnames or leading-dot suffixes (`>= 2` labels); enables loopback-proxy `remoteAccess` (`allowPeers: 'loopback'`, `trustProxy: 'loopback'`, `browserUnlock: true`), matching CLI `--proxy`. |
+| `PYRIC_ALLOWED_HOSTS` | Comma-separated hostnames or leading-dot suffixes (`>= 2` labels); when non-empty, enables the same fail-closed loopback-proxy `remoteAccess` profile unless overridden. |
 | `PYRIC_ALLOW_REMOTE_PEERS` | `loopback`, comma-separated IP/CIDR list (`100.64.0.0/10`), or `any`. |
 | `PYRIC_TRUST_PROXY` | `false`, `loopback`, or comma-separated proxy IP/CIDR list. |
 
