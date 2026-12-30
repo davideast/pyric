@@ -59,7 +59,7 @@ import { registerLocalSessionToken, writeOwnedSessionFile } from './local-sessio
 import { watchViteGenerationRules } from './vite-generation-rules-watch.js';
 import { claimProjectState, type ProjectStateScope } from './hosted/project-ownership.js';
 import { refuseOwnWrite, type PyricWriteRefusal } from './hosted/own-writes.js';
-import { servesHttps } from './vite-https.js';
+import { attachViteTlsPointer, servesHttps } from './vite-https.js';
 import type { RemoteAccessOptions } from './guard-policy.js';
 import { formatRemoteAccessStartupLines } from './remote-access-config.js';
 
@@ -500,10 +500,15 @@ export async function createViteSandboxGeneration(
         };
         if (httpServer.listening) announceSession();
         else httpServer.once('listening', announceSession);
+        const disposeTlsPointer =
+          !isLive && (persistsState || options.capture !== false) && servesHttps(server)
+            ? attachViteTlsPointer({ server, projectDir: cwd })
+            : undefined;
         listenerDisposers.push(() => {
           httpServer.removeListener('listening', announceSession);
           unregisterPortToken?.();
           removeSessionFile?.();
+          disposeTlsPointer?.();
         });
       }
       const onServerClose = (): void => { void close(); };

@@ -400,8 +400,10 @@ export function resolveLoopbackTlsTrustForTarget(input: {
   if (!input.url || !input.cwd) return undefined;
   const origin = httpOriginFromTargetUrl(input.url);
   if (origin === undefined) return undefined;
-  const targetPort = input.port ?? parseLoopbackPort(origin);
-  if (targetPort === undefined) return undefined;
+  const originPort = parseLoopbackPort(origin);
+  if (originPort === undefined) return undefined;
+  const targetPort = input.port ?? originPort;
+  if (targetPort !== originPort) return undefined;
 
   for (const filePath of candidateTlsPointerFiles(input.cwd)) {
     if (!existsSync(filePath)) continue;
@@ -449,6 +451,7 @@ function answeredBase(base: string): string {
 export async function probeHttpsHostUrl(
   rawUrl: string,
   cwd: string,
+  expectedInstanceId?: string | null,
 ): Promise<AnsweringHost | null> {
   let parsed: URL;
   try {
@@ -484,6 +487,9 @@ export async function probeHttpsHostUrl(
       };
       if (body?.mode !== 'sandbox') continue;
       const instanceId = typeof body.instanceId === 'string' ? body.instanceId : null;
+      if (expectedInstanceId && instanceId !== null && instanceId !== expectedInstanceId) {
+        continue;
+      }
       const maxFrameBytes = normalizeAdvertisedMaxFrameBytes(body.maxFrameBytes);
       return {
         base: answeredBase(base),
@@ -505,12 +511,9 @@ export async function discoverHttpsPointer(cwd: string): Promise<Discovered | nu
       if (!isProcessAlive(entry.pid)) continue;
       const url = typeof entry.url === 'string' ? entry.url : undefined;
       if (!url || !url.startsWith('https://')) continue;
-      const answered = await probeHttpsHostUrl(url, cwd);
-      if (answered === null) continue;
       const entryInstanceId = typeof entry.instanceId === 'string' ? entry.instanceId : null;
-      if (entryInstanceId !== null && answered.instanceId !== null && answered.instanceId !== entryInstanceId) {
-        continue;
-      }
+      const answered = await probeHttpsHostUrl(url, cwd, entryInstanceId);
+      if (answered === null) continue;
       const pointerDir = dirname(dirname(filePath));
       let canonicalDir = pointerDir;
       try {

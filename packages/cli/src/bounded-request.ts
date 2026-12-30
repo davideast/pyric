@@ -18,6 +18,7 @@
  */
 import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders, request as httpRequestFn } from 'node:http';
 import { createRequire } from 'node:module';
+import type { ConnectionOptions } from 'node:tls';
 
 /** The most response body a bounded request reads. Past it, the request gives up. */
 export const MAX_RESPONSE_BYTES = 64 * 1024;
@@ -39,6 +40,8 @@ export interface BoundedRequestOptions {
   readonly maxBytes?: number;
   /** Ends the request early, as the deadline would. */
   readonly signal?: AbortSignal;
+  /** Optional pinned TLS options applied only to `https:` requests. */
+  readonly tls?: ConnectionOptions;
 }
 
 export interface BoundedResponse {
@@ -95,7 +98,13 @@ export function boundedRequest(url: string, options: BoundedRequestOptions): Pro
     let req: ReturnType<RequestFn>;
     try {
       // No agent: a pooled keep-alive socket would outlive the call.
-      req = requestFnFor(url)(url, { method: options.method ?? 'GET', headers: options.headers, agent: false });
+      const tlsOpts = url.startsWith('https:') && options.tls !== undefined ? options.tls : undefined;
+      req = requestFnFor(url)(url, {
+        method: options.method ?? 'GET',
+        headers: options.headers,
+        agent: false,
+        ...tlsOpts,
+      });
     } catch {
       resolve(null);
       return;

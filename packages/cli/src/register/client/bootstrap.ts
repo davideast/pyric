@@ -39,6 +39,7 @@ import {
   resolveSessionTokenForTarget,
 } from '../../serve/local-session-token.js';
 import { normalizeAdvertisedMaxFrameBytes } from '../../bridge/frame-limits.js';
+import { honorsCertificatePin } from '../../remote/loopback-tls.js';
 import { discoverProjectPointer, resolveRemoteHost } from '../../remote/resolve-host.js';
 import { versionSkewGuidance } from '../../remote/version-skew.js';
 import { createNodeSocketRealm } from './node-realm.js';
@@ -128,10 +129,12 @@ const socketRealm = createNodeSocketRealm({
   onAttached: ack => reportVersionSkew(ack.serveVersion),
   trust: url =>
     inProcessActivation()?.hostTrust?.(url) ??
-    resolveLoopbackTlsTrustForTarget({
-      url,
-      cwd: process.env.PYRIC_LIVE_PROJECT_ROOT || process.cwd(),
-    }),
+    (honorsCertificatePin()
+      ? resolveLoopbackTlsTrustForTarget({
+          url,
+          cwd: process.env.PYRIC_LIVE_PROJECT_ROOT || process.cwd(),
+        })
+      : undefined),
   sessionToken: url => resolveSessionTokenForTarget({
     url,
     cwd: process.env.PYRIC_LIVE_PROJECT_ROOT || process.cwd(),

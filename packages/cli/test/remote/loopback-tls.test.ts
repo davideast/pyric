@@ -2,9 +2,15 @@
 import { describe, expect, it } from 'bun:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { X509Certificate } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { honorsCertificatePin, hostTrustFor, isTrustedOrigin } from '../../src/remote/loopback-tls.js';
+import {
+  honorsCertificatePin,
+  hostTrustFor,
+  hostTrustFromTlsServer,
+  isTrustedOrigin,
+} from '../../src/remote/loopback-tls.js';
 
 /** A self-signed certificate for `localhost`, as `@vitejs/plugin-basic-ssl` generates one. */
 function selfSigned(dir: string, name: string): { key: string; cert: string } {
@@ -76,6 +82,31 @@ describe('hostTrustFor', () => {
   });
 });
 
+describe('hostTrustFromTlsServer', () => {
+  it('captures the active leaf certificate from a tls.Server secure context DER buffer when config.https is empty', () => {
+    const expected = hostTrustFor('https://127.0.0.1:5173', { cert: own.cert })!;
+    const der = new X509Certificate(own.cert).raw;
+    const serverStub = { _sharedCreds: { context: { getCertificate: () => der } } };
+    const trust = hostTrustFromTlsServer('https://127.0.0.1:5173', serverStub, {});
+    expect(trust?.origin).toBe('https://127.0.0.1:5173');
+    expect(trust?.fingerprint256).toBe(expected.fingerprint256);
+    expect(trust?.ca.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('captures server.cert when set directly on the tls.Server instance', () => {
+    const expected = hostTrustFor('https://127.0.0.1:5173', { cert: own.cert })!;
+    const trust = hostTrustFromTlsServer('https://127.0.0.1:5173', { cert: own.cert }, {});
+    expect(trust?.fingerprint256).toBe(expected.fingerprint256);
+  });
+
+  it('falls back to server.config.server.https when httpServer carries no TLS context', () => {
+    const expected = hostTrustFor('https://127.0.0.1:5173', { cert: own.cert })!;
+    const trust = hostTrustFromTlsServer('https://127.0.0.1:5173', {}, { cert: own.cert, key: own.key });
+    expect(trust).toEqual(expected);
+    expect(hostTrustFromTlsServer('https://127.0.0.1:5173', {}, { pfx: Buffer.from('bundle') })).toBeNull();
+  });
+});
+
 // The dials run under Node, the runtime a Vite dev server and its
 // server-rendered modules use, against the built module.
 describe('the dials, under Node', () => {
@@ -115,5 +146,11 @@ describe('the dials, under Node', () => {
     expect(outcomes().fetchTwinOrigin.ok).toBe(false);
     expect(outcomes().globalFetch.ok).toBe(false);
     expect(outcomes().socketWithoutTrust.ok).toBe(false);
+  });
+
+  it('captures setSecureContext certs from real Node https.Server and http2.createSecureServer instances', () => {
+    const expected = hostTrustFor('https://127.0.0.1:5173', { cert: own.cert })!;
+    expect(outcomes().fromHttpsSetSecureContext).toEqual({ ok: true, value: expected.fingerprint256 });
+    expect(outcomes().fromHttp2SetSecureContext).toEqual({ ok: true, value: expected.fingerprint256 });
   });
 });

@@ -12,7 +12,7 @@
  * `log` diagnostic).
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import {
   basesForPort,
   canonicalServeUrl,
@@ -27,8 +27,9 @@ import {
   urlPort,
   type AnsweringHost,
 } from './discovery-health.js';
+import { probeHttpsHostUrlAnswer } from './https-tls-pointer.js';
 import { inProcessSessionTokenForPort, resolveSessionTokenForTarget } from './local-session-token.js';
-import { candidatePointerFiles } from './workspace-boundary.js';
+import { candidatePointerFiles, TLS_POINTER_REL } from './workspace-boundary.js';
 
 export {
   basesForPort,
@@ -108,7 +109,7 @@ function urlNamesHost(url: string, host: Discovered): boolean {
     return false;
   }
   const bothLoopback = LOOPBACK_HOSTNAMES.has(wanted.hostname) && LOOPBACK_HOSTNAMES.has(found.hostname);
-  if (bothLoopback) return urlPort(wanted) === urlPort(found);
+  if (bothLoopback) return wanted.protocol === found.protocol && urlPort(wanted) === urlPort(found);
   return wanted.origin === found.origin;
 }
 
@@ -411,6 +412,7 @@ export interface ServePointer {
   pid?: unknown;
   instanceId?: string;
   token?: string;
+  tls?: unknown;
 }
 
 type PointerOutcome =
@@ -448,17 +450,32 @@ async function probePointer(pointerPath: string): Promise<PointerOutcome> {
   const hasPort = port !== null && Boolean(port);
   if (!hasPort) return { kind: 'unusable' };
   const expectedId = pointerInstanceId(p);
-  const probe = await probePort(port, expectedId, p.url ?? p.mcpUrl);
-  const match = probe.match;
-  if (match === null) {
-    const waits = !probe.otherAnswered && hasRunningProcess(p.pid, pointerPath);
-    return { kind: 'unanswered', port, expectedId, waits };
-  }
   let pointerProjectDir: string;
   try {
     pointerProjectDir = realpathSync(dirname(dirname(pointerPath)));
   } catch {
     return { kind: 'unusable' };
+  }
+  const pointerUrl = p.url ?? p.mcpUrl;
+  let match: AnsweringHost | null;
+  let waits = false;
+  if (typeof pointerUrl === 'string' && pointerUrl.startsWith('https://')) {
+    const httpsAnswer = await probeHttpsHostUrlAnswer(pointerUrl, pointerProjectDir, expectedId);
+    if (httpsAnswer.kind === 'host') {
+      match = httpsAnswer.host;
+    } else {
+      match = null;
+      const hasPinnedTls = p.tls !== undefined || existsSync(join(pointerProjectDir, TLS_POINTER_REL));
+      const failedPinnedTls = httpsAnswer.kind === 'tls-error' && hasPinnedTls;
+      waits = !failedPinnedTls && hasRunningProcess(p.pid, pointerPath);
+    }
+  } else {
+    const probe = await probePort(port, expectedId, pointerUrl);
+    match = probe.match;
+    waits = !probe.otherAnswered && hasRunningProcess(p.pid, pointerPath);
+  }
+  if (match === null) {
+    return { kind: 'unanswered', port, expectedId, waits };
   }
   const token = pointerToken(p) ?? inProcessSessionTokenForPort(port);
   const host: Discovered = {

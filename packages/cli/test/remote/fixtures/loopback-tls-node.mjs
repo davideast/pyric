@@ -6,9 +6,10 @@
 // each dial did.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:https";
+import { createSecureServer } from "node:http2";
 import { join } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
-import { hostTrustFor, tlsOptionsFor, trustedFetch } from "../../../dist/remote/loopback-tls.js";
+import { hostTrustFor, hostTrustFromTlsServer, tlsOptionsFor, trustedFetch } from "../../../dist/remote/loopback-tls.js";
 
 const dir = process.argv[2];
 const credentials = (name) => ({
@@ -82,6 +83,20 @@ out.socketSameCaImpostor = await settle(() => socketDial(`${sameCaImpostor.origi
 out.socket = await settle(() => socketDial(`${host.origin.replace("https", "wss")}/`, tlsOptionsFor(trust)));
 out.socketImpostor = await settle(() => socketDial(`${impostor.origin.replace("https", "wss")}/`, tlsOptionsFor(impostorTrust)));
 out.socketWithoutTrust = await settle(() => socketDial(`${host.origin.replace("https", "wss")}/`, {}));
+out.fromHttpsSetSecureContext = await settle(async () => {
+  const srv = createServer({});
+  srv.setSecureContext({ key: own.key, cert: own.cert });
+  const fp = hostTrustFromTlsServer("https://127.0.0.1:5173", srv, {})?.fingerprint256 ?? null;
+  srv.close();
+  return fp;
+});
+out.fromHttp2SetSecureContext = await settle(async () => {
+  const srv = createSecureServer({ allowHTTP1: true });
+  srv.setSecureContext({ key: own.key, cert: own.cert });
+  const fp = hostTrustFromTlsServer("https://127.0.0.1:5173", srv, {})?.fingerprint256 ?? null;
+  srv.close();
+  return fp;
+});
 
 console.log(JSON.stringify(out));
 for (const { server } of [host, impostor, twin, issued, sameCaImpostor]) {

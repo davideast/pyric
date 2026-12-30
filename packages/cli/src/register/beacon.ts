@@ -53,6 +53,8 @@
  * exactly why the watchdog on the other end is warn-only.
  */
 import { boundedRequest } from '../bounded-request.js';
+import { honorsCertificatePin, isTrustedOrigin, tlsOptionsFor } from '../remote/loopback-tls.js';
+import { resolveLoopbackTlsTrustForTarget } from '../serve/local-session-token.js';
 import { parsePyricSandbox, type PyricSandboxActivation } from 'pyric/sandbox/internal/activation';
 
 /** The dev server route that receives beacons (`serve/beacon-route.ts`). */
@@ -105,6 +107,16 @@ const BEACON_TIMEOUT_MS = 1_000;
 export function sendBeaconRequest(endpoint: string, body: string, token: string): void {
   // A refused, reset or dropped connection is an expected outcome, not an
   // error the child should ever hear about, so the result is ignored.
+  let tls: ReturnType<typeof tlsOptionsFor> | undefined;
+  if (endpoint.startsWith('https://') && honorsCertificatePin()) {
+    const trust = resolveLoopbackTlsTrustForTarget({
+      cwd: process.env.PYRIC_LIVE_PROJECT_ROOT || process.cwd(),
+      url: endpoint,
+    });
+    if (trust !== undefined && isTrustedOrigin(trust, endpoint)) {
+      tls = tlsOptionsFor(trust);
+    }
+  }
   void boundedRequest(endpoint, {
     method: 'POST',
     headers: {
@@ -115,6 +127,7 @@ export function sendBeaconRequest(endpoint: string, body: string, token: string)
     body,
     deadlineMs: BEACON_TIMEOUT_MS,
     unref: true,
+    ...(tls !== undefined ? { tls } : {}),
   });
 }
 

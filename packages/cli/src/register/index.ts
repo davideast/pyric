@@ -231,7 +231,11 @@ function activate(activatedSandbox: string): void {
   // this project's host. A launcher that sets the url also pins the identity
   // of the host it started, so that url holds from any working directory.
   (globalThis as Record<symbol, unknown>)[SANDBOX_FACTORY] = (opts?: { url?: string }) =>
-    loadRemoteSandbox()({ configuredUrl: opts?.url, instanceId: activatedInstance });
+    loadRemoteSandbox()({
+      cwd: process.env.PYRIC_LIVE_PROJECT_ROOT || process.cwd(),
+      configuredUrl: opts?.url,
+      instanceId: activatedInstance,
+    });
 
   installAppCheckVerifier(activatedAiMode, appImporterUrls);
 

@@ -163,6 +163,24 @@ describe('selectExplicitHost: PYRIC_SANDBOX=remote:<url>', () => {
     expect(choice).toEqual({ kind: 'explicit', serveUrl: 'http://localhost:5192', base: 'http://127.0.0.1:5192' });
   });
 
+  it('does not treat http:// and https:// on the same loopback port as the same url', async () => {
+    const httpsMine: Discovered = {
+      ...mine,
+      url: 'https://localhost:5192',
+      base: 'https://127.0.0.1:5192',
+      mcpUrl: 'https://127.0.0.1:5192/__pyric/mcp',
+    };
+    const choice = await selectExplicitHost({
+      url: 'http://localhost:5192',
+      cwd: '/workspace/app',
+      discover: async () => httpsMine,
+      probe: nothingAnswers,
+    });
+    expect(choice.kind).toBe('project');
+    if (choice.kind !== 'project') throw new Error('unreachable');
+    expect(choice.host).toBe(httpsMine);
+  });
+
   it('falls back to this project\'s host when another host answers at the url', async () => {
     const choice = await selectExplicitHost({
       url: 'http://localhost:3473',

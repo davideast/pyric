@@ -71,6 +71,38 @@ function fingerprintOf(pem: string): string | null {
   }
 }
 
+function derToPem(value: unknown): string | null {
+  if (!(value instanceof Uint8Array) || value.byteLength === 0) return null;
+  try {
+    return new X509Certificate(value).toString().trim();
+  } catch {
+    return null;
+  }
+}
+
+interface TlsServerLike {
+  readonly cert?: unknown;
+  readonly ca?: unknown;
+  readonly _sharedCreds?: {
+    readonly context?: {
+      getCertificate?: () => unknown;
+      getIssuer?: () => unknown;
+    };
+  };
+}
+
+function uniqueCertificates(certs: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const cert of certs) {
+    const trimmed = cert.trim();
+    if (trimmed.length === 0 || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 /**
  * The trust for a server at `origin` configured with `httpsOptions`
  * (`server.config.server.https`), or null when they carry no PEM
@@ -93,6 +125,73 @@ export function hostTrustFor(
   if (isMalformed) return null;
   const ca = [...presented, ...certificatesOf(options.ca, readFile)];
   return { origin: new URL(origin).origin, ca, fingerprint256 };
+}
+
+/**
+ * Extracts the active leaf TLS certificate trust from a listening Node
+ * `tls.Server` (`https.Server` or `http2.Http2SecureServer`) and/or Vite's
+ * `server.config.server.https` options. Captures certificates installed at
+ * startup via `setSecureContext` (such as `@vitejs/plugin-basic-ssl`) or
+ * loaded from a `pfx` bundle in the server's active `SecureContext`.
+ */
+export function hostTrustFromTlsServer(
+  origin: string,
+  httpServer: unknown,
+  httpsOptions?: unknown,
+  readFile: ReadCertificateFile = readFromWorkingDirectory,
+): HostTrust | null {
+  const normalizedOrigin = new URL(origin).origin;
+  const hasConfig = typeof httpsOptions === 'object' && httpsOptions !== null;
+  const configCa = hasConfig ? (httpsOptions as { ca?: unknown }).ca : undefined;
+  const serverLike =
+    typeof httpServer === 'object' && httpServer !== null
+      ? (httpServer as TlsServerLike)
+      : undefined;
+
+  const context = serverLike?._sharedCreds?.context;
+  let contextLeafPem: string | null = null;
+  let contextIssuerPem: string | null = null;
+  if (typeof context?.getCertificate === 'function') {
+    try {
+      contextLeafPem = derToPem(context.getCertificate());
+    } catch {
+      contextLeafPem = null;
+    }
+  }
+  if (contextLeafPem !== null && typeof context?.getIssuer === 'function') {
+    try {
+      contextIssuerPem = derToPem(context.getIssuer());
+    } catch {
+      contextIssuerPem = null;
+    }
+  }
+  if (contextLeafPem !== null) {
+    const fingerprint256 = fingerprintOf(contextLeafPem);
+    if (fingerprint256 !== null) {
+      const extraCa = [
+        ...(contextIssuerPem !== null ? [contextIssuerPem] : []),
+        ...certificatesOf(serverLike?.cert, readFile),
+        ...certificatesOf(serverLike?.ca, readFile),
+        ...certificatesOf(configCa, readFile),
+      ];
+      return {
+        origin: normalizedOrigin,
+        ca: uniqueCertificates([contextLeafPem, ...extraCa]),
+        fingerprint256,
+      };
+    }
+  }
+
+  if (serverLike !== undefined && serverLike.cert !== undefined) {
+    const fromServer = hostTrustFor(
+      normalizedOrigin,
+      { cert: serverLike.cert, ca: [serverLike.ca, configCa] },
+      readFile,
+    );
+    if (fromServer !== null) return fromServer;
+  }
+
+  return hostTrustFor(normalizedOrigin, httpsOptions, readFile);
 }
 
 /** Whether this runtime runs `checkServerIdentity`, where the pin is checked. Bun does not. */

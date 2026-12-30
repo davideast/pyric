@@ -18,8 +18,17 @@ import {
   type SandboxChildPlan,
 } from './sandbox-runner.js';
 import { discoverServe, probeHostUrlAnswer, selectProjectHost, servesViteClient } from '../serve/discovery.js';
+import {
+  detectHttpToHttpsMismatch,
+  probeHttpsHostUrlAnswer,
+  servesHttpsViteClient,
+} from '../serve/https-tls-pointer.js';
 import { portSuffix } from '../serve/advertised-host.js';
-import { fetchLoopbackTarget, resolveSessionTokenForTarget } from '../serve/local-session-token.js';
+import {
+  discoverHttpsPointer,
+  fetchLoopbackTarget,
+  resolveSessionTokenForTarget,
+} from '../serve/local-session-token.js';
 import { viteConfigIn } from './public-dir-hint.js';
 import { checkSandboxChildLaunch } from './unsupported-runtime.js';
 import { readPyricConfig } from './pyric-config.js';
@@ -165,6 +174,33 @@ function liveHostRefusalMessage(hostUrl: string): string {
   );
 }
 
+/**
+ * The refusal when `--sandbox http://localhost:<port>` hits a local HTTPS
+ * server (TLS handshake / non-HTTP mismatch on the same loopback port).
+ */
+export function httpsSchemeMismatchMessage(
+  hostUrl: string,
+  httpsUrl: string,
+  confirmedSandbox: boolean,
+): string {
+  const subject = confirmedSandbox
+    ? `${hostUrl} is serving an HTTPS pyric sandbox host, not HTTP`
+    : `${hostUrl} appears to be serving HTTPS, not HTTP`;
+  return (
+    `pyric run: ${subject} (scheme mismatch).\n` +
+    `  Use --sandbox ${httpsUrl}, or omit --sandbox to auto-discover the host from .pyric/serve.json.\n`
+  );
+}
+
+function tlsVerificationRefusalMessage(hostUrl: string, detail: string, waited: string): string {
+  const detailLine = detail.length > 0 ? `  TLS error: ${detail}\n` : '';
+  return (
+    `pyric run: TLS verification failed for ${hostUrl}${waited}: the server certificate is not trusted or does not match the pinned workspace certificate.\n` +
+    detailLine +
+    '  Ensure the HTTPS dev server wrote .pyric/tls.json (or .pyric/serve.json) in this workspace, or run from the project directory.\n'
+  );
+}
+
 async function isLiveHostAt(base: string, sessionToken: string | undefined, cwd: string): Promise<boolean> {
   try {
     const res = await fetchLoopbackTarget(
@@ -212,17 +248,50 @@ export async function runRun(parsed: ParsedArgs): Promise<number> {
   let discoveredToken: string | undefined;
   if (invocation.hostUrl !== null) {
     const hostUrl = invocation.hostUrl;
-    // A server that answers but is not a sandbox host will not become one, so only silence is waited out.
-    const answer = await pollUntil(async () => {
+    const isHttps = hostUrl.startsWith('https://');
+    const tlsState: { lastError: { code: string; message: string } | null } = { lastError: null };
+    type RunProbeOutcome =
+      | { readonly kind: 'host'; readonly host: { readonly base: string; readonly instanceId: string | null } }
+      | { readonly kind: 'host-refused'; readonly base: string; readonly detail: string }
+      | { readonly kind: 'not-a-host'; readonly base: string }
+      | { readonly kind: 'scheme-mismatch'; readonly httpsUrl: string; readonly confirmedSandbox: boolean };
+    // A server that answers (or hits a confirmed scheme mismatch) will not become a host, so only silence/startup is waited out.
+    const answer = await pollUntil<RunProbeOutcome>(async () => {
+      if (isHttps) {
+        const probed = await probeHttpsHostUrlAnswer(hostUrl, cwd);
+        if (probed.kind === 'no-answer') return null;
+        if (probed.kind === 'tls-error') {
+          tlsState.lastError = { code: probed.code, message: probed.message };
+          return null;
+        }
+        return probed;
+      }
       const probed = await probeHostUrlAnswer(hostUrl);
-      return probed.kind === 'no-answer' ? null : probed;
+      if (probed.kind !== 'no-answer') return probed;
+      const mismatch = await detectHttpToHttpsMismatch(hostUrl, cwd);
+      if (mismatch !== null) {
+        return {
+          kind: 'scheme-mismatch',
+          httpsUrl: mismatch.httpsUrl,
+          confirmedSandbox: mismatch.confirmedSandbox,
+        };
+      }
+      return null;
     }, { timeoutMs: invocation.waitMs });
     if (answer === null) {
       const waited = invocation.waitMs > 0 ? ` after waiting ${invocation.waitMs / 1000}s` : '';
+      if (tlsState.lastError !== null) {
+        process.stderr.write(tlsVerificationRefusalMessage(hostUrl, tlsState.lastError.message, waited));
+        return 2;
+      }
       process.stderr.write(
         `pyric run: no sandbox host answers at ${hostUrl}/__pyric/health${waited}. ` +
           'Pass --wait=<seconds> or set waitSeconds in pyric.json to wait longer.\n',
       );
+      return 2;
+    }
+    if (answer.kind === 'scheme-mismatch') {
+      process.stderr.write(httpsSchemeMismatchMessage(hostUrl, answer.httpsUrl, answer.confirmedSandbox));
       return 2;
     }
     if (answer.kind === 'host-refused') {
@@ -231,7 +300,10 @@ export async function runRun(parsed: ParsedArgs): Promise<number> {
     }
     if (answer.kind === 'not-a-host') {
       const viteConfig = viteConfigIn(cwd) ?? 'vite.config.ts';
-      process.stderr.write(notAHostMessage(hostUrl, await servesViteClient(answer.base), viteConfig));
+      const isVite = isHttps
+        ? await servesHttpsViteClient(answer.base, cwd)
+        : await servesViteClient(answer.base);
+      process.stderr.write(notAHostMessage(hostUrl, isVite, viteConfig));
       return 2;
     }
     serveUrl = answer.host.base;
@@ -239,7 +311,11 @@ export async function runRun(parsed: ParsedArgs): Promise<number> {
   } else {
     const log = (line: string): void => void process.stderr.write(`pyric run: ${line}\n`);
     const host = await pollUntil(
-      async () => selectProjectHost(await discoverServe(cwd, log), log),
+      async () => {
+        const httpsHost = await discoverHttpsPointer(cwd);
+        if (httpsHost !== null) return selectProjectHost(httpsHost, log);
+        return selectProjectHost(await discoverServe(cwd, log), log);
+      },
       { timeoutMs: invocation.waitMs },
     );
     if (host === null) {

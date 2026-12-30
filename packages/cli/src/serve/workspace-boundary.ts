@@ -4,6 +4,7 @@ import { isFirebaseProjectRoot } from '../cli/firebase-project.js';
 
 export const POINTER_REL = join('.pyric', 'serve.json');
 export const SESSION_REL = join('.pyric', 'session.json');
+export const TLS_POINTER_REL = join('.pyric', 'tls.json');
 
 const CANDIDATE_SUBDIRS = ['', 'web', 'frontend', 'client', 'app', 'ui', 'www'] as const;
 const ROOT_ONLY_SUBDIRS = [''] as const;
@@ -143,9 +144,9 @@ export function candidateSessionTokenFiles(
   );
 }
 
-/** Candidate `.pyric/serve.json` and `.pyric/session.json` paths including monorepo workspace groups for loopback TLS pinning. */
+/** Candidate `.pyric/tls.json`, `.pyric/serve.json`, and `.pyric/session.json` paths including monorepo workspace groups for loopback TLS pinning. */
 export function candidateTlsPointerFiles(startDir: string): string[] {
-  const files = expandCandidateFiles(startDir, [POINTER_REL, SESSION_REL], false);
+  const files = expandCandidateFiles(startDir, [TLS_POINTER_REL, POINTER_REL, SESSION_REL], false);
   const seen = new Set(files);
   const projectRoot = findOwningWorkspaceDir(startDir) ?? resolve(startDir);
   for (const group of WORKSPACE_GROUPS) {
@@ -154,10 +155,12 @@ export function candidateTlsPointerFiles(startDir: string): string[] {
     try {
       for (const entry of readdirSync(groupDir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
-        const candidate = join(groupDir, entry.name, POINTER_REL);
-        if (!seen.has(candidate)) {
-          seen.add(candidate);
-          files.push(candidate);
+        for (const rel of [TLS_POINTER_REL, POINTER_REL]) {
+          const candidate = join(groupDir, entry.name, rel);
+          if (!seen.has(candidate)) {
+            seen.add(candidate);
+            files.push(candidate);
+          }
         }
       }
     } catch {
