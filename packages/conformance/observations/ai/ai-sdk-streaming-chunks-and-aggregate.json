@@ -10,9 +10,9 @@
     "ai#stream-aggregate-final-meta"
   ],
   "description": "Live firebase/ai generateContentStream() SDK-level chunk iteration and result.response aggregation on the GoogleAI backend with Admin-minted App Check token: verifies async-iterable chunk helpers, candidates/usageMetadata presence on every chunk, finishReason only on the final chunk, concatenated aggregate text parity, and aggregate metadata fields.",
-  "observedAt": "2026-11-19T19:56:03.807Z",
+  "observedAt": "2026-12-30T22:16:39.810Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "model": "gemini-flash-lite-latest",
@@ -34,7 +34,7 @@
       "aggregateTextMatchesConcatenatedChunks": true,
       "candidateRole": "model",
       "finishReason": "STOP",
-      "hasUsageMetadata": false,
+      "hasUsageMetadata": true,
       "hasModelVersion": false,
       "hasResponseId": false,
       "inferenceSource": "in_cloud"

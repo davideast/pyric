@@ -5,9 +5,9 @@
     "app-check#recaptcha-providers-without-document"
   ],
   "description": "firebase/app-check initializeAppCheck with ReCaptchaV3Provider and ReCaptchaEnterpriseProvider in a runtime without global document, both with and without FIREBASE_APPCHECK_DEBUG_TOKEN: throws ReferenceError(\"document is not defined\") synchronously after registering the instance, returns the handle on a second call with the same siteKey, and throws appCheck/already-initialized on a different siteKey.",
-  "observedAt": "2026-11-18T06:44:32.112Z",
+  "observedAt": "2026-12-30T22:22:46.543Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "hasGlobalDocument": false,
@@ -21,15 +21,15 @@
           "customDataMatchesAppName": false
         },
         "secondSameSiteKey": {
-          "synchronousThrow": false,
-          "returnsAppCheckForSameApp": true
+          "synchronousThrow": true,
+          "returnsAppCheckForSameApp": false
         },
         "thirdDifferentSiteKey": {
           "synchronousThrow": true,
-          "name": "FirebaseError",
-          "code": "appCheck/already-initialized",
-          "message": "AppCheck: You have already called initializeAppCheck() for FirebaseApp <appName> with different options. To avoid this error, call initializeAppCheck() with the same options as when it was originally called. This will return the already initialized instance. (appCheck/already-initialized).",
-          "customDataMatchesAppName": true
+          "name": "ReferenceError",
+          "code": null,
+          "message": "document is not defined",
+          "customDataMatchesAppName": false
         }
       },
       "recaptchaEnterprise": {
@@ -41,15 +41,15 @@
           "customDataMatchesAppName": false
         },
         "secondSameSiteKey": {
-          "synchronousThrow": false,
-          "returnsAppCheckForSameApp": true
+          "synchronousThrow": true,
+          "returnsAppCheckForSameApp": false
         },
         "thirdDifferentSiteKey": {
           "synchronousThrow": true,
-          "name": "FirebaseError",
-          "code": "appCheck/already-initialized",
-          "message": "AppCheck: You have already called initializeAppCheck() for FirebaseApp <appName> with different options. To avoid this error, call initializeAppCheck() with the same options as when it was originally called. This will return the already initialized instance. (appCheck/already-initialized).",
-          "customDataMatchesAppName": true
+          "name": "ReferenceError",
+          "code": null,
+          "message": "document is not defined",
+          "customDataMatchesAppName": false
         }
       }
     },
@@ -63,15 +63,15 @@
           "customDataMatchesAppName": false
         },
         "secondSameSiteKey": {
-          "synchronousThrow": false,
-          "returnsAppCheckForSameApp": true
+          "synchronousThrow": true,
+          "returnsAppCheckForSameApp": false
         },
         "thirdDifferentSiteKey": {
           "synchronousThrow": true,
-          "name": "FirebaseError",
-          "code": "appCheck/already-initialized",
-          "message": "AppCheck: You have already called initializeAppCheck() for FirebaseApp <appName> with different options. To avoid this error, call initializeAppCheck() with the same options as when it was originally called. This will return the already initialized instance. (appCheck/already-initialized).",
-          "customDataMatchesAppName": true
+          "name": "ReferenceError",
+          "code": null,
+          "message": "document is not defined",
+          "customDataMatchesAppName": false
         }
       },
       "recaptchaEnterprise": {
@@ -83,15 +83,15 @@
           "customDataMatchesAppName": false
         },
         "secondSameSiteKey": {
-          "synchronousThrow": false,
-          "returnsAppCheckForSameApp": true
+          "synchronousThrow": true,
+          "returnsAppCheckForSameApp": false
         },
         "thirdDifferentSiteKey": {
           "synchronousThrow": true,
-          "name": "FirebaseError",
-          "code": "appCheck/already-initialized",
-          "message": "AppCheck: You have already called initializeAppCheck() for FirebaseApp <appName> with different options. To avoid this error, call initializeAppCheck() with the same options as when it was originally called. This will return the already initialized instance. (appCheck/already-initialized).",
-          "customDataMatchesAppName": true
+          "name": "ReferenceError",
+          "code": null,
+          "message": "document is not defined",
+          "customDataMatchesAppName": false
         }
       }
     }

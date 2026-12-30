@@ -28,7 +28,7 @@ export default row({
           aggregateTextMatchesConcatenatedChunks: true,
           candidateRole: 'model',
           finishReason: 'STOP',
-          hasUsageMetadata: false,
+          hasUsageMetadata: true,
           hasModelVersion: false,
           hasResponseId: false,
           inferenceSource: 'in_cloud',
