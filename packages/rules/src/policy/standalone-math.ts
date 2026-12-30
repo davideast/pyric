@@ -1,5 +1,6 @@
 // Standalone-only math namespace extensions not present in Firebase Rules v2.
 // Kept outside simulator/math-builtins.ts so Firestore and Storage evaluators stay conformant.
+import { portableCos, portableLog1p, portableSin } from './portable-math.js';
 
 export const STANDALONE_MATH_METHODS: ReadonlyMap<string, number> = new Map([
   ['sin', 1],
@@ -15,8 +16,8 @@ export function isStandaloneMathCall(
 }
 
 export function applyStandaloneMath(method: string, value: number): number | undefined {
-  if (method === 'sin') return Math.sin(value);
-  if (method === 'cos') return Math.cos(value);
-  if (method === 'log1p') return Math.log1p(value);
+  if (method === 'sin') return portableSin(value);
+  if (method === 'cos') return portableCos(value);
+  if (method === 'log1p') return portableLog1p(value);
   return undefined;
 }
