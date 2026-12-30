@@ -26,10 +26,13 @@ import {
 
 const OBS_DIR = join(import.meta.dir, '..', '..', '..', 'conformance', 'observations', 'ai');
 
-function readObservation<T>(name: string): T {
+function readObservationEnvelope<T>(name: string): { fbSdkVersion: string; behavior: T } {
   const raw = readFileSync(join(OBS_DIR, `${name}.json`), 'utf8');
-  const parsed = JSON.parse(raw) as { behavior: T };
-  return parsed.behavior;
+  return JSON.parse(raw) as { fbSdkVersion: string; behavior: T };
+}
+
+function readObservation<T>(name: string): T {
+  return readObservationEnvelope<T>(name).behavior;
 }
 
 interface StreamingBehavior {
@@ -207,7 +210,9 @@ function makeSandboxApp(
 
 describe('oracle replay: Wave 2 live firebase/ai SDK captures', () => {
   it('replays ai-sdk-streaming-chunks-and-aggregate and pins aggregate metadata carry delta', async () => {
-    const facts = readObservation<StreamingBehavior>('ai-sdk-streaming-chunks-and-aggregate');
+    const { fbSdkVersion, behavior: facts } = readObservationEnvelope<StreamingBehavior>(
+      'ai-sdk-streaming-chunks-and-aggregate',
+    );
     const sandbox = initializeSandbox();
     const app = makeSandboxApp(sandbox, 'wave2-inproc-stream', '1:100000000000:web:wave2stream01', true);
 
@@ -272,8 +277,11 @@ describe('oracle replay: Wave 2 live firebase/ai SDK captures', () => {
       expect(aggregate.candidates?.[0]?.content?.role ?? null).toBe(facts.aggregate.candidateRole);
       expect(aggregate.candidates?.[0]?.finishReason ?? null).toBe(facts.aggregate.finishReason);
 
-      // Pinned ai#stream-aggregate-final-meta delta: upstream drops terminal metadata on aggregate; Pyric carries it.
-      expect(facts.aggregate.hasUsageMetadata).toBe(false);
+      // Pinned ai#stream-aggregate-final-meta delta: @firebase/ai@3.2.0 (firebase@13.5.0)
+      // now carries usageMetadata on the aggregate (previously false in 12.19.0), while
+      // still omitting modelVersion and responseId that Pyric carries.
+      const expectedUpstreamUsageMetadata = !fbSdkVersion.startsWith('12.');
+      expect(facts.aggregate.hasUsageMetadata).toBe(expectedUpstreamUsageMetadata);
       expect(facts.aggregate.hasModelVersion).toBe(false);
       expect(facts.aggregate.hasResponseId).toBe(false);
       expect(aggregate.usageMetadata !== undefined).toBe(true);
@@ -285,8 +293,10 @@ describe('oracle replay: Wave 2 live firebase/ai SDK captures', () => {
     }
   });
 
-  it('replays ai-sdk-chat-session-send-and-stream including single-user-turn stream parity and clone delta', async () => {
-    const facts = readObservation<ChatSessionBehavior>('ai-sdk-chat-session-send-and-stream');
+  it('replays ai-sdk-chat-session-send-and-stream including single-user-turn stream parity and clone behavior', async () => {
+    const { fbSdkVersion, behavior: facts } = readObservationEnvelope<ChatSessionBehavior>(
+      'ai-sdk-chat-session-send-and-stream',
+    );
     const wireEnvelope = readObservation<{ topLevelKeySet: string[] }>(
       'ai-generate-minimal-envelope',
     );
@@ -320,12 +330,16 @@ describe('oracle replay: Wave 2 live firebase/ai SDK captures', () => {
       expect(historyA.length).toBe(facts.sendMessage.historyLengthAfterSend);
       expect(historyA.map((turn) => turn.role)).toEqual(facts.sendMessage.historyRolesAfterSend);
 
-      // Pinned wire 4-key preservation vs client mapGenerateContentResponse, and defensive clone delta.
+      // Pinned wire 4-key preservation vs client mapGenerateContentResponse.
+      // @firebase/ai@3.2.0 (firebase@13.5.0) switched getHistory() to deepCopy, matching Pyric's
+      // defensive clone (previously true in 12.19.0).
       expect(facts.sendMessage.wireFourKeysPresent).toBe(false);
       expect(nonFunctionKeysSorted(sendResult.response)).toEqual(
         [...wireEnvelope.topLevelKeySet].sort(),
       );
-      expect(facts.sendMessage.getHistoryReturnsSameArrayReference).toBe(true);
+      expect(facts.sendMessage.getHistoryReturnsSameArrayReference).toBe(
+        fbSdkVersion.startsWith('12.'),
+      );
       expect(historyA === historyB).toBe(false);
 
       const streamChat = model.startChat();

@@ -8,9 +8,9 @@
     "ai#schema-anyof"
   ],
   "description": "Pure offline firebase/ai Schema.object, primitive/array/enumString builders, and Schema.anyOf serialization and empty-anyOf AIError guard with zero network calls.",
-  "observedAt": "2026-11-18T21:55:02.001Z",
+  "observedAt": "2026-12-30T17:50:11.020Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "fetchCalls": 0,

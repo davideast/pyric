@@ -20,6 +20,7 @@ function serializeSchema(schema: unknown): Record<string, unknown> {
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: [],
+  oracleTier: 'offline-sdk-bundle',
   matrixRow: 'ai#schema-object-tojson',
   rowIds: [
     'ai#schema-object-tojson',

@@ -104,6 +104,37 @@ describe('initializeAppCheck on deleted FirebaseApp (#1911)', () => {
       }),
     ).toThrow(expect.objectContaining({ code: 'app/app-deleted' }));
   });
+
+  it('rejects getToken and getLimitedUseToken with appCheck/app-deleted after deleteApp and fails retained AI calls with 401 (@firebase/app-check 0.14.0)', async () => {
+    const app = initializeApp(OPTIONS, 'post-delete-token-app');
+    const minted = await mintAppCheckToken(
+      { appId: OPTIONS.appId, projectId: OPTIONS.projectId },
+      3600,
+    );
+    const appCheck = initializeAppCheck(app, {
+      provider: new CustomProvider({
+        getToken: async () => minted,
+      }),
+      isTokenAutoRefreshEnabled: false,
+    });
+
+    // Warm the token cache and build a model before deletion.
+    expect(await getToken(appCheck)).toEqual({ token: minted.token });
+    const retainedModel = getGenerativeModel(getAI(app), { model: MODEL });
+
+    await deleteApp(app);
+
+    await expect(getToken(appCheck)).rejects.toMatchObject({
+      code: 'appCheck/app-deleted',
+    });
+    await expect(getLimitedUseToken(appCheck)).rejects.toMatchObject({
+      code: 'appCheck/app-deleted',
+    });
+    await expect(retainedModel.countTokens('after delete')).rejects.toMatchObject({
+      code: 'fetch-error',
+      customErrorData: { status: 401 },
+    });
+  });
 });
 
 describe('CustomProvider synchronous return and synchronous throw (#1913)', () => {

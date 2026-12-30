@@ -9,9 +9,9 @@
     "ai#error-code-vocabulary"
   ],
   "description": "Pure offline firebase/ai pre-aborted SingleRequestOptions.signal rejection before fetch, startChat seeded history and validateChatHistory guards, POSSIBLE_ROLES vocabulary, and AIErrorCode / AIError constructor contract with zero network calls.",
-  "observedAt": "2026-11-18T21:55:01.429Z",
+  "observedAt": "2026-12-30T17:50:10.994Z",
   "oracleTier": "offline-sdk-bundle",
-  "fbSdkVersion": "12.19.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "fetchCalls": 0,
@@ -62,9 +62,11 @@
       "system"
     ],
     "errorVocabulary": {
-      "codeCount": 14,
+      "codeCount": 16,
       "codesSorted": [
+        "already-initialized",
         "api-not-enabled",
+        "device-model-not-initialized",
         "error",
         "fetch-error",
         "invalid-content",

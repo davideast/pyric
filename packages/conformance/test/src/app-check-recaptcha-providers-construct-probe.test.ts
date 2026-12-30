@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { initializeApp } from 'pyric/app';
 import { resetAppRegistryForTests } from '../../../pyric/dist/app/registry.js';
 import { replayRecaptchaProvidersConstructMode } from '../../../pyric/test/app-check/client-provider-replays.ts';
+import { checkObservationVersionProblems } from '../../src/check-observation-versions.ts';
 import { loadObservations } from '../../src/ledger.ts';
 import {
   loadModularProbes,
@@ -60,7 +61,14 @@ describe('app-check#recaptcha-providers-construct linked sdk-probes capture', ()
     expect(committed).toBeDefined();
     expect(committed?.matrixRow).toBe(ROW_ID);
     expect(committed?.rowIds).toEqual([ROW_ID]);
-    expect(committed?.fbSdkVersion).toBe('12.19.0');
+    expect(typeof committed?.fbSdkVersion).toBe('string');
+    if (committed !== undefined) {
+      const versionCheck = checkObservationVersionProblems([committed], {
+        allowPendingRecapture: true,
+      });
+      expect(versionCheck.missing).toEqual([]);
+      expect(versionCheck.mismatched).toEqual([]);
+    }
   });
 
   test('pyric/app-check matches upstream firebase/app-check ReCaptcha provider construction and initializeAppCheck contract in a document realm', async () => {

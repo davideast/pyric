@@ -245,6 +245,7 @@ function extractJsonTypeTag(jsonValue: object): string | null {
 export const probe: Probe = {
   rig: 'sdk-probes',
   requires: [],
+  oracleTier: 'offline-sdk-bundle',
   matrixRow: 'firestore#153',
   rowIds: ['firestore#142', 'firestore#153', 'firestore#154'],
   description:

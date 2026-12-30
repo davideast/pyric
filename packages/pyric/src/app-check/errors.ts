@@ -10,11 +10,20 @@ const MESSAGES = {
     `You have already called initializeAppCheck() for FirebaseApp ${appName} with different options. To avoid this error, call initializeAppCheck() with the same options as when it was originally called. This will return the already initialized instance.`,
   'use-before-activation': (appName: string) =>
     `App Check is being used before initializeAppCheck() is called for FirebaseApp ${appName}. Call initializeAppCheck() before instantiating other Firebase services.`,
+  'app-deleted': () => 'This App Check instance was deleted with deleteApp().',
 } as const;
 
 export type AppCheckErrorCode = keyof typeof MESSAGES;
 
-export function appCheckError(code: AppCheckErrorCode, appName: string): FirebaseError {
+export function appCheckError(code: 'app-deleted'): FirebaseError;
+export function appCheckError(code: Exclude<AppCheckErrorCode, 'app-deleted'>, appName: string): FirebaseError;
+export function appCheckError(code: AppCheckErrorCode, appName?: string): FirebaseError {
   const fullCode = `appCheck/${code}`;
-  return new FirebaseError(fullCode, `AppCheck: ${MESSAGES[code](appName)} (${fullCode}).`, { appName });
+  if (code === 'app-deleted') {
+    return new FirebaseError(fullCode, `AppCheck: ${MESSAGES[code]()} (${fullCode}).`);
+  }
+  const resolvedAppName = appName ?? '';
+  return new FirebaseError(fullCode, `AppCheck: ${MESSAGES[code](resolvedAppName)} (${fullCode}).`, {
+    appName: resolvedAppName,
+  });
 }

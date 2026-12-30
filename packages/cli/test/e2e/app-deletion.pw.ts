@@ -135,6 +135,6 @@ test('served firebase imports replay the production app-deletion lifecycle', asy
   expect(actual.customEngineFactory).toMatchObject({ threw: true, code: 'unsupported' });
   expect(actual.deletedAiModelFactory).toMatchObject({ threw: true, code: 'app/app-deleted' });
   expect(actual.retainedAiModelFactory).toMatchObject({ threw: true, code: 'app/app-deleted' });
-  expect(actual.retainedAiOperation).toMatchObject({ threw: false });
+  expect(actual.retainedAiOperation).toMatchObject({ threw: true, code: 'fetch-error' });
   expect(actual.survivingAiOperation).toMatchObject({ threw: false });
 });

@@ -309,11 +309,22 @@ jobs:
         env:
           RIG: ${{ matrix.rig }}
         run: bun scripts/ci/oracle-drift-report.ts "$RIG"
+      # When a rig fails partway (e.g. one probe rejected while the rest
+      # completed), `drift` is skipped so the leg still records capture-failed,
+      # but this step surfaces timestamp-free drift for every probe that DID
+      # finish so visibility is not lost behind a single failing probe.
+      - name: Report partial observation drift after capture failure
+        id: partial-drift
+        if: failure() && steps.secret-check.outputs.available == 'true' && steps.drift.outcome == 'skipped'
+        continue-on-error: true
+        env:
+          RIG: ${{ matrix.rig }}
+        run: bun scripts/ci/oracle-drift-report.ts "$RIG (partial capture)"
       # The diff above names the drifted files; these steps keep the
       # rewritten files themselves, so a person can review and commit them.
       # Timestamp-only rewrites come along too and are harmless to commit.
       - name: Collect rewritten observations
-        if: failure() && steps.drift.outcome == 'failure'
+        if: failure() && (steps.drift.outcome == 'failure' || steps.partial-drift.outputs.found == 'true')
         run: |
           dest="$RUNNER_TEMP/observation-drift"
           mkdir -p "$dest"
@@ -322,7 +333,7 @@ jobs:
               if [ -f "$path" ]; then cp --parents "$path" "$dest"; fi
             done
       - name: Upload rewritten observations
-        if: failure() && steps.drift.outcome == 'failure'
+        if: failure() && (steps.drift.outcome == 'failure' || steps.partial-drift.outputs.found == 'true')
         uses: actions/upload-artifact@v4
         with:
           name: observation-drift-${{ matrix.rig }}

@@ -60,14 +60,33 @@ export async function checkDeletedAppAiLifecycle(baseOptions) {
 
   await deleteApp(warmOwnerApp);
 
-  const warmTokens = await retainedWarmModel.countTokens("Count after delete.");
-  const warmGen = await retainedWarmModel.generateContent("Reply after delete.");
-  const warmStream = await retainedWarmModel.generateContentStream("Stream after delete.");
-  let warmChunks = 0;
-  for await (const _chunk of warmStream.stream) {
-    warmChunks += 1;
-  }
-  await warmStream.response;
+  const captureAsyncAi401 = async (run) => {
+    try {
+      await run();
+      return { threw: false, isAIError: false, code: null, status: null };
+    } catch (err) {
+      const status =
+        err && typeof err === "object" && err.customErrorData && typeof err.customErrorData.status === "number"
+          ? err.customErrorData.status
+          : null;
+      const code = err && typeof err === "object" && typeof err.code === "string" ? err.code : null;
+      return { threw: true, isAIError: err instanceof AIError, code, status };
+    }
+  };
+
+  const warmCountAfterDelete = await captureAsyncAi401(() =>
+    retainedWarmModel.countTokens("Count after delete."),
+  );
+  const warmGenAfterDelete = await captureAsyncAi401(() =>
+    retainedWarmModel.generateContent("Reply after delete."),
+  );
+  const warmStreamAfterDelete = await captureAsyncAi401(async () => {
+    const streamRes = await retainedWarmModel.generateContentStream("Stream after delete.");
+    for await (const _chunk of streamRes.stream) {
+      // Expected to reject at HTTP 401 before yielding chunks.
+    }
+    await streamRes.response;
+  });
 
   const coldOwnerApp = initializeApp({ ...baseOptions }, "del-ai-cold-owner");
   initializeAppCheck(coldOwnerApp, {
@@ -76,7 +95,9 @@ export async function checkDeletedAppAiLifecycle(baseOptions) {
   });
   const retainedColdModel = getGenerativeModel(getAI(coldOwnerApp), { model: MODEL_NAME });
   await deleteApp(coldOwnerApp);
-  const coldTokens = await retainedColdModel.countTokens("Cold count after delete.");
+  const coldCountAfterDelete = await captureAsyncAi401(() =>
+    retainedColdModel.countTokens("Cold count after delete."),
+  );
 
   const siblingTokens = await siblingModel.countTokens("Sibling count.");
   await deleteApp(siblingApp);
@@ -85,10 +106,10 @@ export async function checkDeletedAppAiLifecycle(baseOptions) {
     usesDeletedApp,
     modelOnDeletedAppAi,
     modelOnRetainedAi,
-    warmCountPositive: typeof warmTokens.totalTokens === "number" && warmTokens.totalTokens > 0,
-    warmTextNonEmpty: warmGen.response.text().trim().length > 0,
-    warmStreamChunksPositive: warmChunks > 0,
-    coldCountPositive: typeof coldTokens.totalTokens === "number" && coldTokens.totalTokens > 0,
+    warmCountAfterDelete,
+    warmGenAfterDelete,
+    warmStreamAfterDelete,
+    coldCountAfterDelete,
     siblingCountPositive:
       typeof siblingTokens.totalTokens === "number" && siblingTokens.totalTokens > 0,
   };

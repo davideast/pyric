@@ -227,7 +227,7 @@ describe('oracle replay: ai-offline-chat-roles-errors-and-abort', () => {
     expect([...POSSIBLE_ROLES]).toEqual(facts.possibleRoles);
   });
 
-  it('replays AIErrorCode 15-code vocabulary and AIError constructor shape (ai#error-code-vocabulary, ai#error-aierror-shape)', () => {
+  it('replays AIErrorCode 16-code vocabulary and AIError constructor shape (ai#error-code-vocabulary, ai#error-aierror-shape)', () => {
     const { fbSdkVersion, behavior: facts } = loadChatErrorsAbortObservation();
     const errorCodesSorted = Object.values(AIErrorCode).slice().sort();
     const constructedError = new AIError(AIErrorCode.FETCH_ERROR, 'sample failure', {
@@ -241,9 +241,14 @@ describe('oracle replay: ai-offline-chat-roles-errors-and-abort', () => {
       customErrorData = constructedError.customErrorData;
     }
 
-    let expectedCodesSorted = facts.errorVocabulary.codesSorted;
-    if (fbSdkVersion.startsWith('12.') && !expectedCodesSorted.includes('already-initialized')) {
-      expectedCodesSorted = [...expectedCodesSorted, 'already-initialized'].sort();
+    let expectedCodesSorted = [...facts.errorVocabulary.codesSorted];
+    if (fbSdkVersion.startsWith('12.')) {
+      for (const added of ['already-initialized', 'device-model-not-initialized']) {
+        if (!expectedCodesSorted.includes(added)) {
+          expectedCodesSorted.push(added);
+        }
+      }
+      expectedCodesSorted.sort();
     }
 
     expect({

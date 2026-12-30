@@ -17,7 +17,7 @@ import { BackendType, type Backend } from './backend.js';
 
 const AI_TYPE = 'AI';
 
-/** Standardized error codes the SDK can throw -- 15 codes in 3.1.0. */
+/** Standardized error codes the SDK can throw -- 16 codes in @firebase/ai 3.2.0. */
 export const AIErrorCode = {
   ERROR: 'error',
   REQUEST_ERROR: 'request-error',
@@ -34,6 +34,7 @@ export const AIErrorCode = {
   NO_PROJECT_ID: 'no-project-id',
   PARSE_FAILED: 'parse-failed',
   UNSUPPORTED: 'unsupported',
+  DEVICE_MODEL_NOT_INITIALIZED: 'device-model-not-initialized',
 } as const;
 export type AIErrorCode = (typeof AIErrorCode)[keyof typeof AIErrorCode];
 

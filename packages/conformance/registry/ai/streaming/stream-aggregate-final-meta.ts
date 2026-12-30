@@ -11,7 +11,7 @@ export default row({
   statusNote: 'metadata carry',
   automation: 'oracle-backed',
   evidence:
-    'Capture `ai-sdk-streaming-chunks-and-aggregate` (`aggregate.hasUsageMetadata: false`, `hasModelVersion: false`, `hasResponseId: false`) replayed across in-process (`wave2-sdk-oracle.test.ts`, `streaming.test.ts`), worker-host (`ai-wave2-sdk-oracle.test.ts`), and served SharedWorker (`test/apps/ai-app-check-stays-local`) planes.',
+    'Capture `ai-sdk-streaming-chunks-and-aggregate` (`hasModelVersion: false`, `hasResponseId: false`; `@firebase/ai` 3.2.0 / `firebase` 13.5.0 now carries `usageMetadata` so `aggregate.hasUsageMetadata: true`, pending live recapture from the `12.19.0` baseline) replayed across in-process (`wave2-sdk-oracle.test.ts`, `streaming.test.ts`), worker-host (`ai-wave2-sdk-oracle.test.ts`), and served SharedWorker (`test/apps/ai-app-check-stays-local`) planes.',
   oracleObservations: ['ai-sdk-streaming-chunks-and-aggregate'],
   conformanceTests: ['wave2-sdk-oracle.test.ts', 'streaming.test.ts'],
   hostConformanceTests: [
@@ -28,5 +28,5 @@ export default row({
     },
   ],
   notes:
-    'Pinned delta vs installed 2.12.0 and 2.16.0 (`firebase` 12.19.0): upstream `aggregateResponses` drops the final chunk `usageMetadata`, `modelVersion`, and `responseId` on the aggregate (`ai-sdk-streaming-chunks-and-aggregate`), whereas the mirror carries them along (`packages/pyric/src/ai/response-helpers.ts`).',
+    'Pinned delta vs `@firebase/ai` 3.2.0 (`firebase` 13.5.0): upstream `aggregateResponses` now carries `usageMetadata` (matching `pyric/ai`), but still omits `modelVersion` and `responseId` on the aggregate (`ai-sdk-streaming-chunks-and-aggregate`), whereas the mirror carries them along (`packages/pyric/src/ai/response-helpers.ts`).',
 });

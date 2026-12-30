@@ -268,9 +268,14 @@ describe('served AI entry and SharedWorker chat, role, error, and abort parity',
         customErrorData = constructedError.customErrorData;
       }
 
-      let expectedCodesSorted = facts.errorVocabulary.codesSorted;
-      if (fbSdkVersion.startsWith('12.') && !expectedCodesSorted.includes('already-initialized')) {
-        expectedCodesSorted = [...expectedCodesSorted, 'already-initialized'].sort();
+      let expectedCodesSorted = [...facts.errorVocabulary.codesSorted];
+      if (fbSdkVersion.startsWith('12.')) {
+        for (const added of ['already-initialized', 'device-model-not-initialized']) {
+          if (!expectedCodesSorted.includes(added)) {
+            expectedCodesSorted.push(added);
+          }
+        }
+        expectedCodesSorted.sort();
       }
 
       expect({

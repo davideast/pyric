@@ -23,6 +23,7 @@ import {
   recordAppCheckTokenMint,
 } from '../sandbox/internal/app-check-observability.js';
 import { appCheckActivationOf, recordAppCheckActivation } from '../sandbox/internal/app-check-activation.js';
+import { appCheckError } from './errors.js';
 import { warnIfProductionNeverSettles } from './never-settles-warning.js';
 import { CustomProvider, type AppCheckProvider } from './providers.js';
 import {
@@ -72,6 +73,8 @@ export interface AppCheckState {
   readonly attestedBy: CustomProvider | null;
   /** Whether the debug token was set when this app's App Check was initialized. */
   readonly debugMode: boolean;
+  /** Whether the owning FirebaseApp has been deleted via `deleteApp()` (`@firebase/app-check` 0.14.0). */
+  deleted: boolean;
   /** App identity snapshotted at activation so cold post-delete token mints do not read `deletedApp.options`. */
   readonly identity: { readonly appId: string; readonly projectId: string };
 }
@@ -168,6 +171,7 @@ export function activate(app: FirebaseApp, provider: AppCheckProvider, isTokenAu
     refresher: null,
     attestedBy: attestationProvider(provider, debugMode),
     debugMode,
+    deleted: false,
     identity: identityOf(app),
   };
   // Run provider.initialize() before recording the activation or delete hook,
@@ -178,14 +182,17 @@ export function activate(app: FirebaseApp, provider: AppCheckProvider, isTokenAu
   const runtime = resolveClientAppIncludingDeleted(app);
   if (runtime !== undefined) {
     runtime.onDelete(() => {
-      stopAutoRefreshOnDelete(state);
+      cleanUpForDelete(state);
     });
   }
   record(app, state);
   return state;
 }
 
-function stopAutoRefreshOnDelete(state: AppCheckState): void {
+/** Matches `@firebase/app-check@0.14.0` `cleanUpForDelete`: marks state deleted, drops cached token, clears observers, stops refresher. */
+function cleanUpForDelete(state: AppCheckState): void {
+  state.deleted = true;
+  state.cached = null;
   state.observers.clear();
   if (state.refresher !== null) {
     state.refresher.stop();
@@ -324,6 +331,12 @@ async function resolveTokenInternal(
   state: AppCheckState,
   forceRefresh: boolean,
 ): Promise<InternalTokenResult> {
+  if (state.deleted) {
+    return {
+      token: APP_CHECK_PLACEHOLDER_TOKEN,
+      error: appCheckError('app-deleted'),
+    };
+  }
   const now = clockNow(app);
   let cached = state.cached;
   if (cached !== null && !isValid(cached, now)) {
@@ -353,6 +366,12 @@ async function resolveTokenInternal(
   }
 
   let interopResult: InternalTokenResult;
+  if (state.deleted) {
+    return {
+      token: APP_CHECK_PLACEHOLDER_TOKEN,
+      error: appCheckError('app-deleted'),
+    };
+  }
   if (!failed && exchanged !== null) {
     state.cached = exchanged;
     interopResult = { token: exchanged.token };
@@ -407,9 +426,15 @@ async function tokenForService(app: FirebaseApp, state: AppCheckState): Promise<
   return result.token;
 }
 
-/** Upstream `getLimitedUseToken` skips the cache and calls the provider; a rejection propagates. */
+/** Upstream `getLimitedUseToken` skips the cache and calls the provider; throws `appCheck/app-deleted` after `deleteApp()`. */
 export async function mintLimitedUse(app: FirebaseApp, state: AppCheckState): Promise<AppCheckTokenResult> {
+  if (state.deleted) {
+    throw appCheckError('app-deleted');
+  }
   const minted = await freshToken(app, state, clockNow(app), LIMITED_USE_TTL_SECONDS, true);
+  if (state.deleted) {
+    throw appCheckError('app-deleted');
+  }
   return { token: minted.token };
 }
 
@@ -444,6 +469,9 @@ function startRefresherIfEnabled(app: FirebaseApp, state: AppCheckState): void {
 }
 
 export function addObserver(app: FirebaseApp, state: AppCheckState, observer: TokenObserver): () => void {
+  if (state.deleted) {
+    return () => {};
+  }
   state.observers.add(observer);
   ensureTokenRefresher(app, state);
   const validCached = state.cached;
@@ -472,6 +500,10 @@ export function startInitialAutoRefresh(app: FirebaseApp, state: AppCheckState):
 
 /** Matches upstream `setTokenAutoRefreshEnabled`: starts/stops an existing refresher immediately. */
 export function updateAutoRefreshEnabled(state: AppCheckState, isTokenAutoRefreshEnabled: boolean): void {
+  if (state.deleted) {
+    state.isTokenAutoRefreshEnabled = isTokenAutoRefreshEnabled;
+    return;
+  }
   if (state.refresher !== null) {
     if (isTokenAutoRefreshEnabled === true) {
       if (!state.refresher.isRunning() && state.observers.size > 0) {
