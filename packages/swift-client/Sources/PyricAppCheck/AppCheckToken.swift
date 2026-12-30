@@ -8,9 +8,23 @@ public final class AppCheckToken: NSObject, @unchecked Sendable {
     /// The App Check token's expiration date in the device's local time.
     public let expirationDate: Date
 
-    /// Expiration timestamp in epoch milliseconds.
+    /// Expiration timestamp in epoch milliseconds, clamped to `Int64` bounds.
     public var expireTimeMillis: Int64 {
-        Int64((expirationDate.timeIntervalSince1970 * 1000.0).rounded())
+        Self.clampEpochMillis(expirationDate.timeIntervalSince1970 * 1000.0)
+    }
+
+    static func clampEpochMillis(_ millis: Double) -> Int64 {
+        let rounded = millis.rounded()
+        if rounded.isNaN {
+            return 0
+        }
+        if rounded >= Double(Int64.max) {
+            return Int64.max
+        }
+        if rounded <= Double(Int64.min) {
+            return Int64.min
+        }
+        return Int64(rounded)
     }
 
     public init(token: String, expirationDate: Date) {

@@ -111,8 +111,8 @@ extension PyricBridgeClient {
         let expireTimeMillis: Int64
         if let exact = dict["expireTimeMillis"]?.intValue {
             expireTimeMillis = exact
-        } else if let dbl = dict["expireTimeMillis"]?.doubleValue {
-            expireTimeMillis = Int64(dbl.rounded())
+        } else if let dbl = dict["expireTimeMillis"]?.doubleValue, !dbl.isNaN {
+            expireTimeMillis = AppCheckToken.clampEpochMillis(dbl)
         } else {
             let fallbackNow = Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
             expireTimeMillis = fallbackNow + defaultAppCheckTtlMillis

@@ -124,15 +124,19 @@ function sendJson(res: ServerResponse, status: number, body: Record<string, unkn
 }
 
 /**
- * Boots a real `HostedRuntime` WebSocket bridge for Flutter App Check
+ * Boots a real `HostedRuntime` WebSocket bridge for native App Check
  * token-lifecycle conformance, with loopback-only `/__test/*` routes that hold
  * or reorder outbound `worker-res` frames, arm single-shot error replies, and
  * drive the host sandbox clock via `hostedRuntime.runMethod`.
  */
-export async function startTokenLifecycleLiveHost() {
+export async function startTokenLifecycleLiveHost(
+  options: { projectId?: string; projectKey?: string } = {},
+) {
+  const projectId = options.projectId ?? PROJECT_ID;
+  const projectKey = options.projectKey ?? 'flutter-appcheck-token-lifecycle-host';
   const bridge = createBridge({
     mode: 'sandbox',
-    project: PROJECT_ID,
+    project: projectId,
     projectKey: REPO_ROOT,
     version: '0.0.0-test',
   });
@@ -286,7 +290,7 @@ export async function startTokenLifecycleLiveHost() {
       seed: null,
       capture: false,
       hosted: true,
-      projectKey: 'flutter-appcheck-token-lifecycle-host',
+      projectKey,
       permissive: true,
     },
     () => baseOrigin,
