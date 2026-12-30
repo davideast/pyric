@@ -168,12 +168,25 @@ export function fanOutAllListeners(
   }
   pathOrder.sort((left, right) => pathSegments(right).length - pathSegments(left).length);
 
+  const clientTokens = new Map<object, number>();
+  let nextClientToken = 0;
+  const clientScopeOf = (listener: { admin?: boolean; client?: object }): string => {
+    if (listener.admin === true) return 'admin';
+    if (listener.client === undefined) return 'none';
+    let token = clientTokens.get(listener.client);
+    if (token === undefined) {
+      token = ++nextClientToken;
+      clientTokens.set(listener.client, token);
+    }
+    return `c${token}`;
+  };
+
   for (const listenerPath of pathOrder) {
     const plainChildren: ChildListener[] = [];
     const plainValues: ValueListener[] = [];
     const queryViews = new Map<string, QueryViewGroup>();
-    const getQueryView = (spec: QuerySpec): QueryViewGroup => {
-      const key = JSON.stringify(spec);
+    const getQueryView = (spec: QuerySpec, clientScope: string): QueryViewGroup => {
+      const key = `${clientScope}\0${JSON.stringify(spec)}`;
       let view = queryViews.get(key);
       if (view === undefined) {
         view = { spec, children: [], values: [] };
@@ -187,7 +200,7 @@ export function fanOutAllListeners(
         continue;
       }
       if (listener.spec !== undefined) {
-        getQueryView(listener.spec).children.push(listener);
+        getQueryView(listener.spec, clientScopeOf(listener)).children.push(listener);
       } else {
         plainChildren.push(listener);
       }
@@ -197,20 +210,16 @@ export function fanOutAllListeners(
         continue;
       }
       if (listener.query !== undefined) {
-        getQueryView(listener.query).values.push(listener);
+        getQueryView(listener.query, clientScopeOf(listener)).values.push(listener);
       } else {
         plainValues.push(listener);
       }
     }
 
     if (plainChildren.length > 0 || plainValues.length > 0) {
-      let plainEvents: ReturnType<ChildListeners['computePlainPathEvents']> | undefined;
-      if (plainChildren.length > 0) {
-        plainEvents = children.computePlainPathEvents(listenerPath, priors);
-      }
       for (const eventKind of CANONICAL_CHILD_EVENTS) {
-        if (plainEvents !== undefined) {
-          children.deliverPlainPathEvents(plainChildren, plainEvents, eventKind);
+        if (plainChildren.length > 0) {
+          children.fanOutPlainEventKind(listenerPath, plainChildren, eventKind, priors);
         }
         const matchingValues = plainValues.filter((listener) => listener.event === eventKind);
         if (matchingValues.length > 0) {

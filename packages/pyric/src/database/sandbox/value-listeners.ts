@@ -49,6 +49,8 @@ export class ValueListeners {
     onCanceled?: () => void,
     attribution?: ListenerAttribution,
     event?: ValueListener['event'],
+    client?: object,
+    withInitialView?: (run: () => void) => void,
   ): () => void {
     const at = this.state.clock.now();
     const evaluation = this.state.rules.evaluate('read', path === '/' ? '/' : path, {
@@ -86,7 +88,7 @@ export class ValueListeners {
     this.state.warnOnUnspecifiedIndex(path, query);
     return this.attach(auth, path, cb, query, {
       origin: 'listener', result: 'allow', evaluation, at,
-    }, cancelCallback, onCanceled, attribution, event);
+    }, cancelCallback, onCanceled, attribution, event, client, withInitialView);
   }
 
   adminOnValue(
@@ -116,6 +118,8 @@ export class ValueListeners {
     onCanceled?: () => void,
     attribution?: ListenerAttribution,
     event?: ValueListener['event'],
+    client?: object,
+    withInitialView?: (run: () => void) => void,
   ): () => void {
     const id = this.state.events.nextListenerId();
     const attachOwners = listenerAttachOwners(attribution?.owner, attribution?.owners);
@@ -124,7 +128,17 @@ export class ValueListeners {
       request: query ? { query } : undefined, origin: provenance.origin,
     });
     const listener: ValueListener = {
-      id, auth, cb, path, query, cancelCallback, onCanceled, admin: provenance.origin === 'admin', owners: attachOwners, event,
+      id,
+      auth,
+      cb,
+      path,
+      query,
+      cancelCallback,
+      onCanceled,
+      admin: provenance.origin === 'admin',
+      owners: attachOwners,
+      event,
+      client,
     };
     this.state.valueListeners.add(listener);
     this.state.events.listener('attach', listener, auth, {
@@ -132,19 +146,26 @@ export class ValueListeners {
       ...(query ? { query } : {}),
       owners: attachOwners,
     });
-    if (query) {
-      const { val, rows } = evaluateQueryRead(this.state.tree.read(path), query, this.state.priorities.forChild(path));
-      listener.lastWindow = rows;
-      listener.lastValue = val;
-      listener.lastPriorityState = this.queryPriorityState(path, rows, val, query);
-      this.deliverInitial(listener, { val, exists: val !== null, key: this.key(path), rows }, {
-        initial: true, query: true,
-      });
+    const deliverInitialSnapshot = (): void => {
+      if (query) {
+        const { val, rows } = evaluateQueryRead(this.state.tree.read(path), query, this.state.priorities.forChild(path));
+        listener.lastWindow = rows;
+        listener.lastValue = val;
+        listener.lastPriorityState = this.queryPriorityState(path, rows, val, query);
+        this.deliverInitial(listener, { val, exists: val !== null, key: this.key(path), rows }, {
+          initial: true, query: true,
+        });
+      } else {
+        const snap = this.snapshot(path);
+        listener.lastValue = snap.val;
+        listener.lastPriorityState = this.state.priorities.stateAtOrBelow(path);
+        this.deliverInitial(listener, snap, { initial: true });
+      }
+    };
+    if (withInitialView !== undefined) {
+      withInitialView(deliverInitialSnapshot);
     } else {
-      const snap = this.snapshot(path);
-      listener.lastValue = snap.val;
-      listener.lastPriorityState = this.state.priorities.stateAtOrBelow(path);
-      this.deliverInitial(listener, snap, { initial: true });
+      deliverInitialSnapshot();
     }
     return () => {
       this.state.valueListeners.delete(listener);

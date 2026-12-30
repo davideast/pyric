@@ -104,10 +104,10 @@ export function set(r: DatabaseReference, value: unknown): Promise<void> {
     }
     if (isClientOffline(target)) {
       return enqueueOfflineClientSet(target, r._path, value, null, false, () =>
-        target.backend.enqueueClientSet(authFor(target), r._path, value as JsonValue),
+        target.backend.enqueueClientSet(authFor(target), r._path, value as JsonValue, target),
       );
     }
-    return target.backend.enqueueClientSet(authFor(target), r._path, value as JsonValue);
+    return target.backend.enqueueClientSet(authFor(target), r._path, value as JsonValue, target);
   });
 }
 
@@ -127,10 +127,10 @@ export function setPriority(
     }
     if (isClientOffline(target)) {
       return enqueueOfflineClientSetPriority(target, r._path, priority, () =>
-        target.backend.enqueueClientSetPriority(authFor(target), r._path, priority),
+        target.backend.enqueueClientSetPriority(authFor(target), r._path, priority, target),
       );
     }
-    return target.backend.enqueueClientSetPriority(authFor(target), r._path, priority);
+    return target.backend.enqueueClientSetPriority(authFor(target), r._path, priority, target);
   });
 }
 
@@ -160,6 +160,7 @@ export function setWithPriority(
           r._path,
           value as JsonValue,
           priority,
+          target,
         ),
       );
     }
@@ -168,6 +169,7 @@ export function setWithPriority(
       r._path,
       value as JsonValue,
       priority,
+      target,
     );
   });
 }
@@ -211,6 +213,7 @@ export function update(
           authFor(target),
           r._path,
           values as Record<string, JsonValue>,
+          target,
         ),
       );
     }
@@ -218,6 +221,7 @@ export function update(
       authFor(target),
       r._path,
       values as Record<string, JsonValue>,
+      target,
     );
   });
 }
@@ -241,10 +245,10 @@ export function remove(r: DatabaseReference): Promise<void> {
     }
     if (isClientOffline(target)) {
       return enqueueOfflineClientSet(target, r._path, null, null, false, () =>
-        target.backend.enqueueClientRemove(authFor(target), r._path),
+        target.backend.enqueueClientRemove(authFor(target), r._path, target),
       );
     }
-    return target.backend.enqueueClientRemove(authFor(target), r._path);
+    return target.backend.enqueueClientRemove(authFor(target), r._path, target);
   });
 }
 
@@ -300,10 +304,10 @@ export function push(r: DatabaseReference, value?: unknown): ThenableReference {
         target.backend.adminSet(childPath, value as JsonValue);
       } else if (isClientOffline(target)) {
         await enqueueOfflineClientSet(target, childPath, value, null, false, () =>
-          target.backend.enqueueClientSet(authFor(target), childPath, value as JsonValue),
+          target.backend.enqueueClientSet(authFor(target), childPath, value as JsonValue, target),
         );
       } else {
-        await target.backend.enqueueClientSet(authFor(target), childPath, value as JsonValue);
+        await target.backend.enqueueClientSet(authFor(target), childPath, value as JsonValue, target);
       }
       return pushRef;
     });

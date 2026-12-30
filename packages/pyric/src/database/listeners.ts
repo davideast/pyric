@@ -204,7 +204,7 @@ function subscribeTrackedValue(
         return target.backend.onValue(
           auth, path, forward, spec, cancelHandler,
           () => { activity.fail(); onCanceled(); },
-          attributionOf(listenOptions), listenOptions?.event,
+          attributionOf(listenOptions), listenOptions?.event, target,
         );
       },
       () => { offlineSub.close(); unregister(); },
@@ -492,6 +492,7 @@ function onChildEvent(
         return target.backend.onChild(
           auth, event, baseRef._path, forward, spec, cancelCallback,
           () => { activity.fail(); onCanceled(); },
+          target,
         );
       },
       () => { offlineChild.close(); unregister(); },
