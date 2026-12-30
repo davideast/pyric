@@ -29,6 +29,8 @@ export interface ValueListener {
   owners?: ListenerOwner[];
   /** Optional client event kind when proxied by the served worker host. */
   event?: 'value' | 'child_added' | 'child_changed' | 'child_removed' | 'child_moved';
+  /** Client handle identity used to scope optimistic pending writes. */
+  client?: object;
 }
 
 /** One child event. A removed child carries the priorities it had, since the tree no longer holds them. */
@@ -38,6 +40,9 @@ export interface ChildEventSnapshot {
   previousChildName: string | null;
   priorities?: PriorityRecord;
 }
+
+/** Direct children of a parent path with each child's value and own priority. */
+export type PlainChildStates = Map<string, { val: JsonValue; priority: Priority }>;
 
 export interface ChildListener {
   id: string;
@@ -49,15 +54,19 @@ export interface ChildListener {
   onCanceled?: () => void;
   spec?: QuerySpec;
   lastWindow?: QueryRow[];
-  /** The priorities at and below `path` when `lastWindow` was taken. */
+  /** Direct children last delivered to or seen by this plain child listener. */
+  lastChildren?: PlainChildStates;
+  /** The priorities at and below `path` when `lastWindow` or `lastChildren` was taken. */
   lastPriorities?: PriorityRecord;
   /** Attached through the admin SDK, which bypasses rules. */
   admin?: boolean;
+  /** Client handle identity used to scope optimistic pending writes. */
+  client?: object;
 }
 
 /** Each listened parent before a write: its children's values and own
  *  priorities, by key, and every priority at and below it. */
 export type ChildParentSnapshot = Map<string, {
-  children: Map<string, { val: JsonValue; priority: Priority }>;
+  children: PlainChildStates;
   priorities: PriorityRecord;
 }>;

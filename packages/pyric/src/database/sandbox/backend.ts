@@ -84,8 +84,7 @@ export class RtdbBackend {
     return this.pendingWrites.readCommitted(() => this.state.priorities.snapshotMap());
   }
   setData(seed: Record<string, JsonValue>): void {
-    this.pendingWrites.clear();
-    this.writes.setData(seed);
+    this.pendingWrites.resetWith(() => this.writes.setData(seed));
   }
   setRules(rules: { rules: Record<string, unknown> } | null): void {
     this.pendingWrites.runAgainstServer([], () => this.writes.setRules(rules));
@@ -180,25 +179,41 @@ export class RtdbBackend {
     assertWritable(path);
     this.pendingWrites.runAgainstServer([path], () => this.writes.setPriority(auth, path, priority));
   }
-  enqueueClientSet(auth: AuthState, path: string, value: JsonValue): Promise<void> {
+  enqueueClientSet(auth: AuthState, path: string, value: JsonValue, client?: object): Promise<void> {
     assertWritable(path);
-    return this.pendingWrites.enqueueSet(auth, path, value);
+    return this.pendingWrites.enqueueSet(auth, path, value, client);
   }
-  enqueueClientSetWithPriority(auth: AuthState, path: string, value: JsonValue, priority: Priority): Promise<void> {
+  enqueueClientSetWithPriority(
+    auth: AuthState,
+    path: string,
+    value: JsonValue,
+    priority: Priority,
+    client?: object,
+  ): Promise<void> {
     assertWritable(path);
-    return this.pendingWrites.enqueueSetWithPriority(auth, path, value, priority);
+    return this.pendingWrites.enqueueSetWithPriority(auth, path, value, priority, client);
   }
-  enqueueClientUpdate(auth: AuthState, path: string, patch: Record<string, JsonValue>): Promise<void> {
+  enqueueClientUpdate(
+    auth: AuthState,
+    path: string,
+    patch: Record<string, JsonValue>,
+    client?: object,
+  ): Promise<void> {
     assertWritable(path, patch);
-    return this.pendingWrites.enqueueUpdate(auth, path, patch);
+    return this.pendingWrites.enqueueUpdate(auth, path, patch, client);
   }
-  enqueueClientRemove(auth: AuthState, path: string): Promise<void> {
+  enqueueClientRemove(auth: AuthState, path: string, client?: object): Promise<void> {
     assertWritable(path);
-    return this.pendingWrites.enqueueRemove(auth, path);
+    return this.pendingWrites.enqueueRemove(auth, path, client);
   }
-  enqueueClientSetPriority(auth: AuthState, path: string, priority: Priority): Promise<void> {
+  enqueueClientSetPriority(
+    auth: AuthState,
+    path: string,
+    priority: Priority,
+    client?: object,
+  ): Promise<void> {
     assertWritable(path);
-    return this.pendingWrites.enqueueSetPriority(auth, path, priority);
+    return this.pendingWrites.enqueueSetPriority(auth, path, priority, client);
   }
   validateRead(auth: AuthState, path: string, spec?: QuerySpec): void {
     this.writes.validateRead(auth, path, spec);
@@ -231,8 +246,17 @@ export class RtdbBackend {
     onCanceled?: () => void,
     attribution?: ListenerAttribution,
     event?: ValueListener['event'],
+    client?: object,
   ): () => void {
-    return this.values.onValue(auth, path, cb, query, cancelCallback, onCanceled, attribution, event);
+    const withInitialView =
+      client !== undefined && this.pendingWrites.hasPendingFor(client)
+        ? (run: () => void) => this.pendingWrites.withReadableClientView(client, auth, path, query, run)
+        : undefined;
+    return this.pendingWrites.readCommitted(() =>
+      this.values.onValue(
+        auth, path, cb, query, cancelCallback, onCanceled, attribution, event, client, withInitialView,
+      ),
+    );
   }
 
   adminOnValue(
@@ -241,7 +265,9 @@ export class RtdbBackend {
     query?: QuerySpec,
     event?: ValueListener['event'],
   ): () => void {
-    return this.values.adminOnValue(path, cb, query, event);
+    return this.pendingWrites.readCommitted(() =>
+      this.values.adminOnValue(path, cb, query, event),
+    );
   }
 
   runTransaction(
@@ -288,8 +314,17 @@ export class RtdbBackend {
     spec?: QuerySpec,
     cancelCallback?: (error: Error) => void,
     onCanceled?: () => void,
+    client?: object,
   ): () => void {
-    return this.children.onChild(auth, event, path, cb, spec, cancelCallback, onCanceled);
+    const withInitialView =
+      client !== undefined && this.pendingWrites.hasPendingFor(client)
+        ? (run: () => void) => this.pendingWrites.withReadableClientView(client, auth, path, spec, run)
+        : undefined;
+    return this.pendingWrites.readCommitted(() =>
+      this.children.onChild(
+        auth, event, path, cb, spec, cancelCallback, onCanceled, client, withInitialView,
+      ),
+    );
   }
 
   adminOnChild(
@@ -298,7 +333,9 @@ export class RtdbBackend {
     cb: ChildListener['cb'],
     spec?: QuerySpec,
   ): () => void {
-    return this.children.adminOnChild(event, path, cb, spec);
+    return this.pendingWrites.readCommitted(() =>
+      this.children.adminOnChild(event, path, cb, spec),
+    );
   }
 
   off(
@@ -331,12 +368,10 @@ export class RtdbBackend {
   isDormant(): boolean { return this.dormant; }
   restoreTree(root: JsonValue): void {
     this.dormant = false;
-    this.pendingWrites.clear();
-    this.persistence.restore(root);
+    this.pendingWrites.resetWith(() => this.persistence.restore(root));
   }
   resetTree(preserveRules = false): void {
-    this.pendingWrites.clear();
-    this.persistence.reset(preserveRules);
+    this.pendingWrites.resetWith(() => this.persistence.reset(preserveRules));
   }
   subscribeWrites(onChange: () => void): () => void { return this.persistence.subscribe(onChange); }
   mintKey(): string { return generatePushId(this.state.clock.now()); }
