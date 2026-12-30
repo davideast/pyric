@@ -69,13 +69,13 @@ import { installChildProcessGuard, pinInheritedVariables } from './child-process
 import { installRemotePeerMark } from './remote-peer-mark.js';
 import { installProcessHealth, sandboxHost } from './process-health.js';
 import { liveAppDirs } from './live-package.js';
-import type { remoteSandbox as remoteSandboxFn } from '../remote/index.js';
+import type { remoteSandbox as remoteSandboxFn } from '../remote/lazy.js';
 import { resolveAiMode, type AiMode } from '../serve/firebase-module-swap.js';
 
 let cachedRemoteSandbox: typeof remoteSandboxFn | undefined;
 function loadRemoteSandbox(): typeof remoteSandboxFn {
   if (cachedRemoteSandbox === undefined) {
-    const mod = Module.createRequire(import.meta.url)('../remote/index.js') as {
+    const mod = Module.createRequire(import.meta.url)('../remote/lazy.js') as {
       remoteSandbox: typeof remoteSandboxFn;
     };
     cachedRemoteSandbox = mod.remoteSandbox;
