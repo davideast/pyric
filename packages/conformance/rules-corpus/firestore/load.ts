@@ -67,12 +67,27 @@ export function firestoreScenarioRecordProblems(file: string, id: string, value:
   if ('realDatabaseOnly' in record && record.realDatabaseOnly !== undefined && typeof record.realDatabaseOnly !== 'boolean') {
     fail("'realDatabaseOnly' must be a boolean when present");
   }
+  const historicalDescriptions = new Set<string>();
+  if ('historicalDescriptionVerdicts' in record && record.historicalDescriptionVerdicts !== undefined) {
+    if (
+      !Array.isArray(record.historicalDescriptionVerdicts)
+      || record.historicalDescriptionVerdicts.length === 0
+      || record.historicalDescriptionVerdicts.some((entry) => typeof entry !== 'string' || !entry.trim())
+    ) {
+      fail("'historicalDescriptionVerdicts' must be a non-empty array of case descriptions when present");
+    } else {
+      for (const entry of record.historicalDescriptionVerdicts) {
+        historicalDescriptions.add(entry);
+      }
+    }
+  }
 
   if (!Array.isArray(record.cases) || record.cases.length === 0) {
     fail("'cases' must be a non-empty array");
     return problems;
   }
   const descriptions = new Set<string>();
+  const matchedHistorical = new Set<string>();
   for (const [i, tc] of (record.cases as unknown[]).entries()) {
     const c = tc as Record<string, unknown> | null;
     if (typeof c !== 'object' || c === null) {
@@ -91,8 +106,19 @@ export function firestoreScenarioRecordProblems(file: string, id: string, value:
       const verdictWords = c.description.match(/\b(?:ALLOW|DENY)\b/g) ?? [];
       const contradictions = verdictWords.filter((word) => word !== c.expectation);
       if (contradictions.length > 0) {
-        fail(`cases[${i}] ('${c.description}'): description contradicts expectation '${c.expectation}'`);
+        if (historicalDescriptions.has(c.description)) {
+          matchedHistorical.add(c.description);
+        } else {
+          fail(`cases[${i}] ('${c.description}'): description contradicts expectation '${c.expectation}'`);
+        }
       }
+    }
+  }
+  for (const entry of historicalDescriptions) {
+    if (!descriptions.has(entry)) {
+      fail(`historicalDescriptionVerdicts entry '${entry}' does not match any case description`);
+    } else if (!matchedHistorical.has(entry)) {
+      fail(`historicalDescriptionVerdicts entry '${entry}' does not contradict its expectation`);
     }
   }
 
@@ -119,7 +145,7 @@ function loadFirestoreScenarioRecords(): (Scenario & { group: ScenarioGroup })[]
       problems.push(...recordFailures);
       continue;
     }
-    const { group, ...rest } = record as ScenarioRecord;
+    const { group, historicalDescriptionVerdicts: _historical, ...rest } = record as ScenarioRecord;
     scenarios.push({ id, ...rest, group });
   }
 

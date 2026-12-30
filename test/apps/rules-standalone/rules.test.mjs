@@ -39,6 +39,38 @@ describe('firestore.rules', () => {
       auth: { uid: 'bob' },
       data: { owner: 'alice', text: 'forged' },
     },
+    {
+      description: 'a member reads their record under a root group',
+      expectation: 'ALLOW',
+      method: 'get',
+      path: 'groups/g1/members/alice',
+      auth: { uid: 'alice' },
+      resource: { role: 'member' },
+    },
+    {
+      description: 'a member reads their record under a nested group',
+      expectation: 'ALLOW',
+      method: 'get',
+      path: 'orgs/o1/groups/g1/members/alice',
+      auth: { uid: 'alice' },
+      resource: { role: 'member' },
+    },
+    {
+      description: 'another user cannot read a group member record',
+      expectation: 'DENY',
+      method: 'get',
+      path: 'orgs/o1/groups/g1/members/alice',
+      auth: { uid: 'bob' },
+      resource: { role: 'member' },
+    },
+    {
+      description: 'a group document without the nested members segment is denied',
+      expectation: 'DENY',
+      method: 'get',
+      path: 'orgs/o1/groups/g1',
+      auth: { uid: 'alice' },
+      resource: { name: 'core' },
+    },
   ];
   for (const c of cases) test(c.description, () => assertCase(rules, c));
 });

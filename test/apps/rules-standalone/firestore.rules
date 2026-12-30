@@ -7,5 +7,10 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.auth.uid == request.resource.data.owner;
     }
+    match /{group=**}/groups/{groupId} {
+      match /members/{memberId} {
+        allow get: if request.auth != null && request.auth.uid == memberId;
+      }
+    }
   }
 }

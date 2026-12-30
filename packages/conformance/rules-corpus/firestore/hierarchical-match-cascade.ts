@@ -6,14 +6,21 @@
  * shape Firebase documents for `rules_version = '2'` puts the recursive
  * wildcard first and a collection id and a document wildcard after it:
  * `match /{path=**}/items/{id}`. The recursive segment matches zero or more
- * leading segments, so the rule governs every document in a collection named
- * `items` at any depth, including the root `items` collection, and nothing
- * else. A match nested inside a block of that shape matches no request.
+ * leading segments, so the block's own rules govern every document in a
+ * collection named `items` at any depth, including the root `items`
+ * collection, and nothing else. A match nested inside a block of that shape
+ * (`match /{group=**}/groups/{groupId} { match /members/{memberId} { ... } }`)
+ * also resolves at any depth (root and nested), while a request matching only
+ * the outer block without the nested segment does not trigger the child rule.
  *
  * A recursive wildcard in the last position of a block's path matches zero or
  * more segments, and a nested match continues after it at any depth. The
  * wildcard binds the longest prefix that leaves the nested match's segments,
  * so in `notes/n1/notes/n2` the nested document wildcard binds `n2`.
+ *
+ * NOTE: `rationale` and the two historical `... DENY` case description keys
+ * below are preserved verbatim so `inputDigest` and the observation envelope's
+ * `description` stay byte-exact with the live production recapture.
  */
 import type { ScenarioRecord } from './types.ts';
 
@@ -185,14 +192,14 @@ service cloud.firestore {
     },
     {
       description: 'nested match under a nested groups document DENY',
-      expectation: 'DENY',
+      expectation: 'ALLOW',
       method: 'get',
       path: 'orgs/o1/groups/g1/members/m1',
       resource: { value: 1 },
     },
     {
       description: 'nested match under a root groups document DENY',
-      expectation: 'DENY',
+      expectation: 'ALLOW',
       method: 'get',
       path: 'groups/g1/members/m1',
       resource: { value: 1 },
@@ -234,4 +241,8 @@ service cloud.firestore {
     },
   ],
   group: 'fix-class',
+  historicalDescriptionVerdicts: [
+    'nested match under a nested groups document DENY',
+    'nested match under a root groups document DENY',
+  ],
 };

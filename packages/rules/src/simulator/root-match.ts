@@ -159,6 +159,14 @@ function mergeRootFunctions(
   return merged;
 }
 
+function hasInnerRecursive(block: MatchBlock): boolean {
+  const segments = block.path.segments;
+  for (let index = 0; index < segments.length - 1; index++) {
+    if (segments[index]!.type === 'recursive') return true;
+  }
+  return false;
+}
+
 export function collectRootMatches(
   ast: FirestoreRules,
   documentPath: string,
@@ -170,6 +178,19 @@ export function collectRootMatches(
   if (!service) return [];
   const allMatches: MatchResult[] = [];
   for (const rootBlock of topLevelMatches(service)) {
+    if (hasInnerRecursive(rootBlock)) {
+      const request = [...requestPrefix(database), ...splitPath(documentPath)];
+      const enclosingOnly = functions.filter((fn) => !rootBlock.functions.includes(fn));
+      const rootBlockPath = renderMatchBlockPath(rootBlock);
+      const authoredOnly = recorder && {
+        push(entry: PathResolutionEntry) {
+          const isRoot = entry.blockPath === rootBlockPath && entry.line === rootBlock.loc?.line;
+          if (!isRoot) recorder.push(entry);
+        },
+      };
+      allMatches.push(...collectMatches(rootBlock, request, enclosingOnly, ast.version, authoredOnly));
+      continue;
+    }
     const root = resolveRootBlockMatch(rootBlock, ast.version, documentPath, database);
     if (!root) continue;
     const blockFunctions = mergeRootFunctions(functions, rootBlock.functions);

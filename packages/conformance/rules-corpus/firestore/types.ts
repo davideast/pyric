@@ -64,6 +64,15 @@ export type ScenarioGroup = 'stress' | 'fix-class';
  * it -- the capture runner, the replay suite, the live parity harness)
  * stays unchanged.
  */
-export type ScenarioRecord = Omit<Scenario, 'id'> & { group: ScenarioGroup };
+export type ScenarioRecord = Omit<Scenario, 'id'> & {
+  group: ScenarioGroup;
+  /**
+   * Case descriptions whose historical text embeds an old verdict word
+   * (`ALLOW`/`DENY`) that production later flipped. Listing them here keeps
+   * the stable case key and SHA-256 `inputDigest` aligned with the pinned
+   * production capture while letting `expectation` track the live verdict.
+   */
+  historicalDescriptionVerdicts?: readonly string[];
+};
 
 export type { TestCase };
