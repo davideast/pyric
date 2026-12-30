@@ -10,8 +10,9 @@
  *    (`activeProjects`, walked from `projectDir` through its ancestors)
  * 5. The sole `.firebaserc` alias when there is exactly one, else
  *    `.firebaserc` `projects.default`
+ * 6. Vite `.env` fallback (`viteEnvProject`), when supplied by the Vite plugin
  *
- * Steps 1-4 resolve `.firebaserc` `projects` aliases to their project id.
+ * Steps 1-4 and 6 resolve `.firebaserc` `projects` aliases to their project id.
  * Browser-clean: zero `node:*` or host-global dependencies.
  */
 
@@ -21,7 +22,8 @@ export type FirebaseProjectSource =
   | 'PYRIC_PROJECT'
   | 'pyric-config'
   | 'firebase-use'
-  | 'firebaserc';
+  | 'firebaserc'
+  | 'vite-env';
 
 /** The project a served or registered project runs as. Empty when no source names one. */
 export interface FirebaseProjectResolution {
@@ -58,6 +60,8 @@ export interface SelectFirebaseProjectInput {
   readRc?: () => FirebaseProjectRc | null;
   /** Lazy reader for firebase-tools configstore `activeProjects` + ancestor chains. */
   readActiveLookup?: () => FirebaseToolsActiveLookup | null;
+  /** Lower-precedence fallback project id or alias discovered from Vite `.env` files. */
+  viteEnvProject?: string;
 }
 
 /** The sources `resolveFirebaseProject` tries, in order, for diagnostic messages. */
@@ -221,6 +225,12 @@ export function selectFirebaseProject(input: SelectFirebaseProjectInput): Fireba
   if (defaultAlias !== undefined) {
     return { projectId: defaultAlias, source: 'firebaserc', alias: 'default' };
   }
+
+  const fromViteEnv = nonEmptyString(input.viteEnvProject);
+  if (fromViteEnv !== undefined) {
+    return chosen(fromViteEnv, 'vite-env');
+  }
+
   return {};
 }
 
@@ -232,6 +242,7 @@ export function describeFirebaseProject(resolution: FirebaseProjectResolution): 
     'pyric-config': 'pyric.json',
     'firebase-use': '`firebase use`',
     firebaserc: '.firebaserc',
+    'vite-env': 'Vite .env',
   };
   let alias = '';
   if (resolution.alias !== undefined) {

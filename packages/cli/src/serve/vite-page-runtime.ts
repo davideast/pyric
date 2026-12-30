@@ -13,6 +13,10 @@ import {
   type PyricAiOptions,
   type ResolvedViteAiConfig,
 } from './vite-ai-config.js';
+import {
+  resolveViteEnvProject,
+  type ViteEnvProjectMatch,
+} from './vite-env-project.js';
 import type { ViteWorkerRuntime } from './vite-worker-runtime.js';
 import {
   PYRIC_RUNTIME_CHIP_META,
@@ -32,6 +36,7 @@ interface VitePageRuntimeResolvedInput {
   root?: string;
   envDir?: string | false;
   envPrefix?: string | string[];
+  env?: Record<string, unknown>;
   define?: Record<string, unknown>;
   command?: ResolvedConfig['command'];
   isPreview?: boolean;
@@ -43,6 +48,8 @@ export interface VitePageRuntime {
   configResolved(resolved: VitePageRuntimeResolvedInput): void;
   ai(): ResolvedViteAiConfig;
   hasIgnoredGeminiKey(): boolean;
+  /** `undefined` before `configResolved`, `null` when resolved with no match. */
+  viteEnvProject(): ViteEnvProjectMatch | null | undefined;
   buildStart(emitFile: (chunk: { type: 'chunk'; id: string; name: string }) => string): void;
   generateBundle(getFileName: (referenceId: string) => string): void;
   transformModule(code: string, id: string): string | null;
@@ -108,6 +115,8 @@ export function createVitePageRuntime(input: {
   let pendingEnvDir: string | false | undefined;
   let isDevServerMode = false;
   let ignoredGeminiKey = hasIgnoredBrowserGeminiKey(process.env);
+  let viteEnvProjectResolved = false;
+  let resolvedViteEnvProject: ViteEnvProjectMatch | undefined;
   /**
    * Vite skips `vite:define` transforms on dev client modules, injecting `define`
    * only through `/@vite/client`. Mirror the resolved worker-init define into
@@ -175,6 +184,13 @@ export function createVitePageRuntime(input: {
       const loadedEnv = loadViteAiEnv(mode, root, envDir);
       resolvedAi = resolveViteAiConfig(options.ai, loadedEnv);
       ignoredGeminiKey = hasIgnoredBrowserGeminiKey(loadedEnv);
+      resolvedViteEnvProject = resolveViteEnvProject({
+        mode,
+        root,
+        envDir,
+        env: resolved.env,
+      });
+      viteEnvProjectResolved = true;
       if (!devServer) {
         devWorkerInitDefine = undefined;
         return;
@@ -194,6 +210,10 @@ export function createVitePageRuntime(input: {
     },
     hasIgnoredGeminiKey() {
       return ignoredGeminiKey;
+    },
+    viteEnvProject() {
+      if (!viteEnvProjectResolved) return undefined;
+      return resolvedViteEnvProject ?? null;
     },
     buildStart(emitFile) {
       if (!sandboxBuild) return;

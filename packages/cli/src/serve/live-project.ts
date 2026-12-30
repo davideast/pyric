@@ -49,7 +49,10 @@ export function requireLiveProject(resolution: FirebaseProjectResolution, projec
 }
 
 /** The project a live start in `projectDir` names. `option` is the Vite plugin's `project`. */
-export function liveProjectId(projectDir: string, option?: string): string {
+export function liveProjectId(projectDir: string, option?: string, viteEnvProject?: string): string {
   const configProject = readPyricConfigProjectSync(projectDir);
-  return requireLiveProject(resolveFirebaseProject({ projectDir, option, configProject }), projectDir);
+  return requireLiveProject(
+    resolveFirebaseProject({ projectDir, option, configProject, viteEnvProject }),
+    projectDir,
+  );
 }

@@ -131,6 +131,7 @@ export function projectSourceName(source: FirebaseProjectSource | undefined, opt
     'pyric-config': 'pyric.json',
     'firebase-use': '`firebase use`',
     firebaserc: '.firebaserc',
+    'vite-env': 'Vite .env',
   };
   return source === undefined ? 'the project settings' : names[source];
 }

@@ -127,6 +127,29 @@ describe('resolveFirebaseProject', () => {
     expect(resolveFirebaseProject({ projectDir: projectDir(), env: { HOME: home() } })).toEqual({});
   });
 
+  test('uses viteEnvProject as a fallback below option, PYRIC_PROJECT, pyric.json, firebase use, and .firebaserc', () => {
+    const emptyDir = projectDir();
+    const cleanEnv = { HOME: home() };
+    expect(resolveFirebaseProject({ projectDir: emptyDir, env: cleanEnv, viteEnvProject: 'demo-app' }))
+      .toEqual({ projectId: 'demo-app', source: 'vite-env' });
+
+    const multiAliasDir = projectDir({ projects: { staging: 'staging-id', prod: 'prod-id' } });
+    expect(resolveFirebaseProject({ projectDir: multiAliasDir, env: cleanEnv, viteEnvProject: 'staging' }))
+      .toEqual({ projectId: 'staging-id', source: 'vite-env', alias: 'staging' });
+
+    const rcDir = projectDir(RC);
+    expect(resolveFirebaseProject({ projectDir: rcDir, env: cleanEnv, viteEnvProject: 'demo-app' }))
+      .toEqual({ projectId: 'rc-default', source: 'firebaserc', alias: 'default' });
+    expect(resolveFirebaseProject({ projectDir: emptyDir, env: { HOME: home({ [emptyDir]: 'use-id' }) }, viteEnvProject: 'demo-app' }))
+      .toEqual({ projectId: 'use-id', source: 'firebase-use' });
+    expect(resolveFirebaseProject({ projectDir: emptyDir, configProject: 'config-id', env: cleanEnv, viteEnvProject: 'demo-app' }))
+      .toEqual({ projectId: 'config-id', source: 'pyric-config' });
+    expect(resolveFirebaseProject({ projectDir: emptyDir, env: { ...cleanEnv, PYRIC_PROJECT: 'env-id' }, viteEnvProject: 'demo-app' }))
+      .toEqual({ projectId: 'env-id', source: 'PYRIC_PROJECT' });
+    expect(resolveFirebaseProject({ projectDir: emptyDir, option: 'option-id', env: cleanEnv, viteEnvProject: 'demo-app' }))
+      .toEqual({ projectId: 'option-id', source: 'option' });
+  });
+
   test('an unreadable configstore is skipped', () => {
     const dir = projectDir(RC);
     const badHome = home();

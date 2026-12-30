@@ -191,7 +191,7 @@ export function pyricLive(options: PyricLiveOptions = {}): PyricPlugin {
     async configResolved(this: unknown, resolved: ResolvedConfig) {
       const refusal = liveStartRefusal(resolved.root);
       if (refusal !== null) throw new Error(`${ENTRY}: ${refusal}`);
-      projectId = liveProjectFor(resolved.root, options);
+      projectId = liveProjectFor(resolved.root, options, resolved);
       serveHostProject(projectId);
       logError = (line) => resolved.logger.error(line, { timestamp: true });
       await configResolved?.call(this as never, resolved);
