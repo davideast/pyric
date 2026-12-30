@@ -21,10 +21,12 @@ import {
   parseAllowRemotePeersInput,
   parseEnvRemoteHosts,
   parseTrustProxyInput,
+  resolveEnvViteAllowedHosts,
+  type RemoteAccessSetting,
 } from './remote-access-parse.js';
 import { UNLOCK_PATH } from './unlock-route.js';
 
-export type RemoteAccessSetting = boolean | RemoteAccessOptions;
+export { resolveEnvViteAllowedHosts, type RemoteAccessSetting };
 
 export interface ResolveRemoteAccessInput {
   /** Direct programmatic option (`pyric({ remoteAccess })` or CLI option). */
@@ -39,40 +41,6 @@ export interface ResolveRemoteAccessInput {
   viteAllowedHosts?: true | readonly string[];
   /** Process environment (`PYRIC_PROXY`, `PYRIC_ALLOWED_HOSTS`, `PYRIC_ALLOW_REMOTE_PEERS`, `PYRIC_TRUST_PROXY`). */
   env?: NodeJS.ProcessEnv;
-}
-
-/**
- * Collect port-less validated host entries from `PYRIC_PROXY` /
- * `PYRIC_ALLOWED_HOSTS` so a plain `vite.config.ts` serves app pages behind a
- * reverse proxy without duplicating env glue into `server.allowedHosts`.
- *
- * Returns `undefined` when `remoteAccess: false` is set, when Vite already sets
- * `server.allowedHosts: true`, or when no port-less env host entries exist.
- * Port-pinned entries (`host:port`) are omitted because Vite strips ports during
- * its host check and adding a port-less copy would widen `/__pyric/*` port checks.
- */
-export function resolveEnvViteAllowedHosts(
-  option: RemoteAccessSetting | undefined,
-  existingViteAllowedHosts: true | readonly string[] | undefined,
-  env: NodeJS.ProcessEnv = process.env,
-): string[] | undefined {
-  if (option === false) return undefined;
-  const envHosts = parseEnvRemoteHosts(env);
-  if (existingViteAllowedHosts === true || envHosts.mergedHosts.length === 0) {
-    return undefined;
-  }
-  const existing = new Set(
-    Array.isArray(existingViteAllowedHosts)
-      ? existingViteAllowedHosts.map((entry) => entry.trim())
-      : [],
-  );
-  const additions: string[] = [];
-  for (const pattern of parseAllowedHostsStrict(envHosts.mergedHosts)) {
-    if (pattern.port !== undefined) continue;
-    if (existing.has(pattern.raw) || additions.includes(pattern.raw)) continue;
-    additions.push(pattern.raw);
-  }
-  return additions.length > 0 ? additions : undefined;
 }
 
 function appendUniqueHosts(target: string[], hosts: readonly string[] | undefined): void {

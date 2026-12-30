@@ -50,7 +50,7 @@ import type { SuppliedRows } from './vite-supplied-rows.js';
 import type { PyricWriteRefusal } from './hosted/own-writes.js';
 import { pyricFsDeny } from './vite-state-deny.js';
 import type { RemoteAccessOptions } from './guard-policy.js';
-import { resolveEnvViteAllowedHosts, type RemoteAccessSetting } from './remote-access-config.js';
+import { resolveEnvViteAllowedHosts, type RemoteAccessSetting } from './remote-access-parse.js';
 
 /** Vite 6's `configEnvironment` hook, which the Vite 5 `Plugin` type does not declare. */
 export interface EnvironmentHooks {
