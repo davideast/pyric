@@ -7,6 +7,7 @@ import type { ParsedArgs } from '../parse-args.js';
 import {
   analyzePolicySource,
   collectCompleteModeDiagnostics,
+  orderDiagnostics,
   writeReport,
 } from './check.js';
 import { makeSimpleDiagnostic } from './diagnostics.js';
@@ -422,7 +423,7 @@ export async function runPolicyProve(
     kind: analysis.kind,
     mode: inputs.mode,
     staticCheck,
-    diagnostics,
+    diagnostics: orderDiagnostics(diagnostics),
     standalone,
     placement: analysis.placement,
     cost: analysis.cost,
