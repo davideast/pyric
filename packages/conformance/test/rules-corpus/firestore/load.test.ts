@@ -31,6 +31,35 @@ describe('Firestore rules corpus validation', () => {
     expect(firestoreScenarioRecordProblems('test.ts', 'test', record('behavior DENY', 'DENY'))).toEqual([]);
   });
 
+  it('allows explicitly listed historical description verdicts and rejects stale entries', () => {
+    expect(
+      firestoreScenarioRecordProblems(
+        'test.ts',
+        'test',
+        record('nested match DENY', 'ALLOW', { historicalDescriptionVerdicts: ['nested match DENY'] }),
+      ),
+    ).toEqual([]);
+    expect(
+      firestoreScenarioRecordProblems(
+        'test.ts',
+        'test',
+        record('nested match ALLOW', 'ALLOW', { historicalDescriptionVerdicts: ['nested match ALLOW'] }),
+      ),
+    ).toEqual([expect.stringContaining('does not contradict its expectation')]);
+    expect(
+      firestoreScenarioRecordProblems(
+        'test.ts',
+        'test',
+        record('nested match DENY', 'ALLOW', { historicalDescriptionVerdicts: ['missing case'] }),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("description contradicts expectation 'ALLOW'"),
+        expect.stringContaining('does not match any case description'),
+      ]),
+    );
+  });
+
   it('validates realDatabaseOnly as an optional boolean', () => {
     expect(firestoreScenarioRecordProblems('test.ts', 'test', record('ok', 'ALLOW', { realDatabaseOnly: true })))
       .toEqual([]);

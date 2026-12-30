@@ -1,4 +1,4 @@
-import type { FirestoreRules, MatchBlock, FunctionDef } from '../grammar/FirestoreAST.js';
+import type { FirestoreRules, MatchBlock, FunctionDef, PathSegment } from '../grammar/FirestoreAST.js';
 import { collectRulesetScopes, functionReferences, type NameScope } from '../grammar/function-scopes.js';
 import { recursiveWildcardMinimum } from '../grammar/recursive-wildcard-minimum.js';
 import type { PathResolutionEntry } from '../test/spec.js';
@@ -144,9 +144,11 @@ export function renderMatchBlockPath(block: MatchBlock): string {
  * A recursive wildcard matches zero or more segments under version 2, and
  * one or more under version 1 (`recursiveWildcardMinimum`). Its placement in
  * the block's own path decides how far it reaches:
- * - Followed by further segments (`/{path=**}/items/{id}`), it binds every
- *   segment except the ones those trailing segments match, so the block
- *   matches only a path that ends in them. Nested blocks are unreachable.
+ * - Followed by further segments (`/{group=**}/groups/{groupId}`), the block's
+ *   own rules match only paths whose trailing segments match the end of the
+ *   request. Nested blocks (`match /members/{memberId}`) resolve at any
+ *   shorter recursive prefix whose trailing segments leave a non-empty
+ *   remainder, keeping the longest prefix that lets each nested block match.
  * - In the last position (`/{document=**}`), the block matches every
  *   remaining segment, and each nested block also resolves at any depth
  *   below it, with the recursive wildcard bound to the longest prefix that
@@ -159,7 +161,6 @@ export function collectMatches(
   rulesVersion: string,
   recorder?: Recorder,
 ): MatchResult[] {
-  const minimum = recursiveWildcardMinimum(rulesVersion);
   const allFunctions = [...parentFunctions, ...block.functions];
   const pattern = block.path.segments;
   const bindings: Record<string, string> = {};
@@ -167,10 +168,14 @@ export function collectMatches(
   const candidateVariables: string[] = [];
   let consumed = 0;
   let failureReason: PathResolutionEntry['reason'] | undefined;
-  let finalRecursive: { name: string; start: number } | undefined;
+  let recursiveIndex = -1;
 
   for (let index = 0; index < pattern.length; index++) {
     const segment = pattern[index]!;
+    if (segment.type === 'recursive') {
+      recursiveIndex = index;
+      break;
+    }
     if (segment.type === 'literal') {
       if (consumed >= pathSegments.length) {
         failureReason = 'request-shorter';
@@ -181,34 +186,16 @@ export function collectMatches(
         break;
       }
       consumed++;
-    } else if (segment.type === 'wildcard') {
+    } else {
       if (consumed >= pathSegments.length) {
         failureReason = 'request-shorter';
         break;
       }
       bindings[segment.name] = pathSegments[consumed]!;
-      const prevRecIdx = recursiveVariables.indexOf(segment.name);
-      if (prevRecIdx >= 0) recursiveVariables.splice(prevRecIdx, 1);
       const prevCandIdx = candidateVariables.indexOf(segment.name);
       if (prevCandIdx >= 0) candidateVariables.splice(prevCandIdx, 1);
       if (consumed === pathSegments.length - 1) candidateVariables.push(segment.name);
       consumed++;
-    } else {
-      const trailing = pattern.length - index - 1;
-      const length = pathSegments.length - consumed - trailing;
-      if (length < minimum) {
-        failureReason = 'request-shorter';
-        break;
-      }
-      bindings[segment.name] = pathSegments.slice(consumed, consumed + length).join('/');
-      if (!recursiveVariables.includes(segment.name)) recursiveVariables.push(segment.name);
-      const prevCandIdx = candidateVariables.indexOf(segment.name);
-      if (prevCandIdx >= 0) candidateVariables.splice(prevCandIdx, 1);
-      if (trailing === 0) {
-        finalRecursive = { name: segment.name, start: consumed };
-        if (length > 0) candidateVariables.push(segment.name);
-      }
-      consumed += length;
     }
   }
 
@@ -227,28 +214,29 @@ export function collectMatches(
     return [];
   }
 
+  if (recursiveIndex >= 0) {
+    const recSegment = pattern[recursiveIndex]!;
+    if (recSegment.type === 'recursive') {
+      return collectWithRecursive(
+        block,
+        pathSegments,
+        allFunctions,
+        bindings,
+        candidateVariables,
+        recSegment.name,
+        consumed,
+        pattern.slice(recursiveIndex + 1),
+        rulesVersion,
+        recorder,
+      );
+    }
+  }
+
   const ownScope: FunctionScopeBindings = {
     pathVariables: bindings,
     recursiveVariables,
     candidateVariables,
   };
-
-  if (finalRecursive) {
-    const childMatches = collectBelowRecursive(block, pathSegments, allFunctions, bindings, recursiveVariables, finalRecursive, rulesVersion, recorder);
-    const results: MatchResult[] = [
-      {
-        block,
-        pathVariables: bindings,
-        recursiveVariables,
-        candidateVariables,
-        functions: allFunctions,
-        functionScopes: ownFunctionScopes(block.functions, ownScope),
-      },
-      ...childMatches,
-    ];
-    recorder?.push(entry({ matched: true }));
-    return results;
-  }
 
   const remaining = pathSegments.slice(consumed);
   const results: MatchResult[] = [];
@@ -279,49 +267,199 @@ export function collectMatches(
   return results;
 }
 
+interface SuffixMatch {
+  bindings: Record<string, string>;
+  recursiveVariables: string[];
+  candidateVariables: string[];
+}
+
+interface SuffixMismatch {
+  matchedSegments: number;
+  bindings: Record<string, string>;
+  reason: 'literal-mismatch';
+}
+
 /**
- * Nested blocks under a final recursive wildcard. Each resolved block keeps
- * the binding with the longest recursive prefix that matches it. Attempts are
- * recorded for the binding that produced a match, or for the longest one when
- * none did.
+ * Match the trailing segments after a recursive wildcard against
+ * `pathSegments[start .. start + suffix.length]`.
  */
-function collectBelowRecursive(
+function matchTrailingSegments(
+  suffix: readonly PathSegment[],
+  pathSegments: readonly string[],
+  start: number,
+  baseBindings: Readonly<Record<string, string>>,
+  baseRecursive: readonly string[],
+  baseCandidate: readonly string[],
+): { ok: true; match: SuffixMatch } | { ok: false; mismatch: SuffixMismatch } {
+  const bindings: Record<string, string> = { ...baseBindings };
+  const recursiveVariables = [...baseRecursive];
+  const candidateVariables = [...baseCandidate];
+  let consumed = start;
+  for (const segment of suffix) {
+    if (segment.type === 'literal') {
+      if (pathSegments[consumed] !== segment.value) {
+        return { ok: false, mismatch: { matchedSegments: consumed, bindings, reason: 'literal-mismatch' } };
+      }
+      consumed++;
+    } else if (segment.type === 'wildcard') {
+      bindings[segment.name] = pathSegments[consumed]!;
+      const prevRecIdx = recursiveVariables.indexOf(segment.name);
+      if (prevRecIdx >= 0) recursiveVariables.splice(prevRecIdx, 1);
+      const prevCandIdx = candidateVariables.indexOf(segment.name);
+      if (prevCandIdx >= 0) candidateVariables.splice(prevCandIdx, 1);
+      if (consumed === pathSegments.length - 1) candidateVariables.push(segment.name);
+      consumed++;
+    } else {
+      // Valid rulesets reject a second recursive wildcard at compile time.
+      bindings[segment.name] = pathSegments[consumed]!;
+      if (!recursiveVariables.includes(segment.name)) recursiveVariables.push(segment.name);
+      const prevCandIdx = candidateVariables.indexOf(segment.name);
+      if (prevCandIdx >= 0) candidateVariables.splice(prevCandIdx, 1);
+      consumed++;
+    }
+  }
+  return { ok: true, match: { bindings, recursiveVariables, candidateVariables } };
+}
+
+/**
+ * Resolve a block containing a recursive wildcard, whether it sits at the end
+ * (`/{document=**}`) or is followed by trailing segments
+ * (`/{group=**}/groups/{groupId}`). The block's own rules match when the
+ * trailing segments align with the end of the path; nested blocks resolve
+ * across every shorter valid prefix, keeping the longest prefix that matches
+ * each nested block.
+ */
+function collectWithRecursive(
   block: MatchBlock,
   pathSegments: string[],
-  functions: FunctionDef[],
-  bindings: Record<string, string>,
-  recursiveVariables: string[],
-  recursive: { name: string; start: number },
+  allFunctions: FunctionDef[],
+  prefixBindings: Record<string, string>,
+  prefixCandidate: string[],
+  recName: string,
+  recStart: number,
+  suffix: readonly PathSegment[],
   rulesVersion: string,
   recorder: Recorder | undefined,
 ): MatchResult[] {
-  if (block.children.length === 0) return [];
-  const shortestEnd = recursive.start + recursiveWildcardMinimum(rulesVersion);
-  const results: MatchResult[] = [];
-  const resolved = new Set<MatchBlock>();
-  let firstAttempts: PathResolutionEntry[] | undefined;
-  for (let end = pathSegments.length - 1; end >= shortestEnd; end--) {
-    const remaining = pathSegments.slice(end);
-    const prefix = { ...bindings, [recursive.name]: pathSegments.slice(recursive.start, end).join('/') };
-    const prefixScope: FunctionScopeBindings = {
-      pathVariables: prefix,
-      recursiveVariables,
-      candidateVariables: [],
+  const pattern = block.path.segments;
+  const trailing = suffix.length;
+  const minRecEnd = recStart + recursiveWildcardMinimum(rulesVersion);
+  const maxRecEnd = pathSegments.length - trailing;
+
+  const makeEntry = (
+    matchedSegments: number,
+    bindings: Record<string, string>,
+    extra: Partial<PathResolutionEntry>,
+  ): PathResolutionEntry => ({
+    ...(block.loc ? { line: block.loc.line } : {}),
+    blockPath: renderMatchBlockPath(block),
+    matchedSegments,
+    totalSegments: pattern.length,
+    bindings,
+    matched: false,
+    ...extra,
+  });
+
+  if (maxRecEnd < minRecEnd) {
+    recorder?.push(makeEntry(recStart, prefixBindings, { reason: 'request-shorter' }));
+    return [];
+  }
+
+  const bindAt = (recEnd: number) => {
+    const length = recEnd - recStart;
+    const bindings: Record<string, string> = {
+      ...prefixBindings,
+      [recName]: pathSegments.slice(recStart, recEnd).join('/'),
     };
-    const attempts: PathResolutionEntry[] = [];
-    let produced = false;
-    for (const child of block.children) {
-      for (const childResult of collectMatches(child, remaining, functions, rulesVersion, { push: (e) => attempts.push(e) })) {
-        if (resolved.has(childResult.block)) continue;
-        resolved.add(childResult.block);
-        produced = true;
-        prependMatchScope(block.functions, prefixScope, childResult);
-        results.push(childResult);
+    const candidateVariables = prefixCandidate.filter((name) => name !== recName);
+    if (trailing === 0 && recEnd === pathSegments.length && length > 0) {
+      candidateVariables.push(recName);
+    }
+    return matchTrailingSegments(
+      suffix,
+      pathSegments,
+      recEnd,
+      bindings,
+      [recName],
+      candidateVariables,
+    );
+  };
+
+  const results: MatchResult[] = [];
+  let ownMatched = false;
+  let ownBindings: Record<string, string> | undefined;
+  let ownMismatch: SuffixMismatch | undefined;
+
+  const atEnd = bindAt(maxRecEnd);
+  if (atEnd.ok) {
+    ownMatched = true;
+    ownBindings = atEnd.match.bindings;
+    const ownScope: FunctionScopeBindings = {
+      pathVariables: atEnd.match.bindings,
+      recursiveVariables: atEnd.match.recursiveVariables,
+      candidateVariables: atEnd.match.candidateVariables,
+    };
+    results.push({
+      block,
+      pathVariables: atEnd.match.bindings,
+      recursiveVariables: atEnd.match.recursiveVariables,
+      candidateVariables: atEnd.match.candidateVariables,
+      functions: allFunctions,
+      functionScopes: ownFunctionScopes(block.functions, ownScope),
+    });
+  } else {
+    ownMismatch = atEnd.mismatch;
+  }
+
+  let winningChildParent: { matchedSegments: number; bindings: Record<string, string> } | undefined;
+  let firstSplitParent: { matchedSegments: number; bindings: Record<string, string> } | undefined;
+
+  if (block.children.length > 0) {
+    const resolved = new Set<MatchBlock>();
+    let firstAttempts: PathResolutionEntry[] | undefined;
+    for (let recEnd = maxRecEnd - 1; recEnd >= minRecEnd; recEnd--) {
+      const split = bindAt(recEnd);
+      if (!split.ok) continue;
+      const matchedSegments = recEnd + trailing;
+      firstSplitParent ??= { matchedSegments, bindings: split.match.bindings };
+      const remaining = pathSegments.slice(matchedSegments);
+      const splitScope: FunctionScopeBindings = {
+        pathVariables: split.match.bindings,
+        recursiveVariables: split.match.recursiveVariables,
+        candidateVariables: split.match.candidateVariables,
+      };
+      const attempts: PathResolutionEntry[] = [];
+      let produced = false;
+      for (const child of block.children) {
+        for (const childResult of collectMatches(child, remaining, allFunctions, rulesVersion, { push: (e) => attempts.push(e) })) {
+          if (resolved.has(childResult.block)) continue;
+          resolved.add(childResult.block);
+          produced = true;
+          prependMatchScope(block.functions, splitScope, childResult);
+          results.push(childResult);
+        }
+      }
+      firstAttempts ??= attempts;
+      if (produced) {
+        winningChildParent ??= { matchedSegments, bindings: split.match.bindings };
+        for (const attempt of attempts) recorder?.push(attempt);
       }
     }
-    firstAttempts ??= attempts;
-    if (produced) for (const attempt of attempts) recorder?.push(attempt);
+    if (resolved.size === 0) {
+      for (const attempt of firstAttempts ?? []) recorder?.push(attempt);
+    }
   }
-  if (results.length === 0) for (const attempt of firstAttempts ?? []) recorder?.push(attempt);
+
+  if (results.length > 0) {
+    if (ownMatched && ownBindings) {
+      recorder?.push(makeEntry(pathSegments.length, ownBindings, { matched: true }));
+    } else if (winningChildParent) {
+      recorder?.push(makeEntry(winningChildParent.matchedSegments, winningChildParent.bindings, { matched: true }));
+    }
+  } else if (firstSplitParent) {
+    recorder?.push(makeEntry(firstSplitParent.matchedSegments, firstSplitParent.bindings, { reason: 'no-matching-child' }));
+  } else if (ownMismatch) {
+    recorder?.push(makeEntry(ownMismatch.matchedSegments, ownMismatch.bindings, { reason: ownMismatch.reason }));
+  }
   return results;
 }

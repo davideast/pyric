@@ -5,9 +5,9 @@
     "firestore-rules#187"
   ],
   "description": "Firestore Rules Test API verdicts for corpus scenario \"hierarchical-match-cascade\" (CDD: hierarchical match cascade). A nested match must resolve relative to its parent: the exact child path allows while the parent, a sibling, and an extra descendant deny. A recursive wildcard followed by further segments matches zero or more leading segments and reaches no nested match, while one in the last position lets a nested match resolve at any depth.",
-  "observedAt": "2026-11-25T16:46:45.784Z",
+  "observedAt": "2026-12-28T06:28:00.988Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "inputDigest": {
     "algorithm": "sha256",
@@ -32,8 +32,8 @@
     "anonymous list of items DENY": "DENY",
     "trailing wildcard binds the document id ALLOW": "ALLOW",
     "trailing wildcard rejects another document id DENY": "DENY",
-    "nested match under a nested groups document DENY": "DENY",
-    "nested match under a root groups document DENY": "DENY",
+    "nested match under a nested groups document DENY": "ALLOW",
+    "nested match under a root groups document DENY": "ALLOW",
     "groups document without the nested segment DENY": "DENY",
     "nested match after a final recursive wildcard at the root ALLOW": "ALLOW",
     "nested match after a final recursive wildcard at depth ALLOW": "ALLOW",

@@ -6,6 +6,8 @@ import {
   indexRulesetScopes,
   renderMatchBlockPath,
 } from '../../src/simulator/match-resolution.js';
+import { collectRootMatches } from '../../src/simulator/root-match.js';
+import { SimulateFirestoreRulesHandler } from '../../src/simulator/handler.js';
 import type { PathResolutionEntry } from '../../src/test/spec.js';
 
 function parse(children: string) {
@@ -88,13 +90,171 @@ describe('collectMatches', () => {
     expect(resolve(rule, 'users/u1')).toEqual([]);
   });
 
-  test('a block whose recursive wildcard is followed by segments reaches no nested match', () => {
+  test('a block whose recursive wildcard is followed by segments resolves nested matches at root and depth', () => {
     const rule = `match /{group=**}/groups/{groupId} {
       match /members/{memberId} { allow get: if true; }
     }`;
 
-    expect(resolve(rule, 'groups/g1/members/m1')).toEqual([]);
-    expect(resolve(rule, 'orgs/o1/groups/g1/members/m1')).toEqual([]);
+    const rootMatches = resolve(rule, 'groups/g1/members/m1');
+    expect(rootMatches.map((match) => match.pathVariables)).toEqual([
+      { group: '', groupId: 'g1', memberId: 'm1' },
+    ]);
+    expect(rootMatches[0]?.recursiveVariables).toEqual(['group']);
+    expect(rootMatches[0]?.candidateVariables).toEqual(['memberId']);
+
+    const nestedMatches = resolve(rule, 'orgs/o1/groups/g1/members/m1');
+    expect(nestedMatches.map((match) => match.pathVariables)).toEqual([
+      { group: 'orgs/o1', groupId: 'g1', memberId: 'm1' },
+    ]);
+    expect(nestedMatches[0]?.recursiveVariables).toEqual(['group']);
+    expect(nestedMatches[0]?.candidateVariables).toEqual(['memberId']);
+
+    // Outer document without the nested segment matches only the outer block (no child).
+    const groupDocMatches = resolve(rule, 'orgs/o1/groups/g1');
+    expect(groupDocMatches.map((match) => renderMatchBlockPath(match.block))).toEqual([
+      '/{group=**}/groups/{groupId}',
+    ]);
+    expect(groupDocMatches[0]?.pathVariables).toEqual({ group: 'orgs/o1', groupId: 'g1' });
+    expect(groupDocMatches[0]?.candidateVariables).toEqual(['groupId']);
+
+    // Repeated parent segment binds the longest prefix whose trailing segments fit the child.
+    expect(resolve(rule, 'groups/g1/groups/g2/members/m1').map((match) => match.pathVariables)).toEqual([
+      { group: 'groups/g1', groupId: 'g2', memberId: 'm1' },
+    ]);
+
+    // Sibling collection under groups matches no child and records no-matching-child on parent.
+    const ast = parse(rule);
+    const attempts: PathResolutionEntry[] = [];
+    expect(collectMatches(
+      ast.service.match.children[0]!,
+      ['orgs', 'o1', 'groups', 'g1', 'other', 'x1'],
+      [],
+      ast.version,
+      { push: (entry) => attempts.push(entry) },
+    )).toEqual([]);
+    expect(attempts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ blockPath: '/members/{memberId}', reason: 'literal-mismatch' }),
+      expect.objectContaining({ blockPath: '/{group=**}/groups/{groupId}', reason: 'no-matching-child' }),
+    ]));
+  });
+
+  test('resolves multi-level nested matches, prefixed non-final globs, and parent helper scopes', () => {
+    const rule = `match /orgs/{orgId}/{sub=**}/groups/{groupId} {
+      function inTargetGroup() { return orgId == 'o1' && groupId == 'g1'; }
+      match /members/{memberId} {
+        match /roles/{roleId} {
+          allow get: if inTargetGroup() && memberId == 'm1' && roleId == 'r1';
+        }
+      }
+    }`;
+
+    const rootSub = resolve(rule, 'orgs/o1/groups/g1/members/m1/roles/r1');
+    expect(rootSub.map((match) => match.pathVariables)).toEqual([
+      { orgId: 'o1', sub: '', groupId: 'g1', memberId: 'm1', roleId: 'r1' },
+    ]);
+    expect(rootSub[0]?.recursiveVariables).toEqual(['sub']);
+    expect(rootSub[0]?.candidateVariables).toEqual(['roleId']);
+
+    const deepSub = resolve(rule, 'orgs/o1/teams/t1/groups/g1/members/m1/roles/r1');
+    expect(deepSub.map((match) => match.pathVariables)).toEqual([
+      { orgId: 'o1', sub: 'teams/t1', groupId: 'g1', memberId: 'm1', roleId: 'r1' },
+    ]);
+
+    const handler = new SimulateFirestoreRulesHandler();
+    const sim = handler.simulate(`rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    ${rule}
+  }
+}`, [
+      {
+        description: 'parent helper sees split groupId at root sub',
+        expectation: 'ALLOW',
+        method: 'get',
+        path: 'orgs/o1/groups/g1/members/m1/roles/r1',
+        resource: { active: true },
+      },
+      {
+        description: 'parent helper sees split groupId at deep sub',
+        expectation: 'ALLOW',
+        method: 'get',
+        path: 'orgs/o1/teams/t1/groups/g1/members/m1/roles/r1',
+        resource: { active: true },
+      },
+      {
+        description: 'parent helper denies mismatched groupId',
+        expectation: 'DENY',
+        method: 'get',
+        path: 'orgs/o1/teams/t1/groups/g2/members/m1/roles/r1',
+        resource: { active: true },
+      },
+    ]);
+    expect(sim.success).toBe(true);
+    if (sim.success) {
+      expect(sim.data.results.map((r) => r.decision)).toEqual(['ALLOW', 'ALLOW', 'DENY']);
+    }
+  });
+
+  test('resolves nested matches and repeated segments under a root block with a non-final recursive wildcard', () => {
+    const ast = parseToAST(`rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents/{group=**}/groups/{groupId} {
+    allow get: if groupId == 'g2';
+    match /members/{memberId} {
+      allow get: if groupId == 'g2' && memberId == 'm1';
+    }
+  }
+}`)!;
+
+    const ownMatches = collectRootMatches(ast, 'groups/g1/groups/g2', []);
+    expect(ownMatches.map((m) => m.pathVariables)).toEqual([
+      { database: '(default)', group: 'groups/g1', groupId: 'g2' },
+    ]);
+    expect(ownMatches[0]?.candidateVariables).toEqual(['groupId']);
+
+    const childMatches = collectRootMatches(ast, 'groups/g1/groups/g2/members/m1', []);
+    expect(childMatches.map((m) => m.pathVariables)).toEqual([
+      { database: '(default)', group: 'groups/g1', groupId: 'g2', memberId: 'm1' },
+    ]);
+    expect(childMatches[0]?.candidateVariables).toEqual(['memberId']);
+
+    const rootChildMatches = collectRootMatches(ast, 'groups/g2/members/m1', []);
+    expect(rootChildMatches.map((m) => m.pathVariables)).toEqual([
+      { database: '(default)', group: '', groupId: 'g2', memberId: 'm1' },
+    ]);
+  });
+
+  test('enforces list rules and static query proof on nested matches under a non-final recursive wildcard', () => {
+    const handler = new SimulateFirestoreRulesHandler();
+    const rules = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{group=**}/groups/{groupId} {
+      match /members/{memberId} {
+        allow list: if resource.data.group == groupId;
+      }
+    }
+  }
+}`;
+    const sim = handler.simulate(rules, [
+      {
+        description: 'list members with matching group equality filter ALLOW',
+        expectation: 'ALLOW',
+        method: 'list',
+        path: 'orgs/o1/groups/g1/members',
+        query: { where: [{ field: 'group', op: '==', value: 'g1' }] },
+      },
+      {
+        description: 'list members without matching filter DENY',
+        expectation: 'DENY',
+        method: 'list',
+        path: 'orgs/o1/groups/g1/members',
+      },
+    ]);
+    expect(sim.success).toBe(true);
+    if (sim.success) {
+      expect(sim.data.results.map((r) => r.decision)).toEqual(['ALLOW', 'DENY']);
+    }
   });
 
   test('a final recursive wildcard lets a nested match continue at any depth, binding the longest prefix', () => {
