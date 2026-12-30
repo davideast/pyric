@@ -25,8 +25,13 @@ class FirebaseApp private constructor(
     @Volatile
     private var sharedBridgeClient: PyricBridgeClient? = null
 
-    @Volatile
+    @field:Volatile
     var isDataCollectionDefaultEnabled: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            runCatching { FirebaseAppCheck.onDataCollectionDefaultChanged(this) }
+        }
 
     @Volatile
     internal var appCheckTokenProvider: (suspend () -> String?)? = null

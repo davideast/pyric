@@ -1,5 +1,6 @@
 package dev.pyric.e2e
 
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -26,6 +27,8 @@ import dev.pyric.codecs.Base64Url
 import dev.pyric.codecs.JsonCodec
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -38,6 +41,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 
 class AppCheckLiveBridgeTest {
@@ -91,6 +95,41 @@ class AppCheckLiveBridgeTest {
         assertEquals(3, parts.size, "Expected 3-segment App Check JWT")
         val headerJson = String(Base64Url.decodeUnpadded(parts[0]), Charsets.UTF_8)
         return JsonCodec.decodeMap(headerJson)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun <T> awaitTaskWithScheduler(
+        task: Task<T>,
+        scheduler: TestCoroutineScheduler,
+        timeoutMs: Long = 10_000L
+    ): T {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!task.isComplete) {
+            scheduler.runCurrent()
+            if (task.isComplete) break
+            if (System.currentTimeMillis() >= deadline) {
+                throw AssertionError("Timed out waiting for Task with TestCoroutineScheduler")
+            }
+            Thread.sleep(10)
+        }
+        return Tasks.await(task)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun awaitLatchWithScheduler(
+        latch: CountDownLatch,
+        scheduler: TestCoroutineScheduler,
+        timeoutMs: Long = 10_000L
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (latch.count > 0) {
+            scheduler.runCurrent()
+            if (latch.count == 0L) return
+            if (System.currentTimeMillis() >= deadline) {
+                throw AssertionError("Timed out waiting for CountDownLatch with TestCoroutineScheduler")
+            }
+            Thread.sleep(10)
+        }
     }
 
     @Test
@@ -407,5 +446,95 @@ class AppCheckLiveBridgeTest {
         appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance(), false)
         val recoveredReply = aiModel.generateContent("placeholder-recovered")
         assertFalse(recoveredReply.text.isNullOrBlank())
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun proactivelyRefreshesExpiringTokenOverLiveBridgeAndDeliversLateListeners() {
+        val projectId = "demo-kotlin-appcheck"
+        val appId = "1:424242424242:android:autorefreshlive"
+        val options = FirebaseOptions.Builder()
+            .setProjectId(projectId)
+            .setApiKey("sandbox-api-key")
+            .setApplicationId(appId)
+            .build()
+        val app = FirebaseApp.initializeApp("live-appcheck-autorefresh", options)
+        val bridge = newBridge()
+
+        val scheduler = TestCoroutineScheduler()
+        val dispatcher = StandardTestDispatcher(scheduler)
+        val baseTimeMillis = System.currentTimeMillis()
+        val appCheck = FirebaseAppCheck.getInstanceForTesting(
+            firebaseApp = app,
+            bridgeClient = bridge,
+            dispatcher = dispatcher,
+            clockMillis = { baseTimeMillis + scheduler.currentTime }
+        )
+        appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance(), true)
+
+        val listenerTokens = CopyOnWriteArrayList<String>()
+        val secondTokenLatch = CountDownLatch(2)
+        val thirdTokenLatch = CountDownLatch(3)
+        val listener = FirebaseAppCheck.AppCheckListener { token ->
+            listenerTokens.add(token.token)
+            secondTokenLatch.countDown()
+            thirdTokenLatch.countDown()
+        }
+        appCheck.addAppCheckListener(listener)
+
+        val firstToken = awaitTaskWithScheduler(appCheck.getAppCheckToken(false), scheduler)
+        assertEquals(listOf(firstToken.token), listenerTokens)
+
+        // Advance to 1ms before the 5-minute pre-expiry window: no refresh should occur yet.
+        val remainingFromBase = firstToken.expireTimeMillis - baseTimeMillis
+        val refreshOffsetMs = remainingFromBase - 300_000L
+        assertTrue(refreshOffsetMs > 3_000_000L)
+        scheduler.advanceTimeBy(refreshOffsetMs - 1L)
+        scheduler.runCurrent()
+        assertEquals(1, listenerTokens.size)
+
+        // Advance 1ms into the 5-minute pre-expiry window: proactive renewal mints a new JWT over OkHttp.
+        scheduler.advanceTimeBy(1L)
+        awaitLatchWithScheduler(secondTokenLatch, scheduler)
+        assertEquals(2, listenerTokens.size)
+        val refreshedToken = awaitTaskWithScheduler(appCheck.getAppCheckToken(false), scheduler)
+        assertEquals(listenerTokens[1], refreshedToken.token)
+        assertNotEquals(firstToken.token, refreshedToken.token)
+        assertEquals(appId, decodeJwtPayload(refreshedToken.token)["sub"])
+
+        // Late-registered listener immediately receives the refreshed cached token.
+        val lateTokens = CopyOnWriteArrayList<String>()
+        val lateListener = FirebaseAppCheck.AppCheckListener { token ->
+            lateTokens.add(token.token)
+        }
+        appCheck.addAppCheckListener(lateListener)
+        assertEquals(listOf(refreshedToken.token), lateTokens)
+
+        // Disabling data collection gates isTokenAutoRefreshEnabled and suppresses further scheduled refreshes.
+        app.isDataCollectionDefaultEnabled = false
+        assertFalse(appCheck.isTokenAutoRefreshEnabled)
+        scheduler.advanceTimeBy(200_000L)
+        scheduler.runCurrent()
+        assertEquals(2, listenerTokens.size)
+
+        // Re-enabling data collection resumes background auto-refresh for the remaining TTL.
+        app.isDataCollectionDefaultEnabled = true
+        assertTrue(appCheck.isTokenAutoRefreshEnabled)
+        scheduler.advanceTimeBy(60_000L)
+        awaitLatchWithScheduler(thirdTokenLatch, scheduler)
+        assertEquals(3, listenerTokens.size)
+        val thirdToken = awaitTaskWithScheduler(appCheck.getAppCheckToken(false), scheduler)
+        assertEquals(listenerTokens[2], thirdToken.token)
+        assertNotEquals(refreshedToken.token, thirdToken.token)
+        assertEquals(listOf(refreshedToken.token, thirdToken.token), lateTokens)
+
+        // Removing lateListener halts delivery while disabling auto-refresh stops future renewals.
+        appCheck.removeAppCheckListener(lateListener)
+        appCheck.setTokenAutoRefreshEnabled(false)
+        assertFalse(appCheck.isTokenAutoRefreshEnabled)
+        val forcedToken = awaitTaskWithScheduler(appCheck.getAppCheckToken(true), scheduler)
+        assertEquals(4, listenerTokens.size)
+        assertEquals(forcedToken.token, listenerTokens[3])
+        assertEquals(listOf(refreshedToken.token, thirdToken.token), lateTokens)
     }
 }

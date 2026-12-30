@@ -93,7 +93,13 @@ open class FirebaseAppCheck internal constructor(
     open fun setTokenAutoRefreshEnabled(isTokenAutoRefreshEnabled: Boolean) {
         synchronized(stateLock) {
             tokenAutoRefreshRequested = isTokenAutoRefreshEnabled
-            scheduleAutoRefreshLocked()
+            scheduleAutoRefreshLocked(rescheduleIfActive = false)
+        }
+    }
+
+    internal fun onDataCollectionDefaultChanged() {
+        synchronized(stateLock) {
+            scheduleAutoRefreshLocked(rescheduleIfActive = false)
         }
     }
 
@@ -103,7 +109,7 @@ open class FirebaseAppCheck internal constructor(
                 ?: AppCheckListenerEntry(listener).also { appCheckListeners.add(it) }
         }
         val currentValid = synchronized(stateLock) {
-            scheduleAutoRefreshLocked()
+            scheduleAutoRefreshLocked(rescheduleIfActive = false)
             val current = cachedToken
             if (current != null && isValidToken(current)) current else null
         }
@@ -126,7 +132,7 @@ open class FirebaseAppCheck internal constructor(
             synchronized(entry) {}
         }
         synchronized(stateLock) {
-            scheduleAutoRefreshLocked()
+            scheduleAutoRefreshLocked(rescheduleIfActive = false)
         }
     }
 
@@ -288,29 +294,47 @@ open class FirebaseAppCheck internal constructor(
         }
     }
 
-    private fun scheduleAutoRefreshLocked() {
-        autoRefreshJob?.cancel()
-        autoRefreshJob = null
+    private fun scheduleAutoRefreshLocked(rescheduleIfActive: Boolean = true) {
         if (!isTokenAutoRefreshEnabled) {
+            autoRefreshJob?.cancel()
+            autoRefreshJob = null
             return
         }
-        val current = cachedToken ?: return
+        val current = cachedToken
+        if (current == null) {
+            autoRefreshJob?.cancel()
+            autoRefreshJob = null
+            return
+        }
+        if (!rescheduleIfActive && autoRefreshJob?.isActive == true) {
+            return
+        }
+        autoRefreshJob?.cancel()
+        autoRefreshJob = null
         val now = clockMillis()
         val remainingMs = current.expireTimeMillis - now
         if (remainingMs <= 0L) {
             return
         }
-        val leadMs = (remainingMs / 2L).coerceAtMost(AUTO_REFRESH_BUFFER_MILLIS)
-        val delayMs = (remainingMs - leadMs).coerceAtLeast(MIN_AUTO_REFRESH_DELAY_MILLIS)
+        val delayMs = computeAutoRefreshDelayMillis(remainingMs)
         autoRefreshJob = scope.launch {
             delay(delayMs)
+            val selfJob = currentCoroutineContext()[Job]
             val stillEnabled = synchronized(stateLock) {
-                isTokenAutoRefreshEnabled && installedProvider != null
+                if (autoRefreshJob !== selfJob) {
+                    false
+                } else {
+                    autoRefreshJob = null
+                    isTokenAutoRefreshEnabled && installedProvider != null
+                }
             }
             if (stillEnabled) {
-                try {
-                    getOrMintToken(forceRefresh = true)
-                } catch (_: Throwable) {}
+                // Launch outside autoRefreshJob so listener changes do not cancel an in-flight mint.
+                scope.launch {
+                    try {
+                        getOrMintToken(forceRefresh = true)
+                    } catch (_: Throwable) {}
+                }
             }
         }
     }
@@ -384,6 +408,18 @@ open class FirebaseAppCheck internal constructor(
                 return explicit
             }
             return app.getOrCreateBridgeClient()
+        }
+
+        internal fun computeAutoRefreshDelayMillis(remainingMs: Long): Long {
+            val leadMs = (remainingMs / 2L).coerceAtMost(AUTO_REFRESH_BUFFER_MILLIS)
+            return (remainingMs - leadMs).coerceAtLeast(MIN_AUTO_REFRESH_DELAY_MILLIS)
+        }
+
+        internal fun onDataCollectionDefaultChanged(app: FirebaseApp) {
+            val existing = instances[app.name]
+            if (existing != null && existing.app === app) {
+                existing.onDataCollectionDefaultChanged()
+            }
         }
 
         internal fun onAppCleared(appName: String) {
