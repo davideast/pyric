@@ -4,7 +4,7 @@
 // exact Rules-v2 RuleError propagation, tick accounting, fatal limits, and tree-shaking.
 
 const ERR_CONSTS =
-  `const _EB='Expected a boolean',_EO='Missing own data value',_EM='Expected numeric argument for math.';`;
+  `const _EB='Expected a boolean',_EM='Expected numeric argument for math.';`;
 
 function emitArith(name: string, op: string, extra = ''): string {
   return (
@@ -69,8 +69,8 @@ export const boundedFastRuntime =
     emitCmp('fGe', '>='),
     `function fEq(st,a,b){const t=typeof a,u=typeof b;if(t==='number'){if(u==='number')return fTk(st,a===b);if(u==='bigint')return fTk(st,intIsFloat(b,a));if(b===null)return fTk(st,false);}else if(t==='bigint'){if(u==='bigint')return fTk(st,a===b);if(u==='number')return fTk(st,intIsFloat(a,b));if(b===null)return fTk(st,false);}else if((t==='string'&&u==='string')||(t==='boolean'&&u==='boolean')||(a===null&&b===null))return fTk(st,a===b);else if(b===null&&!(a instanceof RuleError))return fTk(st,false);else if(a===null&&!(b instanceof RuleError))return fTk(st,false);return capSt2(eq,st,a,b);}`,
     `function fNe(st,a,b){const r=fEq(st,a,b);return typeof r==='boolean'?!r:r;}`,
-    `function fMem(x,k){if(_nm(x)){const v=x[k];return v!==undefined||Object.hasOwn(x,k)?v:new RuleError(_EO);}return cap2(member,x,k);}`,
-    `function fIx(i,x){if(typeof i==='string'&&_nm(x)){if(i.length>=9&&(i==='__proto__'||i==='constructor'||i==='prototype'))return new RuleError(_EO+': forbidden key '+i);const v=x[i];return v!==undefined||Object.hasOwn(x,i)?v:new RuleError(_EO);}if(typeof i==='bigint'&&Array.isArray(x)&&i>=0n&&i<=MAX_SAFE){const n=Number(i);return n<x.length?x[n]:new RuleError('Index outside collection');}return i instanceof RuleError?i:cap2(index,x,i);}`,
+    `function fMem(x,k){if(_nm(x)){const v=x[k];return v!==undefined||Object.hasOwn(x,k)?v:_mve(k);}return cap2(member,x,k);}`,
+    `function fIx(i,x){if(typeof i==='string'&&_nm(x)){if(i.length>=9&&(i==='__proto__'||i==='constructor'||i==='prototype'))return new RuleError(_MV+': forbidden key '+i);const v=x[i];return v!==undefined||Object.hasOwn(x,i)?v:_mve(i);}if(typeof i==='bigint'&&Array.isArray(x)&&i>=0n&&i<=MAX_SAFE){const n=Number(i);return n<x.length?x[n]:new RuleError('Index outside collection');}return i instanceof RuleError?i:cap2(index,x,i);}`,
     `function fIn(st,c,e){return typeof e==='string'&&_nm(c)?Object.hasOwn(c,e):capSt2(inOp,st,c,e);}`,
     `function fRec(o){for(const k in o){const v=o[k];if(v!==null&&typeof v==='object'&&v instanceof RuleError)return v;}return o;}`,
     `function fMl(xs){for(let i=0;i<xs.length;i++){const v=xs[i];if(v!==null&&typeof v==='object'&&v instanceof RuleError)return v;}return xs;}`,
