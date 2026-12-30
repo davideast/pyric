@@ -5,6 +5,7 @@ import * as ohm from 'ohm-js';
 import type { Expression, SourceLoc } from '../grammar/FirestoreAST.js';
 import { firestoreGrammar, firestoreSemantics } from '../grammar/FirestoreParser.js';
 import { boundSourceNesting } from '../grammar/source-nesting-bound.js';
+import { diagnoseUnknownBoundedParseFailure, recordBoundedMethodLoc } from './bounded-diagnostics.js';
 
 export type PolicyExtension = 'bounded' | 'derive' | 'loops' | 'methods';
 export type PolicyProgramKind = 'module' | 'function' | 'transition';
@@ -399,7 +400,11 @@ policySemantics.extendOperation<unknown>('toAST', {
       args: args.asIteration().children.map((c) => c.toAST() as IRExpr),
       loc: locOf(this),
     };
-    return normalizeAppendCall(node);
+    const normalized = normalizeAppendCall(node);
+    if (normalized === node && node.object.type === 'identifier' && node.object.name === 'bounded') {
+      recordBoundedMethodLoc(node, locOf(method));
+    }
+    return normalized;
   },
 });
 
@@ -505,6 +510,9 @@ export function parsePolicyIR(
     throw new Error(`${label} exceeds parser nesting limit`);
   }
   const match = policyGrammar.match(source, ENTRY_RULES[kind]);
-  if (match.failed()) throw new Error(match.message ?? 'Invalid policy source');
+  if (match.failed()) {
+    const boundedError = diagnoseUnknownBoundedParseFailure(source, match.getRightmostFailurePosition());
+    throw new Error(boundedError ?? match.message ?? 'Invalid policy source');
+  }
   return policySemantics(match).toAST() as IRProgram;
 }
