@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { resolveEsmOnlySubpath } from './esm-exports.js';
 import { liveAppDirs } from './live-package.js';
 import { canonicalFirebaseSpecifier, mapFirebaseSpecifier } from './mapping.js';
-import { resolvesIntoPackage } from './package-identity.js';
+import { canonicalFileUrl, resolvesIntoPackage } from './package-identity.js';
 import { isImportCondition } from './swap-or-stop.js';
 import { isBypassedBridgeImport, type AiMode } from '../serve/firebase-module-swap.js';
 
@@ -41,6 +41,40 @@ const moduleApi = Module as unknown as {
 
 const MAX_APP_IMPORTER_URLS = 64;
 
+/** ESM-only Pyric runtime packages whose exported subpaths require(esm) and CJS loaders (such as tsx) can load once resolved under import conditions. */
+const PYRIC_ESM_PACKAGES: ReadonlySet<string> = new Set([
+  'pyric',
+  'pyric-admin',
+  '@pyric/cli',
+  '@pyric/rules',
+]);
+
+function packageNameFromSpecifier(specifier: string): string | null {
+  if (
+    specifier.length === 0 ||
+    specifier.startsWith('.') ||
+    specifier.startsWith('/') ||
+    specifier.startsWith('#') ||
+    specifier.includes(':')
+  ) {
+    return null;
+  }
+  if (specifier.startsWith('@')) {
+    const firstSlash = specifier.indexOf('/');
+    if (firstSlash === -1) return null;
+    const secondSlash = specifier.indexOf('/', firstSlash + 1);
+    return secondSlash === -1 ? specifier : specifier.slice(0, secondSlash);
+  }
+  const slash = specifier.indexOf('/');
+  return slash === -1 ? specifier : specifier.slice(0, slash);
+}
+
+/** Whether `specifier` targets one of Pyric's ESM-only runtime packages (or a subpath of one). */
+export function isPyricEsmPackageSpecifier(specifier: string): boolean {
+  const pkgName = packageNameFromSpecifier(specifier);
+  return pkgName !== null && PYRIC_ESM_PACKAGES.has(pkgName);
+}
+
 export function errorCodeOf(err: unknown): string | undefined {
   if (typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string') {
     return err.code;
@@ -57,9 +91,11 @@ export function isMissingResolutionCode(code: string | undefined): boolean {
 }
 
 /**
- * CJS->ESM seam: a rewritten `require()` fails against the pyric mirrors'
- * `import`-condition-only exports (the CJS resolver ignores hook-supplied
- * condition overrides), even though `require(esm)` can load them fine.
+ * CJS->ESM seam: a `require()` call (either a rewritten Firebase import or a
+ * CJS-transpiled import inside a Pyric package under loaders such as `tsx`)
+ * fails against Pyric's `import`-condition-only exports (the CJS resolver
+ * ignores hook-supplied condition overrides), even though `require(esm)` or
+ * the CJS loader can load the resolved file fine.
  */
 function resolveEsmOnlyForRequire(mapped: string, parentMetaUrl: string): string | null {
   if (typeof moduleApi.findPackageJSON !== 'function') return null;
@@ -69,7 +105,7 @@ function resolveEsmOnlyForRequire(mapped: string, parentMetaUrl: string): string
   const subpath = slash === -1 ? '.' : `.${mapped.slice(slash)}`;
   let pkgJsonPath: string | undefined;
   try {
-    pkgJsonPath = moduleApi.findPackageJSON(pkgName, parentMetaUrl);
+    pkgJsonPath = moduleApi.findPackageJSON(pkgName, canonicalFileUrl(parentMetaUrl));
   } catch (err) {
     if (err instanceof Error) return null;
     throw err;
@@ -82,6 +118,30 @@ function resolveEsmOnlyForRequire(mapped: string, parentMetaUrl: string): string
     return pathToFileURL(join(dirname(pkgJsonPath), target)).href;
   } catch (err) {
     if (err instanceof Error) return null;
+    throw err;
+  }
+}
+
+/** Resolve an unmapped specifier, falling back for CJS `require()` into Pyric's ESM-only packages. */
+function resolveUnmapped(
+  specifier: string,
+  context: SyncResolveContext,
+  nextResolve: NextSyncResolve,
+  isEsmImport: boolean,
+): SyncResolveResult {
+  const parentUrl = context.parentURL;
+  try {
+    return nextResolve(specifier, context);
+  } catch (err) {
+    if (
+      !isEsmImport &&
+      errorCodeOf(err) === 'ERR_PACKAGE_PATH_NOT_EXPORTED' &&
+      parentUrl !== undefined &&
+      isPyricEsmPackageSpecifier(specifier)
+    ) {
+      const url = resolveEsmOnlyForRequire(specifier, parentUrl);
+      if (url) return { url, shortCircuit: true };
+    }
     throw err;
   }
 }
@@ -254,7 +314,7 @@ export function createFirebaseSpecifierResolver(options: FirebaseSpecifierResolv
             return resolveBypassedFromAppTree(specifier, context, nextResolve, appImporterUrls, projectRoot);
           }
         }
-        return nextResolve(specifier, context);
+        return resolveUnmapped(specifier, context, nextResolve, isEsmImport);
       }
       recordExternalImporter(appImporterUrls, context.parentURL, cliPackageRootUrl);
       return resolveMapped(mapped, context, nextResolve, resolveParentUrl);
