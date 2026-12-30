@@ -4,14 +4,12 @@ import PyricFirestore
 /// Manages Firebase App Check tokens for a `FirebaseApp`, mirroring `FIRAppCheck` (`AppCheck`).
 public final class AppCheck: NSObject, @unchecked Sendable {
     static let placeholderToken = "eyJlcnJvciI6IlVOS05PV05fRVJST1IifQ=="
-    private static let autoRefreshBufferSeconds: TimeInterval = 300.0
-    private static let minAutoRefreshDelaySeconds: TimeInterval = 0.05
-    private static let maxAutoRefreshDelaySeconds: TimeInterval = 86_400.0 * 365.0
 
     private static let registryLock = NSLock()
     nonisolated(unsafe) private static var instances: [String: AppCheck] = [:]
     nonisolated(unsafe) private static var registeredFactory: (any AppCheckProviderFactory)? =
         DeviceCheckProviderFactory()
+    nonisolated(unsafe) private static var infoBundleOverride: Bundle?
 
     public let app: FirebaseApp
 
@@ -29,30 +27,40 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         }
         set {
             stateLock.lock()
+            let changed = _isTokenAutoRefreshEnabled != newValue
             _isTokenAutoRefreshEnabled = newValue
-            scheduleAutoRefreshLocked()
+            if !newValue {
+                cancelAutoRefreshLocked(resetBackoff: true)
+            } else if changed || !autoRefresh.isBusy {
+                scheduleAutoRefreshLocked()
+            }
             stateLock.unlock()
         }
     }
 
-    private let stateLock = NSLock()
+    // Lock order: `notificationLock` -> `stateLock`; never acquire `notificationLock` under `stateLock`.
+    private let notificationLock = NSLock()
+    let stateLock = NSLock()
     private var _bridgeClient: PyricBridgeClient
     private let explicitBridgeClient: PyricBridgeClient?
     private var bridgeObserverId: UUID?
     private var deletionObserverId: UUID?
     private var bridgeTokenProviderId: UUID?
     private let notificationCenter: NotificationCenter
-    private let clockNow: @Sendable () -> Date
+    let clockNow: @Sendable () -> Date
+    let sleepNanoseconds: @Sendable (UInt64) async throws -> Void
 
-    private var installedProvider: (any AppCheckProvider)?
-    private var cachedToken: AppCheckToken?
+    var installedProvider: (any AppCheckProvider)?
+    var cachedToken: AppCheckToken?
+    var cachedTokenReceivedAt: Date?
     private var inFlightStandardMintId: UUID?
     private var inFlightStandardMintTask: Task<AppCheckToken, Error>?
+    var activeStandardMints: [(id: UUID, task: Task<AppCheckToken, Error>)] = []
     private var invalidationEpoch: UInt64 = 0
     private var mintSequence: UInt64 = 0
     private var committedSequence: UInt64 = 0
-    private var autoRefreshTask: Task<Void, Never>?
-    private var _isTokenAutoRefreshEnabled: Bool
+    var autoRefresh = AppCheckAutoRefreshState()
+    var _isTokenAutoRefreshEnabled: Bool
 
     @available(*, unavailable, message: "Use AppCheck.appCheck() or AppCheck.appCheck(app:).")
     public override init() {
@@ -65,7 +73,10 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         bridgeClient: PyricBridgeClient? = nil,
         notificationCenter: NotificationCenter = .default,
         isTokenAutoRefreshEnabled: Bool = true,
-        clockNow: @escaping @Sendable () -> Date = { Date() }
+        clockNow: @escaping @Sendable () -> Date = { Date() },
+        sleepNanoseconds: @escaping @Sendable (UInt64) async throws -> Void = {
+            try await Task.sleep(nanoseconds: $0)
+        }
     ) {
         self.app = app
         self.installedProvider = provider
@@ -74,6 +85,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         self.notificationCenter = notificationCenter
         self._isTokenAutoRefreshEnabled = isTokenAutoRefreshEnabled
         self.clockNow = clockNow
+        self.sleepNanoseconds = sleepNanoseconds
         super.init()
 
         if provider != nil {
@@ -90,7 +102,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
     }
 
     deinit {
-        autoRefreshTask?.cancel()
+        autoRefresh.task?.cancel()
         inFlightStandardMintTask?.cancel()
     }
 
@@ -141,7 +153,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
             let created = AppCheck(
                 app: firebaseApp,
                 provider: provider,
-                isTokenAutoRefreshEnabled: defaultAutoRefreshSetting()
+                isTokenAutoRefreshEnabled: defaultAutoRefreshSettingLocked()
             )
             instances[firebaseApp.name] = created
             return created
@@ -171,7 +183,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
                 app: firebaseApp,
                 provider: provider,
                 bridgeClient: bridgeClient,
-                isTokenAutoRefreshEnabled: defaultAutoRefreshSetting()
+                isTokenAutoRefreshEnabled: defaultAutoRefreshSettingLocked()
             )
             instances[firebaseApp.name] = created
             return created
@@ -188,6 +200,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
             let current = Array(instances.values)
             instances.removeAll()
             registeredFactory = DeviceCheckProviderFactory()
+            infoBundleOverride = nil
             return current
         }()
         for instance in evicted {
@@ -196,13 +209,22 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         AppCheckDebugProvider.resetLocalTokens()
     }
 
+    package static func setInfoBundleForTesting(_ bundle: Bundle?) {
+        registryLock.lock()
+        infoBundleOverride = bundle
+        registryLock.unlock()
+    }
+
     package static func createForTesting(
         app firebaseApp: FirebaseApp,
         providerFactory: (any AppCheckProviderFactory)?,
         bridgeClient: PyricBridgeClient? = nil,
         notificationCenter: NotificationCenter = .default,
         isTokenAutoRefreshEnabled: Bool = true,
-        clockNow: @escaping @Sendable () -> Date = { Date() }
+        clockNow: @escaping @Sendable () -> Date = { Date() },
+        sleepNanoseconds: @escaping @Sendable (UInt64) async throws -> Void = {
+            try await Task.sleep(nanoseconds: $0)
+        }
     ) -> AppCheck {
         var evicted: AppCheck?
         let created: AppCheck = {
@@ -216,7 +238,8 @@ public final class AppCheck: NSObject, @unchecked Sendable {
                 bridgeClient: bridgeClient,
                 notificationCenter: notificationCenter,
                 isTokenAutoRefreshEnabled: isTokenAutoRefreshEnabled,
-                clockNow: clockNow
+                clockNow: clockNow,
+                sleepNanoseconds: sleepNanoseconds
             )
             instances[firebaseApp.name] = next
             return next
@@ -329,6 +352,10 @@ public final class AppCheck: NSObject, @unchecked Sendable {
     private func beginStandardMint(forcingRefresh: Bool) throws -> MintAction {
         stateLock.lock()
         defer { stateLock.unlock() }
+        return try beginStandardMintLocked(forcingRefresh: forcingRefresh)
+    }
+
+    func beginStandardMintLocked(forcingRefresh: Bool) throws -> MintAction {
         guard let provider = installedProvider else {
             throw AppCheckError(
                 code: .invalidConfiguration,
@@ -354,9 +381,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
             do {
                 minted = try await providerBox.provider.getToken()
             } catch {
-                if !forcingRefresh {
-                    self?.clearInFlightMint(mintId: mintId)
-                }
+                self?.clearInFlightMint(mintId: mintId)
                 throw error
             }
             self?.completeStandardMint(
@@ -368,6 +393,7 @@ public final class AppCheck: NSObject, @unchecked Sendable {
             )
             return minted
         }
+        activeStandardMints.append((id: mintId, task: task))
         if !forcingRefresh {
             inFlightStandardMintId = mintId
             inFlightStandardMintTask = task
@@ -395,13 +421,12 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         provider: any AppCheckProvider,
         minted: AppCheckToken
     ) {
+        notificationLock.lock()
+        defer { notificationLock.unlock() }
         let shouldPostNotification: Bool = {
             stateLock.lock()
             defer { stateLock.unlock() }
-            if inFlightStandardMintId == mintId {
-                inFlightStandardMintId = nil
-                inFlightStandardMintTask = nil
-            }
+            removeActiveMintLocked(mintId: mintId)
             guard invalidationEpoch == epoch,
                   sequence > committedSequence,
                   let activeProvider = installedProvider,
@@ -411,6 +436,8 @@ public final class AppCheck: NSObject, @unchecked Sendable {
             committedSequence = sequence
             let previousToken = cachedToken?.token
             cachedToken = minted
+            cachedTokenReceivedAt = clockNow()
+            autoRefresh.nextRetryDelaySeconds = AppCheckAutoRefreshPolicy.minRetryDelaySeconds
             scheduleAutoRefreshLocked()
             return previousToken != minted.token
         }()
@@ -429,51 +456,20 @@ public final class AppCheck: NSObject, @unchecked Sendable {
 
     private func clearInFlightMint(mintId: UUID) {
         stateLock.lock()
+        removeActiveMintLocked(mintId: mintId)
+        stateLock.unlock()
+    }
+
+    private func removeActiveMintLocked(mintId: UUID) {
+        activeStandardMints.removeAll { $0.id == mintId }
         if inFlightStandardMintId == mintId {
             inFlightStandardMintId = nil
             inFlightStandardMintTask = nil
         }
-        stateLock.unlock()
     }
 
-    private func isValidLocked(_ token: AppCheckToken) -> Bool {
+    func isValidLocked(_ token: AppCheckToken) -> Bool {
         token.expirationDate.timeIntervalSince(clockNow()) > 0
-    }
-
-    private func scheduleAutoRefreshLocked() {
-        autoRefreshTask?.cancel()
-        autoRefreshTask = nil
-        guard _isTokenAutoRefreshEnabled,
-              installedProvider != nil,
-              let current = cachedToken else {
-            return
-        }
-        let rawRemaining = current.expirationDate.timeIntervalSince(clockNow())
-        guard rawRemaining > 0 else {
-            return
-        }
-        let remaining = rawRemaining.isFinite ? rawRemaining : Self.maxAutoRefreshDelaySeconds
-        let lead = min(remaining / 2.0, Self.autoRefreshBufferSeconds)
-        let delaySeconds = min(
-            max(remaining - lead, Self.minAutoRefreshDelaySeconds),
-            Self.maxAutoRefreshDelaySeconds
-        )
-        let sleepNanoseconds = UInt64((delaySeconds * 1_000_000_000.0).rounded())
-
-        autoRefreshTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: sleepNanoseconds)
-            guard !Task.isCancelled, let self else {
-                return
-            }
-            let shouldRefresh: Bool = {
-                self.stateLock.lock()
-                defer { self.stateLock.unlock() }
-                return self._isTokenAutoRefreshEnabled && self.installedProvider != nil
-            }()
-            if shouldRefresh {
-                _ = try? await self.getOrMintStandardToken(forcingRefresh: true)
-            }
-        }
     }
 
     private func installBridgeTokenProvider(on client: PyricBridgeClient) {
@@ -521,12 +517,13 @@ public final class AppCheck: NSObject, @unchecked Sendable {
             stateLock.lock()
             defer { stateLock.unlock() }
             invalidationEpoch &+= 1
-            autoRefreshTask?.cancel()
-            autoRefreshTask = nil
+            cancelAutoRefreshLocked(resetBackoff: true)
             inFlightStandardMintTask?.cancel()
             inFlightStandardMintTask = nil
             inFlightStandardMintId = nil
+            activeStandardMints.removeAll()
             cachedToken = nil
+            cachedTokenReceivedAt = nil
             installedProvider = nil
             let id = bridgeObserverId
             bridgeObserverId = nil
@@ -550,22 +547,17 @@ public final class AppCheck: NSObject, @unchecked Sendable {
         let created = AppCheck(
             app: app,
             provider: nil,
-            isTokenAutoRefreshEnabled: defaultAutoRefreshSetting()
+            isTokenAutoRefreshEnabled: defaultAutoRefreshSettingLocked()
         )
         instances[app.name] = created
         return created
     }
 
-    private static func defaultAutoRefreshSetting() -> Bool {
-        if let configured = Bundle.main.object(
-            forInfoDictionaryKey: "FirebaseAppCheckTokenAutoRefreshEnabled"
-        ) as? Bool {
-            return configured
-        }
-        return true
+    private static func defaultAutoRefreshSettingLocked() -> Bool {
+        AppCheckAutoRefreshPolicy.defaultEnabled(in: infoBundleOverride ?? .main)
     }
 
-    private enum MintAction: Sendable {
+    enum MintAction: Sendable {
         case cached(AppCheckToken)
         case awaitTask(Task<AppCheckToken, Error>)
     }
