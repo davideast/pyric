@@ -154,7 +154,6 @@ class FirebaseCrashlytics {
   final CrashlyticsBridgeSession _session;
   final int Function() _clockMillis;
   final LocalCrashlyticsStore _local = LocalCrashlyticsStore();
-  final Set<Future<void>> _inFlightOps = <Future<void>>{};
   bool _isDisposed = false;
 
   void _ensureNotDisposed() {
@@ -216,29 +215,33 @@ class FirebaseCrashlytics {
   /// back to [FirebaseApp.isAutomaticDataCollectionEnabled]).
   Future<void> setCrashlyticsCollectionEnabled(bool? enabled) async {
     _ensureNotDisposed();
-    if (_session.hasLiveBridge) {
-      await _session.runOp(
-        'crashlytics.setCollectionEnabled',
-        <String, dynamic>{
-          ..._baseParams(),
-          'enabled': enabled,
-        },
-      );
-    }
-    _local.collectionOverride = enabled;
+    return _session.enqueue(() async {
+      if (_session.hasLiveBridge) {
+        await _session.runOp(
+          'crashlytics.setCollectionEnabled',
+          <String, dynamic>{
+            ..._baseParams(),
+            'enabled': enabled,
+          },
+        );
+      }
+      _local.collectionOverride = enabled;
+    });
   }
 
   /// Associates [identifier] with subsequent fatal and non-fatal reports.
   Future<void> setUserIdentifier(String identifier) async {
     _ensureNotDisposed();
     final truncated = truncateCrashlyticsString(identifier);
-    if (_session.hasLiveBridge) {
-      await _session.runOp('crashlytics.setUserId', <String, dynamic>{
-        ..._baseParams(),
-        'userId': truncated,
-      });
-    }
-    _local.userId = truncated;
+    return _session.enqueue(() async {
+      if (_session.hasLiveBridge) {
+        await _session.runOp('crashlytics.setUserId', <String, dynamic>{
+          ..._baseParams(),
+          'userId': truncated,
+        });
+      }
+      _local.userId = truncated;
+    });
   }
 
   /// Associates a custom [key] and scalar [value] (`bool`, `int`, `num`, `String`)
@@ -246,13 +249,18 @@ class FirebaseCrashlytics {
   Future<void> setCustomKey(String key, Object value) async {
     _ensureNotDisposed();
     final normalized = normalizeCrashlyticsCustomEntry(key, value);
-    if (_session.hasLiveBridge) {
-      await _session.runOp('crashlytics.setCustomKeys', <String, dynamic>{
-        ..._baseParams(),
-        'keys': <String, dynamic>{normalized.key: normalized.value},
-      });
-    }
-    _local.putCustomKey(normalized.key, normalized.value);
+    return _session.enqueue(() async {
+      if (!_local.canAcceptCustomKey(normalized.key)) {
+        return;
+      }
+      if (_session.hasLiveBridge) {
+        await _session.runOp('crashlytics.setCustomKeys', <String, dynamic>{
+          ..._baseParams(),
+          'keys': <String, dynamic>{normalized.key: normalized.value},
+        });
+      }
+      _local.putCustomKey(normalized.key, normalized.value);
+    });
   }
 
   /// Batch-updates custom keys; passing `null` for a key removes it on the broker.
@@ -264,27 +272,35 @@ class FirebaseCrashlytics {
       return;
     }
     final normalized = normalizeCrashlyticsCustomKeyBatch(keysAndValues);
-    if (_session.hasLiveBridge) {
-      await _session.runOp('crashlytics.setCustomKeys', <String, dynamic>{
-        ..._baseParams(),
-        'keys': Map<String, dynamic>.from(normalized),
-      });
-    }
-    _local.applyCustomKeyBatch(normalized);
+    return _session.enqueue(() async {
+      final planned = _local.planCustomKeyBatch(normalized);
+      if (planned.isEmpty) {
+        return;
+      }
+      if (_session.hasLiveBridge) {
+        await _session.runOp('crashlytics.setCustomKeys', <String, dynamic>{
+          ..._baseParams(),
+          'keys': Map<String, dynamic>.from(planned),
+        });
+      }
+      _local.applyCustomKeyBatch(planned);
+    });
   }
 
   /// Logs a breadcrumb [message] attached to subsequent fatal and non-fatal reports.
   Future<void> log(String message) async {
     _ensureNotDisposed();
     final ts = _clockMillis();
-    if (_session.hasLiveBridge) {
-      await _session.runOp('crashlytics.log', <String, dynamic>{
-        ..._baseParams(),
-        'message': message,
-        'timestampMs': ts,
-      });
-    }
-    _local.addLog(message, ts);
+    return _session.enqueue(() async {
+      if (_session.hasLiveBridge) {
+        await _session.runOp('crashlytics.log', <String, dynamic>{
+          ..._baseParams(),
+          'message': message,
+          'timestampMs': ts,
+        });
+      }
+      _local.addLog(message, ts);
+    });
   }
 
   /// Submits a fatal or non-fatal Crashlytics report for [exception] and [stack].
@@ -318,53 +334,54 @@ class FirebaseCrashlytics {
     final meta = extractDartExceptionMetadata(exception);
     final formattedStack = formatDartStackTrace(stack);
     final ts = _clockMillis();
-    final enabledNow = isCrashlyticsCollectionEnabled;
 
-    final attributes = <String, Object?>{
-      ..._local.customKeys,
-      if (reasonText != null && reasonText.isNotEmpty) 'reason': reasonText,
-      if (infoText.isNotEmpty) 'information': infoText,
-    };
-    final crumbsSnapshot =
-        List<CrashlyticsBreadcrumb>.unmodifiable(_local.breadcrumbs);
+    return _session.enqueue(() async {
+      final enabledNow = isCrashlyticsCollectionEnabled;
+      final attributes = <String, Object?>{
+        ..._local.customKeys,
+        if (reasonText != null && reasonText.isNotEmpty) 'reason': reasonText,
+        if (infoText.isNotEmpty) 'information': infoText,
+      };
+      final crumbsSnapshot =
+          List<CrashlyticsBreadcrumb>.unmodifiable(_local.breadcrumbs);
 
-    if (_session.hasLiveBridge) {
-      await _session.runOp('crashlytics.recordError', <String, dynamic>{
-        ..._baseParams(),
-        'name': meta.name,
-        'message': meta.message,
-        'stack': formattedStack,
-        if (meta.code != null) 'code': meta.code,
-        if (meta.cause != null) 'cause': meta.cause,
-        'fatal': fatal,
-        if (attributes.isNotEmpty) 'attributes': attributes,
-        if (crumbsSnapshot.isNotEmpty)
+      if (_session.hasLiveBridge) {
+        await _session.runOp('crashlytics.recordError', <String, dynamic>{
+          ..._baseParams(),
+          'name': meta.name,
+          'message': meta.message,
+          'stack': formattedStack,
+          if (meta.code != null) 'code': meta.code,
+          if (meta.cause != null) 'cause': meta.cause,
+          'fatal': fatal,
+          if (attributes.isNotEmpty) 'attributes': attributes,
           'breadcrumbs': crumbsSnapshot
               .map((crumb) => crumb.toWireMap())
               .toList(growable: false),
-        'timestampMs': ts,
-        'sdkPlatform': crashlyticsSdkPlatformFlutter,
-        'deferred': !enabledNow,
-      });
-    }
+          'timestampMs': ts,
+          'sdkPlatform': crashlyticsSdkPlatformFlutter,
+          'deferred': !enabledNow,
+        });
+      }
 
-    if (fatal) {
-      _local.didCrashOnPreviousExecution = true;
-    }
+      if (fatal) {
+        _local.didCrashOnPreviousExecution = true;
+      }
 
-    _local.recordReport(
-      appId: wireAppId ?? 'default',
-      name: meta.name,
-      message: meta.message,
-      stack: formattedStack,
-      code: meta.code,
-      cause: meta.cause,
-      fatal: fatal,
-      attributes: attributes,
-      breadcrumbsSnapshot: crumbsSnapshot,
-      timestampMs: ts,
-      deferred: !enabledNow,
-    );
+      _local.recordReport(
+        appId: wireAppId ?? 'default',
+        name: meta.name,
+        message: meta.message,
+        stack: formattedStack,
+        code: meta.code,
+        cause: meta.cause,
+        fatal: fatal,
+        attributes: attributes,
+        breadcrumbsSnapshot: crumbsSnapshot,
+        timestampMs: ts,
+        deferred: !enabledNow,
+      );
+    });
   }
 
   /// Submits a Crashlytics report for an error caught by the Flutter framework.
@@ -406,57 +423,61 @@ class FirebaseCrashlytics {
   /// Checks whether any deferred reports are queued in `unsentReports`.
   Future<bool> checkForUnsentReports() async {
     _ensureNotDisposed();
-    await _drainInFlightOps();
-    if (_session.hasLiveBridge) {
-      final raw = await _session.runOp(
-        'crashlytics.checkForUnsentReports',
-        _baseParams(),
-      );
-      if (raw is Map) {
-        final flag = raw['hasUnsentReports'];
-        if (flag is bool) {
-          return flag;
+    return _session.enqueue(() async {
+      if (_session.hasLiveBridge) {
+        final raw = await _session.runOp(
+          'crashlytics.checkForUnsentReports',
+          _baseParams(),
+        );
+        if (raw is Map) {
+          final flag = raw['hasUnsentReports'];
+          if (flag is bool) {
+            return flag;
+          }
+          final count = (raw['count'] as num?)?.toInt() ?? 0;
+          return count > 0;
         }
-        final count = (raw['count'] as num?)?.toInt() ?? 0;
-        return count > 0;
+        return false;
       }
-      return false;
-    }
-    return _local.unsentReports.isNotEmpty;
+      return _local.unsentReports.isNotEmpty;
+    });
   }
 
   /// Promotes all queued `unsentReports` into flushed `reports`.
   Future<void> sendUnsentReports() async {
     _ensureNotDisposed();
-    await _drainInFlightOps();
-    if (_session.hasLiveBridge) {
-      await _session.runOp('crashlytics.sendUnsentReports', _baseParams());
-    }
-    _local.promoteUnsentReports();
+    return _session.enqueue(() async {
+      if (_session.hasLiveBridge) {
+        await _session.runOp('crashlytics.sendUnsentReports', _baseParams());
+      }
+      _local.promoteUnsentReports();
+    });
   }
 
   /// Discards all queued `unsentReports` without uploading them.
   Future<void> deleteUnsentReports() async {
     _ensureNotDisposed();
-    await _drainInFlightOps();
-    if (_session.hasLiveBridge) {
-      await _session.runOp('crashlytics.deleteUnsentReports', _baseParams());
-    }
-    _local.unsentReports.clear();
+    return _session.enqueue(() async {
+      if (_session.hasLiveBridge) {
+        await _session.runOp('crashlytics.deleteUnsentReports', _baseParams());
+      }
+      _local.unsentReports.clear();
+    });
   }
 
   /// Returns whether a fatal crash occurred during a previous execution (or simulated crash).
   Future<bool> didCrashOnPreviousExecution() async {
     _ensureNotDisposed();
-    await _drainInFlightOps();
-    if (_session.hasLiveBridge) {
-      final raw = await _session.runOp('crashlytics.getState', _baseParams());
-      if (raw is Map && raw['didCrashOnPreviousExecution'] is bool) {
-        _local.didCrashOnPreviousExecution =
-            raw['didCrashOnPreviousExecution'] as bool;
+    return _session.enqueue(() async {
+      if (_session.hasLiveBridge) {
+        final raw = await _session.runOp('crashlytics.getState', _baseParams());
+        if (raw is Map && raw['didCrashOnPreviousExecution'] is bool) {
+          _local.didCrashOnPreviousExecution =
+              raw['didCrashOnPreviousExecution'] as bool;
+        }
       }
-    }
-    return _local.didCrashOnPreviousExecution;
+      return _local.didCrashOnPreviousExecution;
+    });
   }
 
   /// Test helper overriding the local previous-execution crash flag.
@@ -472,45 +493,48 @@ class FirebaseCrashlytics {
     _local.didCrashOnPreviousExecution = true;
     final error = CrashlyticsSimulatedCrashError();
     final stack = StackTrace.current;
-    final pending = recordError(
-      error,
-      stack,
-      reason: 'FirebaseCrashlytics.crash()',
-      printDetails: false,
-      fatal: true,
-    ).catchError((Object _) {});
-    _trackInFlight(pending);
+    unawaited(
+      recordError(
+        error,
+        stack,
+        reason: 'FirebaseCrashlytics.crash()',
+        printDetails: false,
+        fatal: true,
+      ).catchError((Object _) {}),
+    );
     throw error;
   }
 
   /// Marks all recorded reports for this app as flushed on the sandbox broker.
   Future<void> flush() async {
     _ensureNotDisposed();
-    await _drainInFlightOps();
-    if (_session.hasLiveBridge) {
-      await _session.runOp('crashlytics.flush', _baseParams());
-    }
-    _local.markReportsFlushed();
+    return _session.enqueue(() async {
+      if (_session.hasLiveBridge) {
+        await _session.runOp('crashlytics.flush', _baseParams());
+      }
+      _local.markReportsFlushed();
+    });
   }
 
   /// Reads the raw broker state map (`crashlytics.getState`) for this app.
   Future<Map<String, dynamic>> getState() async {
     _ensureNotDisposed();
-    await _drainInFlightOps();
-    if (_session.hasLiveBridge) {
-      final raw = await _session.runOp('crashlytics.getState', _baseParams());
-      if (raw is Map) {
-        final normalized = Map<String, dynamic>.from(raw);
-        if (normalized['didCrashOnPreviousExecution'] is bool) {
-          _local.didCrashOnPreviousExecution =
-              normalized['didCrashOnPreviousExecution'] as bool;
+    return _session.enqueue(() async {
+      if (_session.hasLiveBridge) {
+        final raw = await _session.runOp('crashlytics.getState', _baseParams());
+        if (raw is Map) {
+          final normalized = Map<String, dynamic>.from(raw);
+          if (normalized['didCrashOnPreviousExecution'] is bool) {
+            _local.didCrashOnPreviousExecution =
+                normalized['didCrashOnPreviousExecution'] as bool;
+          }
+          return normalized;
         }
-        return normalized;
       }
-    }
-    return _local
-        .snapshot(collectionEnabled: isCrashlyticsCollectionEnabled)
-        .toWireMap();
+      return _local
+          .snapshot(collectionEnabled: isCrashlyticsCollectionEnabled)
+          .toWireMap();
+    });
   }
 
   /// Reads a strongly typed [CrashlyticsAppState] snapshot for this app.
@@ -524,7 +548,7 @@ class FirebaseCrashlytics {
     if (_isDisposed) return;
     _isDisposed = true;
     _liveInstances.remove(this);
-    await _drainInFlightOps();
+    await _session.drain();
     await _session.dispose();
   }
 
@@ -534,16 +558,5 @@ class FirebaseCrashlytics {
       return <String, dynamic>{};
     }
     return <String, dynamic>{'appId': id};
-  }
-
-  void _trackInFlight(Future<void> future) {
-    _inFlightOps.add(future);
-    future.whenComplete(() => _inFlightOps.remove(future));
-  }
-
-  Future<void> _drainInFlightOps() async {
-    while (_inFlightOps.isNotEmpty) {
-      await Future.wait(List<Future<void>>.of(_inFlightOps));
-    }
   }
 }

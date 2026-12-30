@@ -48,6 +48,20 @@ export function createEmptyAppState(): MutableAppCrashlyticsState {
   };
 }
 
+/** Defines an own enumerable property without invoking prototype setters such as `__proto__`. */
+export function defineOwnCrashlyticsField<T>(
+  target: Record<string, T>,
+  key: string,
+  value: T,
+): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 export function sanitizePlainRecord(
   input: Record<string, PlainCrashlyticsValue> | undefined,
 ): Record<string, PlainCrashlyticsValue> {
@@ -62,7 +76,7 @@ export function sanitizePlainRecord(
       typeof value === 'boolean' ||
       (typeof value === 'number' && Number.isFinite(value))
     ) {
-      out[key] = value;
+      defineOwnCrashlyticsField(out, key, value);
     }
   }
   return out;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_app_check_platform_interface/firebase_app_check_platform_interface.dart';
 import 'package:firebase_core/firebase_core.dart';
 
@@ -120,6 +122,7 @@ class CrashlyticsBridgeSession {
   bool _ownsBridgeClient;
   bool _hasConfiguredBridge;
   bool _isDisposed = false;
+  Future<void>? _opTail;
 
   PyricBridgeClient get bridgeClient => _bridgeClient;
 
@@ -183,6 +186,35 @@ class CrashlyticsBridgeSession {
       }
     }
     return null;
+  }
+
+  /// Runs [action] strictly after earlier queued operations on this session
+  /// settle, without letting a prior failure abort or poison later callers.
+  Future<T> enqueue<T>(Future<T> Function() action) {
+    final previous = _opTail;
+    final gate = Completer<void>();
+    final gateFuture = gate.future;
+    _opTail = gateFuture;
+    return () async {
+      if (previous != null) {
+        await previous;
+      }
+      try {
+        return await action();
+      } finally {
+        if (identical(_opTail, gateFuture)) {
+          _opTail = null;
+        }
+        gate.complete();
+      }
+    }();
+  }
+
+  /// Waits until every currently queued operation settles.
+  Future<void> drain() async {
+    while (_opTail != null) {
+      await _opTail;
+    }
   }
 
   Future<dynamic> runOp(String method, Map<String, dynamic> params) async {

@@ -4,88 +4,23 @@
  *
  * Boots an in-memory loopback Pyric bridge host (`createHostedRuntime` +
  * `host-crashlytics.ts`), verifies all 10 `crashlytics.*` WebSocket operations
- * directly, and executes `flutter test` against
- * `test/crashlytics/crashlytics_live_host_test.dart` with inbound App Check
- * token verification.
+ * plus breadcrumb/custom-key wire contracts directly, and executes
+ * `flutter test` against the Flutter Crashlytics live-host suites with inbound
+ * wire-traffic and App Check token verification.
  */
-import 'fake-indexeddb/auto';
 import { describe, expect, test } from 'bun:test';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { WebSocket, WebSocketServer } from 'ws';
-import { createMemoryBackend } from 'pyric/sandbox';
+import { assertCrashlyticsArguments } from '../../src/serve/worker/inbound-validation/crashlytics.js';
 import {
-  DOC_VALUE_ENCODING_CAPABILITY,
-  MAX_BRIDGE_FRAME_BYTES,
-  WORKER_PORT_CAPABILITY,
-  WORKER_RELAY_CAPABILITY,
-} from '../../src/bridge/protocol.js';
-import { createBridge } from '../../src/bridge/server/bridge.js';
-import { attachPeer } from '../../src/bridge/server/peer.js';
-import type { HostedPersistence } from '../../src/serve/hosted/persistence.js';
-import { createHostedRuntime } from '../../src/serve/hosted/runtime.js';
-import type { InitPayload } from '../../src/serve/init-payload.js';
-
-const REPO_ROOT = resolve(import.meta.dir, '../../../..');
-const FLUTTER_CLIENT_DIR = join(REPO_ROOT, 'packages/flutter-client');
-const PROJECT_ID = 'demo-flutter-crashlytics-live';
-
-const ALL_CRASHLYTICS_METHODS = [
-  'crashlytics.setUserId',
-  'crashlytics.setCustomKeys',
-  'crashlytics.log',
-  'crashlytics.recordError',
-  'crashlytics.setCollectionEnabled',
-  'crashlytics.checkForUnsentReports',
-  'crashlytics.sendUnsentReports',
-  'crashlytics.deleteUnsentReports',
-  'crashlytics.flush',
-  'crashlytics.getState',
-] as const;
-
-function makeInMemoryHostedPersistence(): HostedPersistence {
-  const storageStub = {
-    scoped: () => storageStub,
-    reset: async () => {},
-    close: async () => {},
-    objectFile: async () => undefined,
-    uploadProgress: async () => undefined,
-    appendUpload: async () => ({ received: 0, size: 0 }),
-  };
-  return {
-    backend: createMemoryBackend(),
-    storage: storageStub,
-    checkpoints: {},
-    state: { seed: async () => false },
-    seed: async () => false,
-    repairedObjects: [],
-    sweep: Promise.resolve({ removed: 0, bytesRemoved: 0 }),
-    close: () => {},
-    status: () => ({ state: 'healthy' as const }),
-    onFailure: () => () => {},
-    markUnhealthy: () => {},
-  } as unknown as HostedPersistence;
-}
-
-function detectFlutterBinary(): string | null {
-  const fromPath = Bun.which('flutter');
-  if (fromPath !== null) return fromPath;
-  const home = homedir();
-  for (const rel of ['.local/bin/flutter', '.local/flutter/bin/flutter']) {
-    const candidate = join(home, rel);
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
-function shouldSkipLiveFlutterRun(flutterBinary: string | null, env: NodeJS.ProcessEnv): boolean {
-  if (env.PYRIC_REQUIRE_FLUTTER_LIVE === '1') return false;
-  if (env.CI === 'true') return true;
-  return flutterBinary === null;
-}
+  ALL_CRASHLYTICS_METHODS,
+  detectFlutterBinary,
+  openAttachedCrashlyticsSocket,
+  runFlutterCrashlyticsMachineTest,
+  shouldSkipLiveFlutterRun,
+  startLoopbackCrashlyticsHost,
+  summarizeFlutterMachineOutput,
+  type AttachedCrashlyticsSocket,
+} from './native-flutter-crashlytics-live-host-fixture.js';
 
 const DETECTED_FLUTTER_BINARY = detectFlutterBinary();
 const SKIPS_FLUTTER_SUBPROCESS = shouldSkipLiveFlutterRun(
@@ -93,299 +28,38 @@ const SKIPS_FLUTTER_SUBPROCESS = shouldSkipLiveFlutterRun(
   process.env,
 );
 
-interface LoopbackCrashlyticsHost {
-  readonly port: number;
-  readonly wsUrl: string;
-  readonly observedOps: string[];
-  readonly attachedAppCheckMethods: Set<string>;
-  close(): Promise<void>;
+const LIVE_MARKERS = [
+  'PYRIC_FLUTTER_CRASHLYTICS_LIVE_VERIFIED=1',
+  'PYRIC_FLUTTER_CRASHLYTICS_LOG_USER_VERIFIED=1',
+  'PYRIC_FLUTTER_CRASHLYTICS_FIFO_ORDER_VERIFIED=1',
+  'PYRIC_FLUTTER_CRASHLYTICS_KEYS_VERIFIED=1',
+  'PYRIC_FLUTTER_CRASHLYTICS_RING_CAP_VERIFIED=1',
+  'PYRIC_FLUTTER_CRASHLYTICS_VALIDATE_VERIFIED=1',
+] as const;
+
+interface CrashlyticsStateView {
+  userId?: string | null;
+  didCrashOnPreviousExecution?: boolean;
+  customKeys?: Record<string, unknown>;
+  logs?: Array<{ message: string; timestampMs: number }>;
+  reports?: Array<{
+    userId?: string | null;
+    sdkPlatform?: string;
+    flushed?: boolean;
+    customKeys?: Record<string, unknown>;
+    attributes?: Record<string, unknown>;
+    breadcrumbs?: Array<{ message: string; timestampMs: number }>;
+  }>;
+  unsentReports?: unknown[];
 }
 
-async function closeWebSocketServer(
-  wss: WebSocketServer,
-  sockets: Set<WebSocket>,
-): Promise<void> {
-  for (const socket of sockets) {
-    socket.terminate();
-  }
-  sockets.clear();
-  await new Promise<void>((resolveClose) => {
-    const fallback = setTimeout(() => resolveClose(), 200);
-    fallback.unref();
-    wss.close(() => {
-      clearTimeout(fallback);
-      resolveClose();
-    });
-  });
-}
-
-async function startLoopbackCrashlyticsHost(): Promise<LoopbackCrashlyticsHost> {
-  const sockets = new Set<WebSocket>();
-  const observedOps: string[] = [];
-  const attachedAppCheckMethods = new Set<string>();
-  const wss = new WebSocketServer({
-    port: 0,
-    host: '127.0.0.1',
-    path: '/__pyric/sandbox',
-    maxPayload: MAX_BRIDGE_FRAME_BYTES,
-  });
-  await once(wss, 'listening');
-  const address = wss.address();
-  const hasBoundPort = address !== null && typeof address === 'object';
-  if (!hasBoundPort) {
-    await closeWebSocketServer(wss, sockets);
-    throw new Error('Expected bound IPv4 AddressInfo for Crashlytics WebSocketServer.');
-  }
-  const port = (address as AddressInfo).port;
-  const wsUrl = `ws://127.0.0.1:${port}/__pyric/sandbox`;
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const bridge = createBridge({
-    mode: 'sandbox',
-    project: PROJECT_ID,
-    projectKey: REPO_ROOT,
-    version: '0.0.0-test',
-  });
-
-  let runtime: Awaited<ReturnType<typeof createHostedRuntime>> | undefined;
-  let disconnectHosted: (() => void) | undefined;
-  try {
-    const payload: InitPayload = {
-      rules: null,
-      rulesHash: null,
-      databaseRules: null,
-      databaseRulesHash: null,
-      databaseInstances: {
-        defaultInstance: `${PROJECT_ID}-default-rtdb`,
-        projectId: PROJECT_ID,
-        rules: {},
-      },
-      storageRules: null,
-      storageRulesHash: null,
-      bridgeUrl: wsUrl,
-      seed: null,
-      capture: false,
-      hosted: true,
-      permissive: true,
-      projectKey: REPO_ROOT,
-      appOptions: { projectId: PROJECT_ID },
-    };
-    runtime = await createHostedRuntime(
-      payload,
-      baseUrl,
-      (message) => bridge.handleSandboxMessage(message),
-      REPO_ROOT,
-      { persistence: makeInMemoryHostedPersistence(), record: false },
-    );
-    const activeRuntime = runtime;
-    disconnectHosted = bridge.registerSandboxPeer(
-      (inbound) => {
-        if (inbound.type === 'worker-op') {
-          const opRecord = inbound.op as Record<string, unknown>;
-          const method = opRecord.method;
-          const attached = opRecord.appCheckToken;
-          if (typeof method === 'string') {
-            observedOps.push(method);
-            if (
-              method.startsWith('crashlytics.') &&
-              typeof attached === 'string' &&
-              attached.length > 0
-            ) {
-              attachedAppCheckMethods.add(method);
-            }
-          }
-        }
-        activeRuntime.receive(inbound);
-      },
-      [...activeRuntime.toolNames],
-      activeRuntime.instanceId,
-      [
-        WORKER_PORT_CAPABILITY,
-        WORKER_RELAY_CAPABILITY,
-        DOC_VALUE_ENCODING_CAPABILITY,
-      ],
-    );
-    wss.on('connection', (ws) => {
-      sockets.add(ws);
-      ws.on('close', () => sockets.delete(ws));
-      attachPeer(bridge, ws, false);
-    });
-  } catch (error) {
-    disconnectHosted?.();
-    await closeWebSocketServer(wss, sockets);
-    await runtime?.close();
-    throw error;
-  }
-
-  const hostedRuntime = runtime;
-  const unregisterPeer = disconnectHosted;
-  return {
-    port,
-    wsUrl,
-    observedOps,
-    attachedAppCheckMethods,
-    async close(): Promise<void> {
-      try {
-        await closeWebSocketServer(wss, sockets);
-      } finally {
-        unregisterPeer?.();
-        await hostedRuntime.close();
-      }
-    },
-  };
-}
-
-interface WireFrame {
-  readonly type?: string;
-  readonly id?: string;
-  readonly ok?: boolean;
-  readonly peerConnected?: boolean;
-  readonly value?: unknown;
-  readonly error?: { readonly code?: string; readonly message?: string };
-}
-
-interface AttachedCrashlyticsSocket {
-  sendOp(op: Record<string, unknown>): Promise<WireFrame>;
-  close(): Promise<void>;
-}
-
-async function openAttachedCrashlyticsSocket(
-  wsUrl: string,
-): Promise<AttachedCrashlyticsSocket> {
-  const ws = new WebSocket(wsUrl);
-  const waiters = new Map<string, (frame: WireFrame) => void>();
-  let attachWaiter: ((frame: WireFrame) => void) | null = null;
-  let sequence = 0;
-
-  ws.on('message', (raw) => {
-    const parsed = JSON.parse(String(raw)) as WireFrame;
-    if (parsed.type === 'attach-ack' && attachWaiter !== null) {
-      const resume = attachWaiter;
-      attachWaiter = null;
-      resume(parsed);
-      return;
-    }
-    if (parsed.type === 'worker-res' && typeof parsed.id === 'string') {
-      const waiter = waiters.get(parsed.id);
-      if (waiter !== undefined) {
-        waiters.delete(parsed.id);
-        waiter(parsed);
-      }
-    }
-  });
-
-  await new Promise<void>((resolveOpen, rejectOpen) => {
-    ws.once('open', () => resolveOpen());
-    ws.once('error', rejectOpen);
-  });
-
-  const attachAck = await new Promise<WireFrame>((resolveAck, rejectAck) => {
-    const timer = setTimeout(
-      () => rejectAck(new Error('Timed out waiting for attach-ack')),
-      5_000,
-    );
-    attachWaiter = (frame) => {
-      clearTimeout(timer);
-      resolveAck(frame);
-    };
-    ws.send(
-      JSON.stringify({
-        type: 'attach',
-        protocol: 1,
-        clientInfo: { platform: 'flutter' },
-        capabilities: [DOC_VALUE_ENCODING_CAPABILITY],
-      }),
-    );
-  });
-  expect(attachAck.peerConnected).toBe(true);
-
-  return {
-    async sendOp(op: Record<string, unknown>): Promise<WireFrame> {
-      sequence += 1;
-      const id = `rop-${sequence}`;
-      return await new Promise<WireFrame>((resolveRes, rejectRes) => {
-        const timer = setTimeout(() => {
-          waiters.delete(id);
-          rejectRes(new Error(`Timed out waiting for ${id}`));
-        }, 5_000);
-        waiters.set(id, (frame) => {
-          clearTimeout(timer);
-          resolveRes(frame);
-        });
-        ws.send(JSON.stringify({ type: 'worker-op', id, op }));
-      });
-    },
-    async close(): Promise<void> {
-      if (ws.readyState === WebSocket.CLOSED) {
-        return;
-      }
-      await new Promise<void>((resolveClosed) => {
-        const fallback = setTimeout(() => resolveClosed(), 250);
-        ws.once('close', () => {
-          clearTimeout(fallback);
-          resolveClosed();
-        });
-        ws.close(1000, 'done');
-      });
-    },
-  };
-}
-
-interface FlutterMachineSummary {
-  readonly passed: number;
-  readonly failed: number;
-  readonly skipped: number;
-}
-
-function summarizeFlutterMachineOutput(stdout: string): FlutterMachineSummary {
-  const namesById = new Map<number, string>();
-  let passed = 0;
-  let failed = 0;
-  let skipped = 0;
-
-  for (const rawLine of stdout.split('\n')) {
-    const trimmed = rawLine.trim();
-    if (!trimmed.startsWith('{')) {
-      continue;
-    }
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    } catch {
-      continue;
-    }
-    if (
-      parsed.type === 'testStart' &&
-      typeof parsed.test === 'object' &&
-      parsed.test !== null
-    ) {
-      const testObj = parsed.test as { id?: unknown; name?: unknown };
-      if (typeof testObj.id === 'number' && typeof testObj.name === 'string') {
-        namesById.set(testObj.id, testObj.name);
-      }
-      continue;
-    }
-    if (parsed.type !== 'testDone' || parsed.hidden === true) {
-      continue;
-    }
-    let testName = '';
-    if (typeof parsed.testID === 'number') {
-      const recorded = namesById.get(parsed.testID);
-      if (recorded !== undefined) {
-        testName = recorded;
-      }
-    }
-    if (testName.startsWith('loading ')) {
-      continue;
-    }
-    if (parsed.skipped === true) {
-      skipped += 1;
-    } else if (parsed.result === 'success') {
-      passed += 1;
-    } else {
-      failed += 1;
-    }
-  }
-  return { passed, failed, skipped };
+function opsForMethod(
+  opsByAppId: Map<string, Array<Record<string, unknown>>>,
+  appId: string,
+  method: string,
+): Array<Record<string, unknown>> {
+  const list = opsByAppId.get(appId) ?? [];
+  return list.filter((op) => op.method === method);
 }
 
 describe('Flutter Crashlytics live-host conformance', () => {
@@ -465,12 +139,7 @@ describe('Flutter Crashlytics live-host conformance', () => {
 
       const stateRes = await client.sendOp({ method: 'crashlytics.getState' });
       expect(stateRes.ok).toBe(true);
-      const stateVal = stateRes.value as {
-        userId?: string;
-        didCrashOnPreviousExecution?: boolean;
-        reports?: Array<{ sdkPlatform?: string; flushed?: boolean }>;
-        unsentReports?: unknown[];
-      };
+      const stateVal = stateRes.value as CrashlyticsStateView;
       expect(stateVal.userId).toBe('u-flutter-smoke');
       expect(stateVal.didCrashOnPreviousExecution).toBe(true);
       expect(stateVal.reports?.length).toBe(2);
@@ -483,8 +152,184 @@ describe('Flutter Crashlytics live-host conformance', () => {
     }
   });
 
+  test('preserves 64-entry and empty breadcrumbs, non-finite strings, and own prototype keys while rejecting invalid payloads', async () => {
+    for (const nonFinite of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(() =>
+        assertCrashlyticsArguments('crashlytics.setCustomKeys', { keys: { bad: nonFinite } }),
+      ).toThrow(/Invalid sandbox operation field: keys/);
+    }
+
+    const host = await startLoopbackCrashlyticsHost();
+    let client: AttachedCrashlyticsSocket | undefined;
+    try {
+      client = await openAttachedCrashlyticsSocket(host.wsUrl);
+      const appId = 'items-app';
+
+      expect(
+        (await client.sendOp({ method: 'crashlytics.setUserId', appId, userId: 'users/u-1' })).ok,
+      ).toBe(true);
+      expect(
+        (await client.sendOp({ method: 'crashlytics.setUserId', appId: 'docs-app', userId: 'users/u-2' })).ok,
+      ).toBe(true);
+
+      const initialKeys = JSON.parse(
+        JSON.stringify({
+          scope: 'items/item-1',
+          count: 3,
+          ratio: 0.25,
+          active: true,
+          nanVal: 'NaN',
+          posInf: 'Infinity',
+          negInf: '-Infinity',
+          largePos: 1e20,
+          largeNeg: -1e20,
+          constructor: 'ctor-val',
+          toString: 'str-val',
+          ['__proto__']: 'proto-val',
+        }),
+      ) as Record<string, unknown>;
+      expect(
+        (await client.sendOp({ method: 'crashlytics.setCustomKeys', appId, keys: initialKeys })).ok,
+      ).toBe(true);
+
+      for (let i = 0; i < 70; i += 1) {
+        const logRes = await client.sendOp({
+          method: 'crashlytics.log',
+          appId,
+          message: `crumb-${i}`,
+          timestampMs: 1_000 + i,
+        });
+        expect(logRes.ok).toBe(true);
+      }
+
+      const rollingWindow = Array.from({ length: 64 }, (_, idx) => ({
+        message: `crumb-${idx + 6}`,
+        timestampMs: 1_006 + idx,
+      }));
+      expect(
+        (
+          await client.sendOp({
+            method: 'crashlytics.recordError',
+            appId,
+            name: 'StateError',
+            message: 'rolling-64',
+            sdkPlatform: 'flutter',
+            attributes: { ['__proto__']: 'proto-attr', nanVal: 'NaN' },
+            breadcrumbs: rollingWindow,
+          })
+        ).ok,
+      ).toBe(true);
+
+      for (const badKeys of [
+        { bad: [1] },
+        { bad: { nested: true } },
+        { shouldNotLeak: 'ok', bad: ['x'] },
+        [],
+        null,
+        'not-a-record',
+      ]) {
+        const res = await client.sendOp({
+          method: 'crashlytics.setCustomKeys',
+          appId,
+          keys: badKeys,
+        });
+        expect(res.ok).toBe(false);
+        expect(res.error?.code).toBe('invalid-argument');
+      }
+
+      const badCrumbs = await client.sendOp({
+        method: 'crashlytics.recordError',
+        appId,
+        message: 'bad-crumbs',
+        sdkPlatform: 'flutter',
+        breadcrumbs: [{ message: 'x', timestampMs: 'bad' }],
+      });
+      expect(badCrumbs.ok).toBe(false);
+      expect(badCrumbs.error?.code).toBe('invalid-argument');
+
+      expect(
+        (
+          await client.sendOp({
+            method: 'crashlytics.setCustomKeys',
+            appId,
+            keys: { ['__proto__']: null, constructor: null, toString: null, missing: null },
+          })
+        ).ok,
+      ).toBe(true);
+      expect(
+        (await client.sendOp({ method: 'crashlytics.setUserId', appId, userId: '' })).ok,
+      ).toBe(true);
+      expect(
+        (
+          await client.sendOp({
+            method: 'crashlytics.recordError',
+            appId,
+            name: 'StateError',
+            message: 'fresh-empty',
+            sdkPlatform: 'flutter',
+            breadcrumbs: [],
+          })
+        ).ok,
+      ).toBe(true);
+
+      const stateRes = await client.sendOp({ method: 'crashlytics.getState', appId });
+      expect(stateRes.ok).toBe(true);
+      const state = stateRes.value as CrashlyticsStateView;
+      expect(state.userId).toBe('');
+      expect(state.logs?.length).toBe(70);
+      expect(state.reports?.length).toBe(2);
+
+      const firstReport = state.reports?.[0];
+      expect(firstReport?.userId).toBe('users/u-1');
+      expect(firstReport?.breadcrumbs).toEqual(rollingWindow);
+      expect(Object.getPrototypeOf(firstReport?.customKeys)).toBe(Object.prototype);
+      expect(Object.hasOwn(firstReport?.customKeys ?? {}, '__proto__')).toBe(true);
+      expect(firstReport?.customKeys?.['__proto__']).toBe('proto-val');
+      expect(Object.getOwnPropertyDescriptor(firstReport?.customKeys ?? {}, 'constructor')?.value).toBe('ctor-val');
+      expect(Object.getOwnPropertyDescriptor(firstReport?.customKeys ?? {}, 'toString')?.value).toBe('str-val');
+      expect(Object.hasOwn(firstReport?.attributes ?? {}, '__proto__')).toBe(true);
+      expect(firstReport?.attributes?.['__proto__']).toBe('proto-attr');
+
+      const secondReport = state.reports?.[1];
+      expect(secondReport?.userId).toBe('');
+      expect(secondReport?.breadcrumbs).toEqual([]);
+      expect(Object.getPrototypeOf(state.customKeys)).toBe(Object.prototype);
+      for (const absent of ['__proto__', 'constructor', 'toString', 'missing', 'shouldNotLeak', 'bad']) {
+        expect(Object.hasOwn(state.customKeys ?? {}, absent)).toBe(false);
+      }
+      expect(state.customKeys).toEqual({
+        scope: 'items/item-1',
+        count: 3,
+        ratio: 0.25,
+        active: true,
+        nanVal: 'NaN',
+        posInf: 'Infinity',
+        negInf: '-Infinity',
+        largePos: 1e20,
+        largeNeg: -1e20,
+      });
+
+      const otherState = (
+        await client.sendOp({ method: 'crashlytics.getState', appId: 'docs-app' })
+      ).value as CrashlyticsStateView;
+      expect(otherState.userId).toBe('users/u-2');
+      expect(otherState.customKeys).toEqual({});
+      expect(otherState.logs).toEqual([]);
+
+      const closePromise = once(client.ws, 'close') as Promise<[number, Buffer]>;
+      client.ws.send(
+        '{"type":"worker-op","id":"bad-nan","op":{"method":"crashlytics.setCustomKeys","keys":{"x":NaN}}}',
+      );
+      const [closeCode] = await closePromise;
+      expect(closeCode).toBe(1002);
+    } finally {
+      await client?.close();
+      await host.close();
+    }
+  });
+
   test.skipIf(SKIPS_FLUTTER_SUBPROCESS)(
-    'Flutter pyric_crashlytics live-host suite passes against HostedRuntime CrashlyticsBroker',
+    'Flutter pyric_crashlytics live-host suites pass against HostedRuntime CrashlyticsBroker',
     async () => {
       const flutterBinary = detectFlutterBinary();
       if (flutterBinary === null) {
@@ -493,91 +338,123 @@ describe('Flutter Crashlytics live-host conformance', () => {
         );
       }
 
-      const childEnv: Record<string, string> = {};
-      for (const [key, value] of Object.entries(process.env)) {
-        if (value !== undefined) {
-          childEnv[key] = value;
-        }
-      }
-      const localBin = join(homedir(), '.local/bin');
-      let existingPath = '';
-      if (typeof childEnv.PATH === 'string') {
-        existingPath = childEnv.PATH;
-      }
-      if (existingPath.length > 0 && !existingPath.includes(localBin)) {
-        childEnv.PATH = `${localBin}:${existingPath}`;
-      } else if (existingPath.length === 0) {
-        childEnv.PATH = localBin;
-      }
-
-      const packageConfigPath = join(
-        FLUTTER_CLIENT_DIR,
-        '.dart_tool/package_config.json',
-      );
-      if (!existsSync(packageConfigPath)) {
-        const pubGet = Bun.spawn([flutterBinary, 'pub', 'get'], {
-          cwd: FLUTTER_CLIENT_DIR,
-          env: childEnv,
-          stdout: 'pipe',
-          stderr: 'pipe',
-        });
-        const [pubExit, pubOut, pubErr] = await Promise.all([
-          pubGet.exited,
-          new Response(pubGet.stdout).text(),
-          new Response(pubGet.stderr).text(),
-        ]);
-        expect(pubExit, `${pubOut}\n${pubErr}`).toBe(0);
-      }
-
       const host = await startLoopbackCrashlyticsHost();
       try {
-        childEnv.PYRIC_LIVE_CRASHLYTICS_BRIDGE_URL = host.wsUrl;
-        childEnv.PYRIC_LIVE_PROJECT_ID = PROJECT_ID;
-        childEnv.PYRIC_REQUIRE_CRASHLYTICS_LIVE = '1';
-
-        const child = Bun.spawn(
+        const { exitCode, stdout, stderr } = await runFlutterCrashlyticsMachineTest(
+          flutterBinary,
+          host.wsUrl,
           [
-            flutterBinary,
-            'test',
-            '--no-pub',
-            '--machine',
             'test/crashlytics/crashlytics_live_host_test.dart',
+            'test/crashlytics/crashlytics_breadcrumbs_and_context_live_host_test.dart',
           ],
-          {
-            cwd: FLUTTER_CLIENT_DIR,
-            env: childEnv,
-            stdout: 'pipe',
-            stderr: 'pipe',
-          },
         );
-        const killTimer = setTimeout(() => child.kill(), 120_000);
-        try {
-          const [exitCode, stdout, stderr] = await Promise.all([
-            child.exited,
-            new Response(child.stdout).text(),
-            new Response(child.stderr).text(),
-          ]);
-          const combinedOutput = `${stdout}\n${stderr}`;
-          expect(exitCode, combinedOutput).toBe(0);
-          expect(combinedOutput).toContain('PYRIC_FLUTTER_CRASHLYTICS_LIVE_VERIFIED=1');
-
-          const summary = summarizeFlutterMachineOutput(stdout);
-          expect(summary.failed, combinedOutput).toBe(0);
-          expect(summary.skipped, combinedOutput).toBe(0);
-          expect(summary.passed, combinedOutput).toBeGreaterThanOrEqual(1);
-        } finally {
-          clearTimeout(killTimer);
-          child.kill();
+        const combinedOutput = `${stdout}\n${stderr}`;
+        expect(exitCode, combinedOutput).toBe(0);
+        for (const marker of LIVE_MARKERS) {
+          expect(combinedOutput).toContain(marker);
         }
+
+        const summary = summarizeFlutterMachineOutput(stdout);
+        expect(summary.failed, combinedOutput).toBe(0);
+        expect(summary.skipped, combinedOutput).toBe(0);
+        expect(summary.passed, combinedOutput).toBe(6);
+
+        const { traffic } = host;
+        expect(traffic.protocolErrorCloses).toEqual([]);
+        expect(traffic.failedCrashlyticsOps).toEqual([]);
 
         for (const expectedMethod of ALL_CRASHLYTICS_METHODS) {
-          expect(host.observedOps).toContain(expectedMethod);
-          expect(host.attachedAppCheckMethods.has(expectedMethod)).toBe(true);
+          expect(traffic.observedOps).toContain(expectedMethod);
+          expect(traffic.attachedAppCheckMethods.has(expectedMethod)).toBe(true);
         }
+
+        const defaultOps = traffic.opsByAppId.get('default') ?? [];
+        expect(defaultOps.length).toBeGreaterThan(0);
+        expect(defaultOps.every((op) => !Object.hasOwn(op, 'appId'))).toBe(true);
+
+        const logAUsers = opsForMethod(traffic.opsByAppId, 'fl-bc-log-a', 'crashlytics.setUserId')
+          .map((op) => op.userId);
+        expect(logAUsers).toEqual([
+          'users/u-1',
+          'users/u-2',
+          '',
+          'u'.repeat(1023),
+          'v'.repeat(1024),
+        ]);
+        expect(
+          opsForMethod(traffic.opsByAppId, 'fl-bc-log-b', 'crashlytics.setUserId')
+            .map((op) => op.userId),
+        ).toEqual(['users/u-other']);
+
+        expect(traffic.methodsByAppId.get('fl-bc-order-a')).toEqual([
+          'crashlytics.log',
+          'crashlytics.setCustomKeys',
+          'crashlytics.setUserId',
+          'crashlytics.log',
+          'crashlytics.log',
+          'crashlytics.setCustomKeys',
+          'crashlytics.setCustomKeys',
+          'crashlytics.recordError',
+          'crashlytics.flush',
+          'crashlytics.getState',
+        ]);
+        const burstMethods = traffic.methodsByAppId.get('fl-bc-order-b') ?? [];
+        expect(burstMethods).toEqual([
+          ...Array.from({ length: 70 }, () => 'crashlytics.log'),
+          'crashlytics.recordError',
+          'crashlytics.getState',
+        ]);
+        const burstRecord = opsForMethod(traffic.opsByAppId, 'fl-bc-order-b', 'crashlytics.recordError');
+        expect(burstRecord).toHaveLength(1);
+        const burstCrumbs = burstRecord[0]?.breadcrumbs as Array<{ message: string }>;
+        expect(burstCrumbs.map((c) => c.message)).toEqual(
+          Array.from({ length: 64 }, (_, i) => `burst-${i + 6}`),
+        );
+
+        const keyOps = opsForMethod(traffic.opsByAppId, 'fl-bc-keys', 'crashlytics.setCustomKeys');
+        expect(keyOps).toHaveLength(23);
+        for (const op of keyOps) {
+          expect(Object.keys(op.keys as Record<string, unknown>).length).toBeGreaterThan(0);
+        }
+
+        const capKeyOps = opsForMethod(traffic.opsByAppId, 'fl-bc-keys-cap', 'crashlytics.setCustomKeys');
+        expect(capKeyOps).toHaveLength(3);
+        expect(Object.keys(capKeyOps[0]?.keys as Record<string, unknown>)).toHaveLength(64);
+        expect(capKeyOps[1]?.keys).toEqual({ 'k-0': 'updated' });
+        expect(capKeyOps[2]?.keys).toEqual({ 'k-1': null, 'k-64': 'inserted' });
+
+        const ringRecords = opsForMethod(traffic.opsByAppId, 'fl-bc-ring', 'crashlytics.recordError');
+        expect(
+          ringRecords.map((op) => {
+            expect(Array.isArray(op.breadcrumbs)).toBe(true);
+            return (op.breadcrumbs as unknown[]).length;
+          }),
+        ).toEqual([64, 64, 64, 0, 1]);
+
+        const validateKeyOps = opsForMethod(
+          traffic.opsByAppId,
+          'fl-bc-validate',
+          'crashlytics.setCustomKeys',
+        );
+        expect(validateKeyOps).toHaveLength(8);
+        const seenNonFinite = new Set<string>();
+        for (const op of validateKeyOps) {
+          const keys = op.keys as Record<string, unknown>;
+          for (const [key, value] of Object.entries(keys)) {
+            expect(key.trim().length).toBeGreaterThan(0);
+            expect(key).not.toBe('shouldNotLeak');
+            expect(key).not.toBe('badScalar');
+            expect(value).not.toBeNull();
+            if (value === 'NaN' || value === 'Infinity' || value === '-Infinity') {
+              seenNonFinite.add(value);
+            }
+          }
+        }
+        expect([...seenNonFinite].sort()).toEqual(['-Infinity', 'Infinity', 'NaN']);
       } finally {
         await host.close();
       }
     },
-    120_000,
+    180_000,
   );
 });

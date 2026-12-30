@@ -248,8 +248,13 @@ export function promoteCrashlytics(
       targetApp.didCrashOnPreviousExecution = nextApp.didCrashOnPreviousExecution;
     } else if (field.startsWith('customKeys.')) {
       const keyName = field.slice('customKeys.'.length);
-      if (keyName in nextApp.customKeys) {
-        targetApp.customKeys[keyName] = nextApp.customKeys[keyName]!;
+      if (Object.hasOwn(nextApp.customKeys, keyName)) {
+        Object.defineProperty(targetApp.customKeys, keyName, {
+          value: nextApp.customKeys[keyName]!,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
       } else {
         delete targetApp.customKeys[keyName];
       }

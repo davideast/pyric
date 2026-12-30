@@ -19,6 +19,7 @@ import {
   clearMutableAppState,
   cloneAppState,
   createEmptyAppState,
+  defineOwnCrashlyticsField,
   pushRing,
   restoreMutableAppState,
   sanitizePlainRecord,
@@ -295,7 +296,7 @@ export class CrashlyticsBroker {
         typeof value === 'boolean' ||
         (typeof value === 'number' && Number.isFinite(value))
       ) {
-        state.customKeys[k] = value;
+        defineOwnCrashlyticsField(state.customKeys, k, value);
       }
     }
     this.notify();
