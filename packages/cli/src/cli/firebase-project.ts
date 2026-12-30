@@ -40,6 +40,8 @@ export interface ResolveFirebaseProjectInput {
   env?: NodeJS.ProcessEnv;
   /** The parsed `.firebaserc`. Default: read from `projectDir`. */
   rc?: FirebaseRc | null;
+  /** Lower-precedence fallback project id or alias discovered from Vite `.env` files. */
+  viteEnvProject?: string;
 }
 
 function nonEmpty(value: string | undefined): string | undefined {
@@ -159,5 +161,6 @@ export function resolveFirebaseProject(input: ResolveFirebaseProjectInput): Fire
       return readFirebaseRcSync(input.projectDir);
     },
     readActiveLookup: () => readActiveLookup(input.projectDir, env),
+    viteEnvProject: input.viteEnvProject,
   });
 }

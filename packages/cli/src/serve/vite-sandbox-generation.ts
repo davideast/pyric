@@ -60,6 +60,11 @@ import { watchViteGenerationRules } from './vite-generation-rules-watch.js';
 import { claimProjectState, type ProjectStateScope } from './hosted/project-ownership.js';
 import { refuseOwnWrite, type PyricWriteRefusal } from './hosted/own-writes.js';
 import { attachViteTlsPointer, servesHttps } from './vite-https.js';
+import {
+  formatViteProjectStatusNote,
+  resolveViteEnvProject,
+  type ViteEnvProjectMatch,
+} from './vite-env-project.js';
 import type { RemoteAccessOptions } from './guard-policy.js';
 import { formatRemoteAccessStartupLines } from './remote-access-config.js';
 
@@ -78,6 +83,12 @@ export interface ViteSandboxGenerationOptions {
   avatars: PyricAvatarsOptions | undefined;
   /** The plugin's `project` option: the first source `resolveFirebaseProject` tries. */
   project?: string;
+  /**
+   * Fallback project discovered from Vite `.env` in `configResolved` (`null`
+   * when already resolved with no match; `undefined` falls back to inspecting
+   * `server.config`).
+   */
+  viteEnvProject?: ViteEnvProjectMatch | null;
   /** Require `sessionToken` across every `/__pyric/*`, MCP, and WS route. */
   requireSessionToken?: boolean;
   /** Additional validated Host entries merged with Vite's array `server.allowedHosts`. */
@@ -247,12 +258,17 @@ export async function createViteSandboxGeneration(
       }
     }
 
+    const viteEnvMatch =
+      options.viteEnvProject === undefined
+        ? resolveViteEnvProject(server.config)
+        : (options.viteEnvProject ?? undefined);
     // One project for the database rules, deploy targets and functions child.
     const firebaseProject = resolveFirebaseProject({
       projectDir: cwd,
       option: options.project,
       env: dependencies.env,
       rc: await dependencies.readFirebaseRc(cwd),
+      viteEnvProject: viteEnvMatch?.project,
     });
     const functions = resolveViteGenerationFunctions({
       projectDir: cwd,
@@ -396,6 +412,11 @@ export async function createViteSandboxGeneration(
       server.config.logger.info(usesHostedSandbox
         ? '  ⓘ [pyric] fresh: archived hosted state; starting a new store'
         : '  ⓘ [pyric] fresh: discarded the existing state file; re-seeding');
+    }
+
+    const projectStatusNote = formatViteProjectStatusNote(firebaseProject, viteEnvMatch);
+    if (projectStatusNote !== null) {
+      server.config.logger.info(projectStatusNote);
     }
 
     // Say what AI resolved to. This is the one front door where the engine and

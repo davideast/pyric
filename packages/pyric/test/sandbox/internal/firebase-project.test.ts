@@ -63,6 +63,37 @@ describe('selectFirebaseProject', () => {
       source: 'firebaserc',
       alias: 'default',
     });
+
+    expect(
+      selectFirebaseProject({
+        readRc: () => RC,
+        viteEnvProject: 'from-vite-env',
+      }),
+    ).toEqual({
+      projectId: 'rc-default',
+      source: 'firebaserc',
+      alias: 'default',
+    });
+
+    expect(
+      selectFirebaseProject({
+        viteEnvProject: 'demo-app',
+      }),
+    ).toEqual({
+      projectId: 'demo-app',
+      source: 'vite-env',
+    });
+
+    expect(
+      selectFirebaseProject({
+        readRc: () => ({ projects: { staging: 'staging-proj', prod: 'prod-proj' } }),
+        viteEnvProject: 'staging',
+      }),
+    ).toEqual({
+      projectId: 'staging-proj',
+      source: 'vite-env',
+      alias: 'staging',
+    });
   });
 
   test('selects the sole .firebaserc alias when there is no default alias', () => {
@@ -85,5 +116,11 @@ describe('selectFirebaseProject', () => {
     expect(
       describeFirebaseProject({ projectId: 'staging-proj', source: 'PYRIC_PROJECT', alias: 'staging' }),
     ).toBe('"staging-proj" (from PYRIC_PROJECT alias "staging")');
+    expect(
+      describeFirebaseProject({ projectId: 'demo-app', source: 'vite-env' }),
+    ).toBe('"demo-app" (from Vite .env)');
+    expect(
+      describeFirebaseProject({ projectId: 'staging-proj', source: 'vite-env', alias: 'staging' }),
+    ).toBe('"staging-proj" (from Vite .env alias "staging")');
   });
 });

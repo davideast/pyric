@@ -76,12 +76,11 @@ export interface PyricOptions {
   /** Project dir for `firebase.json` / rules discovery. Default: Vite's `root`. */
   root?: string;
   /**
-   * The Firebase project the sandbox runs as: a project id or a `.firebaserc`
-   * alias. It names the default Realtime Database instance, selects the
-   * `.firebaserc` deploy targets a `firebase.json` `database` array names,
-   * and is the functions child's project. Without it, the project resolves as
-   * the Firebase CLI resolves it: `PYRIC_PROJECT`, then the `firebase use`
-   * active project for this directory, then `.firebaserc` `projects.default`.
+   * Firebase project id or `.firebaserc` alias for the sandbox, default RTDB
+   * instance, deploy targets, and functions child. Fallback order:
+   * `process.env.PYRIC_PROJECT`, `pyric.json#project`, `firebase use`,
+   * `.firebaserc`, then Vite `.env` (`PYRIC_PROJECT`,
+   * `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_PROJECT`).
    */
   project?: string;
   /** Persist sandbox state to `.pyric/state/state.json` so data + test users
@@ -515,6 +514,7 @@ export function createPyricPlugin(options: PyricOptions, supplied?: SuppliedRows
           avatars: options.avatars,
           flow: options.flow,
           project: options.project,
+          viteEnvProject: pageRuntime.viteEnvProject(),
           requireSessionToken,
           allowedHosts: resolvedRemoteAccess.allowedHosts,
           remoteAccess: resolvedRemoteAccess.remoteAccess,

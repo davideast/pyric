@@ -12,6 +12,7 @@
 import type { Plugin } from 'vite';
 import { createPyricPlugin, resolveFirebaseProjectDir, type EnvironmentHooks, type PyricOptions } from './vite-plugin.js';
 import { liveProjectId } from './live-project.js';
+import { resolveViteEnvProject, type ViteEnvProjectConfig } from './vite-env-project.js';
 import { suppliedRows, type SuppliedRowsRefusal } from './vite-supplied-rows.js';
 
 export { SDK_MODULES, swappedFirebaseEntries } from './firebase-module-swap.js';
@@ -78,6 +79,15 @@ export function pyricWithSuppliedRows(options: PyricOptions, input: SuppliedRows
  * one the generation reports in `/__pyric/health`, resolved as the
  * `pyric-live` command and the register resolve it.
  */
-export function liveProjectFor(viteRoot: string, options: Pick<PyricOptions, 'root' | 'project'>): string {
-  return liveProjectId(resolveFirebaseProjectDir(viteRoot, options.root), options.project);
+export function liveProjectFor(
+  viteRoot: string,
+  options: Pick<PyricOptions, 'root' | 'project'>,
+  viteConfig?: ViteEnvProjectConfig,
+): string {
+  const viteEnvMatch = viteConfig === undefined ? undefined : resolveViteEnvProject(viteConfig);
+  return liveProjectId(
+    resolveFirebaseProjectDir(viteRoot, options.root),
+    options.project,
+    viteEnvMatch?.project,
+  );
 }

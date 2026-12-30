@@ -151,6 +151,7 @@ describe('the live host state', () => {
     expect(projectSourceName('firebase-use', '--project')).toBe('`firebase use`');
     expect(projectSourceName('option', '--project')).toBe('--project');
     expect(projectSourceName('PYRIC_PROJECT', '--project')).toBe('PYRIC_PROJECT');
+    expect(projectSourceName('vite-env', '--project')).toBe('Vite .env');
   });
 });
 
