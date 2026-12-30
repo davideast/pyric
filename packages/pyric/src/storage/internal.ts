@@ -142,7 +142,13 @@ export {
 export { fetchFromByteRoute, uploadOverByteRoute, type RemoteByteRoute, type RemoteReadRequest, type RemoteUploadRequest } from './remote-bytes.js';
 
 export { observeStorageOperation, storageTaskProgress, storageTaskResult } from '../sandbox/internal/storage-activity.js';
-export { localStorageUrl, storageObjectPath, STORAGE_ROUTE_PREFIX } from './byte-route.js';
+export {
+  localStorageUrl,
+  parseProductionStorageUrl,
+  storageObjectPath,
+  STORAGE_ROUTE_PREFIX,
+  type ProductionStorageTarget,
+} from './byte-route.js';
 
 const SERVICE_CACHES_KEY = Symbol.for('pyric.storage.service-caches');
 

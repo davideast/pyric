@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { parseProductionStorageUrl } from '../../src/storage/byte-route.js';
 import { sandboxStorageFetch } from '../../src/storage/sw.js';
 
 const HOST = 'http://localhost:5173';
@@ -107,5 +108,27 @@ describe('sandboxStorageFetch', () => {
       }
     }
     expect([...seen].map((file) => relative(root, file)).sort()).toEqual(['byte-route.ts', 'sw.ts', 'url-forms.ts']);
+  });
+});
+
+describe('parseProductionStorageUrl', () => {
+  it('parses Firebase Storage and Cloud Storage object URLs into bucket, path, and optional token', () => {
+    expect(
+      parseProductionStorageUrl(
+        'https://firebasestorage.googleapis.com/v0/b/demo-project.appspot.com/o/items%2Fhello.txt?alt=media&token=tok-1&generation=9',
+      ),
+    ).toEqual({
+      bucket: 'demo-project.appspot.com',
+      path: 'items/hello.txt',
+      token: 'tok-1',
+    });
+    expect(
+      parseProductionStorageUrl('https://storage.googleapis.com/demo-project.firebasestorage.app/items/hello.txt'),
+    ).toEqual({
+      bucket: 'demo-project.firebasestorage.app',
+      path: 'items/hello.txt',
+    });
+    expect(parseProductionStorageUrl('https://storage.googleapis.com/storage/v1/b/demo/o/a.txt')).toBeUndefined();
+    expect(parseProductionStorageUrl('https://example.com/v0/b/demo/o/a.txt')).toBeUndefined();
   });
 });

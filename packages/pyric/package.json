@@ -104,6 +104,10 @@
       "types": "./dist/storage/internal.d.ts",
       "import": "./dist/storage/internal.js"
     },
+    "./storage/internal/byte-route": {
+      "types": "./dist/storage/byte-route.d.ts",
+      "import": "./dist/storage/byte-route.js"
+    },
     "./storage/sw": {
       "types": "./dist/storage/sw.d.ts",
       "import": "./dist/storage/sw.js"
