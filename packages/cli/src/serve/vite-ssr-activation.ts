@@ -48,6 +48,7 @@ import {
   type HostTrust,
   type ProcessActivation,
 } from 'pyric/sandbox/internal';
+import { normalizeAdvertisedMaxFrameBytes } from '../bridge/frame-limits.js';
 import { liveAppDirs } from '../register/live-package.js';
 import {
   connectRemoteSandbox,
@@ -60,6 +61,7 @@ import { honorsCertificatePin, hostTrustFor, isTrustedOrigin } from '../remote/l
 import { resolveAiMode, type AiMode } from './firebase-module-swap.js';
 import { inProcessSessionTokenForUrl } from './local-session-token.js';
 import { servesHttps } from './vite-https.js';
+import { httpOriginOf } from './worker/client/http-origin.js';
 import { VITE_SSR_ISSUE_URL } from './vite-ssr-routing.js';
 import {
   clearMainViteSsrActivation,
@@ -92,6 +94,8 @@ interface ServerInForce {
   sandbox?: LazyRemoteSandbox;
   /** Whether this runtime checks the certificate pin (Node does, Bun does not). */
   readonly honorsPin: boolean;
+  /** Configured maximum bridge frame size (bytes) for this server generation, when set. */
+  readonly maxFrameBytes?: number;
 }
 
 let inForce: ServerInForce | undefined;
@@ -290,6 +294,22 @@ function hostTrust(url: string): HostTrust | undefined {
   return isCovered ? trust : undefined;
 }
 
+function hostMaxFrameBytes(url: string): number | undefined {
+  const current = inForce;
+  if (current?.maxFrameBytes === undefined) return undefined;
+  const http = current.server.httpServer;
+  if (!http || !http.listening) return undefined;
+  const address = http.address();
+  if (address === null || typeof address !== 'object') return undefined;
+  try {
+    return httpOriginOf(url) === loopbackBase(address, servesHttps(current.server))
+      ? current.maxFrameBytes
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function serverSandbox(current: ServerInForce | undefined): LazyRemoteSandbox {
   if (current === undefined) {
     return createLazyRemoteSandbox(() => Promise.reject(new Error('pyric: the Vite dev server has closed.')));
@@ -350,6 +370,7 @@ const activation: ProcessActivation = {
   offHostError: (detail) => viteSsrRefusal(detail),
   adminSandbox: () => processAdminSandbox(),
   hostTrust,
+  maxFrameBytes: hostMaxFrameBytes,
 };
 
 export interface ViteSsrActivation {
@@ -382,6 +403,7 @@ async function currentWorkerSnapshot(): Promise<WorkerHostSnapshot> {
     url,
     trust: trust ?? undefined,
     sessionToken,
+    ...(current.maxFrameBytes !== undefined ? { maxFrameBytes: current.maxFrameBytes } : {}),
   };
 }
 
@@ -389,7 +411,7 @@ export function attachViteSsrActivation(
   server: ViteDevServer,
   hosted: boolean,
   env: Record<string, string | undefined> = process.env,
-  runtime: { honorsCertificatePin: () => boolean; aiMode?: AiMode } = { honorsCertificatePin },
+  runtime: { honorsCertificatePin?: () => boolean; aiMode?: AiMode; maxFrameBytes?: number } = {},
 ): ViteSsrActivation {
   const isActivatedFromOutside = (env.PYRIC_SANDBOX ?? '').trim().length > 0;
   if (isActivatedFromOutside) return { close: () => {} };
@@ -400,7 +422,8 @@ export function attachViteSsrActivation(
     generationId,
     server,
     hosted,
-    honorsPin: runtime.honorsCertificatePin(),
+    honorsPin: (runtime.honorsCertificatePin ?? honorsCertificatePin)(),
+    maxFrameBytes: normalizeAdvertisedMaxFrameBytes(runtime.maxFrameBytes),
   };
   const previous = inForce;
   inForce = attached;

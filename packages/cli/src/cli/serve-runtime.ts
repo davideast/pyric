@@ -394,7 +394,7 @@ async function startServeRuntime(
       permissive: opts.permissive,
       project: firebaseProject,
       hosted: opts.hosted,
-      hostInstanceId: () => mount?.instanceId,
+      hostInstanceId: () => mount?.instanceId, maxFrameBytes: mount?.maxFrameBytes,
       deployHostedRules: usesHostedSandbox ? mount?.deployHostedRules : undefined,
       sessionToken,
       requireSessionToken,
@@ -466,7 +466,7 @@ async function startServeRuntime(
           owners,
           importMap: pageImportMap,
           sessionToken: ctx.localPeer ? sessionToken : undefined,
-          remotePeer: !ctx.localPeer,
+          remotePeer: !ctx.localPeer, maxFrameBytes: mount?.maxFrameBytes,
         });
         return injectServeAiEngineTag(tagged, browserAiEngine);
       },
@@ -580,7 +580,7 @@ async function startServeRuntime(
   });
 
   const mcpUrl = hasBridge ? mount.mcpUrl(origin) : null;
-  const workerInit = workerInitPayload(hosted?.projectKey, owners, mount?.instanceId, sessionToken);
+  const workerInit = workerInitPayload(hosted?.projectKey, owners, mount?.instanceId, sessionToken, { maxFrameBytes: mount?.maxFrameBytes });
   return {
     handle,
     publicDir,

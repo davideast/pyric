@@ -138,6 +138,8 @@ const socketRealm = createNodeSocketRealm({
     env: process.env,
   }),
   maxFrameBytes: url => {
+    const inProcessLimit = normalizeAdvertisedMaxFrameBytes(inProcessActivation()?.maxFrameBytes?.(url));
+    if (inProcessLimit !== undefined) return inProcessLimit;
     const key = hostKeyOf(url);
     return key === null ? undefined : hostMaxFrameBytes.get(key);
   },

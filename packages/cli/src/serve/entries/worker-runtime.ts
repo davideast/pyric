@@ -76,6 +76,7 @@ function hostedTarget(node?: { host: string; origin: NodeRuntimeOrigin }): Param
     // A Node process fails its calls at once instead, as the Node remote client does.
     retryInitialConnection: node === undefined,
     realm: node?.origin.socketRealm,
+    maxFrameBytes: payload?.maxFrameBytes,
     onConnection: state => {
       runtimeStatus.setHostedConnection(state);
       // A host that returns may be a new boot with its own session token.

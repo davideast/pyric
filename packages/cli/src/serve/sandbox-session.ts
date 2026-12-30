@@ -7,6 +7,8 @@ import { defaultAvatarSvg } from 'pyric/auth/internal';
 import type { FirebaseJson } from '../cli/firebase-json.js';
 import type { FirebaseProjectResolution } from '../cli/firebase-project.js';
 import type { BeaconReport } from '../register/beacon.js';
+import { normalizeAdvertisedMaxFrameBytes } from '../bridge/frame-limits.js';
+import { MAX_BRIDGE_FRAME_BYTES } from '../bridge/protocol.js';
 import type { AppPorts } from './app-ports.js';
 import { createAssetResolver, type AssetRequest, type AssetResolver } from './assets/resolver.js';
 import type { ResolvedAvatarsConfig } from './avatars-config.js';
@@ -75,6 +77,8 @@ export interface SandboxSessionOptions {
   hosted?: boolean;
   /** The Node host's boot identity, served in `init.json` for Node processes to present. */
   hostInstanceId?: () => string | undefined;
+  /** Configured maximum bridge frame size in bytes (omitted from `init.json` when at default). */
+  maxFrameBytes?: number;
   /** Deploys file rules to the Node sandbox. A null database or Storage source
    *  clears the rules, so the sandbox's default policy applies. */
   deployHostedRules?: (service: 'firestore' | 'firestore-indexes' | 'database' | 'storage', source: string | null, destination?: RulesDestination) => Promise<void>;
@@ -429,6 +433,10 @@ export async function createSandboxSession(
       }
       if (fsIndexes !== undefined) {
         built.firestoreIndexes = fsIndexes;
+      }
+      const maxFrameBytes = normalizeAdvertisedMaxFrameBytes(options.maxFrameBytes);
+      if (maxFrameBytes !== undefined && maxFrameBytes !== MAX_BRIDGE_FRAME_BYTES) {
+        built.maxFrameBytes = maxFrameBytes;
       }
       return built;
     };

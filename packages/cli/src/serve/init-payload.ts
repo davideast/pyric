@@ -133,6 +133,8 @@ export interface InitPayload {
    */
   projectKey?: string | null;
   bridgeUrl: string | null;
+  /** Configured maximum bridge frame size in bytes when different from the 64 MiB default. */
+  maxFrameBytes?: number;
   /** Explicit Node ownership; browser startup must not select a local store. */
   hosted?: boolean;
   persistenceUnhealthy?: boolean;
@@ -182,7 +184,7 @@ export interface InitPayload {
  */
 export type WorkerInitPayload = Pick<
   InitPayload,
-  'hosted' | 'projectKey' | 'bridgeUrl' | 'persistenceUnhealthy' | 'instanceId' | 'sessionToken'
+  'hosted' | 'projectKey' | 'bridgeUrl' | 'persistenceUnhealthy' | 'instanceId' | 'sessionToken' | 'maxFrameBytes'
 > & {
   /** `owners` from `pyric.json` or the Vite plugin; absent when neither sets it. */
   owners?: OwnersConfig;

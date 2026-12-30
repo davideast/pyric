@@ -105,6 +105,8 @@ export interface ConnectBridgeOptions {
   noReconnect?: boolean;
   /** Called whenever the client transitions connection state. */
   onStateChange?: (state: ConnectedBridgeState) => void;
+  /** Called whenever `hello-ack` updates the active maximum bridge frame size (bytes). */
+  onMaxFrameBytes?: (bytes: number) => void;
   /**
    * Generic worker relay (remote sandbox, slice 1). When supplied, the
    * client advertises the `worker-relay` capability in its hello and routes
@@ -203,6 +205,7 @@ export function connectBridge(
   const maxDelay = opts.maxReconnectDelayMs ?? DEFAULT_MAX_DELAY;
   const noReconnect = opts.noReconnect ?? false;
   const onStateChange = opts.onStateChange ?? (() => {});
+  const onMaxFrameBytes = opts.onMaxFrameBytes;
   const standbyPollMs = opts.standbyPollMs ?? DEFAULT_STANDBY_POLL_MS;
   // Wrap rather than alias: an unbound `window.fetch` reference throws
   // "Illegal invocation" in browsers.
@@ -326,6 +329,7 @@ export function connectBridge(
           return;
         }
         maxFrameBytes = normalizeAdvertisedMaxFrameBytes(parsed.maxFrameBytes) ?? MAX_BRIDGE_FRAME_BYTES;
+        try { onMaxFrameBytes?.(maxFrameBytes); } catch {}
         setState({ kind: 'connected', bridgeVersion: parsed.bridgeVersion });
         return;
       }
@@ -426,24 +430,7 @@ export function connectBridge(
       assertJsonSafeRelayValue(`op '${req.op.method}'`, value);
       send({ type: 'worker-res', id: req.id, clientSessionId: req.clientSessionId, ok: true, value });
     } catch (err) {
-      const denialContext = (err as { denialContext?: unknown }).denialContext;
-      const envelope = (err as { envelope?: unknown }).envelope;
-      const aiEnvelope = (err as { aiEnvelope?: unknown }).aiEnvelope;
-      const isError = err instanceof Error;
-      const error: NonNullable<WorkerResFrame['error']> = {
-        code: (err as { code?: string }).code ?? 'unknown',
-        message: isError ? err.message : String(err),
-      };
-      if (denialContext !== undefined) error.denialContext = denialContext;
-      if (envelope !== undefined) error.envelope = envelope;
-      if (aiEnvelope !== undefined) error.aiEnvelope = aiEnvelope;
-      send({
-        type: 'worker-res',
-        id: req.id,
-        clientSessionId: req.clientSessionId,
-        ok: false,
-        error,
-      });
+      send({ type: 'worker-res', id: req.id, clientSessionId: req.clientSessionId, ok: false, error: toRelayError(err) });
     }
   }
 
@@ -481,25 +468,7 @@ export function connectBridge(
     } catch (err) {
       // Synchronous establishment failure — relay it via the worker host's
       // snap-error convention so the far side's subscribe can reject.
-      const denialContext = (err as { denialContext?: unknown }).denialContext;
-      const envelope = (err as { envelope?: unknown }).envelope;
-      const aiEnvelope = (err as { aiEnvelope?: unknown }).aiEnvelope;
-      const isError = err instanceof Error;
-      const error: NonNullable<WorkerResFrame['error']> = {
-        code: (err as { code?: string }).code ?? 'unknown',
-        message: isError ? err.message : String(err),
-      };
-      if (denialContext !== undefined) error.denialContext = denialContext;
-      if (envelope !== undefined) error.envelope = envelope;
-      if (aiEnvelope !== undefined) error.aiEnvelope = aiEnvelope;
-      send({
-        type: 'worker-snap',
-        subId: req.subId,
-        clientSessionId: req.clientSessionId,
-        value: {
-          __error: error,
-        },
-      });
+      send({ type: 'worker-snap', subId: req.subId, clientSessionId: req.clientSessionId, value: { __error: toRelayError(err) } });
     }
   }
 
@@ -625,6 +594,15 @@ export function connectBridge(
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────
+
+function toRelayError(err: unknown): NonNullable<WorkerResFrame['error']> {
+  const rec = err as { code?: string; denialContext?: unknown; envelope?: unknown; aiEnvelope?: unknown };
+  const error: NonNullable<WorkerResFrame['error']> = { code: rec.code ?? 'unknown', message: err instanceof Error ? err.message : String(err) };
+  if (rec.denialContext !== undefined) error.denialContext = rec.denialContext;
+  if (rec.envelope !== undefined) error.envelope = rec.envelope;
+  if (rec.aiEnvelope !== undefined) error.aiEnvelope = rec.aiEnvelope;
+  return error;
+}
 
 function randomId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {

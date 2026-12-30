@@ -31,6 +31,7 @@ import {
   type HostTrust,
   type ProcessActivation,
 } from 'pyric/sandbox/internal';
+import { normalizeAdvertisedMaxFrameBytes } from '../bridge/frame-limits.js';
 import {
   connectRemoteSandbox,
   createLazyRemoteSandbox,
@@ -41,6 +42,7 @@ import {
 import { isTrustedOrigin } from '../remote/loopback-tls.js';
 import { registerLocalSessionToken } from './local-session-token.js';
 import { VITE_SSR_ISSUE_URL } from './vite-ssr-routing.js';
+import { httpOriginOf } from './worker/client/http-origin.js';
 
 /** Global symbol returning the current Vite SSR server generation id (`0` when none). */
 const VITE_SSR_SERVER_EPOCH = Symbol.for('pyric.vite.ssrServerEpoch');
@@ -61,6 +63,7 @@ export type WorkerHostSnapshot =
       readonly url: string;
       readonly trust?: HostTrust;
       readonly sessionToken?: string;
+      readonly maxFrameBytes?: number;
     };
 
 type ChannelMessage =
@@ -207,6 +210,7 @@ export function clearMainViteSsrActivation(generationId: number): void {
 
 let querySeq = 0;
 let latestTrust: HostTrust | undefined;
+let latestMaxFrameBytes: { origin: string; bytes: number } | undefined;
 let unregisterWorkerPortToken: (() => void) | undefined;
 let workerEventChannel: BroadcastChannel | undefined;
 let workerAdminHandle: LazyRemoteSandbox | undefined;
@@ -231,6 +235,9 @@ function parsePortOf(rawUrl: string): number | undefined {
 
 function recordWorkerHostAuth(snapshot: Extract<WorkerHostSnapshot, { status: 'ready' }>): void {
   latestTrust = snapshot.trust;
+  const advertisedMaxFrame = normalizeAdvertisedMaxFrameBytes(snapshot.maxFrameBytes);
+  latestMaxFrameBytes =
+    advertisedMaxFrame === undefined ? undefined : { origin: httpOriginOf(snapshot.url), bytes: advertisedMaxFrame };
   unregisterWorkerPortToken?.();
   unregisterWorkerPortToken = undefined;
   if (snapshot.sessionToken !== undefined && snapshot.sessionToken.length > 0) {
@@ -368,6 +375,15 @@ const workerActivation: ProcessActivation = {
     if (trust !== undefined && isTrustedOrigin(trust, url)) return trust;
     return undefined;
   },
+  maxFrameBytes(url) {
+    const entry = latestMaxFrameBytes;
+    if (entry === undefined) return undefined;
+    try {
+      return httpOriginOf(url) === entry.origin ? entry.bytes : undefined;
+    } catch {
+      return undefined;
+    }
+  },
 };
 
 function ensureWorkerEventChannel(): void {
@@ -379,6 +395,7 @@ function ensureWorkerEventChannel(): void {
     if (data.kind === 'handover' && typeof data.generationId === 'number') {
       closeCachedWorkerSandbox();
       latestTrust = undefined;
+      latestMaxFrameBytes = undefined;
       installProcessActivation(workerActivation);
       return;
     }
@@ -386,6 +403,7 @@ function ensureWorkerEventChannel(): void {
       if (currentGenerationId() > 0) return;
       closeCachedWorkerSandbox();
       latestTrust = undefined;
+      latestMaxFrameBytes = undefined;
       unregisterWorkerPortToken?.();
       unregisterWorkerPortToken = undefined;
       clearProcessActivation(workerActivation);

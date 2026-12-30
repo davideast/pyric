@@ -66,6 +66,8 @@ export interface HostedSocketRealm {
   attached?(ack: { serveVersion?: unknown; maxFrameBytes?: unknown }): void;
   /** Optional host-advertised maximum bridge frame size (bytes) known before opening `url`. */
   maxFrameBytes?(url: string): number | undefined;
+  /** Updates the underlying socket receiver's payload ceiling when `attach-ack` advertises one. */
+  applyMaxPayload?(socket: WebSocket, maxFrameBytes: number): void;
   /** How HTTP requests reach the host (`init.json`, the Storage byte route), when not the global fetch. */
   fetch?: (input: string | URL, init?: RequestInit) => Promise<Response>;
 }
@@ -86,6 +88,8 @@ export function getHostedFirestore(
     realm?: HostedSocketRealm;
     /** Identifies Studio's own UI tab so the host never lists it as an app client or routes tab reads to it. */
     platform?: 'studio';
+    /** Optional initial maximum bridge frame size (bytes) known before `attach-ack` (e.g. from `init.json`). */
+    maxFrameBytes?: number;
     /** Host boot identity baked into the served HTML / module at compile time. */
     initialHostInstanceId?: string;
     /**
@@ -127,7 +131,11 @@ export function getHostedFirestore(
   let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
   let hostSilence = watchHostSilence(0);
   const realm = target.realm;
-  let maxFrameBytes = normalizeAdvertisedMaxFrameBytes(realm?.maxFrameBytes?.(socketUrl)) ?? MAX_BRIDGE_FRAME_BYTES;
+  const initialMaxFrameBytes = normalizeAdvertisedMaxFrameBytes(target.maxFrameBytes);
+  let maxFrameBytes =
+    normalizeAdvertisedMaxFrameBytes(realm?.maxFrameBytes?.(socketUrl)) ??
+    initialMaxFrameBytes ??
+    MAX_BRIDGE_FRAME_BYTES;
   const isPageRealm =
     realm === undefined && target.platform !== 'studio' && !isServiceWorkerRealm();
   /** A page tab announces the live reads it answers (`tab-reads.ts`); a Node process or service worker does not. */
@@ -502,11 +510,14 @@ export function getHostedFirestore(
           }
           settleByteRoute();
           realm?.attached?.(message);
+          const advertisedMaxFrame = normalizeAdvertisedMaxFrameBytes(message.maxFrameBytes);
           maxFrameBytes =
-            normalizeAdvertisedMaxFrameBytes(message.maxFrameBytes) ??
+            advertisedMaxFrame ??
             normalizeAdvertisedMaxFrameBytes(realm?.maxFrameBytes?.(socketUrl)) ??
+            initialMaxFrameBytes ??
             MAX_BRIDGE_FRAME_BYTES;
           port.maxFrameBytes = maxFrameBytes;
+          if (advertisedMaxFrame !== undefined) realm?.applyMaxPayload?.(connection, advertisedMaxFrame);
           const session = classifyAttachAckSession(message, {
             projectKey: target.projectKey,
             hasEverAttached,

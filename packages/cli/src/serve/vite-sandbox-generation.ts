@@ -116,6 +116,8 @@ export interface ViteSandboxGeneration {
   readonly instanceId?: string;
   /** The Firebase project this host runs as; a live host always has one. */
   readonly projectId?: string;
+  /** Configured bridge maximum frame size in bytes for this generation, when a bridge is mounted. */
+  readonly maxFrameBytes?: number;
   close(): Promise<void>;
 }
 
@@ -360,6 +362,7 @@ export async function createViteSandboxGeneration(
       studio,
       bridgeUrl,
       hostInstanceId: () => bridge?.instanceId,
+      maxFrameBytes: bridge?.maxFrameBytes,
       sessionToken,
       requireSessionToken,
       remoteAccess: options.remoteAccess,
@@ -508,7 +511,7 @@ export async function createViteSandboxGeneration(
       listenerDisposers.push(() => httpServer.removeListener('close', onServerClose));
     }
 
-    return { instanceId: bridge?.instanceId, projectId, close };
+    return { instanceId: bridge?.instanceId, projectId, maxFrameBytes: bridge?.maxFrameBytes, close };
   } catch (error) {
     await close();
     throw error;

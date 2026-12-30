@@ -41,6 +41,8 @@ export interface ProcessActivation {
   readonly adminSandbox: () => Sandbox;
   /** The trust a dial to `url` takes, when `url` is on a host here that serves HTTPS. */
   readonly hostTrust?: (url: string) => HostTrust | undefined;
+  /** The configured maximum bridge frame size (bytes) for `url`, when `url` is on the active host. */
+  readonly maxFrameBytes?: (url: string) => number | undefined;
 }
 
 const SLOT = Symbol.for('pyric.sandbox.processActivation');
