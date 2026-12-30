@@ -1,6 +1,7 @@
 /**
  * Strict CLI flag and environment variable parsers for remote access options
- * (`--proxy`, `--allowed-host`, `--allow-remote-peers`, `--trust-proxy`).
+ * (`--proxy`, `--allowed-host`, `--allow-remote-peers`, `--trust-proxy`,
+ * `PYRIC_PROXY`, `PYRIC_ALLOWED_HOSTS`, `PYRIC_ALLOW_REMOTE_PEERS`, `PYRIC_TRUST_PROXY`).
  */
 import { parseAllowedHostsStrict } from './host-pattern.js';
 import {
@@ -106,6 +107,42 @@ export function parseTrustProxyInput(raw: string | boolean): false | 'loopback' 
   const entries = splitCsvValues(raw);
   parseTrustProxySetting(entries);
   return entries;
+}
+
+export interface ParsedEnvRemoteHosts {
+  readonly allowedHosts: string[];
+  readonly proxyHosts: string[];
+  readonly mergedHosts: string[];
+  readonly hasEnvAllowedHosts: boolean;
+  readonly hasEnvProxy: boolean;
+}
+
+/**
+ * Parse and strictly validate `PYRIC_ALLOWED_HOSTS` and `PYRIC_PROXY` from
+ * `env`. Empty or whitespace-only values are treated as unset; any non-empty
+ * value is validated fail-closed via `parseAllowedHostsInput`.
+ */
+export function parseEnvRemoteHosts(env: NodeJS.ProcessEnv): ParsedEnvRemoteHosts {
+  const envAllowedRaw = env.PYRIC_ALLOWED_HOSTS?.trim();
+  const envProxyRaw = env.PYRIC_PROXY?.trim();
+  const hasEnvAllowedHosts = envAllowedRaw !== undefined && envAllowedRaw.length > 0;
+  const hasEnvProxy = envProxyRaw !== undefined && envProxyRaw.length > 0;
+  const allowedHosts = hasEnvAllowedHosts
+    ? parseAllowedHostsInput(envAllowedRaw, 'PYRIC_ALLOWED_HOSTS')
+    : [];
+  const proxyHosts = hasEnvProxy
+    ? parseAllowedHostsInput(envProxyRaw, 'PYRIC_PROXY')
+    : [];
+  const mergedHosts: string[] = [];
+  appendUnique(mergedHosts, allowedHosts);
+  appendUnique(mergedHosts, proxyHosts);
+  return {
+    allowedHosts,
+    proxyHosts,
+    mergedHosts,
+    hasEnvAllowedHosts,
+    hasEnvProxy,
+  };
 }
 
 interface ParseCliRemoteAccessFlagsInput {
