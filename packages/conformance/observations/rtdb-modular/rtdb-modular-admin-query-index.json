@@ -6,9 +6,9 @@
     "rtdb-admin#5"
   ],
   "description": "The Admin SDK, which bypasses rules, against an orderByChild query at a location with no `.indexOn`: get() limited and unlimited, and once('value') limited, recording rejections, delivered keys and client log warnings.",
-  "observedAt": "2026-11-25T16:47:04.167Z",
+  "observedAt": "2026-12-30T22:12:29.341Z",
   "oracleTier": "live-firebase-backend",
-  "fbSdkVersion": "13.4.0",
+  "fbSdkVersion": "13.5.0",
   "projectId": "digame-mas",
   "behavior": {
     "repeatCount": 2,
