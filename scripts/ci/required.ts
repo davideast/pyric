@@ -13,6 +13,10 @@ interface RequiredInput {
   requireRtdbDifferential?: boolean;
   /** The plan selected the Firestore differential gate. */
   requireFirestoreDifferential?: boolean;
+  /** The plan selected the Auth differential gate. */
+  requireAuthDifferential?: boolean;
+  /** The plan selected the Storage differential gate. */
+  requireStorageDifferential?: boolean;
   /** The plan selected the policy oracle gate. */
   requirePolicyOracle?: boolean;
   /** The plan selected the app scenarios. */
@@ -45,6 +49,8 @@ export function requiredFailures(input: RequiredInput): string[] {
   }
   if (input.requireRtdbDifferential) required.push('rtdb-differential');
   if (input.requireFirestoreDifferential) required.push('firestore-differential');
+  if (input.requireAuthDifferential) required.push('auth-differential');
+  if (input.requireStorageDifferential) required.push('storage-differential');
   if (input.requirePolicyOracle) required.push('policy-oracle');
   // The Node 24.16 stop job runs with the app scenarios, on the same tarballs.
   if (input.requireAppScenarios) required.push('app-scenarios', 'node-24-stop');
@@ -75,6 +81,8 @@ function main(): void {
     requireInstallMatrix: process.env.CI_REQUIRE_INSTALL_MATRIX === 'true',
     requireRtdbDifferential: process.env.CI_REQUIRE_RTDB_DIFFERENTIAL === 'true',
     requireFirestoreDifferential: process.env.CI_REQUIRE_FIRESTORE_DIFFERENTIAL === 'true',
+    requireAuthDifferential: process.env.CI_REQUIRE_AUTH_DIFFERENTIAL === 'true',
+    requireStorageDifferential: process.env.CI_REQUIRE_STORAGE_DIFFERENTIAL === 'true',
     requirePolicyOracle: process.env.CI_REQUIRE_POLICY_ORACLE === 'true',
     requireAppScenarios: process.env.CI_REQUIRE_APP_SCENARIOS === 'true',
     requireDeletionGuard: process.env.CI_REQUIRE_DELETION_GUARD === 'true',

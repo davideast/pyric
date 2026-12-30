@@ -52,6 +52,8 @@ const INFRA_FAIL_CLOSED_PREFIXES = [
 
 const RTDB_GATE_DIR = 'packages/cli/test/serve/rtdb-differential';
 const FIRESTORE_GATE_DIR = 'packages/cli/test/serve/firestore-differential';
+const AUTH_GATE_DIR = 'packages/cli/test/serve/auth-differential';
+const STORAGE_GATE_DIR = 'packages/cli/test/serve/storage-differential';
 const POLICY_ORACLE_DIR = 'experiments/policy-oracle';
 const POLICY_ORACLE_OWNED_DIRS = [
   POLICY_ORACLE_DIR,
@@ -66,6 +68,14 @@ const RTDB_SIBLING_PRUNE = (path: string): boolean =>
 const FIRESTORE_SIBLING_PRUNE = (path: string): boolean =>
   /^packages\/pyric\/src\/(database|storage|messaging|ai|app-check|analytics|performance|remote-config|crashlytics|functions)\//.test(path)
   || /^packages\/cli\/src\/serve\/(storage|database)-/.test(path);
+
+const AUTH_SIBLING_PRUNE = (path: string): boolean =>
+  /^packages\/pyric\/src\/(database|firestore|storage|messaging|ai|app-check|analytics|performance|remote-config|crashlytics|functions)\//.test(path)
+  || /^packages\/cli\/src\/serve\/(storage|database|firestore)-/.test(path);
+
+const STORAGE_SIBLING_PRUNE = (path: string): boolean =>
+  /^packages\/pyric\/src\/(database|firestore|messaging|ai|app-check|analytics|performance|remote-config|crashlytics|functions)\//.test(path)
+  || /^packages\/cli\/src\/serve\/(database|firestore)-/.test(path);
 
 const VERIFY_BOUNDARY_PATHS = [
   /^packages\/cli\/src\/verify\//,
@@ -141,6 +151,8 @@ function listGraphSourceFiles(repoRoot: string): Set<string> {
       /^packages\/[^/]+\/test\//.test(p)
       && !p.startsWith(`${RTDB_GATE_DIR}/`)
       && !p.startsWith(`${FIRESTORE_GATE_DIR}/`)
+      && !p.startsWith(`${AUTH_GATE_DIR}/`)
+      && !p.startsWith(`${STORAGE_GATE_DIR}/`)
     ) {
       continue;
     }
@@ -345,6 +357,36 @@ export function matchesFirestoreDifferentialGraph(
     || path === 'scripts/ci/graph-plan.ts'
     || path === 'bun.lock'
     || pathHitsClosure(graph, closure, path, [FIRESTORE_GATE_DIR], FIRESTORE_SIBLING_PRUNE));
+}
+
+export function matchesAuthDifferentialGraph(
+  paths: readonly ChangedPath[],
+  repoRoot: string = DEFAULT_REPO_ROOT,
+): boolean {
+  const graph = buildWorkspaceGraph(repoRoot);
+  const roots = [...graph.files].filter((f) => f.startsWith(`${AUTH_GATE_DIR}/`));
+  const closure = forwardClosure(graph, roots, AUTH_SIBLING_PRUNE);
+  return touchedPaths(paths).some((path) =>
+    path === '.github/workflows/build.yml'
+    || path === 'scripts/ci/plan.ts'
+    || path === 'scripts/ci/graph-plan.ts'
+    || path === 'bun.lock'
+    || pathHitsClosure(graph, closure, path, [AUTH_GATE_DIR], AUTH_SIBLING_PRUNE));
+}
+
+export function matchesStorageDifferentialGraph(
+  paths: readonly ChangedPath[],
+  repoRoot: string = DEFAULT_REPO_ROOT,
+): boolean {
+  const graph = buildWorkspaceGraph(repoRoot);
+  const roots = [...graph.files].filter((f) => f.startsWith(`${STORAGE_GATE_DIR}/`));
+  const closure = forwardClosure(graph, roots, STORAGE_SIBLING_PRUNE);
+  return touchedPaths(paths).some((path) =>
+    path === '.github/workflows/build.yml'
+    || path === 'scripts/ci/plan.ts'
+    || path === 'scripts/ci/graph-plan.ts'
+    || path === 'bun.lock'
+    || pathHitsClosure(graph, closure, path, [STORAGE_GATE_DIR], STORAGE_SIBLING_PRUNE));
 }
 
 export function matchesPolicyOracleGraph(

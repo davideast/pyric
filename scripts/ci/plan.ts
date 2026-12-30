@@ -6,9 +6,11 @@ import { NESTED_PROJECTS } from '../../test/apps/nested-projects.ts';
 import { discoverScenarios, type Scenario } from '../../test/apps/shard-plan.ts';
 import {
   isEveryAppPipelineInput,
+  matchesAuthDifferentialGraph,
   matchesFirestoreDifferentialGraph,
   matchesPolicyOracleGraph,
   matchesRtdbDifferentialGraph,
+  matchesStorageDifferentialGraph,
   selectGraphAppSignals,
 } from './graph-plan.ts';
 import {
@@ -115,6 +117,22 @@ export function determineFirestoreDifferential(input: {
 }): boolean {
   if (input.event !== 'pull_request') return true;
   return matchesFirestoreDifferentialGraph(input.paths);
+}
+
+export function determineAuthDifferential(input: {
+  event: CheckSetInput['event'];
+  paths: ChangedPath[];
+}): boolean {
+  if (input.event !== 'pull_request') return true;
+  return matchesAuthDifferentialGraph(input.paths);
+}
+
+export function determineStorageDifferential(input: {
+  event: CheckSetInput['event'];
+  paths: ChangedPath[];
+}): boolean {
+  if (input.event !== 'pull_request') return true;
+  return matchesStorageDifferentialGraph(input.paths);
 }
 
 export function determinePolicyOracle(input: {
@@ -293,6 +311,8 @@ function main(): void {
   const releaseProof = determineReleaseProof({ event, labels: prLabels, dispatchReleaseProof });
   const rtdbDifferential = effectiveCheckSet === 'full' && determineRtdbDifferential({ event, paths });
   const firestoreDifferential = effectiveCheckSet === 'full' && determineFirestoreDifferential({ event, paths });
+  const authDifferential = effectiveCheckSet === 'full' && determineAuthDifferential({ event, paths });
+  const storageDifferential = effectiveCheckSet === 'full' && determineStorageDifferential({ event, paths });
   const policyOracle = effectiveCheckSet === 'full' && determinePolicyOracle({ event, paths });
   const root = resolve(import.meta.dir, '../..');
   const appSelection: AppScenarioSelection = effectiveCheckSet === 'full'
@@ -304,7 +324,7 @@ function main(): void {
   mkdirSync(dirname(selectionFile), { recursive: true });
   writeFileSync(selectionFile, appSelectionFile(appSelection));
   const summary = JSON.stringify(
-    { mode, predictedCheckSet: checkSet, checkSet: effectiveCheckSet, shadowCheckSet, packaging, releaseProof, rtdbDifferential, firestoreDifferential, policyOracle, appScenarios, appSelection, paths },
+    { mode, predictedCheckSet: checkSet, checkSet: effectiveCheckSet, shadowCheckSet, packaging, releaseProof, rtdbDifferential, firestoreDifferential, authDifferential, storageDifferential, policyOracle, appScenarios, appSelection, paths },
     null,
     2,
   );
@@ -318,6 +338,8 @@ function main(): void {
     appendFileSync(output, `release-proof=${String(releaseProof)}\n`);
     appendFileSync(output, `rtdb-differential=${String(rtdbDifferential)}\n`);
     appendFileSync(output, `firestore-differential=${String(firestoreDifferential)}\n`);
+    appendFileSync(output, `auth-differential=${String(authDifferential)}\n`);
+    appendFileSync(output, `storage-differential=${String(storageDifferential)}\n`);
     appendFileSync(output, `policy-oracle=${String(policyOracle)}\n`);
     appendFileSync(output, `app-scenarios=${String(appScenarios)}\n`);
     appendFileSync(output, `paths-json=${JSON.stringify(paths)}\n`);
