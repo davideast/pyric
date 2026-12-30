@@ -157,8 +157,10 @@ struct LifecycleHostControl: Sendable {
     let port: Int
     let bridgeUrl: URL
 
-    static func fromEnvironment() throws -> LifecycleHostControl? {
-        guard let raw = ProcessInfo.processInfo.environment["PYRIC_LIVE_APPCHECK_LIFECYCLE_URL"] else {
+    static func fromEnvironment(
+        envKey: String = "PYRIC_LIVE_APPCHECK_LIFECYCLE_URL"
+    ) throws -> LifecycleHostControl? {
+        guard let raw = ProcessInfo.processInfo.environment[envKey] else {
             return nil
         }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -234,6 +236,14 @@ struct LifecycleHostControl: Sendable {
             "/__test/fail-next",
             body: ["method": method, "appId": appId, "code": code, "message": message]
         )
+    }
+
+    func replayLast(appId: String, expireTimeMillis: Int64? = nil) async throws {
+        var body: [String: Any] = ["appId": appId]
+        if let expireTimeMillis {
+            body["expireTimeMillis"] = expireTimeMillis
+        }
+        _ = try await post("/__test/replay-last", body: body)
     }
 
     func setClock(_ date: Date) async throws {

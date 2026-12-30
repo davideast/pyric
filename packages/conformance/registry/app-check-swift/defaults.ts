@@ -11,6 +11,9 @@ export const LIVE_HOST_CONFORMANCE_TEST =
 export const LIVE_HOST_TOKEN_LIFECYCLE_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-swift-appcheck-token-lifecycle-conformance.test.ts';
 
+export const LIVE_HOST_AUTOREFRESH_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-swift-appcheck-autorefresh-conformance.test.ts';
+
 export interface SwiftAppCheckRowSeed {
   order?: number;
   api: string;
