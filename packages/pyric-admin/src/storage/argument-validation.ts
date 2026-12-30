@@ -140,6 +140,7 @@ export function normalizeWriteStreamOptions(rawOptions: unknown): NormalizedSave
 export interface NormalizedResumableUploadOptions {
   readonly metadata?: Record<string, unknown>;
   readonly origin?: string;
+  readonly expectedSize?: number;
 }
 
 export function normalizeResumableUploadOptions(
@@ -165,7 +166,16 @@ export function normalizeResumableUploadOptions(
   if (typeof opts.origin === 'string') {
     origin = opts.origin;
   }
-  return { metadata, origin };
+  let expectedSize: number | undefined;
+  const rawContentLength = metadata?.contentLength;
+  if (
+    typeof rawContentLength === 'number' &&
+    Number.isSafeInteger(rawContentLength) &&
+    rawContentLength >= 0
+  ) {
+    expectedSize = rawContentLength;
+  }
+  return { metadata, origin, expectedSize };
 }
 
 /**

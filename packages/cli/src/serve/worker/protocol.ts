@@ -317,9 +317,10 @@ export type OpMessage = (
    * that takes the object's bytes in one `PUT`, or in `Content-Range` slices
    * whose first one names the total size. The object is created with this
    * metadata when its last byte arrives. `origin` is the page origin the URL
-   * answers cross-origin requests from.
+   * answers cross-origin requests from; optional `expectedSize` binds the
+   * session to that exact byte length.
    */
-  | ({ t: 'op'; id: string; method: 'storage.createUploadSession'; path: string; contentType?: string; metadata?: Record<string, unknown>; downloadTokens?: string; origin?: string } & StorageBucketWire)
+  | ({ t: 'op'; id: string; method: 'storage.createUploadSession'; path: string; contentType?: string; metadata?: Record<string, unknown>; downloadTokens?: string; origin?: string; expectedSize?: number } & StorageBucketWire)
   // AI ops
   | { t: 'op'; id: string; method: 'ai.generateContent'; model: string; request: Record<string, unknown>; engine?: AiEngineConfigWire; appCheck?: AiAppCheckWire }
   | { t: 'op'; id: string; method: 'ai.countTokens'; model: string; request: Record<string, unknown>; engine?: AiEngineConfigWire; appCheck?: AiAppCheckWire }

@@ -230,6 +230,7 @@ export function assertOperationArguments(message: Record<string, unknown>): void
       requireOptionalString(message.contentType, 'contentType');
       requireOptionalString(message.downloadTokens, 'downloadTokens');
       requireOptionalString(message.origin, 'origin');
+      requireOptionalNumber(message.expectedSize, 'expectedSize');
       return;
     case 'storage.putBytes':
       requireString(message.dataB64, 'dataB64');

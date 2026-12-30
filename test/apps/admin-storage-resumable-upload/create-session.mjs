@@ -5,7 +5,8 @@ import { initializeApp } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
 
 const origin = process.argv[2];
-if (!origin) throw new Error("usage: node create-session.mjs <page origin>");
+const expectedSizeArg = process.argv[3];
+if (!origin) throw new Error("usage: node create-session.mjs <page origin> [expectedSize]");
 
 const storage = getStorage(initializeApp({ projectId: "demo-app", storageBucket: "demo-app.appspot.com" }));
 const out = { defaultBucket: storage.bucket().name };
@@ -17,6 +18,14 @@ try {
     origin,
   });
   out.sessionUrl = sessionUrl;
+  if (expectedSizeArg !== undefined) {
+    const contentLength = Number(expectedSizeArg);
+    const [sizedSessionUrl] = await staging.file("staging/u1/upload-sized").createResumableUpload({
+      metadata: { contentType: "image/png", contentLength, metadata: { uid: "u1" } },
+      origin,
+    });
+    out.sizedSessionUrl = sizedSessionUrl;
+  }
 } catch (error) {
   out.error = String(error?.message ?? error);
 }
