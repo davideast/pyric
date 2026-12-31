@@ -40,8 +40,9 @@ const EMPTY_POLICY: RigCapturePolicy = {};
  * `GCP_WIF_PROVIDER` + `PARITY_SA_EMAIL` identity (`firebaserules.rulesets.test`).
  * Messaging and live-project write rigs use the separate main-only
  * `CAPTURE_WIF_PROVIDER` + `CAPTURE_SA_EMAIL` identity so write roles are never
- * granted to the PR-reachable parity identity. Paid generative model rigs omit
- * `autoPushSafe` so they stay manual-dispatch only.
+ * granted to the PR-reachable parity identity. Paid generative model rigs and
+ * project-config-mutating rigs omit `autoPushSafe` so they stay manual-dispatch
+ * only.
  */
 const RIG_CAPTURE_POLICIES: Readonly<Record<string, RigCapturePolicy>> = {
   'admin-app': {
@@ -83,6 +84,16 @@ const RIG_CAPTURE_POLICIES: Readonly<Record<string, RigCapturePolicy>> = {
     filterFlag: '--probe',
     autoPushSafe: true,
     perProbeStaged: true,
+  },
+  'auth-email-privacy': {
+    filterFlag: '--probe',
+    perProbeStaged: true,
+    iamHint: {
+      permission:
+        'firebase.projects.get, firebase.clients.list, firebase.clients.get, firebaseauth.configs.get, firebaseauth.configs.update, firebaseauth.users.create, firebaseauth.users.get, firebaseauth.users.delete',
+      role: 'roles/firebase.viewer, roles/firebaseauth.admin',
+      api: 'firebase.googleapis.com, identitytoolkit.googleapis.com',
+    },
   },
   'client-storage': {
     filterFlag: '--probe',
