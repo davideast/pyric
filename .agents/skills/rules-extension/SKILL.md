@@ -57,7 +57,7 @@ Declare extensions at the top of the file (`use extension bounded;`, `use extens
 - **`for...of` loops:** require `use extension loops;` and iterate over either a list literal (`<= 400` items) or `bounded(listExpr, limit)` (`1..400`). The body must be either one or more `if (cond) return expr;` guard returns, or a single `acc = expr;` updating a declared `let` binding. (Firestore lowering of an accumulator loop only supports `limit <= 2` on a single list parameter where each step observes the prior accumulator.)
 - **No imports, top-level `const`, record spread, `if/else` statements, `??`, or `?.`:**
   - Duplicate tiny cross-file helpers per `.policy` file and expose constant tables via zero-arg functions.
-  - Replace `{ ...state, x: nextX }` with explicit canonical builder functions listing every field.
+  - In standalone `module` policies, replace `{ ...state, x: nextX }` with `with(state, { 'x': nextX })` (updates existing own fields in source key order; refuses unknown and forbidden keys). In `transition` and `function` policies, list every field explicitly.
   - Replace `if/else` blocks outside `for...of` with ternary chains or small helper functions.
   - Guard optional map keys explicitly (`'k' in obj && obj['k'] != null ? obj['k'] : fallback` or `obj.get('k', fallback)`), because reading a missing own key fails evaluation.
 - **Rules `int64` range everywhere:** integer literals are range-checked even inside unreachable branches.
@@ -67,7 +67,7 @@ Declare extensions at the top of the file (`use extension bounded;`, `use extens
 - **Conversions:** `int(x)`, `float(x)`, `string(x)`.
 - **Rules namespaces:** `math.{abs, ceil, floor, round, sqrt, pow, isNaN}`, `timestamp.{date, value}`, `duration.{value, time, abs}`.
 - **Standalone-only math:** `math.sin(x)`, `math.cos(x)`, `math.log1p(x)` work in standalone modules and interpreter evaluation, but are refused when lowering to Firestore, Storage, or RTDB (to keep database evaluators conformant). `math.min`, `math.max`, `math.clamp`, and `Infinity` do not exist — write small `min2`/`max2`/`clampNum` helpers.
-- **Standalone `module` helpers (never shadow these names):** `size(1)`, `replaceAt(3)`, `range(1)`, `locate(2)`, `sorted(1)`, `chain(2)`, `omit(2)`, `fail(1)`, `abs(1)`, `sign(1)`, `kind(1)`. **`range(n)` is hard-capped at `0..256`** (`ResourceLimitError` above `256`), even though `bounded.*` allows up to `4,096` in modules.
+- **Standalone `module` helpers (never shadow these names):** `size(1)`, `replaceAt(3)`, `range(1)`, `locate(2)`, `sorted(1)`, `chain(2)`, `omit(2)`, `with(2)`, `fail(1)`, `abs(1)`, `sign(1)`, `kind(1)`. **`range(n)` is hard-capped at `0..256`** (`ResourceLimitError` above `256`), even though `bounded.*` allows up to `4,096` in modules.
 - **Reserved `module` export names:** `default`, `await`, `yield`, `eval`, `arguments`.
 
 ## Numeric and runtime pitfalls

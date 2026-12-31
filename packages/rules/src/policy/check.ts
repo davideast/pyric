@@ -30,6 +30,7 @@ export const STANDALONE_HELPER_ARITIES: ReadonlyMap<string, number> = new Map(
     sorted: 1,
     chain: 2,
     omit: 2,
+    with: 2,
     fail: 1,
     abs: 1,
     sign: 1,
@@ -373,7 +374,12 @@ function checkExpr(expr: IRExpr, names: Set<string>, ctx: ExprCheckContext): voi
         for (const arg of expr.args) visit(arg);
         return;
       }
-      if (ctx.kind !== 'module') break;
+      if (ctx.kind !== 'module') {
+        if (expr.name === 'with') {
+          throw new Error('with() is a standalone-only module helper and cannot be lowered to database rules');
+        }
+        break;
+      }
       const helperArity = STANDALONE_HELPER_ARITIES.get(expr.name);
       const convArity = RULES_CONVERSION_ARITIES.get(expr.name);
       if (helperArity === expr.args.length || convArity === expr.args.length) {

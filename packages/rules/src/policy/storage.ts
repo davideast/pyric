@@ -357,6 +357,13 @@ export function lowerStorage(
           alternate: lower(node.alternate, monotonePos),
         };
       }
+      case 'functionCall':
+        if (node.name === 'with') {
+          problems.add('Unsupported Storage expression: standalone-only with() cannot be lowered to Storage rules');
+          return node;
+        }
+        problems.add('Unsupported Storage expression ' + node.type);
+        return node;
       default:
         problems.add('Unsupported Storage expression ' + node.type);
         return node;

@@ -271,6 +271,7 @@ export function analyzeExpr(
         return { kind: 'list', mayFail: true };
       }
       if (e.name === 'omit') return { kind: 'string', mayFail: true };
+      if (e.name === 'with') return { kind: 'map', mayFail: true };
       return UNKNOWN_FALLIBLE;
     }
     case 'boundedOp': {
