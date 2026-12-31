@@ -37,30 +37,17 @@ class FirebaseCrashlytics {
     _liveInstances.add(this);
   }
 
-  static FirebaseCrashlytics? _defaultInstance;
   static final Map<String, FirebaseCrashlytics> _instancesByKey =
       <String, FirebaseCrashlytics>{};
   static final Set<FirebaseCrashlytics> _liveInstances =
       <FirebaseCrashlytics>{};
+  static final Set<Future<void>> _pendingDisposals = <Future<void>>{};
 
   static PyricBridgeClient? _registeredBridgeClient;
   static FirebaseAppCheckPlatform? _registeredAppCheck;
 
   /// Default [FirebaseCrashlytics] singleton for the default [FirebaseApp].
-  static FirebaseCrashlytics get instance {
-    final existing = _defaultInstance;
-    if (existing != null && !existing._session.isDisposed) {
-      return existing;
-    }
-    final created = _createInstance(
-      app: _tryDefaultApp(),
-      bridgeClient: null,
-      appCheck: null,
-      clockMillis: null,
-    );
-    _defaultInstance = created;
-    return created;
-  }
+  static FirebaseCrashlytics get instance => instanceFor();
 
   /// Returns a [FirebaseCrashlytics] instance scoped to [app] (and optional bridge overrides).
   static FirebaseCrashlytics instanceFor({
@@ -74,14 +61,14 @@ class FirebaseCrashlytics {
     final hasCustomOverrides =
         bridgeClient != null || appCheck != null || clockMillis != null;
 
-    if (!hasCustomOverrides && appName == defaultFirebaseAppName) {
-      return instance;
-    }
-
     if (!hasCustomOverrides) {
       final cached = _instancesByKey[appName];
-      if (cached != null && !cached._session.isDisposed) {
-        return cached;
+      if (cached != null) {
+        if (cached._matchesApp(resolvedApp)) {
+          return cached;
+        }
+        _instancesByKey.remove(appName);
+        unawaited(cached.dispose().catchError((Object _) {}));
       }
     }
 
@@ -98,27 +85,38 @@ class FirebaseCrashlytics {
   }
 
   /// Registers shared bridge and App Check defaults used by subsequent [instance]
-  /// and [instanceFor] calls.
+  /// and [instanceFor] calls, disposing any evicted cached instances so owned
+  /// sockets do not outlive re-registration.
   static void registerWith({
     PyricBridgeClient? bridgeClient,
     FirebaseAppCheckPlatform? appCheck,
   }) {
     _registeredBridgeClient = bridgeClient;
     _registeredAppCheck = appCheck;
-    _defaultInstance = null;
+    final evicted = _instancesByKey.values.toList(growable: false);
     _instancesByKey.clear();
+    for (final inst in evicted) {
+      unawaited(inst.dispose().catchError((Object _) {}));
+    }
   }
 
-  /// Disposes all cached instances, clears registered defaults, and resets test state.
+  /// Disposes all live instances, clears registered defaults, and awaits
+  /// in-flight disposals before returning.
   static Future<void> clearInstancesForTest() async {
     final toDispose = _liveInstances.toList(growable: false);
     _liveInstances.clear();
-    _defaultInstance = null;
     _instancesByKey.clear();
     _registeredBridgeClient = null;
     _registeredAppCheck = null;
     for (final inst in toDispose) {
-      await inst.dispose();
+      unawaited(inst.dispose().catchError((Object _) {}));
+    }
+    while (_pendingDisposals.isNotEmpty) {
+      final snapshot = _pendingDisposals.toList(growable: false);
+      try {
+        await Future.wait(snapshot);
+      } catch (_) {}
+      _pendingDisposals.removeAll(snapshot);
     }
   }
 
@@ -155,11 +153,23 @@ class FirebaseCrashlytics {
   final int Function() _clockMillis;
   final LocalCrashlyticsStore _local = LocalCrashlyticsStore();
   bool _isDisposed = false;
+  Future<void>? _disposeFuture;
+
+  bool _matchesApp(FirebaseApp? resolvedApp) {
+    if (_isDisposed || _session.isDisposed) {
+      return false;
+    }
+    final bound = _boundApp;
+    if (bound == null) {
+      return resolvedApp == null || _tryDefaultApp() == resolvedApp;
+    }
+    return bound == resolvedApp;
+  }
 
   void _ensureNotDisposed() {
     if (_isDisposed) {
       throw FirebaseException(
-        plugin: 'firebase_crashlytics',
+        plugin: firebaseCrashlyticsPluginName,
         code: 'disposed',
         message: 'This FirebaseCrashlytics instance has been disposed.',
       );
@@ -169,10 +179,10 @@ class FirebaseCrashlytics {
   /// Associated [FirebaseApp], if initialized.
   FirebaseApp? get app => _boundApp ?? _tryDefaultApp();
 
-  /// Wire `appId` (`null` for `[DEFAULT]`, `app.name` for named apps).
+  /// Wire `appId` (`null` for `[DEFAULT]` or blank names, `app.name` for named apps).
   String? get wireAppId {
     final name = app?.name;
-    if (name == null || name.isEmpty || name == defaultFirebaseAppName) {
+    if (name == null || name.trim().isEmpty || name == defaultFirebaseAppName) {
       return null;
     }
     return name;
@@ -200,13 +210,13 @@ class FirebaseCrashlytics {
       };
 
   /// Connects this [FirebaseCrashlytics] instance to `ws://<host>:<port>/__pyric/sandbox`.
-  Future<void> useCrashlyticsEmulator(String host, int port) {
+  Future<void> useCrashlyticsEmulator(String host, int port) async {
     _ensureNotDisposed();
     return _session.useEmulator(host, port);
   }
 
   /// Alias for [useCrashlyticsEmulator].
-  Future<void> useEmulator(String host, int port) {
+  Future<void> useEmulator(String host, int port) async {
     _ensureNotDisposed();
     return _session.useEmulator(host, port);
   }
@@ -544,12 +554,34 @@ class FirebaseCrashlytics {
   }
 
   /// Awaits pending background operations and disconnects any owned bridge client.
-  Future<void> dispose() async {
-    if (_isDisposed) return;
+  Future<void> dispose() {
+    final existing = _disposeFuture;
+    if (existing != null) {
+      return existing;
+    }
     _isDisposed = true;
     _liveInstances.remove(this);
-    await _session.drain();
-    await _session.dispose();
+    final cacheKey = _boundApp?.name ?? defaultFirebaseAppName;
+    if (identical(_instancesByKey[cacheKey], this)) {
+      _instancesByKey.remove(cacheKey);
+    }
+    final future = _runDispose();
+    _disposeFuture = future;
+    _pendingDisposals.add(future);
+    unawaited(
+      future.whenComplete(() {
+        _pendingDisposals.remove(future);
+      }).catchError((Object _) {}),
+    );
+    return future;
+  }
+
+  Future<void> _runDispose() async {
+    try {
+      await _session.drain();
+    } finally {
+      await _session.dispose();
+    }
   }
 
   Map<String, dynamic> _baseParams() {
