@@ -8,6 +8,9 @@ export const CONFORMANCE_SUITE =
 export const LIVE_HOST_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-flutter-crashlytics-conformance.test.ts';
 
+export const LIVE_HOST_INSTANCE_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-flutter-crashlytics-instance-conformance.test.ts';
+
 export interface FlutterCrashlyticsRowSeed {
   order?: number;
   api: string;

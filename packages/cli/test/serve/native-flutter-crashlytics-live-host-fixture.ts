@@ -91,10 +91,12 @@ interface ObservedCrashlyticsTraffic {
   readonly failedCrashlyticsOps: Array<{ method: string; error: unknown }>;
   readonly methodsByAppId: Map<string, string[]>;
   readonly opsByAppId: Map<string, Array<Record<string, unknown>>>;
+  ipv6Connections: number;
 }
 
 interface LoopbackCrashlyticsHost {
   readonly wsUrl: string;
+  readonly ipv6WsUrl: string | null;
   readonly traffic: ObservedCrashlyticsTraffic;
   close(): Promise<void>;
 }
@@ -161,8 +163,45 @@ async function closeWebSocketServer(
   });
 }
 
-export async function startLoopbackCrashlyticsHost(): Promise<LoopbackCrashlyticsHost> {
+async function tryBindIpv6WebSocketServer(): Promise<{ wss: WebSocketServer; wsUrl: string } | null> {
+  const ipv6Wss = new WebSocketServer({
+    port: 0,
+    host: '::1',
+    path: '/__pyric/sandbox',
+    maxPayload: MAX_BRIDGE_FRAME_BYTES,
+  });
+  try {
+    await new Promise<void>((resolveListen, rejectListen) => {
+      const onError = (err: NodeJS.ErrnoException) => {
+        ipv6Wss.off('listening', onListening);
+        rejectListen(err);
+      };
+      const onListening = () => {
+        ipv6Wss.off('error', onError);
+        resolveListen();
+      };
+      ipv6Wss.once('error', onError);
+      ipv6Wss.once('listening', onListening);
+    });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    await closeWebSocketServer(ipv6Wss, new Set());
+    if (code === 'EADDRNOTAVAIL' || code === 'EAFNOSUPPORT' || code === 'EACCES') return null;
+    throw err;
+  }
+  const address = ipv6Wss.address();
+  if (address === null || typeof address !== 'object') {
+    await closeWebSocketServer(ipv6Wss, new Set());
+    throw new Error('Expected bound IPv6 AddressInfo for Crashlytics WebSocketServer.');
+  }
+  return { wss: ipv6Wss, wsUrl: `ws://[::1]:${(address as AddressInfo).port}/__pyric/sandbox` };
+}
+
+export async function startLoopbackCrashlyticsHost(
+  options: { readonly enableIpv6?: boolean } = {},
+): Promise<LoopbackCrashlyticsHost> {
   const sockets = new Set<WebSocket>();
+  const ipv6Sockets = new Set<WebSocket>();
   const pendingMethods = new Map<string, string>();
   const traffic: ObservedCrashlyticsTraffic = {
     observedOps: [],
@@ -171,6 +210,7 @@ export async function startLoopbackCrashlyticsHost(): Promise<LoopbackCrashlytic
     failedCrashlyticsOps: [],
     methodsByAppId: new Map<string, string[]>(),
     opsByAppId: new Map<string, Array<Record<string, unknown>>>(),
+    ipv6Connections: 0,
   };
   const wss = new WebSocketServer({
     port: 0,
@@ -197,6 +237,7 @@ export async function startLoopbackCrashlyticsHost(): Promise<LoopbackCrashlytic
 
   let runtime: Awaited<ReturnType<typeof createHostedRuntime>> | undefined;
   let disconnectHosted: (() => void) | undefined;
+  let ipv6Binding: { wss: WebSocketServer; wsUrl: string } | null = null;
   try {
     const payload: InitPayload = {
       rules: null,
@@ -258,18 +299,23 @@ export async function startLoopbackCrashlyticsHost(): Promise<LoopbackCrashlytic
         DOC_VALUE_ENCODING_CAPABILITY,
       ],
     );
-    wss.on('connection', (ws) => {
-      sockets.add(ws);
+    const registerConnection = (ws: WebSocket, bucket: Set<WebSocket>, isIpv6: boolean): void => {
+      if (isIpv6) traffic.ipv6Connections += 1;
+      bucket.add(ws);
       ws.on('close', (code) => {
-        sockets.delete(ws);
-        if (code === 1002 || code === 1008) {
-          traffic.protocolErrorCloses.push(code);
-        }
+        bucket.delete(ws);
+        if (code === 1002 || code === 1008) traffic.protocolErrorCloses.push(code);
       });
       attachPeer(bridge, ws, false);
-    });
+    };
+    wss.on('connection', (ws) => registerConnection(ws, sockets, false));
+    if (options.enableIpv6 === true) {
+      ipv6Binding = await tryBindIpv6WebSocketServer();
+      ipv6Binding?.wss.on('connection', (ws) => registerConnection(ws, ipv6Sockets, true));
+    }
   } catch (error) {
     disconnectHosted?.();
+    if (ipv6Binding !== null) await closeWebSocketServer(ipv6Binding.wss, ipv6Sockets);
     await closeWebSocketServer(wss, sockets);
     await runtime?.close();
     throw error;
@@ -277,11 +323,14 @@ export async function startLoopbackCrashlyticsHost(): Promise<LoopbackCrashlytic
 
   const hostedRuntime = runtime;
   const unregisterPeer = disconnectHosted;
+  const activeIpv6 = ipv6Binding;
   return {
     wsUrl,
+    ipv6WsUrl: activeIpv6 !== null ? activeIpv6.wsUrl : null,
     traffic,
     async close(): Promise<void> {
       try {
+        if (activeIpv6 !== null) await closeWebSocketServer(activeIpv6.wss, ipv6Sockets);
         await closeWebSocketServer(wss, sockets);
       } finally {
         unregisterPeer?.();
@@ -447,7 +496,15 @@ export function summarizeFlutterMachineOutput(stdout: string): FlutterMachineSum
   return { passed, failed, skipped };
 }
 
-function buildFlutterChildEnv(wsUrl: string): Record<string, string> {
+interface FlutterMachineRunOptions {
+  readonly omitAutoBridgeEnv?: boolean;
+  readonly extraEnv?: Readonly<Record<string, string>>;
+}
+
+function buildFlutterChildEnv(
+  wsUrl: string,
+  options: FlutterMachineRunOptions,
+): Record<string, string> {
   const childEnv: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) {
@@ -464,9 +521,20 @@ function buildFlutterChildEnv(wsUrl: string): Record<string, string> {
   } else if (existingPath.length === 0) {
     childEnv.PATH = localBin;
   }
-  childEnv.PYRIC_LIVE_CRASHLYTICS_BRIDGE_URL = wsUrl;
+  if (options.omitAutoBridgeEnv === true) {
+    delete childEnv.PYRIC_LIVE_CRASHLYTICS_BRIDGE_URL;
+    delete childEnv.PYRIC_LIVE_BRIDGE_URL;
+    delete childEnv.PYRIC_BRIDGE_URL;
+  } else {
+    childEnv.PYRIC_LIVE_CRASHLYTICS_BRIDGE_URL = wsUrl;
+  }
   childEnv.PYRIC_LIVE_PROJECT_ID = PROJECT_ID;
   childEnv.PYRIC_REQUIRE_CRASHLYTICS_LIVE = '1';
+  if (options.extraEnv !== undefined) {
+    for (const [key, value] of Object.entries(options.extraEnv)) {
+      childEnv[key] = value;
+    }
+  }
   return childEnv;
 }
 
@@ -474,8 +542,9 @@ export async function runFlutterCrashlyticsMachineTest(
   flutterBinary: string,
   wsUrl: string,
   testPaths: readonly string[],
+  options: FlutterMachineRunOptions = {},
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  const childEnv = buildFlutterChildEnv(wsUrl);
+  const childEnv = buildFlutterChildEnv(wsUrl, options);
   const packageConfigPath = join(
     FLUTTER_CLIENT_DIR,
     '.dart_tool/package_config.json',

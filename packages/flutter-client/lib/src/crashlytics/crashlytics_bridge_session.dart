@@ -9,6 +9,63 @@ import '../transport/bridge_client.dart';
 import 'crashlytics_types.dart';
 import 'crashlytics_wire_codec.dart';
 
+final RegExp _invalidEmulatorHostChars = RegExp(r'[\s/?#@\\\x00-\x1f\x7f]');
+
+FirebaseException _invalidEndpointException(String host, int port) {
+  return FirebaseException(
+    plugin: firebaseCrashlyticsPluginName,
+    code: 'invalid-argument',
+    message: 'Invalid Crashlytics bridge endpoint: $host:$port',
+  );
+}
+
+FirebaseException _disposedSessionException() {
+  return FirebaseException(
+    plugin: firebaseCrashlyticsPluginName,
+    code: 'disposed',
+    message: 'This FirebaseCrashlytics instance has been disposed.',
+  );
+}
+
+/// Validates and normalizes a Crashlytics emulator [host] and [port] into a
+/// `ws://<host>:<port>/__pyric/sandbox` URI and matching `Host` header.
+({Uri endpoint, String hostHeader}) parseCrashlyticsEmulatorEndpoint(
+  String host,
+  int port,
+) {
+  final trimmedHost = host.trim();
+  final hasMismatchedBrackets =
+      (trimmedHost.startsWith('[') && !trimmedHost.endsWith(']')) ||
+      (!trimmedHost.startsWith('[') && trimmedHost.endsWith(']'));
+  final hasInvalidHostSyntax =
+      trimmedHost.isEmpty ||
+      _invalidEmulatorHostChars.hasMatch(trimmedHost) ||
+      hasMismatchedBrackets;
+  if (hasInvalidHostSyntax || port <= 0 || port > 65535) {
+    throw _invalidEndpointException(host, port);
+  }
+  var normalizedHost = trimmedHost;
+  if (trimmedHost.contains(':') && !trimmedHost.startsWith('[')) {
+    normalizedHost = '[$trimmedHost]';
+  }
+  final Uri endpoint;
+  try {
+    endpoint = Uri.parse('ws://$normalizedHost:$port/__pyric/sandbox');
+  } on FormatException {
+    throw _invalidEndpointException(host, port);
+  }
+  final hasUnexpectedUriParts =
+      endpoint.host.isEmpty ||
+      endpoint.userInfo.isNotEmpty ||
+      endpoint.path != '/__pyric/sandbox' ||
+      endpoint.hasQuery ||
+      endpoint.hasFragment;
+  if (hasUnexpectedUriParts) {
+    throw _invalidEndpointException(host, port);
+  }
+  return (endpoint: endpoint, hostHeader: '$normalizedHost:$port');
+}
+
 /// Internal WebSocket bridge and App Check token session for one [FirebaseCrashlytics] instance.
 class CrashlyticsBridgeSession {
   CrashlyticsBridgeSession({
@@ -29,6 +86,7 @@ class CrashlyticsBridgeSession {
     required PyricBridgeClient? registeredBridge,
     required FirebaseAppCheckPlatform? explicitAppCheck,
     required FirebaseAppCheckPlatform? registeredAppCheck,
+    String? Function(String key) readEnv = readPlatformEnvironment,
   }) {
     final effectiveAppCheck = explicitAppCheck ?? registeredAppCheck;
     if (explicitBridge != null) {
@@ -68,17 +126,12 @@ class CrashlyticsBridgeSession {
         explicitAppCheck: effectiveAppCheck,
       );
     }
-    final envUri = _resolveLiveCrashlyticsBridgeUri();
+    final envUri = _resolveLiveCrashlyticsBridgeUri(readEnv);
     if (envUri != null) {
       return CrashlyticsBridgeSession(
         bridgeClient: PyricBridgeClient(
           uri: envUri,
-          headers: <String, dynamic>{
-            if (envUri.hasPort)
-              'Host': '${envUri.host}:${envUri.port}'
-            else
-              'Host': envUri.host,
-          },
+          headers: PyricBridgeClient.defaultHeadersForUri(envUri),
         ),
         ownsBridgeClient: true,
         hasConfiguredBridge: true,
@@ -95,13 +148,15 @@ class CrashlyticsBridgeSession {
     );
   }
 
-  static Uri? _resolveLiveCrashlyticsBridgeUri() {
+  static Uri? _resolveLiveCrashlyticsBridgeUri(
+    String? Function(String key) readEnv,
+  ) {
     for (final key in const <String>[
       'PYRIC_LIVE_CRASHLYTICS_BRIDGE_URL',
       'PYRIC_LIVE_BRIDGE_URL',
       'PYRIC_BRIDGE_URL',
     ]) {
-      final raw = readPlatformEnvironment(key)?.trim() ?? '';
+      final raw = readEnv(key)?.trim() ?? '';
       if (raw.isNotEmpty) {
         return Uri.parse(raw);
       }
@@ -123,6 +178,7 @@ class CrashlyticsBridgeSession {
   bool _hasConfiguredBridge;
   bool _isDisposed = false;
   Future<void>? _opTail;
+  Future<void>? _disposeFuture;
 
   PyricBridgeClient get bridgeClient => _bridgeClient;
 
@@ -132,29 +188,52 @@ class CrashlyticsBridgeSession {
   bool get isDisposed => _isDisposed;
 
   Future<void> useEmulator(String host, int port) async {
-    if (host.trim().isEmpty || port <= 0 || port > 65535) {
-      throw FirebaseException(
-        plugin: firebaseCrashlyticsPluginName,
-        code: 'invalid-argument',
-        message: 'Invalid Crashlytics bridge endpoint: $host:$port',
+    if (_isDisposed) {
+      throw _disposedSessionException();
+    }
+    final target = parseCrashlyticsEmulatorEndpoint(host, port);
+    return enqueue(() async {
+      if (_isDisposed) {
+        throw _disposedSessionException();
+      }
+      final nextClient = PyricBridgeClient(
+        uri: target.endpoint,
+        headers: <String, dynamic>{'Host': target.hostHeader},
       );
-    }
-    final normalizedHost =
-        host.contains(':') && !host.startsWith('[') ? '[$host]' : host;
-    final endpoint = Uri.parse('ws://$normalizedHost:$port/__pyric/sandbox');
-    final nextClient = PyricBridgeClient(
-      uri: endpoint,
-      headers: <String, dynamic>{'Host': '$normalizedHost:$port'},
-    );
-    final previous = _bridgeClient;
-    final ownedPrevious = _ownsBridgeClient;
-    _bridgeClient = nextClient;
-    _ownsBridgeClient = true;
-    _hasConfiguredBridge = true;
-    if (ownedPrevious) {
-      await previous.disconnect();
-    }
-    await _bridgeClient.connect();
+      final previous = _bridgeClient;
+      final ownedPrevious = _ownsBridgeClient;
+      _bridgeClient = nextClient;
+      _ownsBridgeClient = true;
+      _hasConfiguredBridge = true;
+      if (ownedPrevious) {
+        await previous.disconnect();
+      }
+      try {
+        if (_isDisposed || !identical(_bridgeClient, nextClient)) {
+          await nextClient.disconnect();
+          if (_isDisposed) {
+            throw _disposedSessionException();
+          }
+          return;
+        }
+        await nextClient.connect();
+        if (_isDisposed || !identical(_bridgeClient, nextClient)) {
+          await nextClient.disconnect();
+          if (_isDisposed) {
+            throw _disposedSessionException();
+          }
+        }
+      } catch (error, stackTrace) {
+        await nextClient.disconnect();
+        if (_isDisposed) {
+          throw _disposedSessionException();
+        }
+        Error.throwWithStackTrace(
+          mapCrashlyticsBridgeException(error, stackTrace),
+          stackTrace,
+        );
+      }
+    });
   }
 
   Future<String?> resolveAppCheckToken() async {
@@ -218,13 +297,14 @@ class CrashlyticsBridgeSession {
   }
 
   Future<dynamic> runOp(String method, Map<String, dynamic> params) async {
+    final client = _bridgeClient;
     try {
       final token = await resolveAppCheckToken();
       final payload = <String, dynamic>{
         ...params,
         if (token != null) 'appCheckToken': token,
       };
-      return await _bridgeClient.op(method, payload);
+      return await client.op(method, payload);
     } catch (error, stackTrace) {
       Error.throwWithStackTrace(
         mapCrashlyticsBridgeException(error, stackTrace),
@@ -233,13 +313,19 @@ class CrashlyticsBridgeSession {
     }
   }
 
-  Future<void> dispose() async {
-    if (_isDisposed) {
-      return;
+  Future<void> dispose() {
+    final existing = _disposeFuture;
+    if (existing != null) {
+      return existing;
     }
     _isDisposed = true;
+    final Future<void> future;
     if (_ownsBridgeClient) {
-      await _bridgeClient.disconnect();
+      future = _bridgeClient.disconnect();
+    } else {
+      future = Future<void>.value();
     }
+    _disposeFuture = future;
+    return future;
   }
 }
