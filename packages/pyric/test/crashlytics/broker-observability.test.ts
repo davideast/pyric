@@ -204,6 +204,71 @@ describe('CrashlyticsBroker observability, events, and per-app clearing', () => 
     }
   });
 
+  test('clearApp and clearAll notify and emit app_cleared when resetting a lingering didCrashOnPreviousExecution flag', () => {
+    const sandbox = initializeSandbox();
+    try {
+      const broker = getCrashlyticsBroker(sandbox);
+      let notifications = 0;
+      broker.onChange(() => {
+        notifications += 1;
+      });
+
+      broker.setCollectionEnabled('items-app', false);
+      broker.recordError({
+        appId: 'items-app',
+        name: 'DeferredFatal',
+        message: 'queued fatal',
+        fatal: true,
+        deferred: true,
+        sdkPlatform: 'ios',
+      });
+      broker.deleteUnsentReports('items-app');
+      expect(broker.getState('items-app').didCrashOnPreviousExecution).toBe(true);
+
+      const beforeLogs = notifications;
+      expect(broker.clearApp('items-app', 'logs').appIds).toEqual([]);
+      expect(notifications).toBe(beforeLogs);
+      expect(broker.getState('items-app').didCrashOnPreviousExecution).toBe(true);
+
+      expect(broker.clearApp('items-app', 'reports')).toEqual({
+        appIds: ['items-app'],
+        clearedReports: 0,
+        clearedUnsentReports: 0,
+        clearedLogs: 0,
+      });
+      expect(notifications).toBe(beforeLogs + 1);
+      expect(broker.getState('items-app').didCrashOnPreviousExecution).toBe(false);
+
+      // Second clear is a no-op once the flag is already false.
+      expect(broker.clearApp('items-app', 'reports').appIds).toEqual([]);
+      expect(notifications).toBe(beforeLogs + 1);
+
+      broker.recordError({
+        appId: 'docs-app',
+        name: 'DeferredFatal',
+        message: 'queued fatal',
+        fatal: true,
+        deferred: true,
+        sdkPlatform: 'ios',
+      });
+      broker.deleteUnsentReports('docs-app');
+      const beforeAll = notifications;
+      expect(broker.clearAll('reports')).toEqual({
+        appIds: ['docs-app'],
+        clearedReports: 0,
+        clearedUnsentReports: 0,
+        clearedLogs: 0,
+      });
+      expect(notifications).toBe(beforeAll + 1);
+      expect(broker.getState('docs-app').didCrashOnPreviousExecution).toBe(false);
+
+      const clearedEvents = crashlyticsMutations(sandbox).filter((e) => e.op === 'app_cleared');
+      expect(clearedEvents.map((e) => e.path)).toEqual(['items-app', 'docs-app']);
+    } finally {
+      sandbox.dispose();
+    }
+  });
+
   test('emits typed service_mutation events for every mutating broker operation', () => {
     const sandbox = initializeSandbox();
     try {

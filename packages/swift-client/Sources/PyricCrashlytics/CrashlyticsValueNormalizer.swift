@@ -21,10 +21,10 @@ package final class CrashlyticsSerialQueue: @unchecked Sendable {
         }
     }
 
-    package func enqueue<T: Sendable>(
+    package func enqueueTask<T: Sendable>(
         _ work: @escaping @Sendable () async throws -> T
-    ) async throws -> T {
-        let job: Task<T, any Error> = try lock.withLock {
+    ) throws -> Task<T, any Error> {
+        try lock.withLock {
             if closed {
                 throw CrashlyticsError(
                     code: .cancelled,
@@ -41,17 +41,32 @@ package final class CrashlyticsSerialQueue: @unchecked Sendable {
             }
             return created
         }
+    }
+
+    package func enqueue<T: Sendable>(
+        _ work: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        let job = try enqueueTask(work)
         return try await job.value
     }
 
-    package func closeAndDrain() async {
-        let pending: Task<Void, Never>? = lock.withLock {
+    package func close() -> Task<Void, Never>? {
+        lock.withLock {
             closed = true
-            let current = tail
-            tail = nil
-            return current
+            return tail
         }
+    }
+
+    package func clearTailAfterDrain() {
+        lock.withLock {
+            tail = nil
+        }
+    }
+
+    package func closeAndDrain() async {
+        let pending = close()
         await pending?.value
+        clearTailAfterDrain()
     }
 }
 
@@ -67,28 +82,58 @@ extension Optional: _CrashlyticsOptionalBox {
 package enum CrashlyticsValueNormalizer {
     private static let maxCauseDepth = 16
 
-    package static func normalizeCustomValue(_ raw: Any?) -> AnySendable {
+    private static func unwrapOptional(_ raw: Any?) -> Any? {
         guard var current = raw else {
-            return .null
+            return nil
         }
         while let box = current as? any _CrashlyticsOptionalBox {
             guard let inner = box.crashlyticsBoxedValue else {
-                return .null
+                return nil
             }
             current = inner
         }
-        guard !(current is NSNull) else {
+        return current
+    }
+
+    private static func normalizeFloat(_ value: Float) -> AnySendable {
+        if value.isFinite, let exact = Double(String(value)) {
+            return .double(exact)
+        }
+        return value.isFinite ? .double(Double(value)) : .string(String(value))
+    }
+
+    private static func normalizeNSNumber(_ num: NSNumber) -> AnySendable {
+        if NSNumberInspector.isBoolean(num) {
+            return .bool(num.boolValue)
+        }
+        if num is NSDecimalNumber {
+            let d = num.doubleValue
+            return d.isFinite ? .double(d) : .string(String(d))
+        }
+        if NSNumberInspector.isFloatingPoint(num) {
+            if String(cString: num.objCType) == "f" {
+                return normalizeFloat(num.floatValue)
+            }
+            let d = num.doubleValue
+            return d.isFinite ? .double(d) : .string(String(d))
+        }
+        if let exactSigned = Int64(exactly: num) {
+            return .int(exactSigned)
+        }
+        if let exactUnsigned = UInt64(exactly: num) {
+            return .string(String(exactUnsigned))
+        }
+        return .string(num.stringValue)
+    }
+
+    package static func normalizeCustomValue(_ raw: Any?) -> AnySendable {
+        guard let current = unwrapOptional(raw), !(current is NSNull) else {
             return .null
         }
-        if let num = current as? NSNumber {
-            if NSNumberInspector.isBoolean(num) {
-                return .bool(num.boolValue)
-            }
-            if NSNumberInspector.isFloatingPoint(num) {
-                let d = num.doubleValue
-                return d.isFinite ? .double(d) : .string(String(d))
-            }
-            return .int(num.int64Value)
+        // Inspect concrete NSNumber instances before Swift Bool so NSNumber(0)/NSNumber(1)
+        // never coerce to Bool, without bridging native Swift UInt64/Float/Int8 values first.
+        if type(of: current) is NSNumber.Type, let num = current as? NSNumber {
+            return normalizeNSNumber(num)
         }
         if let b = current as? Bool { return .bool(b) }
         if let i = current as? Int { return .int(Int64(i)) }
@@ -109,13 +154,13 @@ package enum CrashlyticsValueNormalizer {
             return d.isFinite ? .double(d) : .string(String(d))
         }
         if let f = current as? Float {
-            if f.isFinite, let exact = Double(String(f)) {
-                return .double(exact)
-            }
-            return f.isFinite ? .double(Double(f)) : .string(String(f))
+            return normalizeFloat(f)
         }
         if let s = current as? String { return .string(s) }
         if let sub = current as? Substring { return .string(String(sub)) }
+        if let num = current as? NSNumber {
+            return normalizeNSNumber(num)
+        }
         return .string(String(describing: current))
     }
 
@@ -132,20 +177,21 @@ package enum CrashlyticsValueNormalizer {
         attributes: [String: AnySendable]
     ) {
         let nsError = error as NSError
-        let resolvedName = nsError.domain.isEmpty ? String(describing: type(of: error)) : nsError.domain
+        let rootUserInfo = nsError.userInfo
+        let resolvedName = resolveErrorDomain(rawError: error, nsError: nsError)
         let resolvedCode = String(nsError.code)
 
         let message: String
-        if let explicitDesc = nsError.userInfo[NSLocalizedDescriptionKey] as? String, !explicitDesc.isEmpty {
+        if let explicitDesc = rootUserInfo[NSLocalizedDescriptionKey] as? String, !explicitDesc.isEmpty {
             message = explicitDesc
-        } else if let reason = nsError.userInfo[NSLocalizedFailureReasonErrorKey] as? String, !reason.isEmpty {
+        } else if let reason = rootUserInfo[NSLocalizedFailureReasonErrorKey] as? String, !reason.isEmpty {
             message = reason
         } else {
             let localized = error.localizedDescription
             message = localized.isEmpty ? String(describing: error) : localized
         }
 
-        let cause = formatUnderlyingCauseChain(from: nsError)
+        let cause = formatUnderlyingCauseChain(from: error, rootUserInfo: rootUserInfo)
         let stack: String?
         if !capturedStackSymbols.isEmpty {
             stack = capturedStackSymbols.joined(separator: "\n")
@@ -154,7 +200,7 @@ package enum CrashlyticsValueNormalizer {
         }
 
         var attributes: [String: AnySendable] = [:]
-        for (key, value) in nsError.userInfo {
+        for (key, value) in rootUserInfo {
             if key == NSUnderlyingErrorKey || key == "NSMultipleUnderlyingErrorsKey" {
                 continue
             }
@@ -176,37 +222,74 @@ package enum CrashlyticsValueNormalizer {
         )
     }
 
-    private static func formatUnderlyingCauseChain(from rootError: NSError) -> String? {
-        guard let initial = rootError.userInfo[NSUnderlyingErrorKey] as? NSError
-                ?? (rootError.userInfo[NSUnderlyingErrorKey] as? any Error).map({ $0 as NSError }) else {
+    private static func resolveErrorDomain(rawError: any Error, nsError: NSError) -> String {
+        if nsError.domain.isEmpty {
+            return String(describing: type(of: rawError))
+        }
+        return nsError.domain
+    }
+
+    private static func extractUnderlyingError(
+        from rawError: any Error,
+        userInfo: [String: Any]
+    ) -> (any Error)? {
+        if let custom = rawError as? any CustomNSError,
+           let unwrapped = unwrapOptional(custom.errorUserInfo[NSUnderlyingErrorKey]),
+           let underlying = unwrapped as? any Error {
+            return underlying
+        }
+        guard let unwrapped = unwrapOptional(userInfo[NSUnderlyingErrorKey]) else {
             return nil
         }
+        return unwrapped as? any Error
+    }
+
+    private static func formatUnderlyingCauseChain(
+        from rootError: any Error,
+        rootUserInfo: [String: Any]
+    ) -> String? {
+        guard let initial = extractUnderlyingError(from: rootError, userInfo: rootUserInfo) else {
+            return nil
+        }
+        // Track and retain only genuine class references so temporary bridged NSError
+        // wrappers neither hide Swift class cycles nor trigger false cycles on address reuse.
         var seen = Set<ObjectIdentifier>()
-        seen.insert(ObjectIdentifier(rootError))
+        var retained: [AnyObject] = []
+        if type(of: rootError) is AnyClass {
+            let rootRef = rootError as AnyObject
+            seen.insert(ObjectIdentifier(rootRef))
+            retained.append(rootRef)
+        }
         var parts: [String] = []
-        var current: NSError? = initial
+        var current: (any Error)? = initial
         var depth = 0
-        while let err = current, depth < maxCauseDepth {
-            let id = ObjectIdentifier(err)
-            if !seen.insert(id).inserted {
-                parts.append("[CIRCULAR REFERENCE: \(err.domain)(\(err.code))]")
+        while let rawErr = current {
+            if type(of: rawErr) is AnyClass {
+                let ref = rawErr as AnyObject
+                if !seen.insert(ObjectIdentifier(ref)).inserted {
+                    let nsErr = rawErr as NSError
+                    let domain = resolveErrorDomain(rawError: rawErr, nsError: nsErr)
+                    parts.append("[CIRCULAR REFERENCE: \(domain)(\(nsErr.code))]")
+                    break
+                }
+                retained.append(ref)
+            }
+            if depth >= maxCauseDepth {
                 break
             }
-            let desc = (err.userInfo[NSLocalizedDescriptionKey] as? String) ?? err.localizedDescription
+            let nsErr = rawErr as NSError
+            let domain = resolveErrorDomain(rawError: rawErr, nsError: nsErr)
+            let info = nsErr.userInfo
+            let desc = (info[NSLocalizedDescriptionKey] as? String) ?? rawErr.localizedDescription
             if desc.isEmpty {
-                parts.append("\(err.domain)(\(err.code))")
+                parts.append("\(domain)(\(nsErr.code))")
             } else {
-                parts.append("\(err.domain)(\(err.code)): \(desc)")
+                parts.append("\(domain)(\(nsErr.code)): \(desc)")
             }
-            if let next = err.userInfo[NSUnderlyingErrorKey] as? NSError {
-                current = next
-            } else if let nextErr = err.userInfo[NSUnderlyingErrorKey] as? any Error {
-                current = nextErr as NSError
-            } else {
-                current = nil
-            }
+            current = extractUnderlyingError(from: rawErr, userInfo: info)
             depth += 1
         }
+        withExtendedLifetime(retained) {}
         return parts.isEmpty ? nil : parts.joined(separator: " <- ")
     }
 }

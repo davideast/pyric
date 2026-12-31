@@ -26,6 +26,7 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
     private var bridgeObserverID: UUID?
     package var _collectionOverride: Bool?
     package var _didPreviouslyCrash: Bool = false
+    package var _didCrashGeneration: UInt64 = 0
     package var _breadcrumbs: [CrashlyticsBreadcrumbEntry] = []
     package var _isDisposed: Bool = false
 
@@ -205,9 +206,15 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
 
     /// Drains queued Crashlytics operations and closes any owned bridge session.
     public func disconnect() async {
-        let (obsID, ownedOverride, initialOwned): (UUID?, PyricBridgeClient?, PyricBridgeClient?) = stateLock.withLock {
+        let (obsID, ownedOverride, initialOwned, pending): (
+            UUID?,
+            PyricBridgeClient?,
+            PyricBridgeClient?,
+            Task<Void, Never>?
+        ) = stateLock.withLock {
+            let drainTask = serialQueue.close()
             if _isDisposed {
-                return (nil, nil, nil)
+                return (nil, nil, nil, drainTask)
             }
             _isDisposed = true
             let id = bridgeObserverID
@@ -215,12 +222,13 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
             let overrideClient = _ownedOverrideClient
             _ownedOverrideClient = nil
             let initial = ownsInitialBridgeClient ? _bridgeClient : nil
-            return (id, overrideClient, initial)
+            return (id, overrideClient, initial, drainTask)
         }
         if let obsID {
             app.removeBridgeObserver(obsID)
         }
-        await serialQueue.closeAndDrain()
+        await pending?.value
+        serialQueue.clearTailAfterDrain()
         if let ownedOverride {
             await ownedOverride.disconnect()
         }
@@ -234,19 +242,18 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
     /// Adds a breadcrumb log message sent with subsequent crash and non-fatal reports.
     public func log(_ msg: String) {
         let ts = clockMillis()
-        let shouldEnqueue: Bool = stateLock.withLock {
-            if _isDisposed { return false }
+        var params = baseParams()
+        params["message"] = .string(msg)
+        params["timestampMs"] = .int(ts)
+        let wireParams = params
+        stateLock.withLock {
+            guard !_isDisposed else { return }
             if _breadcrumbs.count >= Self.maxBreadcrumbs {
                 _breadcrumbs.removeFirst()
             }
             _breadcrumbs.append(CrashlyticsBreadcrumbEntry(message: msg, timestampMs: ts))
-            return true
+            enqueueFireAndForgetOp(method: "crashlytics.log", params: wireParams)
         }
-        guard shouldEnqueue else { return }
-        var params = baseParams()
-        params["message"] = .string(msg)
-        params["timestampMs"] = .int(ts)
-        enqueueFireAndForgetOp(method: "crashlytics.log", params: params)
     }
 
     /// Adds a formatted breadcrumb log message using variadic `CVarArg` arguments.
@@ -301,6 +308,7 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
 
     /// Records a non-fatal error event with per-report `userInfo` attributes.
     public func record(error: any Error, userInfo: [String: Any]?) {
+        guard !isDisposedState else { return }
         let ts = clockMillis()
         let capturedStack = Thread.callStackSymbols
         let normalized = CrashlyticsValueNormalizer.normalizeError(
@@ -308,7 +316,6 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
             extraUserInfo: userInfo,
             capturedStackSymbols: capturedStack
         )
-        let (crumbs, deferred) = snapshotBreadcrumbsAndDeferredFlag()
 
         var params = baseParams()
         params["name"] = .string(normalized.name)
@@ -324,17 +331,23 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
         if !normalized.attributes.isEmpty {
             params["attributes"] = .dictionary(normalized.attributes)
         }
-        params["breadcrumbs"] = .array(crumbs.map { $0.toWire() })
         params["timestampMs"] = .int(ts)
         params["sdkPlatform"] = .string(Self.sdkPlatformIOS)
-        if deferred {
-            params["deferred"] = .bool(true)
+        let prepared = params
+        stateLock.withLock {
+            guard !_isDisposed else { return }
+            var wireParams = prepared
+            wireParams["breadcrumbs"] = .array(_breadcrumbs.map { $0.toWire() })
+            if !resolveCollectionEnabledLocked() {
+                wireParams["deferred"] = .bool(true)
+            }
+            enqueueFireAndForgetOp(method: "crashlytics.recordError", params: wireParams)
         }
-        enqueueFireAndForgetOp(method: "crashlytics.recordError", params: params)
     }
 
     /// Records a custom `ExceptionModel` and its `StackFrame` stack trace.
     public func record(exceptionModel: ExceptionModel) {
+        guard !isDisposedState else { return }
         let ts = clockMillis()
         let snap = exceptionModel.snapshot()
         let resolvedName = snap.name.isEmpty ? "ExceptionModel" : snap.name
@@ -344,13 +357,6 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
         } else {
             formattedStack = snap.stackTrace.map(\.description).joined(separator: "\n")
         }
-        let (crumbs, deferred) = stateLock.withLock { () -> ([CrashlyticsBreadcrumbEntry], Bool) in
-            if snap.isFatal {
-                _didPreviouslyCrash = true
-            }
-            let isDeferred = !resolveCollectionEnabledLocked()
-            return (_breadcrumbs, isDeferred)
-        }
 
         var params = baseParams()
         params["name"] = .string(resolvedName)
@@ -359,13 +365,22 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
             params["stack"] = .string(formattedStack)
         }
         params["fatal"] = .bool(snap.isFatal)
-        params["breadcrumbs"] = .array(crumbs.map { $0.toWire() })
         params["timestampMs"] = .int(ts)
         params["sdkPlatform"] = .string(Self.sdkPlatformIOS)
-        if deferred {
-            params["deferred"] = .bool(true)
+        let prepared = params
+        stateLock.withLock {
+            guard !_isDisposed else { return }
+            if snap.isFatal {
+                _didPreviouslyCrash = true
+                _didCrashGeneration &+= 1
+            }
+            var wireParams = prepared
+            wireParams["breadcrumbs"] = .array(_breadcrumbs.map { $0.toWire() })
+            if !resolveCollectionEnabledLocked() {
+                wireParams["deferred"] = .bool(true)
+            }
+            enqueueFireAndForgetOp(method: "crashlytics.recordError", params: wireParams)
         }
-        enqueueFireAndForgetOp(method: "crashlytics.recordError", params: params)
     }
 
     private func adoptObservedAppBridge(_ nextClient: PyricBridgeClient) {

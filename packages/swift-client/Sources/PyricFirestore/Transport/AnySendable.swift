@@ -249,12 +249,15 @@ extension AnySendable: CustomStringConvertible {
 }
 
 package enum NSNumberInspector {
+    #if !canImport(Darwin)
+    private static let booleanNumberType: Any.Type = type(of: NSNumber(value: true))
+    #endif
+
     package static func isBoolean(_ number: NSNumber) -> Bool {
         #if canImport(Darwin)
         return CFGetTypeID(number) == CFBooleanGetTypeID()
         #else
-        let typeCode = String(cString: number.objCType)
-        return typeCode == "B" || typeCode == "c"
+        return type(of: number) == booleanNumberType || String(cString: number.objCType) == "B"
         #endif
     }
 

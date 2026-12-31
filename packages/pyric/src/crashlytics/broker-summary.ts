@@ -235,9 +235,11 @@ export function clearMutableAppState(
   let clearedReports = 0;
   let clearedUnsentReports = 0;
   let clearedLogs = 0;
+  let clearedPreviousCrash = false;
   if (scope === 'reports' || scope === 'all') {
     clearedReports = state.reports.length;
     clearedUnsentReports = state.unsentReports.length;
+    clearedPreviousCrash = state.didCrashOnPreviousExecution;
     state.reports.length = 0;
     state.unsentReports.length = 0;
     state.evictedReports = 0;
@@ -264,6 +266,7 @@ export function clearMutableAppState(
     clearedReports > 0 ||
     clearedUnsentReports > 0 ||
     clearedLogs > 0 ||
+    clearedPreviousCrash ||
     shouldRemoveEntry;
   return {
     clearedReports,

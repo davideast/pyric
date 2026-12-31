@@ -14,7 +14,11 @@ extension Crashlytics {
     /// without terminating the process, allowing apps and debug menus to exercise post-crash
     /// recovery flows against a local Pyric sandbox.
     public func simulatePreviousCrashForTesting(_ didCrash: Bool = true) {
-        stateLock.withLock { _didPreviouslyCrash = didCrash }
+        stateLock.withLock {
+            guard !_isDisposed else { return }
+            _didPreviouslyCrash = didCrash
+            _didCrashGeneration &+= 1
+        }
     }
 
     /// Enables or disables automatic Crashlytics report collection.
@@ -60,26 +64,33 @@ extension Crashlytics {
     public func checkAndUpdateUnsentReports() async -> CrashlyticsReport? {
         let params = baseParams()
         do {
-            return try await serialQueue.enqueue { [weak self] in
-                guard let self else { return nil }
-                let checkRes = try await self.dispatchOp(method: "crashlytics.checkForUnsentReports", params: params)
-                guard checkRes.dictionaryValue?["hasUnsentReports"]?.boolValue == true else {
-                    return nil
+            let job: Task<CrashlyticsReport?, any Error> = try stateLock.withLock {
+                let expectedGeneration = _didCrashGeneration
+                return try serialQueue.enqueueTask { [weak self] in
+                    guard let self else { return nil }
+                    let checkRes = try await self.dispatchOp(method: "crashlytics.checkForUnsentReports", params: params)
+                    guard checkRes.dictionaryValue?["hasUnsentReports"]?.boolValue == true else {
+                        return nil
+                    }
+                    let stateRaw = try await self.dispatchOp(method: "crashlytics.getState", params: params)
+                    let snapshot = try CrashlyticsStateSnapshot.fromWire(stateRaw)
+                    self.syncDidCrashFlag(
+                        snapshot.didCrashOnPreviousExecution,
+                        ifGeneration: expectedGeneration
+                    )
+                    guard let newest = snapshot.unsentReports.last else {
+                        return nil
+                    }
+                    let createdDate = Date(timeIntervalSince1970: Double(newest.timestampMs) / 1000.0)
+                    return CrashlyticsReport(
+                        reportID: newest.reportID,
+                        dateCreated: createdDate,
+                        hasCrash: newest.fatal,
+                        owner: self
+                    )
                 }
-                let stateRaw = try await self.dispatchOp(method: "crashlytics.getState", params: params)
-                let snapshot = try CrashlyticsStateSnapshot.fromWire(stateRaw)
-                self.syncDidCrashFlag(snapshot.didCrashOnPreviousExecution)
-                guard let newest = snapshot.unsentReports.last else {
-                    return nil
-                }
-                let createdDate = Date(timeIntervalSince1970: Double(newest.timestampMs) / 1000.0)
-                return CrashlyticsReport(
-                    reportID: newest.reportID,
-                    dateCreated: createdDate,
-                    hasCrash: newest.fatal,
-                    owner: self
-                )
             }
+            return try await job.value
         } catch {
             return nil
         }
@@ -134,15 +145,22 @@ extension Crashlytics {
     public func getState() async throws -> CrashlyticsStateSnapshot {
         let params = baseParams()
         do {
-            return try await serialQueue.enqueue { [weak self] in
-                guard let self else {
-                    throw CrashlyticsError(code: .cancelled, message: "Crashlytics instance deallocated.")
+            let job: Task<CrashlyticsStateSnapshot, any Error> = try stateLock.withLock {
+                let expectedGeneration = _didCrashGeneration
+                return try serialQueue.enqueueTask { [weak self] in
+                    guard let self else {
+                        throw CrashlyticsError(code: .cancelled, message: "Crashlytics instance deallocated.")
+                    }
+                    let raw = try await self.dispatchOp(method: "crashlytics.getState", params: params)
+                    let decoded = try CrashlyticsStateSnapshot.fromWire(raw)
+                    self.syncDidCrashFlag(
+                        decoded.didCrashOnPreviousExecution,
+                        ifGeneration: expectedGeneration
+                    )
+                    return decoded
                 }
-                let raw = try await self.dispatchOp(method: "crashlytics.getState", params: params)
-                let decoded = try CrashlyticsStateSnapshot.fromWire(raw)
-                self.syncDidCrashFlag(decoded.didCrashOnPreviousExecution)
-                return decoded
             }
+            return try await job.value
         } catch {
             throw CrashlyticsError.from(error)
         }
@@ -155,19 +173,18 @@ extension Crashlytics {
     }
 
     package func applyCollectionEnabled(_ enabled: Bool?) {
-        let shouldEnqueue: Bool = stateLock.withLock {
-            if _isDisposed { return false }
-            _collectionOverride = enabled
-            return true
-        }
-        guard shouldEnqueue else { return }
         var params = baseParams()
         if let enabled {
             params["enabled"] = .bool(enabled)
         } else {
             params["enabled"] = .null
         }
-        enqueueFireAndForgetOp(method: "crashlytics.setCollectionEnabled", params: params)
+        let wireParams = params
+        stateLock.withLock {
+            guard !_isDisposed else { return }
+            _collectionOverride = enabled
+            enqueueFireAndForgetOp(method: "crashlytics.setCollectionEnabled", params: wireParams)
+        }
     }
 
     package func resolveCollectionEnabledLocked() -> Bool {
@@ -180,14 +197,16 @@ extension Crashlytics {
         return true
     }
 
-    package func snapshotBreadcrumbsAndDeferredFlag() -> ([CrashlyticsBreadcrumbEntry], Bool) {
+    package func syncDidCrashFlag(_ remoteDidCrash: Bool, ifGeneration expectedGeneration: UInt64? = nil) {
         stateLock.withLock {
-            (_breadcrumbs, !resolveCollectionEnabledLocked())
+            if let expectedGeneration {
+                guard _didCrashGeneration == expectedGeneration else { return }
+                _didPreviouslyCrash = remoteDidCrash
+                return
+            }
+            _didPreviouslyCrash = remoteDidCrash
+            _didCrashGeneration &+= 1
         }
-    }
-
-    package func syncDidCrashFlag(_ remoteDidCrash: Bool) {
-        stateLock.withLock { _didPreviouslyCrash = remoteDidCrash }
     }
 
     package func baseParams() -> [String: AnySendable] {
