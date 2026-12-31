@@ -98,9 +98,10 @@ export function mergeOracleRtdbRules(
 export function installOracleSignalRestoreGuard(
   label: string,
   restore: () => Promise<void>,
+  resourceLabel = 'rules',
 ): () => void {
   const onSignal = (signal: NodeJS.Signals) => {
-    console.error(`${label} ${signal}: restoring live project rules before exit`);
+    console.error(`${label} ${signal}: restoring live project ${resourceLabel} before exit`);
     restore().then(
       () => process.exit(130),
       (err: unknown) => {
@@ -129,7 +130,10 @@ export interface SignalRestoreCoordinator {
   installSignals(): () => void;
 }
 
-export function createSignalRestoreCoordinator(label: string): SignalRestoreCoordinator {
+export function createSignalRestoreCoordinator(
+  label: string,
+  resourceLabel = 'rules',
+): SignalRestoreCoordinator {
   const inFlight = new Set<Promise<unknown>>();
   const cleanups: Array<() => Promise<void>> = [];
   let activeRestore: Promise<void> | null = null;
@@ -159,7 +163,7 @@ export function createSignalRestoreCoordinator(label: string): SignalRestoreCoor
       }
     }
     if (errors.length > 0) {
-      throw new Error(`${label} rules restore failed: ${errors.join('; ')}`);
+      throw new Error(`${label} ${resourceLabel} restore failed: ${errors.join('; ')}`);
     }
   };
 
@@ -206,7 +210,7 @@ export function createSignalRestoreCoordinator(label: string): SignalRestoreCoor
     },
     runRestore,
     installSignals(): () => void {
-      return installOracleSignalRestoreGuard(label, runRestore);
+      return installOracleSignalRestoreGuard(label, runRestore, resourceLabel);
     },
   };
 }
