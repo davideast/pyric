@@ -23,7 +23,7 @@ public final class StackFrame: NSObject, @unchecked Sendable {
         self.rawSymbol = nil
         self.library = nil
         self.fileName = file
-        self.lineNumber = UInt32(truncatingIfNeeded: max(0, line))
+        self.lineNumber = UInt32(truncatingIfNeeded: line)
         self.offset = 0
         self.address = 0
         self.isSymbolicated = true

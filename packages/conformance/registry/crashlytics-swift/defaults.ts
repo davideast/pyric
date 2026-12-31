@@ -8,6 +8,9 @@ export const CONFORMANCE_SUITE =
 export const LIVE_HOST_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-swift-crashlytics-conformance.test.ts';
 
+export const LIVE_HOST_ERROR_RECORDING_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-swift-crashlytics-error-recording-conformance.test.ts';
+
 export interface SwiftCrashlyticsRowSeed {
   order?: number;
   api: string;

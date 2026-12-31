@@ -58,6 +58,26 @@ public enum CrashlyticsCustomValue: Sendable, Equatable {
     }
 }
 
+private func decodeTimestampMillis(_ raw: AnySendable?) -> Int64 {
+    if let exact = raw?.intValue {
+        return exact
+    }
+    guard let dbl = raw?.doubleValue else {
+        return 0
+    }
+    let rounded = dbl.rounded()
+    if rounded.isNaN {
+        return 0
+    }
+    if rounded >= Double(Int64.max) {
+        return Int64.max
+    }
+    if rounded <= Double(Int64.min) {
+        return Int64.min
+    }
+    return Int64(rounded)
+}
+
 /// Single Crashlytics log or breadcrumb entry stored in the per-app ring buffer.
 public struct CrashlyticsBreadcrumbEntry: Sendable, Equatable {
     public let message: String
@@ -99,17 +119,9 @@ public struct CrashlyticsBreadcrumbEntry: Sendable, Equatable {
               let message = dict["message"]?.stringValue else {
             return nil
         }
-        let ts: Int64
-        if let exact = dict["timestampMs"]?.intValue {
-            ts = exact
-        } else if let dbl = dict["timestampMs"]?.doubleValue {
-            ts = Int64(dbl.rounded())
-        } else {
-            ts = 0
-        }
         return CrashlyticsBreadcrumbEntry(
             message: message,
-            timestampMs: ts,
+            timestampMs: decodeTimestampMillis(dict["timestampMs"]),
             attributes: CrashlyticsCustomValue.decodeMap(dict["attributes"])
         )
     }
@@ -140,14 +152,7 @@ public struct CrashlyticsRecordedReport: Sendable, Equatable {
               let reportID = dict["reportId"]?.stringValue else {
             return nil
         }
-        let ts: Int64
-        if let exact = dict["timestampMs"]?.intValue {
-            ts = exact
-        } else if let dbl = dict["timestampMs"]?.doubleValue {
-            ts = Int64(dbl.rounded())
-        } else {
-            ts = 0
-        }
+        let ts = decodeTimestampMillis(dict["timestampMs"])
         let crumbs = (dict["breadcrumbs"]?.arrayValue ?? []).compactMap(CrashlyticsBreadcrumbEntry.fromWire)
         return CrashlyticsRecordedReport(
             reportID: reportID,
