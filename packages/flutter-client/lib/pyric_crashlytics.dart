@@ -25,6 +25,7 @@ export 'src/crashlytics/crashlytics_wire_codec.dart'
         mapCrashlyticsBridgeException,
         normalizeCrashlyticsCustomEntry,
         normalizeCrashlyticsCustomKeyBatch,
+        normalizeCrashlyticsErrorCode,
         truncateCrashlyticsString;
 export 'src/crashlytics/firebase_crashlytics.dart'
     show

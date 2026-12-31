@@ -113,9 +113,7 @@ class FirebaseCrashlytics {
     }
     while (_pendingDisposals.isNotEmpty) {
       final snapshot = _pendingDisposals.toList(growable: false);
-      try {
-        await Future.wait(snapshot);
-      } catch (_) {}
+      await Future.wait(snapshot.map((f) => f.catchError((Object _) {})));
       _pendingDisposals.removeAll(snapshot);
     }
   }
@@ -168,11 +166,7 @@ class FirebaseCrashlytics {
 
   void _ensureNotDisposed() {
     if (_isDisposed) {
-      throw FirebaseException(
-        plugin: firebaseCrashlyticsPluginName,
-        code: 'disposed',
-        message: 'This FirebaseCrashlytics instance has been disposed.',
-      );
+      throw disposedCrashlyticsException();
     }
   }
 
@@ -190,6 +184,9 @@ class FirebaseCrashlytics {
 
   /// Underlying [PyricBridgeClient] used by this Crashlytics instance.
   PyricBridgeClient get bridgeClient => _session.bridgeClient;
+
+  /// Whether [dispose] has been called on this instance.
+  bool get isDisposed => _isDisposed;
 
   /// Whether Crashlytics report collection is currently enabled for this app.
   bool get isCrashlyticsCollectionEnabled {
@@ -398,7 +395,8 @@ class FirebaseCrashlytics {
   Future<void> recordFlutterError(
     FlutterErrorDetails flutterErrorDetails, {
     bool fatal = false,
-  }) {
+  }) async {
+    _ensureNotDisposed();
     final contextReason = flutterErrorDetails.context
         ?.toStringDeep(minLevel: DiagnosticLevel.info)
         .trim();
@@ -444,8 +442,8 @@ class FirebaseCrashlytics {
           if (flag is bool) {
             return flag;
           }
-          final count = (raw['count'] as num?)?.toInt() ?? 0;
-          return count > 0;
+          final count = raw['count'];
+          return count is num && count.isFinite && count.toInt() > 0;
         }
         return false;
       }
@@ -492,6 +490,7 @@ class FirebaseCrashlytics {
 
   /// Test helper overriding the local previous-execution crash flag.
   void simulatePreviousCrashForTest([bool didCrash = true]) {
+    _ensureNotDisposed();
     _local.didCrashOnPreviousExecution = didCrash;
   }
 
@@ -500,7 +499,6 @@ class FirebaseCrashlytics {
   /// aborting the Dart VM process.
   Never crash() {
     _ensureNotDisposed();
-    _local.didCrashOnPreviousExecution = true;
     final error = CrashlyticsSimulatedCrashError();
     final stack = StackTrace.current;
     unawaited(
@@ -553,7 +551,7 @@ class FirebaseCrashlytics {
     return CrashlyticsAppState.fromWireMap(raw);
   }
 
-  /// Awaits pending background operations and disconnects any owned bridge client.
+  /// Awaits pending background operations, clears local state, and disconnects any owned bridge client.
   Future<void> dispose() {
     final existing = _disposeFuture;
     if (existing != null) {
@@ -580,6 +578,7 @@ class FirebaseCrashlytics {
     try {
       await _session.drain();
     } finally {
+      _local.clear();
       await _session.dispose();
     }
   }
