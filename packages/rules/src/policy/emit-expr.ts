@@ -60,10 +60,10 @@ const SHARED_ALIASES: Readonly<Record<string, string>> = {
   listToSet: '_5', listMethod: '_6', collHas: '_7', setOp: '_8',
   fTk: '_9', fCb: '$a', fNg: '$b', fMod: '$c', fMnan: '$d',
   fMrnd: '$e', fMabs: '$f', fMpow: '$g', fMkSp: '$h', fRegSp: '$i',
-  fMsin: '$j', fMcos: '$k', fMlog1p: '$l',
+  fMsin: '$j', fMcos: '$k', fMlog1p: '$l', withRecord: '$m',
 };
 
-const STATEFUL_HELPERS = new Set(['replaceAt', 'range', 'locate', 'sorted', 'chain', 'omit']);
+const STATEFUL_HELPERS = new Set(['replaceAt', 'range', 'locate', 'sorted', 'chain', 'omit', 'withRecord']);
 const STR_ZERO_ARG_METHODS = new Set(['lower', 'upper', 'trim', 'toUtf8']);
 const BYTES_ZERO_ARG_METHODS = new Set(['toBase64', 'toHexString']);
 const MAP_DIFF_METHODS = new Set(['addedKeys', 'removedKeys', 'changedKeys', 'affectedKeys', 'unchangedKeys']);
@@ -504,12 +504,13 @@ function emitExprRaw(
           if (!a0Info.mayFail && a0Info.kind === 'float') return `Math.${e.name}(${a0})`;
           return sh ? `${useShared(sh, e.name)}(${a0})` : `$.${e.name}(${a0})`;
         }
+        const rtName = e.name === 'with' ? 'withRecord' : e.name;
         const argList = e.args.map((a) => child(a)).join(sh ? ',' : ', ');
         if (sh) {
-          const fnAlias = useShared(sh, e.name);
-          return STATEFUL_HELPERS.has(e.name) ? `${fnAlias}($,${argList})` : `${fnAlias}(${argList})`;
+          const fnAlias = useShared(sh, rtName);
+          return STATEFUL_HELPERS.has(rtName) ? `${fnAlias}($,${argList})` : `${fnAlias}(${argList})`;
         }
-        return `$.${e.name}(${argList})`;
+        return `$.${rtName}(${argList})`;
       }
       return reject('Unknown function ' + e.name);
     }

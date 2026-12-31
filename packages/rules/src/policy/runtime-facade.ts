@@ -30,6 +30,7 @@ function opLocate(s,x,v){return capSt2(locate,s,x,v);}
 function opSorted(s,x){return capSt1(sorted,s,x);}
 function opChain(s,x,y){return capSt2(chain,s,x,y);}
 function opOmit(s,x,f){return capSt2(omit,s,x,f);}
+function opWithRecord(s,r,u){return capSt2(withRecord,s,r,u);}
 function opEq(s,a,b){return capSt2(eq,s,a,b);}
 function opTraverse(s,o,x,p,b){if(o instanceof RuleError)return o;if(x instanceof RuleError)return x;if(p instanceof RuleError)return p;if(b instanceof RuleError)return b;try{return traverse(s,o,x,p,b);}${CATCH_RULE}}
 function opLoopList(x,b){return cap2(loopList,x,b);}
@@ -112,6 +113,7 @@ export const boundedRuntimeClass = `class Runtime{
   sorted(x){return opSorted(this,x);}
   chain(x,y){return opChain(this,x,y);}
   omit(x,f){return opOmit(this,x,f);}
+  withRecord(r,u){return opWithRecord(this,r,u);}
   eq(a,b){return opEq(this,a,b);}
   traverse(o,x,p,b){return opTraverse(this,o,x,p,b);}
   loopList(x,b){return opLoopList(x,b);}
@@ -179,6 +181,7 @@ export const boundedRuntimeSelf = `class Runtime{
   sorted(x){return capSt1(sorted,this,x);}
   chain(x,y){return capSt2(chain,this,x,y);}
   omit(x,f){return capSt2(omit,this,x,f);}
+  withRecord(r,u){return capSt2(withRecord,this,r,u);}
   eq(a,b){return capSt2(eq,this,a,b);}
   traverse(o,x,p,b){if(o instanceof RuleError)return o;if(x instanceof RuleError)return x;if(p instanceof RuleError)return p;if(b instanceof RuleError)return b;try{return traverse(this,o,x,p,b);}${CATCH_RULE}}
   loopList(x,b){return cap2(loopList,x,b);}
@@ -234,6 +237,7 @@ export const SHARED_RUNTIME_EXPORT_ENTRIES: ReadonlyArray<readonly [local: strin
   ['opSorted', 'sorted'],
   ['opChain', 'chain'],
   ['opOmit', 'omit'],
+  ['opWithRecord', 'withRecord'],
   ['opEq', 'eq'],
   ['opTraverse', 'traverse'],
   ['opFold', 'fold'],

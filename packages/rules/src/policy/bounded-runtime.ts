@@ -3,7 +3,7 @@
 // own-data/prototype hardening, non-absorbable tick limits, and static tree-shakeable exports.
 import { emitSharedRuntimeDeclarations } from './emit-declarations.js';
 import { boundedBoundaryRuntime } from './runtime-boundary.js';
-import { boundedCoreRuntime } from './runtime-core.js';
+import { boundedCoreRuntime, UNKNOWN_RECORD_FIELD } from './runtime-core.js';
 import {
   boundedRuntimeClass,
   boundedRuntimeOps,
@@ -414,6 +414,51 @@ function chain(st, xs, ys) {
   return xs.concat(ys);
 }
 function omit(st, s, flag) { text(s); text(flag); rtTick(st, s.length); return s.replace(flag, ''); }
+function _pickWith(rec, upd, k) {
+  checkKey(text(k));
+  const ud = _gpd(upd, k);
+  const d = ud && ud.enumerable ? ud : _gpd(rec, k);
+  if (_nd(d)) throw _mve(k);
+  return read(d.value);
+}
+function withRecord(st, rec, upd) {
+  if (!isMap(rec) || !isMap(upd)) fail('Expected two records');
+  const saved = mapOrder.get(rec);
+  const ks = saved || Object.keys(rec);
+  const uks = mapOrder.get(upd) || Object.keys(upd);
+  const nl = ks.length, ul = uks.length;
+  if (nl > 4096 || ul > 4096) limit('Record size bound exceeded');
+  rtTick(st, nl + ul);
+  for (let i = 0; i < ul; i++) {
+    const k = checkKey(text(uks[i]));
+    const rd = _gpd(rec, k);
+    if (!rd || !rd.enumerable) fail('${UNKNOWN_RECORD_FIELD}: ' + _fk(k));
+    if (_nd(rd)) throw _mve(k);
+    const ud = _gpd(upd, k);
+    if (_nd(ud)) throw _mve(k);
+    read(ud.value);
+  }
+  const sh = st.s || _modSp;
+  const hit = !saved && sh && nl >= 20 ? _matchSp(sh, ks, nl) : undefined;
+  if (hit !== undefined) {
+    const pl = _sb[nl] || (_sb[nl] = []), a = pl.pop() || _mkArg(nl);
+    let i = 0;
+    try {
+      for (; i < nl; i++) a[i] = _pickWith(rec, upd, ks[i]);
+      return _rc(hit[1], a);
+    } finally {
+      for (let j = 0; j < i; j++) a[j] = null;
+      if (pl.length < 32) _def(pl, pl.length, a);
+    }
+  }
+  const out = new _M();
+  for (let i = 0; i < nl; i++) {
+    const k = ks[i];
+    out[k] = _pickWith(rec, upd, k);
+  }
+  if (saved) mapOrder.set(out, saved);
+  return out;
+}
 function kind(x) {
   if (Array.isArray(x)) return 'list';
   if (x === null) return 'null';

@@ -27,7 +27,9 @@ import {
   type CheckedFunction,
   type CheckedPolicyIR,
 } from './check.js';
+import { isForbiddenKey } from './emit-analyze.js';
 import { isPureRulesExpr, parsePolicyIR, type IRBoundedOp, type IRExpr, type IRLetBinding } from './ir.js';
+import { applyRecordUpdate, evalIRMapLiteral } from './record-update.js';
 import { formatBoundedInputLimit, formatMissingOwnData } from './runtime-core.js';
 import { applyStandaloneMath, STANDALONE_MATH_METHODS } from './standalone-math.js';
 
@@ -56,7 +58,7 @@ export function createPolicyContext(
   };
 }
 
-function invokeStandaloneHelper(name: string, args: unknown[]): unknown {
+function invokeStandaloneHelper(name: string, args: unknown[], budget: ExpressionBudget): unknown {
   const requireSafeInt = (v: unknown): number => {
     const i = rulesInt(v);
     if (i === undefined || i < -9007199254740991n || i > 9007199254740991n) {
@@ -115,6 +117,8 @@ function invokeStandaloneHelper(name: string, args: unknown[]): unknown {
       if (typeof s !== 'string' || typeof flag !== 'string') throw new EvalError('Expected strings');
       return s.replace(flag, '');
     }
+    case 'with':
+      return applyRecordUpdate(args[0], args[1], budget);
     case 'fail': {
       const msg = args[0];
       if (typeof msg !== 'string') throw new EvalError('Expected a string');
@@ -294,7 +298,7 @@ export function evalIRFunction(checked: CheckedFunction, args: unknown[], ctx: E
   for (const binding of fn.lets) evalIRLet(binding, ctx, scope);
   if (loop) {
     const pureFn = { name: fn.name, parameters: fn.parameters, exported: fn.exported, lets: [], body: fn.body as Expression };
-    return evaluateLoop(pureFn, loop, ctx, scope);
+    return evaluateLoop(pureFn, loop, ctx, scope, (expr, s) => evalIRExpr(expr, ctx, s));
   }
   return evalIRExpr(fn.body, ctx, scope);
 }
@@ -318,7 +322,7 @@ export function evalIRExpr(expr: IRExpr, ctx: EvalIRContext, scope: Scope): unkn
       return res;
     }
     if (ctx.moduleMode && STANDALONE_HELPER_ARITIES.has(expr.name)) {
-      return invokeStandaloneHelper(expr.name, vals);
+      return invokeStandaloneHelper(expr.name, vals, ctx.expressionBudget);
     }
     throw new EvalError('Unknown function: ' + expr.name);
   }
@@ -355,18 +359,7 @@ export function evalIRExpr(expr: IRExpr, ctx: EvalIRContext, scope: Scope): unkn
       e.key.type === 'identifier' ? { type: 'literal', value: e.key.name, raw: JSON.stringify(e.key.name) } : e.key,
     );
     const vals = evalOperandsIR([...keys, ...expr.entries.map((e) => e.value)], ctx, scope);
-    const half = expr.entries.length;
-    const tempScope: Scope = Object.create(null);
-    const entries: { key: Expression; value: Expression }[] = [];
-    for (let i = 0; i < half; i++) {
-      const k = vals[i];
-      if (typeof k !== 'string') throw new EvalError('Map keys must be strings');
-      if (FORBIDDEN_KEYS.has(k)) throw new EvalError('Missing own data value: forbidden key ' + k);
-      const vn = '__v' + i;
-      tempScope[vn] = vals[half + i];
-      entries.push({ key: { type: 'literal', value: k, raw: JSON.stringify(k) }, value: { type: 'identifier', name: vn } });
-    }
-    return evaluate({ type: 'mapLiteral', entries }, ctx, tempScope);
+    return evalIRMapLiteral(vals, expr.entries.length, ctx);
   }
   if (expr.type === 'ternary') {
     const cond = requireBoolean(evalIRExpr(expr.condition, ctx, scope), expr.condition as Expression);
@@ -462,8 +455,6 @@ function evalCompoundIR(expr: IRExpr, ctx: EvalIRContext, scope: Scope): unknown
   return evaluate(rewritten, ctx, tempScope);
 }
 
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
 /** Sanitize and revive host input enforcing own-data, plain-prototype, key, and depth/node bounds. */
 export function sanitizeHostInput(
   value: unknown,
@@ -527,7 +518,7 @@ export function sanitizeHostInput(
     if (!desc.enumerable) continue;
     if (++count > 4096) throw new ResourceLimitError('Record size bound exceeded');
     if (key.length > 4096) throw new ResourceLimitError('String bound exceeded');
-    if (FORBIDDEN_KEYS.has(key)) throw new EvalError('Missing own data value: forbidden key ' + key);
+    if (isForbiddenKey(key)) throw new EvalError('Missing own data value: forbidden key ' + key);
     Object.defineProperty(out, key, {
       value: sanitizeHostInput(desc.value, state, depth + 1, keepSafeInt),
       enumerable: true,

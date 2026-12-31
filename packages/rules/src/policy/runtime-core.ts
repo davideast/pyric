@@ -1,22 +1,35 @@
 // Module-scope core primitives for hoisted standalone and shared policy runtimes.
 // Pure standard ECMAScript (zero Node dependencies, tree-shakeable with no side effects).
 const MISSING_OWN_DATA = 'Missing own data value';
+export const UNKNOWN_RECORD_FIELD = 'Unknown record field';
 const MAX_ERROR_KEY_CHARS = 64;
+
+function formatErrorKey(key: string | number): string {
+  const raw = String(key);
+  const truncated = raw.length > MAX_ERROR_KEY_CHARS;
+  let end = MAX_ERROR_KEY_CHARS;
+  if (truncated && (raw.charCodeAt(MAX_ERROR_KEY_CHARS - 1) & 0xfc00) === 0xd800) {
+    end = MAX_ERROR_KEY_CHARS - 1;
+  }
+  const sliced = truncated ? raw.slice(0, end) : raw;
+  const safe = sliced.replace(
+    /[\x00-\x1f\x7f]/g,
+    (ch) => '\\x' + ch.charCodeAt(0).toString(16).padStart(2, '0'),
+  );
+  const display = raw === '' ? '""' : safe;
+  const suffix = truncated ? '...(truncated)' : '';
+  return display + suffix;
+}
 
 /** Format a `Missing own data value` message with a bounded, control-escaped key when known. */
 export function formatMissingOwnData(key?: unknown): string {
   if (typeof key !== 'string' && typeof key !== 'number') return MISSING_OWN_DATA;
-  const raw = String(key);
-  const truncated = raw.length > MAX_ERROR_KEY_CHARS;
-  const end =
-    truncated && (raw.charCodeAt(MAX_ERROR_KEY_CHARS - 1) & 0xfc00) === 0xd800
-      ? MAX_ERROR_KEY_CHARS - 1
-      : MAX_ERROR_KEY_CHARS;
-  const safe = (truncated ? raw.slice(0, end) : raw).replace(
-    /[\x00-\x1f\x7f]/g,
-    (ch) => '\\x' + ch.charCodeAt(0).toString(16).padStart(2, '0'),
-  );
-  return `${MISSING_OWN_DATA}: ${raw === '' ? '""' : safe}${truncated ? '...(truncated)' : ''}`;
+  return `${MISSING_OWN_DATA}: ${formatErrorKey(key)}`;
+}
+
+/** Format an `Unknown record field` message with a bounded, control-escaped key. */
+export function formatUnknownRecordField(key: string): string {
+  return `${UNKNOWN_RECORD_FIELD}: ${formatErrorKey(key)}`;
 }
 
 /** Format the interpreter's resource-limit message when a `bounded.*` input exceeds its limit. */
@@ -47,7 +60,8 @@ function list(x) { if (!Array.isArray(x)) fail('Expected a list'); if (x.length 
 function text(x) { if (typeof x !== 'string') fail('Expected a string'); if (x.length > 4096) limit('String bound exceeded'); return x; }
 function valTag(x) { return x !== null && typeof x === 'object' && Object.hasOwn(x, VAL_TAG) ? x[VAL_TAG] : 0; }
 const _MV='${MISSING_OWN_DATA}';
-function _mv(k){if(typeof k!=='string'&&typeof k!=='number')return _MV;const r=String(k),t=r.length>${MAX_ERROR_KEY_CHARS},e=t&&(r.charCodeAt(${MAX_ERROR_KEY_CHARS - 1})&0xfc00)===0xd800?${MAX_ERROR_KEY_CHARS - 1}:${MAX_ERROR_KEY_CHARS},s=(t?r.slice(0,e):r).replace(/[\\x00-\\x1f\\x7f]/g,(c)=>'\\\\x'+c.charCodeAt(0).toString(16).padStart(2,'0'));return _MV+': '+(r===''?'""':s)+(t?'...(truncated)':'');}
+function _fk(k){const r=String(k),t=r.length>${MAX_ERROR_KEY_CHARS},e=t&&(r.charCodeAt(${MAX_ERROR_KEY_CHARS - 1})&0xfc00)===0xd800?${MAX_ERROR_KEY_CHARS - 1}:${MAX_ERROR_KEY_CHARS},s=(t?r.slice(0,e):r).replace(/[\\x00-\\x1f\\x7f]/g,(c)=>'\\\\x'+c.charCodeAt(0).toString(16).padStart(2,'0'));return (r===''?'""':s)+(t?'...(truncated)':'');}
+function _mv(k){return typeof k!=='string'&&typeof k!=='number'?_MV:_MV+': '+_fk(k);}
 function _mve(k){return new RuleError(_mv(k));}
 function checkKey(k) { if (k.length >= 9 && (k === '__proto__' || k === 'constructor' || k === 'prototype')) fail(_MV + ': forbidden key ' + k); return k; }
 function ownData(obj, key) {

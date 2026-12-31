@@ -122,8 +122,14 @@ export function checkLoop(fn: FunctionDef, loop: FunctionLoop, names: Set<string
   return { ...loop, input, limit, readValue: loopValueReader(fn, input, loop.step) };
 }
 
-export function evaluateLoop(fn: FunctionDef, loop: CheckedLoop, ctx: { expressionBudget: ExpressionBudget }, scope: Record<string, unknown>): unknown {
-  const items = evaluate(loop.input, ctx, scope);
+export function evaluateLoop(
+  fn: FunctionDef,
+  loop: CheckedLoop,
+  ctx: { expressionBudget: ExpressionBudget },
+  scope: Record<string, unknown>,
+  evalExpr: (expr: Expression, scope: Record<string, unknown>) => unknown = (expr, s) => evaluate(expr, ctx, s),
+): unknown {
+  const items = evalExpr(loop.input, scope);
   if (!Array.isArray(items)) throw new EvalError(fn.name + ': for...of requires a list');
   const length = items.length;
   if (length > loop.limit) throw new ResourceLimitError(fn.name + ': for...of input length ' + length + ' exceeds declared bound ' + loop.limit);
@@ -132,13 +138,13 @@ export function evaluateLoop(fn: FunctionDef, loop: CheckedLoop, ctx: { expressi
     scope[loop.item] = items[i];
     if (loop.step.kind === 'guards') {
       for (const {condition, result} of loop.step.guards) {
-        if (requireBoolean(evaluate(condition, ctx, scope), condition)) return evaluate(result, ctx, scope);
+        if (requireBoolean(evalExpr(condition, scope), condition)) return evalExpr(result, scope);
       }
     } else {
-      scope[loop.step.target] = evaluate(loop.step.value, ctx, scope);
+      scope[loop.step.target] = evalExpr(loop.step.value, scope);
     }
   }
-  return evaluate(fn.body, ctx, scope);
+  return evalExpr(fn.body, scope);
 }
 
 // A conservative size/work ceiling before unrolling. This pure subset has no
