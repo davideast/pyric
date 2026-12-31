@@ -7,7 +7,7 @@ import { matchStorageUrl, type StorageLocation } from './url-forms.js';
 /**
  * The Node host's HTTP byte route. Its paths follow Firebase's download paths
  * under the pyric namespace: `<prefix><bucket>/o/<encoded path>` for an object,
- * `<prefix><bucket>/o?name=…` for an upload.
+ * `<prefix><bucket>/o?name=...` for an upload.
  */
 export const STORAGE_ROUTE_PREFIX = '/__pyric/storage/v0/b/';
 
@@ -47,12 +47,41 @@ function productionLocationOf(url: URL): StorageLocation | undefined {
   return location;
 }
 
+/** The bucket, object path, and optional download token a production Storage URL names. */
+export interface ProductionStorageTarget {
+  readonly bucket: string;
+  readonly path: string;
+  readonly token?: string;
+}
+
+/**
+ * Parses a production Firebase Storage or Cloud Storage object download URL
+ * into its bucket, decoded object path, and optional `token` query parameter,
+ * or returns `undefined` for any other URL (including Cloud Storage JSON API
+ * paths and URLs that do not name an object).
+ */
+export function parseProductionStorageUrl(productionUrl: string): ProductionStorageTarget | undefined {
+  let url: URL;
+  try {
+    url = new URL(productionUrl);
+  } catch {
+    return undefined;
+  }
+  const location = productionLocationOf(url);
+  if (location === undefined) return undefined;
+  const token = url.searchParams.get('token') ?? undefined;
+  if (token === undefined) {
+    return { bucket: location.bucket, path: location.path };
+  }
+  return { bucket: location.bucket, path: location.path, token };
+}
+
 /**
  * The byte route URL, on the host at `hostOrigin`, for the object a production
  * download URL names.
  *
  * It takes the download URL form
- * (`https://firebasestorage.googleapis.com/v0/b/<bucket>/o/<path>?alt=media&token=…`)
+ * (`https://firebasestorage.googleapis.com/v0/b/<bucket>/o/<path>?alt=media&token=...`)
  * and the Cloud Storage forms (`https://storage.googleapis.com/<bucket>/<path>`,
  * `storage.cloud.google.com`), names the same bucket and object on the host's
  * byte route, and keeps the URL's `token`. A token set through
@@ -64,14 +93,7 @@ function productionLocationOf(url: URL): StorageLocation | undefined {
  * Returns undefined for a URL that names no object on those hosts.
  */
 export function localStorageUrl(productionUrl: string, hostOrigin: string): string | undefined {
-  let url: URL;
-  try {
-    url = new URL(productionUrl);
-  } catch {
-    return undefined;
-  }
-  const location = productionLocationOf(url);
-  if (location === undefined) return undefined;
-  const token = url.searchParams.get('token') ?? undefined;
-  return new URL(storageObjectPath(location.bucket, location.path, token), hostOrigin).href;
+  const target = parseProductionStorageUrl(productionUrl);
+  if (target === undefined) return undefined;
+  return new URL(storageObjectPath(target.bucket, target.path, target.token), hostOrigin).href;
 }

@@ -68,6 +68,7 @@ import { installWorkerGuard } from './worker-guard.js';
 import { installChildProcessGuard, pinInheritedVariables } from './child-process-guard.js';
 import { installRemotePeerMark } from './remote-peer-mark.js';
 import { installProcessHealth, sandboxHost } from './process-health.js';
+import { installStorageFetchIntercept } from './storage-fetch.js';
 import { liveAppDirs } from './live-package.js';
 import type { remoteSandbox as remoteSandboxFn } from '../remote/lazy.js';
 import { resolveAiMode, type AiMode } from '../serve/firebase-module-swap.js';
@@ -189,6 +190,7 @@ function activate(activatedSandbox: string): void {
     writeStderr,
   );
   const activatedInstance = process.env.PYRIC_SANDBOX_INSTANCE;
+  const activatedSessionToken = process.env.PYRIC_SESSION_TOKEN;
   const activatedAiMode = resolveAiMode(undefined, process.env);
   // Pin the sandbox activator, AI mode, and host-binding variables so mutating
   // or deleting `process.env` in the parent cannot drop sandbox enforcement or
@@ -210,6 +212,13 @@ function activate(activatedSandbox: string): void {
     instanceId: activatedInstance,
     host: sandboxHost(activatedSandbox),
   }));
+  // Intercept server-side GET/HEAD fetch() calls for active-project Firebase Storage URLs
+  // and route them to the connected hosted sandbox byte route (opt-out via PYRIC_REGISTER_FETCH_STORAGE=0).
+  installStorageFetchIntercept({
+    activatedSandbox,
+    activatedInstance,
+    activatedSessionToken,
+  });
 
   const appImporterUrls: string[] = [];
   registerHooks({

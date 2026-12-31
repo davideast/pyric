@@ -241,18 +241,22 @@ export function trustedFetch(trust: HostTrust): HostFetch {
   return async (input, init = {}) => {
     const isOtherOrigin = !isTrustedOrigin(trust, input);
     if (isOtherOrigin) return fetch(input, init);
+    if (init.signal?.aborted) {
+      throw init.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+    }
+    const method = (init.method ?? 'GET').toUpperCase();
     const hasBody = init.body !== undefined && init.body !== null;
     const body = hasBody ? Buffer.from(await new Response(init.body).arrayBuffer()) : undefined;
     const headers = Object.fromEntries(new Headers(init.headers));
     return new Promise<Response>((resolveResponse, reject) => {
       const request = httpsRequest(new URL(input), {
-        method: init.method ?? 'GET',
+        method,
         headers,
         agent,
         signal: init.signal ?? undefined,
       }, (response) => {
         const status = response.statusCode ?? 502;
-        const hasNoBody = NULL_BODY_STATUSES.has(status);
+        const hasNoBody = NULL_BODY_STATUSES.has(status) || method === 'HEAD';
         if (hasNoBody) response.resume();
         const stream: BodyInit | null = hasNoBody ? null : (Readable.toWeb(response) as unknown as BodyInit);
         resolveResponse(new Response(stream, {
