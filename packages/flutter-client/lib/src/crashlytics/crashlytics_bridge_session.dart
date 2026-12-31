@@ -10,6 +10,7 @@ import 'crashlytics_types.dart';
 import 'crashlytics_wire_codec.dart';
 
 final RegExp _invalidEmulatorHostChars = RegExp(r'[\s/?#@\\\x00-\x1f\x7f]');
+final RegExp _appCheckWhitespacePattern = RegExp(r'\s');
 
 FirebaseException _invalidEndpointException(String host, int port) {
   return FirebaseException(
@@ -19,7 +20,8 @@ FirebaseException _invalidEndpointException(String host, int port) {
   );
 }
 
-FirebaseException _disposedSessionException() {
+/// Builds the canonical `disposed` error for a closed Crashlytics instance.
+FirebaseException disposedCrashlyticsException() {
   return FirebaseException(
     plugin: firebaseCrashlyticsPluginName,
     code: 'disposed',
@@ -108,8 +110,13 @@ class CrashlyticsBridgeSession {
       );
     }
     if (effectiveAppCheck is PyricFirebaseAppCheckPlatform) {
+      final scopedAppCheck = effectiveAppCheck.resolveActivatedForApp(
+        app,
+        ignoreDisposed: true,
+      );
+      final bridgeSource = scopedAppCheck ?? effectiveAppCheck;
       return CrashlyticsBridgeSession(
-        bridgeClient: effectiveAppCheck.bridgeClient,
+        bridgeClient: bridgeSource.bridgeClient,
         ownsBridgeClient: false,
         hasConfiguredBridge: true,
         app: app,
@@ -171,7 +178,7 @@ class CrashlyticsBridgeSession {
   }
 
   final FirebaseApp? _app;
-  final FirebaseAppCheckPlatform? _explicitAppCheck;
+  FirebaseAppCheckPlatform? _explicitAppCheck;
 
   PyricBridgeClient _bridgeClient;
   bool _ownsBridgeClient;
@@ -189,12 +196,12 @@ class CrashlyticsBridgeSession {
 
   Future<void> useEmulator(String host, int port) async {
     if (_isDisposed) {
-      throw _disposedSessionException();
+      throw disposedCrashlyticsException();
     }
     final target = parseCrashlyticsEmulatorEndpoint(host, port);
     return enqueue(() async {
       if (_isDisposed) {
-        throw _disposedSessionException();
+        throw disposedCrashlyticsException();
       }
       final nextClient = PyricBridgeClient(
         uri: target.endpoint,
@@ -212,7 +219,7 @@ class CrashlyticsBridgeSession {
         if (_isDisposed || !identical(_bridgeClient, nextClient)) {
           await nextClient.disconnect();
           if (_isDisposed) {
-            throw _disposedSessionException();
+            throw disposedCrashlyticsException();
           }
           return;
         }
@@ -220,13 +227,13 @@ class CrashlyticsBridgeSession {
         if (_isDisposed || !identical(_bridgeClient, nextClient)) {
           await nextClient.disconnect();
           if (_isDisposed) {
-            throw _disposedSessionException();
+            throw disposedCrashlyticsException();
           }
         }
       } catch (error, stackTrace) {
         await nextClient.disconnect();
         if (_isDisposed) {
-          throw _disposedSessionException();
+          throw disposedCrashlyticsException();
         }
         Error.throwWithStackTrace(
           mapCrashlyticsBridgeException(error, stackTrace),
@@ -236,40 +243,68 @@ class CrashlyticsBridgeSession {
     });
   }
 
-  Future<String?> resolveAppCheckToken() async {
+  FirebaseAppCheckPlatform? _resolveAppCheckTarget() {
     final explicit = _explicitAppCheck;
     if (explicit != null) {
-      if (explicit is PyricFirebaseAppCheckPlatform && !explicit.isActivated) {
-        return null;
-      }
-      try {
-        final token = await explicit.getToken(false);
-        if (token != null && token.isNotEmpty) {
-          return token;
+      if (explicit is PyricFirebaseAppCheckPlatform) {
+        if (explicit.isDisposed) {
+          return null;
         }
-      } catch (_) {
-        return null;
+        return explicit.resolveActivatedForApp(
+          _app,
+          preferRegisteredDelegate: false,
+          ignoreDisposed: true,
+        );
       }
-      return null;
+      return explicit;
     }
 
     final registered = _resolveActivatedRegisteredAppCheck(_app);
     if (registered != null) {
-      try {
-        final token = await registered.getToken(false);
-        if (token != null && token.isNotEmpty) {
-          return token;
-        }
-      } catch (_) {
+      return registered;
+    }
+
+    final FirebaseAppCheckPlatform global;
+    try {
+      global = FirebaseAppCheckPlatform.instance;
+    } catch (_) {
+      return null;
+    }
+    if (global is PyricFirebaseAppCheckPlatform ||
+        global is MethodChannelFirebaseAppCheck) {
+      return null;
+    }
+    return global;
+  }
+
+  Future<String?> resolveAppCheckToken() async {
+    if (_isDisposed) {
+      return null;
+    }
+    final target = _resolveAppCheckTarget();
+    if (target == null) {
+      return null;
+    }
+    try {
+      final token = await target.getToken(false);
+      if (_isDisposed ||
+          token == null ||
+          token.isEmpty ||
+          _appCheckWhitespacePattern.hasMatch(token)) {
         return null;
       }
+      return token;
+    } catch (_) {
+      return null;
     }
-    return null;
   }
 
   /// Runs [action] strictly after earlier queued operations on this session
   /// settle, without letting a prior failure abort or poison later callers.
   Future<T> enqueue<T>(Future<T> Function() action) {
+    if (_isDisposed) {
+      return Future<T>.error(disposedCrashlyticsException());
+    }
     final previous = _opTail;
     final gate = Completer<void>();
     final gateFuture = gate.future;
@@ -297,15 +332,24 @@ class CrashlyticsBridgeSession {
   }
 
   Future<dynamic> runOp(String method, Map<String, dynamic> params) async {
+    if (_isDisposed) {
+      throw disposedCrashlyticsException();
+    }
     final client = _bridgeClient;
     try {
       final token = await resolveAppCheckToken();
+      if (_isDisposed) {
+        throw disposedCrashlyticsException();
+      }
       final payload = <String, dynamic>{
         ...params,
         if (token != null) 'appCheckToken': token,
       };
       return await client.op(method, payload);
     } catch (error, stackTrace) {
+      if (_isDisposed) {
+        throw disposedCrashlyticsException();
+      }
       Error.throwWithStackTrace(
         mapCrashlyticsBridgeException(error, stackTrace),
         stackTrace,
@@ -319,6 +363,8 @@ class CrashlyticsBridgeSession {
       return existing;
     }
     _isDisposed = true;
+    _hasConfiguredBridge = false;
+    _explicitAppCheck = null;
     final Future<void> future;
     if (_ownsBridgeClient) {
       future = _bridgeClient.disconnect();

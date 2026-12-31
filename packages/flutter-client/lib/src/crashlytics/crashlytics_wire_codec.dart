@@ -149,33 +149,66 @@ String formatDartStackTrace(StackTrace? stack) {
   return text;
 }
 
+bool _isCrashlyticsCodePrefix(String prefix) {
+  return prefix == 'crashlytics' ||
+      prefix == 'firebase_crashlytics' ||
+      prefix == 'firebase-crashlytics';
+}
+
+/// Normalizes bridge Crashlytics error codes by stripping leading
+/// `crashlytics/`, `firebase_crashlytics/`, and `firebase-crashlytics/`
+/// prefixes and mapping separators to lowercase kebab-case.
+String normalizeCrashlyticsErrorCode(String rawCode) {
+  final trimmed = rawCode.trim();
+  if (trimmed.isEmpty) {
+    return 'unknown';
+  }
+  var stripped = trimmed;
+  final slashIndex = trimmed.indexOf('/');
+  if (slashIndex > 0) {
+    final prefix = trimmed.substring(0, slashIndex).trim().toLowerCase();
+    if (_isCrashlyticsCodePrefix(prefix)) {
+      stripped = trimmed.substring(slashIndex + 1).trim();
+    }
+  }
+  if (stripped.isEmpty) {
+    return 'unknown';
+  }
+  return stripped.toLowerCase().replaceAll('_', '-');
+}
+
 /// Maps bridge transport failures into [FirebaseException] under `firebase_crashlytics`.
+///
+/// Leaves [FirebaseException.stackTrace] unset so `FirebaseException.toString()`
+/// stays concise; callers rethrowing with context should use
+/// `Error.throwWithStackTrace`.
 FirebaseException mapCrashlyticsBridgeException(
   Object error, [
   StackTrace? stackTrace,
 ]) {
   if (error is FirebaseException) {
-    return error;
-  }
-  if (error is PyricBridgeException) {
-    var code = error.code.trim();
-    if (code.toLowerCase().startsWith('crashlytics/')) {
-      code = code.substring('crashlytics/'.length);
-    }
-    if (code.isEmpty) {
-      code = 'unknown';
+    final normalizedCode = normalizeCrashlyticsErrorCode(error.code);
+    if (error.plugin == firebaseCrashlyticsPluginName &&
+        error.code == normalizedCode &&
+        error.stackTrace == null) {
+      return error;
     }
     return FirebaseException(
       plugin: firebaseCrashlyticsPluginName,
-      code: code,
+      code: normalizedCode,
       message: error.message,
-      stackTrace: stackTrace,
+    );
+  }
+  if (error is PyricBridgeException) {
+    return FirebaseException(
+      plugin: firebaseCrashlyticsPluginName,
+      code: normalizeCrashlyticsErrorCode(error.code),
+      message: error.message,
     );
   }
   return FirebaseException(
     plugin: firebaseCrashlyticsPluginName,
     code: 'unknown',
     message: error.toString(),
-    stackTrace: stackTrace,
   );
 }

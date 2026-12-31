@@ -144,6 +144,19 @@ class LocalCrashlyticsStore {
     }
   }
 
+  /// Releases all buffered local Crashlytics state after instance disposal.
+  void clear() {
+    collectionOverride = null;
+    userId = null;
+    didCrashOnPreviousExecution = false;
+    _reportSequence = 0;
+    customKeys.clear();
+    breadcrumbs.clear();
+    logs.clear();
+    reports.clear();
+    unsentReports.clear();
+  }
+
   CrashlyticsAppState snapshot({required bool collectionEnabled}) {
     return CrashlyticsAppState(
       collectionEnabled: collectionEnabled,

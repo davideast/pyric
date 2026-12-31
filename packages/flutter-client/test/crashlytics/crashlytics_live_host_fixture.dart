@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart' show Firebase;
 import 'package:firebase_core_platform_interface/firebase_core_platform_interface.dart';
+import 'package:flutter/foundation.dart'
+    show ErrorDescription, FlutterErrorDetails, debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pyric_firestore/pyric_app_check.dart';
 import 'package:pyric_firestore/pyric_crashlytics.dart';
@@ -141,6 +143,86 @@ Matcher isCrashlyticsFirebaseError(String code) {
   return isA<FirebaseException>()
       .having((e) => e.plugin, 'plugin', equals(firebaseCrashlyticsPluginName))
       .having((e) => e.code, 'code', equals(code));
+}
+
+Matcher isConciseCrashlyticsError(String code, {Matcher? message}) {
+  var matcher = isCrashlyticsFirebaseError(code) as TypeMatcher<FirebaseException>;
+  matcher = matcher.having((e) => e.stackTrace, 'stackTrace', isNull);
+  if (message != null) {
+    matcher = matcher.having((e) => e.message, 'message', message);
+  }
+  return matcher;
+}
+
+Future<int> allocateClosedLoopbackPort() async {
+  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final port = server.port;
+  await server.close();
+  return port;
+}
+
+Future<void> expectAllDisposedCrashlyticsEntryPointsRejected(
+  FirebaseCrashlytics crash,
+  String host,
+  int port,
+) async {
+  var collectorCalls = 0;
+  FlutterErrorDetails makeDetails() => FlutterErrorDetails(
+        exception: StateError('disposed-flutter-error'),
+        stack: StackTrace.current,
+        context: ErrorDescription('after dispose'),
+        informationCollector: () {
+          collectorCalls += 1;
+          throw StateError('informationCollector must not run after dispose');
+        },
+      );
+
+  final printed = <String?>[];
+  final previousDebugPrint = debugPrint;
+  debugPrint = (String? message, {int? wrapWidth}) => printed.add(message);
+  try {
+    // Capture every Future synchronously so a synchronous throw fails the test.
+    final pending = <Future<Object?>>[
+      crash.useCrashlyticsEmulator(host, port),
+      crash.useEmulator(host, port),
+      crash.setCrashlyticsCollectionEnabled(false),
+      crash.setCrashlyticsCollectionEnabled(null),
+      crash.setUserIdentifier('users/u-disposed'),
+      crash.setCustomKey('item', 'items/disposed'),
+      crash.setCustomKey('', 'bad'),
+      crash.setCustomKeysAndValues(<String, Object?>{'doc': 'docs/disposed'}),
+      crash.setCustomKeysAndValues(const <String, Object?>{}),
+      crash.log('post-dispose-must-not-send'),
+      crash.recordError(
+        StateError('post-dispose'),
+        StackTrace.current,
+        printDetails: true,
+      ),
+      crash.recordFlutterError(makeDetails()),
+      crash.recordFlutterFatalError(makeDetails()),
+      crash.checkForUnsentReports(),
+      crash.sendUnsentReports(),
+      crash.deleteUnsentReports(),
+      crash.didCrashOnPreviousExecution(),
+      crash.flush(),
+      crash.getState(),
+      crash.fetchAppState(),
+    ];
+    await Future.wait<void>(<Future<void>>[
+      for (final future in pending)
+        expectLater(future, throwsA(isConciseCrashlyticsError('disposed'))),
+    ]);
+  } finally {
+    debugPrint = previousDebugPrint;
+  }
+
+  expect(collectorCalls, equals(0));
+  expect(printed, isEmpty);
+  expect(() => crash.crash(), throwsA(isConciseCrashlyticsError('disposed')));
+  expect(
+    () => crash.simulatePreviousCrashForTest(true),
+    throwsA(isConciseCrashlyticsError('disposed')),
+  );
 }
 
 List<(String, int)> invalidCrashlyticsEndpoints(int validPort) {

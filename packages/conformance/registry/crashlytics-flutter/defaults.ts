@@ -11,6 +11,9 @@ export const LIVE_HOST_CONFORMANCE_TEST =
 export const LIVE_HOST_INSTANCE_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-flutter-crashlytics-instance-conformance.test.ts';
 
+export const LIVE_HOST_SECURITY_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-flutter-crashlytics-security-conformance.test.ts';
+
 export interface FlutterCrashlyticsRowSeed {
   order?: number;
   api: string;
