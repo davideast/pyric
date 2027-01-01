@@ -1,8 +1,8 @@
 /**
  * Headless Chromium session for modular `rig: 'storage-browser'` probes.
  *
- * Bundles `storage-browser-client.ts` in memory with `Bun.build`
- * (`target: 'browser'`), serves it from a loopback HTTP server at
+ * Bundles `storage-browser-client.ts` in memory via a `bun build` child process
+ * (`--target=browser --format=iife`), serves it from a loopback HTTP server at
  * `http://localhost:<port>` (default 4173, overridable via
  * `PYRIC_ORACLE_STORAGE_BROWSER_PORT`), runs the read-only CORS preflight in
  * `storage-browser-cors.ts` before launching Chromium, and executes
@@ -27,6 +27,8 @@ import {
 
 const LOG_LABEL = '[storage-browser]';
 const CLIENT_ENTRY_PATH = fileURLToPath(new URL('./storage-browser-client.ts', import.meta.url));
+const CONFORMANCE_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const BUNDLE_TIMEOUT_MS = 30_000;
 const BRIDGE_READY_TIMEOUT_MS = 30_000;
 const CORS_PATTERN = /cors|access-control-allow-/i;
 const FAILED_REQUEST_PATTERN = /cors|ERR_FAILED/i;
@@ -160,22 +162,51 @@ export function resolveStorageBrowserPort(
 /**
  * Bundles `storage-browser-client.ts` into an in-memory browser IIFE using the
  * upstream `firebase/*` browser export conditions (no files written to disk).
+ *
+ * Runs `bun build` in its own process and reads stdout because multiple
+ * in-process `Bun.build` calls against `@firebase/*` in one `bun test` process
+ * fail with `EISDIR` or `Unexpected reading file` on `node_modules/.bun` ESM
+ * files (same workaround as `test/apps/replay/messaging-browser.test.ts`).
  */
 export async function bundleStorageBrowserClient(): Promise<string> {
-  const built = await Bun.build({
-    entrypoints: [CLIENT_ENTRY_PATH],
-    target: 'browser',
-    format: 'iife',
-  });
-  if (!built.success) {
-    const messages = built.logs.map((entry) => entry.message).join('; ');
-    throw new Error(`${LOG_LABEL} browser client bundle failed: ${messages}`);
+  const proc = Bun.spawn(
+    [process.execPath, 'build', CLIENT_ENTRY_PATH, '--target=browser', '--format=iife'],
+    {
+      cwd: CONFORMANCE_ROOT,
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  );
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    proc.kill();
+  }, BUNDLE_TIMEOUT_MS);
+  try {
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    if (timedOut) {
+      throw new Error(
+        `${LOG_LABEL} browser client bundle timed out after ${BUNDLE_TIMEOUT_MS}ms.`,
+      );
+    }
+    if (exitCode !== 0) {
+      const detail = stderr.trim() || stdout.trim();
+      throw new Error(
+        `${LOG_LABEL} browser client bundle failed (exit ${String(exitCode)})${detail ? `: ${detail}` : '.'}`,
+      );
+    }
+    if (stdout.trim().length === 0) {
+      throw new Error(`${LOG_LABEL} browser client bundle emitted no output.`);
+    }
+    return stdout;
+  } finally {
+    clearTimeout(timer);
   }
-  const firstOutput = built.outputs[0];
-  if (!firstOutput) {
-    throw new Error(`${LOG_LABEL} browser client bundle emitted no output.`);
-  }
-  return firstOutput.text();
 }
 
 function defaultStartLoopbackServer(port: number, script: string): LoopbackProbeServer {

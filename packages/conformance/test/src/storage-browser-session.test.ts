@@ -188,6 +188,7 @@ describe('storage-browser-session', () => {
     expect(script).toContain('XMLHttpRequest');
     expect(script).toMatch(/responseType\s*=\s*["']blob["']/);
     expect(script).not.toContain('getBlob() is only available in Browser-like environments');
+    expect(() => new Function(script)).not.toThrow();
   }, 30_000);
 
   test('serves loopback page, forwards reads, redacts pageerror, and closes in order', async () => {

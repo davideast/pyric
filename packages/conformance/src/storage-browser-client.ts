@@ -1,6 +1,6 @@
 /**
- * Browser-side entrypoint bundled with `Bun.build({ target: 'browser' })` by
- * `storage-browser-session.ts` and executed inside headless Chromium.
+ * Browser-side entrypoint bundled with `bun build --target=browser --format=iife`
+ * by `storage-browser-session.ts` and executed inside headless Chromium.
  *
  * Uses only standard Web APIs and the upstream `firebase/*` browser bundles so
  * `getBlob` and `getBytes` run over Chromium's real `XMLHttpRequest` and `Blob`.
