@@ -271,15 +271,22 @@ class HttpsCallable {
 
     final Object? rawResult =
         hasDataKey ? parsedObject['data'] : parsedObject['result'];
+    final Object? decodedResult;
     try {
-      final decodedResult = decodeCallableData(rawResult);
-      return HttpsCallableResult<T>(decodedResult as T);
+      decodedResult = decodeCallableData(rawResult);
     } on FormatException catch (error) {
       throw FirebaseFunctionsException(
         code: 'internal',
         message: 'Response payload could not be decoded: ${error.message}',
       );
+    } on ArgumentError catch (error) {
+      throw FirebaseFunctionsException(
+        code: 'internal',
+        message:
+            'Response payload could not be decoded: ${error.message ?? error}',
+      );
     }
+    return HttpsCallableResult<T>(decodedResult as T);
   }
 
   /// Invokes the callable function in SSE streaming mode (`Accept: text/event-stream`),

@@ -124,6 +124,12 @@ FirebaseFunctionsException? errorForCallableResponse(
             code: 'internal',
             message: 'Response error details could not be decoded: ${error.message}',
           );
+        } on ArgumentError catch (error) {
+          return FirebaseFunctionsException(
+            code: 'internal',
+            message:
+                'Response error details could not be decoded: ${error.message ?? error}',
+          );
         }
       }
     }

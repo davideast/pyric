@@ -66,6 +66,27 @@ Uri? resolveLiveFunctionsGatewayUri() {
   return Uri.parse(raw.trim());
 }
 
+/// Resolves the dedicated serialization Functions HTTP gateway URL when running
+/// under `native-flutter-functions-serialization-conformance.test.ts`.
+///
+/// Fails loudly when `PYRIC_REQUIRE_FUNCTIONS_SERIALIZATION_LIVE=1` is set
+/// without a gateway URL, and returns `null` during offline `flutter test` or
+/// generic bridge-only live-host runs so those suites never hit a missing host.
+Uri? resolveSerializationFunctionsGatewayUri() {
+  final raw = Platform.environment['PYRIC_TEST_FUNCTIONS_SERIALIZATION_URL'];
+  if (raw == null || raw.trim().isEmpty) {
+    if (Platform.environment['PYRIC_REQUIRE_FUNCTIONS_SERIALIZATION_LIVE'] ==
+        '1') {
+      fail(
+        'PYRIC_REQUIRE_FUNCTIONS_SERIALIZATION_LIVE=1 is set, '
+        'but PYRIC_TEST_FUNCTIONS_SERIALIZATION_URL is missing.',
+      );
+    }
+    return null;
+  }
+  return Uri.parse(raw.trim());
+}
+
 /// Resolves the active Firebase project ID from environment or defaults.
 String resolveLiveFunctionsProjectId() {
   final raw = Platform.environment['PYRIC_LIVE_PROJECT_ID'];
