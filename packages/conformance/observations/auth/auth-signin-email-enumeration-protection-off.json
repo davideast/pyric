@@ -1,0 +1,104 @@
+{
+  "name": "auth-signin-email-enumeration-protection-off",
+  "matrixRow": "",
+  "rowIds": [],
+  "description": "signInWithEmailAndPassword and signInWithCredential (EmailAuthProvider.credential) error codes, messages, and currentUser preservation with project-level Email Enumeration Protection disabled across unknown email, wrong password, passwordless account, and disabled account (right and wrong password).",
+  "observedAt": "2027-01-01T00:14:21.151Z",
+  "oracleTier": "live-firebase-backend",
+  "fbSdkVersion": "13.5.0",
+  "projectId": "digame-mas",
+  "behavior": {
+    "emailPrivacy": {
+      "enabledDuringCapture": false,
+      "readinessConfirmedViaSignInMethods": true
+    },
+    "unknownEmail": {
+      "signInWithEmailAndPassword": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/user-not-found",
+        "message": "Firebase: Error (auth/user-not-found).",
+        "currentUserRemainsNull": true
+      },
+      "signInWithCredential": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/user-not-found",
+        "message": "Firebase: Error (auth/user-not-found).",
+        "currentUserRemainsNull": true
+      }
+    },
+    "wrongPassword": {
+      "signInWithEmailAndPassword": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/wrong-password",
+        "message": "Firebase: Error (auth/wrong-password).",
+        "currentUserRemainsNull": true
+      },
+      "signInWithCredential": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/wrong-password",
+        "message": "Firebase: Error (auth/wrong-password).",
+        "currentUserRemainsNull": true
+      }
+    },
+    "passwordlessAccount": {
+      "signInWithEmailAndPassword": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/wrong-password",
+        "message": "Firebase: Error (auth/wrong-password).",
+        "currentUserRemainsNull": true
+      },
+      "signInWithCredential": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/wrong-password",
+        "message": "Firebase: Error (auth/wrong-password).",
+        "currentUserRemainsNull": true
+      }
+    },
+    "disabledAccount": {
+      "signInWithEmailAndPasswordRightPassword": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/user-disabled",
+        "message": "Firebase: Error (auth/user-disabled).",
+        "currentUserRemainsNull": true
+      },
+      "signInWithEmailAndPasswordWrongPassword": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/user-disabled",
+        "message": "Firebase: Error (auth/user-disabled).",
+        "currentUserRemainsNull": true
+      },
+      "signInWithCredentialRightPassword": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/user-disabled",
+        "message": "Firebase: Error (auth/user-disabled).",
+        "currentUserRemainsNull": true
+      },
+      "signInWithCredentialWrongPassword": {
+        "threw": true,
+        "errorName": "FirebaseError",
+        "isFirebaseError": true,
+        "code": "auth/user-disabled",
+        "message": "Firebase: Error (auth/user-disabled).",
+        "currentUserRemainsNull": true
+      }
+    }
+  }
+}
