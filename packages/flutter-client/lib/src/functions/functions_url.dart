@@ -52,7 +52,7 @@ ParsedFunctionsRegionOrDomain parseRegionOrCustomDomain(
   if (parsed != null &&
       (parsed.scheme == 'http' || parsed.scheme == 'https') &&
       parsed.host.isNotEmpty) {
-    final normalizedPath = _stripTrailingSlash(parsed.path);
+    final normalizedPath = _stripTrailingSlashes(parsed.path);
     final custom = Uri(
       scheme: parsed.scheme,
       userInfo: parsed.userInfo,
@@ -62,7 +62,7 @@ ParsedFunctionsRegionOrDomain parseRegionOrCustomDomain(
     ).toString();
     return ParsedFunctionsRegionOrDomain(
       region: defaultFunctionsRegion,
-      customDomain: _stripTrailingSlash(custom),
+      customDomain: _stripTrailingSlashes(custom),
     );
   }
   return ParsedFunctionsRegionOrDomain(
@@ -111,11 +111,49 @@ bool isLoopbackHost(String host) {
       normalized == '10.0.2.2';
 }
 
-String _stripTrailingSlash(String input) {
-  if (input.endsWith('/')) {
-    return input.substring(0, input.length - 1);
+const Set<String> _dotPathSegments = <String>{
+  '.',
+  '..',
+  '%2e',
+  '%2e.',
+  '.%2e',
+  '%2e%2e',
+};
+
+String _stripTrailingSlashes(String input) {
+  var end = input.length;
+  while (end > 0 && input.codeUnitAt(end - 1) == 0x2F) {
+    end -= 1;
   }
-  return input;
+  return input.substring(0, end);
+}
+
+void _validateCallableName(String rawName, String cleanName) {
+  if (cleanName.isEmpty) {
+    throw ArgumentError.value(
+      rawName,
+      'name',
+      'Callable function name must not be empty.',
+    );
+  }
+  if (cleanName.contains('?') ||
+      cleanName.contains('#') ||
+      cleanName.contains(r'\')) {
+    throw ArgumentError.value(
+      rawName,
+      'name',
+      'Callable function name must not contain query, fragment, or backslash characters.',
+    );
+  }
+  for (final segment in cleanName.split('/')) {
+    if (_dotPathSegments.contains(segment.toLowerCase())) {
+      throw ArgumentError.value(
+        rawName,
+        'name',
+        'Callable function name must not contain dot-segment path traversal.',
+      );
+    }
+  }
 }
 
 String _stripLeadingSlashes(String input) {
@@ -155,12 +193,10 @@ ResolvedCallableTarget resolveNamedCallableTarget({
   required String? gatewayOrigin,
 }) {
   final cleanName = _stripLeadingSlashes(name.trim());
-  if (cleanName.isEmpty) {
-    throw ArgumentError.value(name, 'name', 'Callable function name must not be empty.');
-  }
+  _validateCallableName(name, cleanName);
 
   if (emulatorOrigin != null) {
-    final base = _stripTrailingSlash(emulatorOrigin);
+    final base = _stripTrailingSlashes(emulatorOrigin);
     return ResolvedCallableTarget(
       uri: Uri.parse('$base/$projectId/$region/$cleanName'),
     );
@@ -171,12 +207,12 @@ ResolvedCallableTarget resolveNamedCallableTarget({
     if (gatewayOrigin != null) {
       final gwUri = Uri.parse(gatewayOrigin);
       if (_sameOrigin(domainUri, gwUri)) {
-        final base = _stripTrailingSlash(customDomain);
+        final base = _stripTrailingSlashes(customDomain);
         return ResolvedCallableTarget(uri: Uri.parse('$base/$cleanName'));
       }
     }
     if (isLoopbackHost(domainUri.host)) {
-      final rewrittenDomain = _stripTrailingSlash(
+      final rewrittenDomain = _stripTrailingSlashes(
         _rewriteLoopbackAlias(domainUri).toString(),
       );
       return ResolvedCallableTarget(uri: Uri.parse('$rewrittenDomain/$cleanName'));
@@ -189,7 +225,7 @@ ResolvedCallableTarget resolveNamedCallableTarget({
   }
 
   if (gatewayOrigin != null) {
-    final base = _stripTrailingSlash(gatewayOrigin);
+    final base = _stripTrailingSlashes(gatewayOrigin);
     return ResolvedCallableTarget(
       uri: Uri.parse('$base/$projectId/$region/$cleanName'),
     );
@@ -240,7 +276,7 @@ ResolvedCallableTarget resolveUrlCallableTarget({
     if (fnName != null && prefix.endsWith(projSuffix)) {
       final region = prefix.substring(0, prefix.length - projSuffix.length);
       if (region.isNotEmpty) {
-        final base = _stripTrailingSlash(activeGateway);
+        final base = _stripTrailingSlashes(activeGateway);
         return ResolvedCallableTarget(
           uri: Uri.parse('$base/$projectId/$region/$fnName'),
         );
@@ -263,7 +299,7 @@ ResolvedCallableTarget resolveUrlCallableTarget({
       );
     }
     final service = legacyMatch.group(1)!;
-    final base = _stripTrailingSlash(activeGateway);
+    final base = _stripTrailingSlashes(activeGateway);
     return ResolvedCallableTarget(
       uri: Uri.parse('$base/$projectId/-/$service$runServiceQuery'),
       ambiguousRunWarning:
@@ -282,7 +318,7 @@ ResolvedCallableTarget resolveUrlCallableTarget({
     }
     final service = regionalMatch.group(1)!;
     final region = regionalMatch.group(2)!;
-    final base = _stripTrailingSlash(activeGateway);
+    final base = _stripTrailingSlashes(activeGateway);
     return ResolvedCallableTarget(
       uri: Uri.parse('$base/$projectId/$region/$service$runServiceQuery'),
     );
