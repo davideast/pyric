@@ -152,7 +152,7 @@ class RoutingLiveHostConfig {
 String _requireRoutingEnv(String key) {
   final raw = Platform.environment[key]?.trim() ?? '';
   if (raw.isEmpty) {
-    fail('Missing required routing live-host env var: $key');
+    fail('Missing required Functions live-host env var: $key');
   }
   return raw;
 }
@@ -201,6 +201,49 @@ RoutingLiveHostConfig? resolveRoutingLiveHostConfig() {
     projectId: _requireRoutingEnv('PYRIC_TEST_FUNCTIONS_ROUTING_PROJECT_ID'),
     secondaryProjectId: _requireRoutingEnv(
       'PYRIC_TEST_FUNCTIONS_ROUTING_SECONDARY_PROJECT_ID',
+    ),
+  );
+}
+
+/// Environment endpoints supplied by
+/// `native-flutter-functions-errors-conformance.test.ts`.
+class ErrorsLiveHostConfig {
+  final Uri gatewayUri;
+  final Uri bridgeUri;
+  final String projectId;
+  final String unavailableProjectId;
+
+  const ErrorsLiveHostConfig({
+    required this.gatewayUri,
+    required this.bridgeUri,
+    required this.projectId,
+    required this.unavailableProjectId,
+  });
+}
+
+/// Resolves the dedicated errors/timeouts/dispose live-host config, failing
+/// loudly when `PYRIC_REQUIRE_FUNCTIONS_ERRORS_LIVE=1` is set without a URL and
+/// returning `null` during offline `flutter test` or generic bridge-only runs.
+ErrorsLiveHostConfig? resolveErrorsLiveHostConfig() {
+  final rawGateway =
+      Platform.environment['PYRIC_TEST_FUNCTIONS_ERRORS_URL']?.trim() ?? '';
+  if (rawGateway.isEmpty) {
+    if (Platform.environment['PYRIC_REQUIRE_FUNCTIONS_ERRORS_LIVE'] == '1') {
+      fail(
+        'PYRIC_REQUIRE_FUNCTIONS_ERRORS_LIVE=1 is set, '
+        'but PYRIC_TEST_FUNCTIONS_ERRORS_URL is missing.',
+      );
+    }
+    return null;
+  }
+  return ErrorsLiveHostConfig(
+    gatewayUri: Uri.parse(rawGateway),
+    bridgeUri: Uri.parse(
+      _requireRoutingEnv('PYRIC_TEST_FUNCTIONS_ERRORS_BRIDGE_URL'),
+    ),
+    projectId: _requireRoutingEnv('PYRIC_TEST_FUNCTIONS_ERRORS_PROJECT_ID'),
+    unavailableProjectId: _requireRoutingEnv(
+      'PYRIC_TEST_FUNCTIONS_ERRORS_UNAVAILABLE_PROJECT_ID',
     ),
   );
 }
