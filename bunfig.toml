@@ -1,4 +1,6 @@
 [test]
 # Isolate every `bun test` invocation under ~/.cache/pyric-tmp/run-* so local
 # test runs never write into shared /tmp, removing the run directory afterAll.
-preload = ["./scripts/lib/test-tmpdir-preload.ts"]
+# Real watchers stay open: closing one can hang later builds under Bun 1.3.11
+# (for example heavy-run-slots fs.watch before Bun.build in publish-alpha.test.ts).
+preload = ["./scripts/lib/test-tmpdir-preload.ts", "./packages/cli/test/keep-real-watchers-open.ts"]
