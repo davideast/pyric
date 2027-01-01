@@ -214,7 +214,7 @@ void main() {
       );
       expect(
         legacyRun.uri.toString(),
-        equals('http://127.0.0.1:4510/demo-functions/-/callableecho?__pyric_run_service=1'),
+        equals('http://127.0.0.1:4510/demo-functions/us-central1/callableecho?__pyric_run_service=1'),
       );
       expect(legacyRun.ambiguousRunWarning, isNotNull);
 

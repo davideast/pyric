@@ -8,6 +8,7 @@ import '../app_check/pyric_firebase_app_check_platform.dart';
 import '../auth/pyric_auth_credentials_provider.dart';
 import '../platform/platform_env.dart';
 import '../transport/bridge_client.dart';
+import 'functions_exceptions.dart';
 import 'functions_http_transport.dart';
 import 'functions_url.dart';
 import 'https_callable.dart';
@@ -20,6 +21,8 @@ typedef FunctionsAppCheckTokenProvider = Future<String?> Function({
   required bool limitedUse,
 });
 
+typedef _FunctionsCacheKey = (String, String, String?);
+
 /// Pure-Dart Cloud Functions callable client targeting Pyric's hosted `onCall` endpoint.
 ///
 /// Mirrors the public API of FlutterFire's `cloud_functions` package
@@ -27,9 +30,10 @@ typedef FunctionsAppCheckTokenProvider = Future<String?> Function({
 /// `useFunctionsEmulator`, `httpsCallable`, `httpsCallableFromUrl`, and
 /// `httpsCallableFromUri`).
 class FirebaseFunctions {
-  static FirebaseFunctions? _defaultInstance;
-  static final Map<String, FirebaseFunctions> _instancesByKey =
-      <String, FirebaseFunctions>{};
+  static final Map<_FunctionsCacheKey, FirebaseFunctions> _instancesByKey =
+      <_FunctionsCacheKey, FirebaseFunctions>{};
+  static final Set<FirebaseFunctions> _liveInstances = <FirebaseFunctions>{};
+  static final Set<Future<void>> _pendingDisposals = <Future<void>>{};
 
   static PyricBridgeClient? _registeredBridgeClient;
   static FirebaseAuthPlatform? _registeredAuthPlatform;
@@ -43,7 +47,9 @@ class FirebaseFunctions {
   final String? _explicitProjectId;
   final PyricBridgeClient? _bridgeClient;
   final FirebaseAuthPlatform? _authPlatform;
+  final bool _hasExplicitAuthPlatform;
   final FirebaseAppCheckPlatform? _appCheckPlatform;
+  final bool _hasExplicitAppCheckPlatform;
   final FunctionsAuthTokenProvider? _authTokenProvider;
   final FunctionsAppCheckTokenProvider? _appCheckTokenProvider;
   final FunctionsHttpTransport _transport;
@@ -55,14 +61,16 @@ class FirebaseFunctions {
   /// Custom HTTP(S) domain URL if passed via `region` in [instanceFor].
   final String? customDomain;
 
+  _FunctionsCacheKey? _cacheKey;
   String? _emulatorOrigin;
   final String? _explicitGatewayOrigin;
   bool _isDisposed = false;
+  Future<void>? _disposeFuture;
   final Completer<void> _cancelCompleter = Completer<void>();
 
   /// Creates a [FirebaseFunctions] client instance.
   FirebaseFunctions({
-    this.app,
+    FirebaseApp? app,
     String? projectId,
     String? region,
     PyricBridgeClient? bridgeClient,
@@ -72,23 +80,66 @@ class FirebaseFunctions {
     FunctionsAppCheckTokenProvider? appCheckTokenProvider,
     FunctionsHttpTransport? transport,
     String? gatewayOrigin,
+  }) : this._(
+          app: app,
+          projectId: projectId,
+          parsedRegion: parseRegionOrCustomDomain(region),
+          bridgeClient: bridgeClient,
+          authPlatform: authPlatform,
+          appCheckPlatform: appCheckPlatform,
+          authTokenProvider: authTokenProvider,
+          appCheckTokenProvider: appCheckTokenProvider,
+          transport: transport,
+          gatewayOrigin: gatewayOrigin,
+        );
+
+  FirebaseFunctions._({
+    required this.app,
+    required String? projectId,
+    required ParsedFunctionsRegionOrDomain parsedRegion,
+    required PyricBridgeClient? bridgeClient,
+    required FirebaseAuthPlatform? authPlatform,
+    required FirebaseAppCheckPlatform? appCheckPlatform,
+    required FunctionsAuthTokenProvider? authTokenProvider,
+    required FunctionsAppCheckTokenProvider? appCheckTokenProvider,
+    required FunctionsHttpTransport? transport,
+    required String? gatewayOrigin,
   })  : _explicitProjectId = projectId,
         _bridgeClient = bridgeClient ?? _registeredBridgeClient,
         _authPlatform = authPlatform ?? _registeredAuthPlatform,
+        _hasExplicitAuthPlatform = authPlatform != null,
         _appCheckPlatform = appCheckPlatform ?? _registeredAppCheckPlatform,
+        _hasExplicitAppCheckPlatform = appCheckPlatform != null,
         _authTokenProvider = authTokenProvider,
         _appCheckTokenProvider = appCheckTokenProvider,
         _transport =
             transport ?? _registeredTransport ?? DartIoFunctionsHttpTransport(),
         _ownsTransport = transport == null && _registeredTransport == null,
-        _explicitGatewayOrigin = gatewayOrigin ?? _registeredGatewayOrigin,
-        region = parseRegionOrCustomDomain(region).region,
-        customDomain = parseRegionOrCustomDomain(region).customDomain;
+        _explicitGatewayOrigin = _selectGatewayOrigin(
+          bridgeClient: bridgeClient,
+          gatewayOrigin: gatewayOrigin,
+        ),
+        region = parsedRegion.region,
+        customDomain = parsedRegion.customDomain {
+    _liveInstances.add(this);
+  }
+
+  static String? _selectGatewayOrigin({
+    required PyricBridgeClient? bridgeClient,
+    required String? gatewayOrigin,
+  }) {
+    if (gatewayOrigin != null) {
+      return gatewayOrigin;
+    }
+    if (bridgeClient == null ||
+        identical(bridgeClient, _registeredBridgeClient)) {
+      return _registeredGatewayOrigin;
+    }
+    return null;
+  }
 
   /// Default [FirebaseFunctions] instance for the default [FirebaseApp] and `'us-central1'`.
-  static FirebaseFunctions get instance {
-    return _defaultInstance ??= FirebaseFunctions(app: _tryDefaultApp());
-  }
+  static FirebaseFunctions get instance => instanceFor();
 
   /// Returns a cached [FirebaseFunctions] instance scoped to [app] and [region] (or custom domain).
   static FirebaseFunctions instanceFor({
@@ -104,7 +155,7 @@ class FirebaseFunctions {
     String? gatewayOrigin,
   }) {
     final resolvedApp = app ?? _tryDefaultApp();
-    final effectiveRegion = region ?? defaultFunctionsRegion;
+    final parsed = parseRegionOrCustomDomain(region);
     final hasCustomOverrides = projectId != null ||
         bridgeClient != null ||
         authPlatform != null ||
@@ -114,24 +165,23 @@ class FirebaseFunctions {
         transport != null ||
         gatewayOrigin != null;
 
-    if (!hasCustomOverrides &&
-        effectiveRegion == defaultFunctionsRegion &&
-        (resolvedApp == null || resolvedApp.name == defaultFirebaseAppName)) {
-      return instance;
-    }
-
-    final key = '${resolvedApp?.name ?? defaultFirebaseAppName}|$effectiveRegion';
+    final appName = resolvedApp?.name ?? defaultFirebaseAppName;
+    final key = (appName, parsed.region, parsed.customDomain);
     if (!hasCustomOverrides) {
       final existing = _instancesByKey[key];
-      if (existing != null && !existing.isDisposed) {
-        return existing;
+      if (existing != null) {
+        if (existing._matchesApp(resolvedApp)) {
+          return existing;
+        }
+        _instancesByKey.remove(key);
+        unawaited(existing.dispose().catchError((Object _) {}));
       }
     }
 
-    final created = FirebaseFunctions(
+    final created = FirebaseFunctions._(
       app: resolvedApp,
       projectId: projectId,
-      region: effectiveRegion,
+      parsedRegion: parsed,
       bridgeClient: bridgeClient,
       authPlatform: authPlatform,
       appCheckPlatform: appCheckPlatform,
@@ -141,12 +191,15 @@ class FirebaseFunctions {
       gatewayOrigin: gatewayOrigin,
     );
     if (!hasCustomOverrides) {
+      created._cacheKey = key;
       _instancesByKey[key] = created;
     }
     return created;
   }
 
-  /// Registers shared Pyric transport/Auth/AppCheck wiring for [instance] and [instanceFor].
+  /// Registers shared Pyric transport/Auth/AppCheck wiring for [instance] and
+  /// [instanceFor], disposing evicted cached instances so owned HTTP transports
+  /// do not outlive re-registration.
   static void registerWith({
     PyricBridgeClient? bridgeClient,
     FirebaseAuthPlatform? authPlatform,
@@ -159,17 +212,18 @@ class FirebaseFunctions {
     _registeredAppCheckPlatform = appCheckPlatform;
     _registeredTransport = transport;
     _registeredGatewayOrigin = gatewayOrigin;
-    _defaultInstance = null;
+    final evicted = _instancesByKey.values.toList(growable: false);
     _instancesByKey.clear();
+    for (final fn in evicted) {
+      unawaited(fn.dispose().catchError((Object _) {}));
+    }
   }
 
-  /// Resets all cached [FirebaseFunctions] instances and static registrations for test isolation.
+  /// Disposes all live [FirebaseFunctions] instances, clears static
+  /// registrations, and awaits in-flight disposals for test isolation.
   static Future<void> clearInstancesForTest() async {
-    final toDispose = <FirebaseFunctions>[
-      if (_defaultInstance != null) _defaultInstance!,
-      ..._instancesByKey.values,
-    ];
-    _defaultInstance = null;
+    final toDispose = _liveInstances.toList(growable: false);
+    _liveInstances.clear();
     _instancesByKey.clear();
     _registeredBridgeClient = null;
     _registeredAuthPlatform = null;
@@ -177,16 +231,62 @@ class FirebaseFunctions {
     _registeredTransport = null;
     _registeredGatewayOrigin = null;
     for (final fn in toDispose) {
-      await fn.dispose();
+      unawaited(fn.dispose().catchError((Object _) {}));
+    }
+    while (_pendingDisposals.isNotEmpty) {
+      final snapshot = _pendingDisposals.toList(growable: false);
+      await Future.wait(snapshot.map((f) => f.catchError((Object _) {})));
+      _pendingDisposals.removeAll(snapshot);
     }
   }
 
-  static FirebaseApp? _tryDefaultApp() {
+  static FirebaseApp? _tryReadApp(FirebaseApp Function() readApp) {
     try {
-      return Firebase.app();
+      return readApp();
     } catch (_) {
       return null;
     }
+  }
+
+  static FirebaseApp? _tryDefaultApp() => _tryReadApp(Firebase.app);
+
+  static String? _nonEmptyTrimmed(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      return null;
+    }
+    return trimmed;
+  }
+
+  static bool _matchesDefaultApp(FirebaseApp candidate) {
+    if (candidate.name != defaultFirebaseAppName) {
+      return false;
+    }
+    final currentDefault = _tryDefaultApp();
+    return currentDefault == null || currentDefault == candidate;
+  }
+
+  static bool _appInstanceMatches(
+    FirebaseApp? boundApp,
+    FirebaseApp? targetApp,
+  ) {
+    if (boundApp != null) {
+      if (targetApp != null) {
+        return boundApp == targetApp;
+      }
+      return _matchesDefaultApp(boundApp);
+    }
+    if (targetApp == null) {
+      return true;
+    }
+    return _matchesDefaultApp(targetApp);
+  }
+
+  bool _matchesApp(FirebaseApp? resolvedApp) {
+    if (_isDisposed) {
+      return false;
+    }
+    return app == resolvedApp;
   }
 
   /// Whether [dispose] has been called on this instance.
@@ -194,20 +294,21 @@ class FirebaseFunctions {
 
   /// Effective Firebase project ID used when constructing callable gateway paths.
   String get projectId {
-    final explicit = _explicitProjectId;
-    if (explicit != null && explicit.isNotEmpty) {
+    final explicit = _nonEmptyTrimmed(_explicitProjectId);
+    if (explicit != null) {
       return explicit;
     }
-    final appProject = app?.options.projectId;
-    if (appProject != null && appProject.isNotEmpty) {
+    final appProject = _nonEmptyTrimmed(app?.options.projectId);
+    if (appProject != null) {
       return appProject;
     }
-    final defaultProject = _tryDefaultApp()?.options.projectId;
-    if (defaultProject != null && defaultProject.isNotEmpty) {
+    final defaultProject = _nonEmptyTrimmed(_tryDefaultApp()?.options.projectId);
+    if (defaultProject != null) {
       return defaultProject;
     }
-    final envProject = readPlatformEnvironment('PYRIC_LIVE_PROJECT_ID');
-    if (envProject != null && envProject.isNotEmpty) {
+    final envProject =
+        _nonEmptyTrimmed(readPlatformEnvironment('PYRIC_LIVE_PROJECT_ID'));
+    if (envProject != null) {
       return envProject;
     }
     return 'demo-no-project';
@@ -215,6 +316,12 @@ class FirebaseFunctions {
 
   /// Points this [FirebaseFunctions] instance at a local Functions emulator or Pyric gateway.
   void useFunctionsEmulator(String host, int port) {
+    if (_isDisposed) {
+      throw FirebaseFunctionsException(
+        code: 'cancelled',
+        message: 'Firebase Functions instance was deleted.',
+      );
+    }
     _emulatorOrigin = normalizeEmulatorOrigin(host, port);
   }
 
@@ -246,6 +353,7 @@ class FirebaseFunctions {
         () => resolveUrlCallableTarget(
           rawUrl: url,
           projectId: projectId,
+          region: region,
           emulatorOrigin: _emulatorOrigin,
           gatewayOrigin: _effectiveGatewayOrigin,
         ),
@@ -262,34 +370,69 @@ class FirebaseFunctions {
   }
 
   /// Cancels any in-flight callable requests on this instance and closes owned sockets.
-  Future<void> dispose() async {
-    if (_isDisposed) {
-      return;
+  Future<void> dispose() {
+    final existing = _disposeFuture;
+    if (existing != null) {
+      return existing;
     }
     _isDisposed = true;
+    _liveInstances.remove(this);
+    final key = _cacheKey;
+    if (key != null && identical(_instancesByKey[key], this)) {
+      _instancesByKey.remove(key);
+    }
+    _cacheKey = null;
     if (!_cancelCompleter.isCompleted) {
       _cancelCompleter.complete();
     }
+    final future = _closeOwnedTransport();
+    _disposeFuture = future;
+    _pendingDisposals.add(future);
+    unawaited(
+      future.whenComplete(() {
+        _pendingDisposals.remove(future);
+      }).catchError((Object _) {}),
+    );
+    return future;
+  }
+
+  Future<void> _closeOwnedTransport() async {
     if (_ownsTransport) {
       _transport.close();
     }
   }
 
-  String? get _effectiveGatewayOrigin {
-    if (_explicitGatewayOrigin != null && _explicitGatewayOrigin.isNotEmpty) {
-      return _explicitGatewayOrigin;
+  static String? _httpSchemeForBridge(String scheme) {
+    if (scheme == 'ws' || scheme == 'http') {
+      return 'http';
     }
-    final envUrl = readPlatformEnvironment('PYRIC_LIVE_FUNCTIONS_URL');
-    if (envUrl != null && envUrl.isNotEmpty) {
+    if (scheme == 'wss' || scheme == 'https') {
+      return 'https';
+    }
+    return null;
+  }
+
+  String? get _effectiveGatewayOrigin {
+    final explicit = _nonEmptyTrimmed(_explicitGatewayOrigin);
+    if (explicit != null) {
+      return explicit;
+    }
+    final envUrl =
+        _nonEmptyTrimmed(readPlatformEnvironment('PYRIC_LIVE_FUNCTIONS_URL'));
+    if (envUrl != null) {
       return envUrl;
     }
     final bridge = _bridgeClient;
     if (bridge != null) {
       final wsUri = bridge.uri;
-      final scheme = wsUri.scheme == 'wss' ? 'https' : 'http';
+      final scheme = _httpSchemeForBridge(wsUri.scheme);
+      if (scheme == null || wsUri.host.isEmpty) {
+        return null;
+      }
+      final host = wsUri.host == '10.0.2.2' ? '127.0.0.1' : wsUri.host;
       return Uri(
         scheme: scheme,
-        host: wsUri.host,
+        host: host,
         port: wsUri.hasPort ? wsUri.port : null,
       ).toString();
     }
@@ -364,17 +507,18 @@ class FirebaseFunctions {
       return customProvider();
     }
 
-    final explicitAuth = _authPlatform;
-    if (explicitAuth != null) {
-      return _tokenFromAuthPlatform(explicitAuth);
+    final configuredAuth = _authPlatform;
+    if (configuredAuth != null) {
+      if (_hasExplicitAuthPlatform ||
+          _appInstanceMatches(_tryReadApp(() => configuredAuth.app), app)) {
+        return _tokenFromAuthPlatform(configuredAuth);
+      }
+      return null;
     }
 
     try {
       final globalAuth = FirebaseAuthPlatform.instance;
-      final targetAppName = app?.name ?? defaultFirebaseAppName;
-      final authAppName = globalAuth.app.name;
-      if (authAppName == targetAppName ||
-          targetAppName == defaultFirebaseAppName) {
+      if (_appInstanceMatches(_tryReadApp(() => globalAuth.app), app)) {
         return await _tokenFromAuthPlatform(globalAuth);
       }
     } catch (_) {
@@ -403,6 +547,9 @@ class FirebaseFunctions {
 
     if (platform is PyricFirebaseAppCheckPlatform) {
       final isImplicitPlatform = _appCheckPlatform == null;
+      if (isImplicitPlatform && platform.isDisposed) {
+        return null;
+      }
       final target = platform.resolveActivatedForApp(
         app,
         preferRegisteredDelegate: isImplicitPlatform,
@@ -421,6 +568,11 @@ class FirebaseFunctions {
     // falling back to the global singleton in pure-Dart Pyric sessions.
     if (_appCheckPlatform == null &&
         platform is MethodChannelFirebaseAppCheck) {
+      return null;
+    }
+    final resolvedPlatform = platform;
+    if (!_hasExplicitAppCheckPlatform &&
+        !_appInstanceMatches(_tryReadApp(() => resolvedPlatform.app), app)) {
       return null;
     }
 

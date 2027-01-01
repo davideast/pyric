@@ -11,6 +11,9 @@ export const LIVE_HOST_CONFORMANCE_TEST =
 export const LIVE_HOST_SERIALIZATION_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-flutter-functions-serialization-conformance.test.ts';
 
+export const LIVE_HOST_ROUTING_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-flutter-functions-routing-conformance.test.ts';
+
 export interface FlutterFunctionsRowSeed {
   order?: number;
   api: string;

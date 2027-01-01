@@ -3,7 +3,7 @@ import 'functions_exceptions.dart';
 /// Default Cloud Functions region when none is specified.
 const String defaultFunctionsRegion = 'us-central1';
 
-/// Query marker appended when rewriting regional Cloud Run URLs to the local gateway.
+/// Query marker appended when rewriting Cloud Run URLs to the local gateway.
 const String runServiceQuery = '?__pyric_run_service=1';
 
 final RegExp _legacyRunHostPattern = RegExp(
@@ -12,9 +12,22 @@ final RegExp _legacyRunHostPattern = RegExp(
 );
 
 final RegExp _regionalRunHostPattern = RegExp(
-  r'^([a-z0-9-]+)-\d+\.([a-z0-9-]+)\.run\.app$',
+  r'^([a-z0-9-]+)-\d+\.([a-z]+-[a-z]+\d+)\.run\.app$',
   caseSensitive: false,
 );
+
+final RegExp _httpSchemePrefix = RegExp(r'^(https?)://', caseSensitive: false);
+
+final RegExp _invalidEmulatorHostChars = RegExp(r'[\s/?#@\\%\x00-\x1f\x7f]');
+
+const Set<String> _dotPathSegments = <String>{
+  '.',
+  '..',
+  '%2e',
+  '%2e.',
+  '.%2e',
+  '%2e%2e',
+};
 
 /// Result of splitting a region-or-custom-domain argument.
 class ParsedFunctionsRegionOrDomain {
@@ -42,36 +55,27 @@ class ResolvedCallableTarget {
 ParsedFunctionsRegionOrDomain parseRegionOrCustomDomain(
   String? regionOrCustomDomain,
 ) {
-  if (regionOrCustomDomain == null || regionOrCustomDomain.isEmpty) {
+  final trimmed = regionOrCustomDomain?.trim() ?? '';
+  if (trimmed.isEmpty) {
     return const ParsedFunctionsRegionOrDomain(
       region: defaultFunctionsRegion,
       customDomain: null,
     );
   }
-  final parsed = Uri.tryParse(regionOrCustomDomain);
-  if (parsed != null &&
-      (parsed.scheme == 'http' || parsed.scheme == 'https') &&
-      parsed.host.isNotEmpty) {
-    final normalizedPath = _stripTrailingSlashes(parsed.path);
-    final custom = Uri(
-      scheme: parsed.scheme,
-      userInfo: parsed.userInfo,
-      host: parsed.host,
-      port: parsed.hasPort ? parsed.port : null,
-      path: normalizedPath,
-    ).toString();
+  final parsed = _parseHttpUri(trimmed);
+  if (parsed != null) {
     return ParsedFunctionsRegionOrDomain(
       region: defaultFunctionsRegion,
-      customDomain: _stripTrailingSlashes(custom),
+      customDomain: _formatHttpBase(parsed, rewriteLoopbackAlias: false),
     );
   }
   return ParsedFunctionsRegionOrDomain(
-    region: regionOrCustomDomain,
+    region: trimmed,
     customDomain: null,
   );
 }
 
-/// Normalizes an emulator `(host, port)` pair into an `http://<host>:<port>` origin.
+/// Normalizes an emulator `(host, port)` pair into an `http(s)://<host>:<port>` origin.
 ///
 /// Translates the Android emulator loopback alias `10.0.2.2` to `127.0.0.1` so
 /// pure-Dart desktop/CI tests and mobile code share one configuration surface.
@@ -80,45 +84,151 @@ String normalizeEmulatorOrigin(String host, int port) {
   if (trimmed.isEmpty) {
     throw ArgumentError.value(host, 'host', 'Emulator host must not be empty.');
   }
-  if (port <= 0 || port > 65535) {
+  if (!port.isFinite || port < 1 || port > 65535) {
     throw ArgumentError.value(port, 'port', 'Emulator port must be 1..65535.');
   }
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-    final uri = Uri.parse(trimmed);
-    final mappedHost = uri.host == '10.0.2.2' ? '127.0.0.1' : uri.host;
-    return Uri(
-      scheme: uri.scheme,
-      host: mappedHost,
-      port: port,
-    ).toString();
+
+  var scheme = 'http';
+  var hostPart = trimmed;
+  var hadScheme = false;
+  final schemeMatchPrefix = _httpSchemePrefix.firstMatch(trimmed);
+  if (schemeMatchPrefix != null) {
+    hadScheme = true;
+    scheme = schemeMatchPrefix.group(1)!.toLowerCase();
+    hostPart = _stripTrailingSlashes(trimmed.substring(schemeMatchPrefix.end));
+    if (hostPart.isEmpty) {
+      throw ArgumentError.value(host, 'host', 'Emulator host must not be empty.');
+    }
   }
-  final unbracketed = trimmed.startsWith('[') && trimmed.endsWith(']')
-      ? trimmed.substring(1, trimmed.length - 1)
-      : trimmed;
-  final mappedHost = unbracketed == '10.0.2.2' ? '127.0.0.1' : unbracketed;
-  final formattedHost = mappedHost.contains(':') ? '[$mappedHost]' : mappedHost;
-  return 'http://$formattedHost:$port';
+
+  if (_invalidEmulatorHostChars.hasMatch(hostPart)) {
+    throw ArgumentError.value(host, 'host', 'Emulator host contains invalid characters.');
+  }
+
+  final formattedHost = _formatEmulatorHost(
+    rawHost: host,
+    hostPart: hostPart,
+    hadScheme: hadScheme,
+  );
+  final origin = '$scheme://$formattedHost:$port';
+  final parsed = Uri.tryParse(origin);
+  final hasUnexpectedParts = parsed == null ||
+      parsed.host.isEmpty ||
+      parsed.userInfo.isNotEmpty ||
+      parsed.path.isNotEmpty ||
+      parsed.hasQuery ||
+      parsed.hasFragment ||
+      parsed.port != port;
+  if (hasUnexpectedParts) {
+    throw ArgumentError.value(host, 'host', 'Emulator host is not a valid host.');
+  }
+  return origin;
 }
 
-/// Checks whether [host] is a local loopback address (`127.0.0.1`, `localhost`, `::1`, `10.0.2.2`).
+String _formatEmulatorHost({
+  required String rawHost,
+  required String hostPart,
+  required bool hadScheme,
+}) {
+  final startsBracket = hostPart.startsWith('[');
+  final endsBracket = hostPart.endsWith(']');
+  if (startsBracket != endsBracket) {
+    throw ArgumentError.value(rawHost, 'host', 'Emulator host has unmatched brackets.');
+  }
+  if (startsBracket) {
+    final inner = hostPart.substring(1, hostPart.length - 1);
+    if (inner.isEmpty) {
+      throw ArgumentError.value(rawHost, 'host', 'Emulator host must not be empty.');
+    }
+    _requireValidIpv6(rawHost, inner);
+    return '[$inner]';
+  }
+  if (hostPart.contains('[') || hostPart.contains(']')) {
+    throw ArgumentError.value(rawHost, 'host', 'Emulator host contains invalid brackets.');
+  }
+  if (hostPart.contains(':')) {
+    if (hadScheme) {
+      throw ArgumentError.value(
+        rawHost,
+        'host',
+        'Emulator host with a scheme must not include a port or unbracketed IPv6 literal.',
+      );
+    }
+    _requireValidIpv6(rawHost, hostPart);
+    return '[$hostPart]';
+  }
+  if (hostPart == '10.0.2.2') {
+    return '127.0.0.1';
+  }
+  return hostPart;
+}
+
+void _requireValidIpv6(String rawHost, String candidate) {
+  try {
+    Uri.parseIPv6Address(candidate);
+  } on FormatException {
+    throw ArgumentError.value(
+      rawHost,
+      'host',
+      'Emulator host must be a valid IPv6 literal without an embedded port.',
+    );
+  }
+}
+
+/// Checks whether [host] is a local loopback address (`127.0.0.1`, `localhost`,
+/// `::1` in compressed or expanded IPv6 form, or `10.0.2.2`).
 bool isLoopbackHost(String host) {
-  final normalized = host.startsWith('[') && host.endsWith(']')
-      ? host.substring(1, host.length - 1).toLowerCase()
-      : host.toLowerCase();
-  return normalized == '127.0.0.1' ||
-      normalized == 'localhost' ||
-      normalized == '::1' ||
-      normalized == '10.0.2.2';
+  if (host.startsWith('[') && host.endsWith(']')) {
+    return _isIpv6Loopback(host.substring(1, host.length - 1));
+  }
+  final lower = host.toLowerCase();
+  if (lower == '127.0.0.1' || lower == 'localhost' || lower == '10.0.2.2') {
+    return true;
+  }
+  return _isIpv6Loopback(lower);
 }
 
-const Set<String> _dotPathSegments = <String>{
-  '.',
-  '..',
-  '%2e',
-  '%2e.',
-  '.%2e',
-  '%2e%2e',
-};
+List<int>? _tryParseIpv6(String raw) {
+  if (!raw.contains(':')) {
+    return null;
+  }
+  try {
+    return Uri.parseIPv6Address(raw);
+  } on FormatException {
+    return null;
+  }
+}
+
+bool _isIpv6Loopback(String raw) {
+  final bytes = _tryParseIpv6(raw);
+  if (bytes == null) {
+    return false;
+  }
+  for (var i = 0; i < 15; i += 1) {
+    if (bytes[i] != 0) {
+      return false;
+    }
+  }
+  return bytes[15] == 1;
+}
+
+bool _isHttpScheme(String scheme) {
+  return scheme == 'http' || scheme == 'https';
+}
+
+Uri? _parseHttpUri(String raw) {
+  if (raw.isEmpty) {
+    return null;
+  }
+  final parsed = Uri.tryParse(raw);
+  if (parsed == null || !_isHttpScheme(parsed.scheme) || parsed.host.isEmpty) {
+    return null;
+  }
+  if (parsed.hasPort && (parsed.port < 1 || parsed.port > 65535)) {
+    return null;
+  }
+  return parsed;
+}
 
 String _stripTrailingSlashes(String input) {
   var end = input.length;
@@ -126,6 +236,14 @@ String _stripTrailingSlashes(String input) {
     end -= 1;
   }
   return input.substring(0, end);
+}
+
+String _stripLeadingSlashes(String input) {
+  var index = 0;
+  while (index < input.length && input.codeUnitAt(index) == 0x2F) {
+    index += 1;
+  }
+  return input.substring(index);
 }
 
 void _validateCallableName(String rawName, String cleanName) {
@@ -156,24 +274,62 @@ void _validateCallableName(String rawName, String cleanName) {
   }
 }
 
-String _stripLeadingSlashes(String input) {
-  var index = 0;
-  while (index < input.length && input.codeUnitAt(index) == 0x2F) {
-    index += 1;
+void _validateSinglePathSegment(String raw, String cleaned, String fieldName) {
+  if (cleaned.isEmpty) {
+    throw ArgumentError.value(raw, fieldName, 'Callable $fieldName must not be empty.');
   }
-  return input.substring(index);
+  if (cleaned.contains('/') ||
+      cleaned.contains('?') ||
+      cleaned.contains('#') ||
+      cleaned.contains(r'\')) {
+    throw ArgumentError.value(
+      raw,
+      fieldName,
+      'Callable $fieldName must not contain slash, query, fragment, or backslash characters.',
+    );
+  }
+  if (_dotPathSegments.contains(cleaned.toLowerCase())) {
+    throw ArgumentError.value(
+      raw,
+      fieldName,
+      'Callable $fieldName must not be a dot-segment.',
+    );
+  }
+}
+
+int _effectivePort(Uri uri) {
+  if (uri.hasPort) {
+    return uri.port;
+  }
+  if (uri.scheme == 'https') {
+    return 443;
+  }
+  return 80;
+}
+
+bool _sameHost(String left, String right) {
+  final leftV6 = _tryParseIpv6(left);
+  final rightV6 = _tryParseIpv6(right);
+  if (leftV6 != null && rightV6 != null) {
+    for (var i = 0; i < 16; i += 1) {
+      if (leftV6[i] != rightV6[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return left.toLowerCase() == right.toLowerCase();
 }
 
 bool _sameOrigin(Uri left, Uri right) {
-  final leftPort = left.hasPort
-      ? left.port
-      : (left.scheme == 'https' ? 443 : 80);
-  final rightPort = right.hasPort
-      ? right.port
-      : (right.scheme == 'https' ? 443 : 80);
+  if (!_isHttpScheme(left.scheme) ||
+      left.host.isEmpty ||
+      right.host.isEmpty) {
+    return false;
+  }
   return left.scheme == right.scheme &&
-      left.host.toLowerCase() == right.host.toLowerCase() &&
-      leftPort == rightPort;
+      _sameHost(left.host, right.host) &&
+      _effectivePort(left) == _effectivePort(right);
 }
 
 Uri _rewriteLoopbackAlias(Uri uri) {
@@ -181,6 +337,56 @@ Uri _rewriteLoopbackAlias(Uri uri) {
     return uri.replace(host: '127.0.0.1');
   }
   return uri;
+}
+
+String _formatHttpBase(Uri uri, {required bool rewriteLoopbackAlias}) {
+  var host = uri.host;
+  if (rewriteLoopbackAlias && host == '10.0.2.2') {
+    host = '127.0.0.1';
+  }
+  final normalizedPath = _stripTrailingSlashes(uri.path);
+  final rebuilt = Uri(
+    scheme: uri.scheme,
+    host: host,
+    port: uri.hasPort ? uri.port : null,
+    path: normalizedPath,
+  ).toString();
+  return _stripTrailingSlashes(rebuilt);
+}
+
+ResolvedCallableTarget _buildGatewayNamedTarget({
+  required Uri baseUri,
+  required String projectId,
+  required String region,
+  required String cleanName,
+}) {
+  final cleanProjectId = projectId.trim();
+  if (cleanProjectId.isEmpty) {
+    throw FirebaseFunctionsException(
+      code: 'unavailable',
+      message:
+          'pyric_functions: a non-empty Firebase projectId is required to call "$cleanName".',
+    );
+  }
+  _validateSinglePathSegment(projectId, cleanProjectId, 'projectId');
+  final cleanRegion = region.trim();
+  _validateSinglePathSegment(region, cleanRegion, 'region');
+  final base = _formatHttpBase(baseUri, rewriteLoopbackAlias: true);
+  return ResolvedCallableTarget(
+    uri: Uri.parse('$base/$cleanProjectId/$cleanRegion/$cleanName'),
+  );
+}
+
+Uri? _selectActiveGatewayUri(String? emulatorOrigin, String? gatewayOrigin) {
+  final trimmedEmulator = emulatorOrigin?.trim() ?? '';
+  if (trimmedEmulator.isNotEmpty) {
+    return _parseHttpUri(trimmedEmulator);
+  }
+  final trimmedGateway = gatewayOrigin?.trim() ?? '';
+  if (trimmedGateway.isNotEmpty) {
+    return _parseHttpUri(trimmedGateway);
+  }
+  return null;
 }
 
 /// Resolves a named callable (`httpsCallable(name)`) to a local gateway or loopback URI.
@@ -195,39 +401,56 @@ ResolvedCallableTarget resolveNamedCallableTarget({
   final cleanName = _stripLeadingSlashes(name.trim());
   _validateCallableName(name, cleanName);
 
-  if (emulatorOrigin != null) {
-    final base = _stripTrailingSlashes(emulatorOrigin);
-    return ResolvedCallableTarget(
-      uri: Uri.parse('$base/$projectId/$region/$cleanName'),
+  final trimmedEmulator = emulatorOrigin?.trim() ?? '';
+  if (trimmedEmulator.isNotEmpty) {
+    final emulatorUri = _parseHttpUri(trimmedEmulator);
+    if (emulatorUri == null) {
+      throw FirebaseFunctionsException(
+        code: 'unavailable',
+        message:
+            'pyric_functions: emulatorOrigin "$emulatorOrigin" is not a valid HTTP(S) origin.',
+      );
+    }
+    return _buildGatewayNamedTarget(
+      baseUri: emulatorUri,
+      projectId: projectId,
+      region: region,
+      cleanName: cleanName,
     );
   }
 
   if (customDomain != null) {
-    final domainUri = Uri.parse(customDomain);
-    if (gatewayOrigin != null) {
-      final gwUri = Uri.parse(gatewayOrigin);
-      if (_sameOrigin(domainUri, gwUri)) {
-        final base = _stripTrailingSlashes(customDomain);
+    final domainUri = _parseHttpUri(customDomain.trim());
+    if (domainUri != null) {
+      final gwUri = _parseHttpUri(gatewayOrigin?.trim() ?? '');
+      final matchesGateway = gwUri != null && _sameOrigin(domainUri, gwUri);
+      if (matchesGateway || isLoopbackHost(domainUri.host)) {
+        final base = _formatHttpBase(domainUri, rewriteLoopbackAlias: true);
         return ResolvedCallableTarget(uri: Uri.parse('$base/$cleanName'));
       }
-    }
-    if (isLoopbackHost(domainUri.host)) {
-      final rewrittenDomain = _stripTrailingSlashes(
-        _rewriteLoopbackAlias(domainUri).toString(),
-      );
-      return ResolvedCallableTarget(uri: Uri.parse('$rewrittenDomain/$cleanName'));
     }
     throw FirebaseFunctionsException(
       code: 'unavailable',
       message:
-          'pyric_functions: customDomain "$customDomain" points off-machine and cannot be called in sandbox mode.',
+          'pyric_functions: customDomain "$customDomain" points off-machine or is not a valid HTTP(S) origin.',
     );
   }
 
-  if (gatewayOrigin != null) {
-    final base = _stripTrailingSlashes(gatewayOrigin);
-    return ResolvedCallableTarget(
-      uri: Uri.parse('$base/$projectId/$region/$cleanName'),
+  final trimmedGateway = gatewayOrigin?.trim() ?? '';
+  if (trimmedGateway.isNotEmpty) {
+    final gatewayUri = _parseHttpUri(trimmedGateway);
+    if (gatewayUri == null) {
+      throw FirebaseFunctionsException(
+        code: 'unavailable',
+        message:
+            'pyric_functions: gatewayOrigin "$gatewayOrigin" is not a valid HTTP(S) origin.',
+      );
+    }
+    return _buildGatewayNamedTarget(
+      baseUri: gatewayUri,
+      projectId: projectId,
+      region: region,
+      cleanName: cleanName,
     );
   }
 
@@ -240,27 +463,35 @@ ResolvedCallableTarget resolveNamedCallableTarget({
 
 /// Resolves a URL callable (`httpsCallableFromUrl` / `httpsCallableFromUri`) to a local target,
 /// rewriting Cloud Functions and Cloud Run URLs onto the local gateway and refusing off-machine origins.
+///
+/// Legacy `*.a.run.app` URLs omit the full Cloud Functions region name and are
+/// routed using [region] (defaulting to [defaultFunctionsRegion]), matching
+/// `pyric/functions` and the Pyric Functions HTTP gateway.
 ResolvedCallableTarget resolveUrlCallableTarget({
   required String rawUrl,
   required String projectId,
+  String region = defaultFunctionsRegion,
   required String? emulatorOrigin,
   required String? gatewayOrigin,
 }) {
-  final parsed = Uri.tryParse(rawUrl);
-  if (parsed == null ||
-      (parsed.scheme != 'http' && parsed.scheme != 'https') ||
-      parsed.host.isEmpty) {
+  final parsed = _parseHttpUri(rawUrl.trim());
+  if (parsed == null) {
     throw FirebaseFunctionsException(
       code: 'invalid-argument',
       message: 'Invalid callable URL: $rawUrl',
     );
   }
 
-  final activeGateway = emulatorOrigin ?? gatewayOrigin;
-  final hostLower = parsed.host.toLowerCase();
+  final activeGatewayUri = _selectActiveGatewayUri(emulatorOrigin, gatewayOrigin);
+  final matchesGateway =
+      activeGatewayUri != null && _sameOrigin(parsed, activeGatewayUri);
+  if (matchesGateway || isLoopbackHost(parsed.host)) {
+    return ResolvedCallableTarget(uri: _rewriteLoopbackAlias(parsed));
+  }
 
+  final hostLower = parsed.host.toLowerCase();
   if (hostLower.endsWith('.cloudfunctions.net')) {
-    if (activeGateway == null) {
+    if (activeGatewayUri == null) {
       throw FirebaseFunctionsException(
         code: 'unavailable',
         message:
@@ -274,11 +505,11 @@ ResolvedCallableTarget resolveUrlCallableTarget({
     final fnName = parsed.pathSegments.where((s) => s.isNotEmpty).firstOrNull;
     final projSuffix = '-${projectId.toLowerCase()}';
     if (fnName != null && prefix.endsWith(projSuffix)) {
-      final region = prefix.substring(0, prefix.length - projSuffix.length);
-      if (region.isNotEmpty) {
-        final base = _stripTrailingSlashes(activeGateway);
+      final urlRegion = prefix.substring(0, prefix.length - projSuffix.length);
+      if (urlRegion.isNotEmpty) {
+        final base = _formatHttpBase(activeGatewayUri, rewriteLoopbackAlias: true);
         return ResolvedCallableTarget(
-          uri: Uri.parse('$base/$projectId/$region/$fnName'),
+          uri: Uri.parse('$base/$projectId/$urlRegion/$fnName'),
         );
       }
     }
@@ -290,46 +521,45 @@ ResolvedCallableTarget resolveUrlCallableTarget({
   }
 
   final legacyMatch = _legacyRunHostPattern.firstMatch(hostLower);
-  if (legacyMatch != null) {
-    if (activeGateway == null) {
-      throw FirebaseFunctionsException(
-        code: 'unavailable',
-        message:
-            'pyric_functions: refusing to call off-machine Cloud Run URL "$rawUrl" without a local gateway.',
-      );
-    }
-    final service = legacyMatch.group(1)!;
-    final base = _stripTrailingSlashes(activeGateway);
-    return ResolvedCallableTarget(
-      uri: Uri.parse('$base/$projectId/-/$service$runServiceQuery'),
-      ambiguousRunWarning:
-          'pyric_functions: Cloud Run URL "$rawUrl" omits region in hostname; routing "$service" across discovered regions.',
-    );
-  }
-
   final regionalMatch = _regionalRunHostPattern.firstMatch(hostLower);
-  if (regionalMatch != null) {
-    if (activeGateway == null) {
+  if (legacyMatch != null || regionalMatch != null) {
+    final isRootPath = parsed.path.isEmpty || parsed.path == '/';
+    if (parsed.scheme != 'https' || !isRootPath) {
       throw FirebaseFunctionsException(
         code: 'unavailable',
         message:
-            'pyric_functions: refusing to call off-machine Cloud Run URL "$rawUrl" without a local gateway.',
+            'pyric_functions: refusing Cloud Run URL "$rawUrl"; only HTTPS root-path callable URLs are routed locally.',
       );
     }
-    final service = regionalMatch.group(1)!;
-    final region = regionalMatch.group(2)!;
-    final base = _stripTrailingSlashes(activeGateway);
+    final cleanProjectId = projectId.trim();
+    if (activeGatewayUri == null || cleanProjectId.isEmpty) {
+      throw FirebaseFunctionsException(
+        code: 'unavailable',
+        message:
+            'pyric_functions: refusing to call off-machine Cloud Run URL "$rawUrl" without a local gateway and projectId.',
+      );
+    }
+    _validateSinglePathSegment(projectId, cleanProjectId, 'projectId');
+    final base = _formatHttpBase(activeGatewayUri, rewriteLoopbackAlias: true);
+    if (legacyMatch != null) {
+      final trimmedRegion = region.trim();
+      final effectiveRegion =
+          trimmedRegion.isEmpty ? defaultFunctionsRegion : trimmedRegion;
+      _validateSinglePathSegment(region, effectiveRegion, 'region');
+      final service = legacyMatch.group(1)!;
+      return ResolvedCallableTarget(
+        uri: Uri.parse(
+          '$base/$cleanProjectId/$effectiveRegion/$service$runServiceQuery',
+        ),
+        ambiguousRunWarning:
+            'pyric_functions: Cloud Run URL "$rawUrl" omits the full region in hostname; routing "$service" to region "$effectiveRegion".',
+      );
+    }
+    final service = regionalMatch!.group(1)!;
+    final runRegion = regionalMatch.group(2)!;
     return ResolvedCallableTarget(
-      uri: Uri.parse('$base/$projectId/$region/$service$runServiceQuery'),
+      uri: Uri.parse('$base/$cleanProjectId/$runRegion/$service$runServiceQuery'),
     );
-  }
-
-  if (activeGateway != null && _sameOrigin(parsed, Uri.parse(activeGateway))) {
-    return ResolvedCallableTarget(uri: _rewriteLoopbackAlias(parsed));
-  }
-
-  if (isLoopbackHost(parsed.host)) {
-    return ResolvedCallableTarget(uri: _rewriteLoopbackAlias(parsed));
   }
 
   throw FirebaseFunctionsException(
