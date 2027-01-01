@@ -131,8 +131,8 @@ export function lowerFirestore(
         return { ...node, condition, consequent: lower(node.consequent), alternate: lower(node.alternate) };
       }
       case 'functionCall':
-        if (node.name === 'with') {
-          problems.add('Unsupported Firestore expression: standalone-only with() cannot be lowered to Firestore rules');
+        if (node.name === 'with' || node.name === 'when') {
+          problems.add(`Unsupported Firestore expression: standalone-only ${node.name}() cannot be lowered to Firestore rules`);
           return node;
         }
         problems.add('Unsupported Firestore expression ' + node.type);
@@ -185,9 +185,9 @@ export function emitPureFunctionModule(fn: FunctionDef): string {
   if (RULES_BUILTIN_FUNCTIONS.has(fn.name)) throw new Error('Module export conflicts with Firestore builtin: ' + fn.name);
   for (const root of [...fn.lets.map((binding) => binding.value), fn.body]) {
     walkExpr(root, (expr) => {
-      if (expr.type === 'functionCall' && expr.name === 'with') {
+      if (expr.type === 'functionCall' && (expr.name === 'with' || expr.name === 'when')) {
         throw new Error(
-          fn.name + ': Unsupported Firestore expression: standalone-only with() cannot be lowered to Firestore rules',
+          `${fn.name}: Unsupported Firestore expression: standalone-only ${expr.name}() cannot be lowered to Firestore rules`,
         );
       }
     });

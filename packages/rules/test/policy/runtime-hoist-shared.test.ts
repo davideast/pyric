@@ -93,6 +93,7 @@ test('shared-runtime mode omits unused RE2, temporal, set, and map-diff imports 
     'mapDiff',
     'mapDiffMethod',
     'withRecord',
+    'concat',
     'method ',
     'runtime ',
   ]) {

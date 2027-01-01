@@ -43,6 +43,9 @@ export function formatBoundedInputLimit(
     const total = count + (Array.isArray(suffix) ? suffix.length : 0);
     return `Append exceeds declared limit ${limit}: ${total} items`;
   }
+  if (op === 'concat') {
+    return `Concat exceeds declared limit ${limit}: ${count} items`;
+  }
   return `Collection exceeds declared limit ${limit}: ${count} items`;
 }
 
@@ -88,4 +91,26 @@ function cap2(fn, a, b) { if (a instanceof RuleError) return a; if (b instanceof
 function capSt1(fn, s, a) { if (a instanceof RuleError) return a; try { return fn(s, a); } catch (e) { if (e instanceof RuleError) return e; throw e; } }
 function capSt2(fn, s, a, b) { if (a instanceof RuleError) return a; if (b instanceof RuleError) return b; try { return fn(s, a, b); } catch (e) { if (e instanceof RuleError) return e; throw e; } }
 function capSt3(fn, s, a, b, c) { if (a instanceof RuleError) return a; if (b instanceof RuleError) return b; if (c instanceof RuleError) return c; try { return fn(s, a, b, c); } catch (e) { if (e instanceof RuleError) return e; throw e; } }
+function concat(st, lists, bound) {
+  list(lists);
+  let err;
+  let total = 0;
+  for (let i = 0; i < lists.length; i++) {
+    rtTick(st);
+    const part = lists[i];
+    if (part instanceof RuleError) { err ??= part; continue; }
+    if (!Array.isArray(part)) { err ??= new RuleError('Expected a list'); continue; }
+    if (part.length > 4096) limit('List bound exceeded');
+    total += part.length;
+  }
+  if (total > bound) limit('Concat exceeds declared limit ' + bound + ': ' + total + ' items');
+  if (err) return err;
+  rtTick(st, total);
+  const out = [];
+  for (let i = 0; i < lists.length; i++) {
+    const part = lists[i];
+    for (let j = 0; j < part.length; j++) out.push(part[j]);
+  }
+  return out;
+}
 `;

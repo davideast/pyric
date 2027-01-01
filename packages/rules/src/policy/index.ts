@@ -571,7 +571,7 @@ export {
 export {
   parsePolicyIR, irChildren, walkIR, isPureRulesExpr, asPureRulesExpr, irFieldPath, collectBoundedOps,
   type PolicyExtension, type PolicyProgramKind, type BoundedOpKind, type BoundedUnaryOpKind,
-  type IRBoundedOp, type IRBoundedUnaryOp, type IRBoundedFoldOp, type IRBoundedAppendOp,
+  type IRBoundedOp, type IRBoundedUnaryOp, type IRBoundedFoldOp, type IRBoundedAppendOp, type IRBoundedConcatOp,
   type IRExpr, type IRLetBinding, type IRGuardReturn, type IRLoopBody, type IRLoop,
   type IRFunction, type IRDerivation, type IRRequirement, type IRTransition, type IRProgram,
 } from './ir.js';

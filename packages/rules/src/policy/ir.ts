@@ -12,7 +12,7 @@ export type PolicyExtension = 'bounded' | 'derive' | 'loops' | 'methods';
 export type PolicyProgramKind = 'module' | 'function' | 'transition';
 
 export type BoundedUnaryOpKind = 'map' | 'flatMap' | 'select' | 'any' | 'all' | 'count';
-export type BoundedOpKind = BoundedUnaryOpKind | 'fold' | 'append';
+export type BoundedOpKind = BoundedUnaryOpKind | 'fold' | 'append' | 'concat';
 
 export interface IRBoundedUnaryOp {
   type: 'boundedOp';
@@ -46,7 +46,15 @@ export interface IRBoundedAppendOp {
   loc?: SourceLoc;
 }
 
-export type IRBoundedOp = IRBoundedUnaryOp | IRBoundedFoldOp | IRBoundedAppendOp;
+export interface IRBoundedConcatOp {
+  type: 'boundedOp';
+  op: 'concat';
+  list: IRExpr;
+  limit: number;
+  loc?: SourceLoc;
+}
+
+export type IRBoundedOp = IRBoundedUnaryOp | IRBoundedFoldOp | IRBoundedAppendOp | IRBoundedConcatOp;
 
 export type IRExpr =
   | { type: 'literal'; value: string | number | boolean | null | Uint8Array; raw: string; loc?: SourceLoc }
@@ -163,6 +171,7 @@ export function irChildren(expr: IRExpr): IRExpr[] {
       return expr.args;
     case 'boundedOp':
       if (expr.op === 'append') return [expr.list, expr.suffix];
+      if (expr.op === 'concat') return [expr.list];
       if (expr.op === 'fold') return [expr.list, expr.initial, ...expr.lets.map((l) => l.value), expr.body];
       return [expr.list, expr.body];
   }
@@ -252,22 +261,38 @@ function locOf(node: { source: { getLineAndColumn(): { lineNum: number; colNum: 
   return { line: lineNum, col: colNum };
 }
 
-function normalizeAppendCall(expr: IRExpr): IRExpr {
-  if (
-    expr.type === 'methodCall' &&
-    expr.object.type === 'identifier' &&
-    expr.object.name === 'bounded' &&
-    expr.method === 'append' &&
-    expr.args.length === 3
-  ) {
-    const limitNode = expr.args[2]!;
-    if (limitNode.type === 'literal' && typeof limitNode.value === 'number' && /^\d+$/.test(limitNode.raw)) {
+function parseBoundLiteral(node: IRExpr): number | undefined {
+  if (node.type === 'literal' && typeof node.value === 'number' && /^\d+$/.test(node.raw)) {
+    return Number(node.raw);
+  }
+  return undefined;
+}
+
+function normalizeBoundedListCall(expr: IRExpr): IRExpr {
+  if (expr.type !== 'methodCall' || expr.object.type !== 'identifier' || expr.object.name !== 'bounded') {
+    return expr;
+  }
+  if (expr.method === 'append' && expr.args.length === 3) {
+    const limit = parseBoundLiteral(expr.args[2]!);
+    if (limit !== undefined) {
       return {
         type: 'boundedOp',
         op: 'append',
         list: expr.args[0]!,
         suffix: expr.args[1]!,
-        limit: Number(limitNode.raw),
+        limit,
+        loc: expr.loc,
+      };
+    }
+  }
+  if (expr.method === 'concat' && expr.args.length === 2) {
+    const limit = parseBoundLiteral(expr.args[1]!);
+    if (limit !== undefined) {
+      return {
+        type: 'boundedOp',
+        op: 'concat',
+        list: expr.args[0]!,
+        limit,
         loc: expr.loc,
       };
     }
@@ -413,7 +438,7 @@ policySemantics.extendOperation<unknown>('toAST', {
       args: args.asIteration().children.map((c) => c.toAST() as IRExpr),
       loc: locOf(this),
     };
-    const normalized = normalizeAppendCall(node);
+    const normalized = normalizeBoundedListCall(node);
     if (normalized === node && node.object.type === 'identifier' && node.object.name === 'bounded') {
       recordBoundedMethodLoc(node, locOf(method));
     }

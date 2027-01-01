@@ -432,8 +432,8 @@ export function emitRtdbValue(
       yes.kind === 'number' ? { arith: { op: '?:', a: yes, b: no, cond: condTest } } : undefined,
     );
   }
-  if (node.type === 'functionCall' && node.name === 'with') {
-    return ctx.fail('Unsupported RTDB expression: standalone-only with() cannot be lowered to RTDB rules');
+  if (node.type === 'functionCall' && (node.name === 'with' || node.name === 'when')) {
+    return ctx.fail(`Unsupported RTDB expression: standalone-only ${node.name}() cannot be lowered to RTDB rules`);
   }
   return ctx.fail('Unsupported RTDB expression: ' + node.type);
 }
