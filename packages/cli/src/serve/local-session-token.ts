@@ -139,6 +139,16 @@ function parseLoopbackPort(
   return undefined;
 }
 
+function resolveMatchingLoopbackPort(
+  url: string,
+  explicitPort: number | undefined,
+): number | undefined {
+  const urlPort = parseLoopbackPort(url);
+  if (urlPort === undefined) return undefined;
+  if (explicitPort !== undefined && explicitPort !== urlPort) return undefined;
+  return urlPort;
+}
+
 export function inProcessSessionTokenForUrl(url: string | undefined): string | undefined {
   return inProcessSessionTokenForPort(parseLoopbackPort(url));
 }
@@ -283,10 +293,12 @@ export function resolveSessionTokenLookup(input: {
     return { token: input.explicitToken, expectedInstanceId: initialExpected };
   }
 
-  const hasTargetUrl = typeof input.url === 'string' && input.url.length > 0;
-  const targetPort = input.port ?? parseLoopbackPort(input.url);
-  if (hasTargetUrl && targetPort === undefined) {
-    return { expectedInstanceId: initialExpected };
+  let targetPort = input.port;
+  if (typeof input.url === 'string' && input.url.length > 0) {
+    targetPort = resolveMatchingLoopbackPort(input.url, input.port);
+    if (targetPort === undefined) {
+      return { expectedInstanceId: initialExpected };
+    }
   }
 
   const inProcess = inProcessSessionTokenForPort(targetPort);
@@ -400,10 +412,8 @@ export function resolveLoopbackTlsTrustForTarget(input: {
   if (!input.url || !input.cwd) return undefined;
   const origin = httpOriginFromTargetUrl(input.url);
   if (origin === undefined) return undefined;
-  const originPort = parseLoopbackPort(origin);
-  if (originPort === undefined) return undefined;
-  const targetPort = input.port ?? originPort;
-  if (targetPort !== originPort) return undefined;
+  const targetPort = resolveMatchingLoopbackPort(origin, input.port);
+  if (targetPort === undefined) return undefined;
 
   for (const filePath of candidateTlsPointerFiles(input.cwd)) {
     if (!existsSync(filePath)) continue;
