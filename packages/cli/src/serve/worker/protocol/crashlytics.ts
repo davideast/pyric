@@ -36,6 +36,7 @@ export type CrashlyticsOpMessage =
       message: string;
       attributes?: Record<string, PlainCrashlyticsValue>;
       timestampMs?: number;
+      reportId?: string;
     }
   | {
       t: 'op';
@@ -49,6 +50,7 @@ export type CrashlyticsOpMessage =
       method: 'crashlytics.setUserId';
       appId?: string;
       userId: string;
+      reportId?: string;
     }
   | {
       t: 'op';
@@ -56,6 +58,7 @@ export type CrashlyticsOpMessage =
       method: 'crashlytics.setCustomKeys';
       appId?: string;
       keys: Record<string, PlainCrashlyticsValue>;
+      reportId?: string;
     }
   | {
       t: 'op';

@@ -206,8 +206,14 @@ struct PyricCrashlyticsUnitTests {
         #expect(promotedState.unsentReports.isEmpty)
         #expect(promotedState.reports.count == 2)
         #expect(promotedState.reports.allSatisfy { $0.flushed })
-        #expect(promotedState.userID == "feedback-user-9")
-        #expect(promotedState.customKeys["recoveryState"] == .string("feedback-submitted"))
+        #expect(promotedState.userID == nil)
+        #expect(promotedState.customKeys["recoveryState"] == nil)
+        #expect(promotedState.logs.isEmpty)
+        #expect(promotedState.reports[0].userID == nil)
+        #expect(promotedState.reports[0].customKeys["recoveryState"] == nil)
+        #expect(promotedState.reports[1].userID == "feedback-user-9")
+        #expect(promotedState.reports[1].customKeys["recoveryState"] == .string("feedback-submitted"))
+        #expect(promotedState.reports[1].breadcrumbs.map(\.message) == ["post-crash user feedback: tapped retry"])
 
         // Queue another unsent report and discard via deleteUnsentReports()
         crashlytics.record(

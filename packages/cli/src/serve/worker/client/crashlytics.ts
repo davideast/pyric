@@ -25,6 +25,7 @@ export function createWorkerCrashlyticsTransport(
         message: input.message,
         attributes: input.attributes,
         timestampMs: input.timestampMs,
+        reportId: input.reportId,
       });
     },
 

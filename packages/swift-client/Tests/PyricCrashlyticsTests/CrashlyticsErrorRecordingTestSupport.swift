@@ -217,21 +217,24 @@ struct CrashlyticsHostControl: Sendable {
         return raw
     }
 
-    static func fromEnvironment() throws -> CrashlyticsHostControl? {
-        let requireLive = trimmedEnv("PYRIC_REQUIRE_CRASHLYTICS_ERROR_RECORDING_LIVE") == "1"
-        guard let rawURL = trimmedEnv("PYRIC_LIVE_CRASHLYTICS_ERROR_RECORDING_URL") else {
+    static func fromEnvironment(
+        urlKey: String = "PYRIC_LIVE_CRASHLYTICS_ERROR_RECORDING_URL",
+        requireKey: String = "PYRIC_REQUIRE_CRASHLYTICS_ERROR_RECORDING_LIVE",
+        defaultProjectID: String = "demo-swift-crashlytics-err",
+        defaultIOSAppID: String = "1:888888888888:ios:swiftcrasherr01"
+    ) throws -> CrashlyticsHostControl? {
+        let requireLive = trimmedEnv(requireKey) == "1"
+        guard let rawURL = trimmedEnv(urlKey) else {
             if requireLive {
-                Issue.record(
-                    "PYRIC_REQUIRE_CRASHLYTICS_ERROR_RECORDING_LIVE=1 requires PYRIC_LIVE_CRASHLYTICS_ERROR_RECORDING_URL"
-                )
+                Issue.record("\(requireKey)=1 requires \(urlKey)")
             }
             return nil
         }
         let url = try #require(URL(string: rawURL))
         let host = try #require(url.host)
         let port = try #require(url.port)
-        let projectID = trimmedEnv("PYRIC_LIVE_PROJECT_ID") ?? "demo-swift-crashlytics-err"
-        let iosAppID = trimmedEnv("PYRIC_LIVE_IOS_APP_ID") ?? "1:888888888888:ios:swiftcrasherr01"
+        let projectID = trimmedEnv("PYRIC_LIVE_PROJECT_ID") ?? defaultProjectID
+        let iosAppID = trimmedEnv("PYRIC_LIVE_IOS_APP_ID") ?? defaultIOSAppID
         return CrashlyticsHostControl(host: host, port: port, projectID: projectID, iosAppID: iosAppID)
     }
 
@@ -251,12 +254,22 @@ struct CrashlyticsHostControl: Sendable {
         _ = try await post("/__test/hold-get-state", body: ["appId": appID])
     }
 
+    func holdNextOp(appID: String, method: String) async throws {
+        _ = try await post("/__test/hold-op", body: ["appId": appID, "method": method])
+    }
+
     func waitForHeldGetState(appID: String, count: Int = 1) async throws {
         _ = try await post("/__test/wait-held", body: ["appId": appID, "count": count])
     }
 
     func releaseHeldGetState(appID: String) async throws {
         _ = try await post("/__test/release-held", body: ["appId": appID])
+    }
+
+    @discardableResult
+    func runMethod(_ key: String, args: [String: Any]) async throws -> [String: Any] {
+        let json = try await post("/__test/method", body: ["key": key, "args": args])
+        return try #require(json["data"] as? [String: Any])
     }
 
     func clearApp(appID: String, scope: String) async throws -> [String] {

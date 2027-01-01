@@ -187,11 +187,13 @@ export interface CrashlyticsLogInput {
   message: string;
   attributes?: Record<string, PlainCrashlyticsValue>;
   timestampMs?: number;
+  /** When set, appends to the matching pending unsent report's breadcrumbs instead of session logs. */
+  reportId?: string;
 }
 
 /** Wire reply for `crashlytics.log`. */
 export interface CrashlyticsLogResult {
-  logged: true;
+  logged: boolean;
   logCount: number;
 }
 

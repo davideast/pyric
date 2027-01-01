@@ -14,12 +14,13 @@ import {
   trimRingBuffer,
 } from './broker-query.js';
 import {
+  applyCrashlyticsCustomKeys,
   buildCrashlyticsReport,
   clearAllMutableApps,
   clearMutableAppState,
   cloneAppState,
   createEmptyAppState,
-  defineOwnCrashlyticsField,
+  findUnsentReport,
   pushRing,
   restoreMutableAppState,
   sanitizePlainRecord,
@@ -191,7 +192,6 @@ export class CrashlyticsBroker {
   }
 
   log(input: CrashlyticsLogInput): CrashlyticsLogResult {
-    const { key, state } = this.stateFor(input.appId);
     let timestampMs = this.now();
     if (typeof input.timestampMs === 'number' && Number.isFinite(input.timestampMs)) {
       timestampMs = input.timestampMs;
@@ -203,6 +203,21 @@ export class CrashlyticsBroker {
     if (input.attributes !== undefined) {
       entry.attributes = sanitizePlainRecord(input.attributes);
     }
+    if (input.reportId !== undefined) {
+      const key = resolveAppKey(input.appId);
+      const target = findUnsentReport(this.apps.get(key), input.reportId);
+      if (target === undefined) {
+        return { logged: false, logCount: 0 };
+      }
+      pushRing(target.breadcrumbs, entry, this.logsCap);
+      this.notify();
+      emitCrashlyticsEvent(this.sandbox, 'log_recorded', key, {
+        message: input.message,
+        reportId: input.reportId,
+      });
+      return { logged: true, logCount: target.breadcrumbs.length };
+    }
+    const { key, state } = this.stateFor(input.appId);
     state.evictedLogs += pushRing(state.logs, entry, this.logsCap);
     this.notify();
     emitCrashlyticsEvent(this.sandbox, 'log_recorded', key, { message: input.message });
@@ -275,7 +290,18 @@ export class CrashlyticsBroker {
     return { flushedCount };
   }
 
-  setUserId(appId: string | undefined, userId: string): null {
+  setUserId(appId: string | undefined, userId: string, reportId?: string): null {
+    if (reportId !== undefined) {
+      const key = resolveAppKey(appId);
+      const target = findUnsentReport(this.apps.get(key), reportId);
+      if (target === undefined) {
+        return null;
+      }
+      target.userId = userId;
+      this.notify();
+      emitCrashlyticsEvent(this.sandbox, 'user_id_set', key, { userId, reportId });
+      return null;
+    }
     const { key, state } = this.stateFor(appId);
     state.userId = userId;
     this.notify();
@@ -286,19 +312,21 @@ export class CrashlyticsBroker {
   setCustomKeys(
     appId: string | undefined,
     keys: Record<string, PlainCrashlyticsValue>,
+    reportId?: string,
   ): null {
-    const { key, state } = this.stateFor(appId);
-    for (const [k, value] of Object.entries(keys)) {
-      if (value === null) {
-        delete state.customKeys[k];
-      } else if (
-        typeof value === 'string' ||
-        typeof value === 'boolean' ||
-        (typeof value === 'number' && Number.isFinite(value))
-      ) {
-        defineOwnCrashlyticsField(state.customKeys, k, value);
+    if (reportId !== undefined) {
+      const key = resolveAppKey(appId);
+      const target = findUnsentReport(this.apps.get(key), reportId);
+      if (target === undefined) {
+        return null;
       }
+      applyCrashlyticsCustomKeys(target.customKeys, keys);
+      this.notify();
+      emitCrashlyticsEvent(this.sandbox, 'custom_keys_set', key, { keys: Object.keys(keys), reportId });
+      return null;
     }
+    const { key, state } = this.stateFor(appId);
+    applyCrashlyticsCustomKeys(state.customKeys, keys);
     this.notify();
     emitCrashlyticsEvent(this.sandbox, 'custom_keys_set', key, { keys: Object.keys(keys) });
     return null;

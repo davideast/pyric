@@ -40,56 +40,36 @@ extension Crashlytics {
 
     /// Checks whether unsent crash or non-fatal reports are queued on the Crashlytics broker.
     public func checkForUnsentReports() async -> Bool {
-        let params = baseParams()
         do {
-            return try await serialQueue.enqueue { [weak self] in
-                guard let self else { return false }
-                let res = try await self.dispatchOp(method: "crashlytics.checkForUnsentReports", params: params)
-                return res.dictionaryValue?["hasUnsentReports"]?.boolValue ?? false
-            }
+            let job = try enqueueCheckForUnsentReportsTask()
+            return try await job.value
         } catch {
             return false
         }
     }
 
     /// Completion-handler overload of `checkForUnsentReports()`.
+    /// Enqueues synchronously onto the FIFO queue before returning and invokes `completion` asynchronously.
     public func checkForUnsentReports(completion: @escaping @Sendable (Bool) -> Void) {
+        let job: Task<Bool, any Error>
+        do {
+            job = try enqueueCheckForUnsentReportsTask()
+        } catch {
+            Task { completion(false) }
+            return
+        }
         Task {
-            let hasUnsent = await self.checkForUnsentReports()
-            completion(hasUnsent)
+            let hasUnsent = (try? await job.value) ?? false
+            withExtendedLifetime(self) {
+                completion(hasUnsent)
+            }
         }
     }
 
     /// Checks for unsent reports and returns the newest unsent `CrashlyticsReport` for annotation, or `nil` if none exist.
     public func checkAndUpdateUnsentReports() async -> CrashlyticsReport? {
-        let params = baseParams()
         do {
-            let job: Task<CrashlyticsReport?, any Error> = try stateLock.withLock {
-                let expectedGeneration = _didCrashGeneration
-                return try serialQueue.enqueueTask { [weak self] in
-                    guard let self else { return nil }
-                    let checkRes = try await self.dispatchOp(method: "crashlytics.checkForUnsentReports", params: params)
-                    guard checkRes.dictionaryValue?["hasUnsentReports"]?.boolValue == true else {
-                        return nil
-                    }
-                    let stateRaw = try await self.dispatchOp(method: "crashlytics.getState", params: params)
-                    let snapshot = try CrashlyticsStateSnapshot.fromWire(stateRaw)
-                    self.syncDidCrashFlag(
-                        snapshot.didCrashOnPreviousExecution,
-                        ifGeneration: expectedGeneration
-                    )
-                    guard let newest = snapshot.unsentReports.last else {
-                        return nil
-                    }
-                    let createdDate = Date(timeIntervalSince1970: Double(newest.timestampMs) / 1000.0)
-                    return CrashlyticsReport(
-                        reportID: newest.reportID,
-                        dateCreated: createdDate,
-                        hasCrash: newest.fatal,
-                        owner: self
-                    )
-                }
-            }
+            let job = try enqueueCheckAndUpdateUnsentReportsTask()
             return try await job.value
         } catch {
             return nil
@@ -97,10 +77,20 @@ extension Crashlytics {
     }
 
     /// Completion-handler overload of `checkAndUpdateUnsentReports()`.
+    /// Enqueues synchronously onto the FIFO queue before returning and invokes `completion` asynchronously.
     public func checkAndUpdateUnsentReports(completion: @escaping @Sendable (CrashlyticsReport?) -> Void) {
+        let job: Task<CrashlyticsReport?, any Error>
+        do {
+            job = try enqueueCheckAndUpdateUnsentReportsTask()
+        } catch {
+            Task { completion(nil) }
+            return
+        }
         Task {
-            let report = await self.checkAndUpdateUnsentReports()
-            completion(report)
+            let report = (try? await job.value) ?? nil
+            withExtendedLifetime(self) {
+                completion(report)
+            }
         }
     }
 
@@ -116,27 +106,35 @@ extension Crashlytics {
 
     /// Drains all enqueued Crashlytics operations and flushes pending reports on the broker.
     public func flush() async throws {
-        let params = baseParams()
         do {
-            _ = try await serialQueue.enqueue { [weak self] in
-                guard let self else {
-                    throw CrashlyticsError(code: .cancelled, message: "Crashlytics instance deallocated.")
-                }
-                return try await self.dispatchOp(method: "crashlytics.flush", params: params)
-            }
+            let job = try enqueueFlushTask()
+            try await job.value
         } catch {
             throw CrashlyticsError.from(error)
         }
     }
 
     /// Completion-handler overload of `flush()`.
+    /// Enqueues synchronously onto the FIFO queue before returning and invokes `completion` asynchronously.
     public func flush(completion: @escaping @Sendable ((any Error)?) -> Void) {
+        let job: Task<Void, any Error>
+        do {
+            job = try enqueueFlushTask()
+        } catch {
+            let mapped = CrashlyticsError.from(error)
+            Task { completion(mapped) }
+            return
+        }
         Task {
+            let outcome: (any Error)?
             do {
-                try await self.flush()
-                completion(nil)
+                try await job.value
+                outcome = nil
             } catch {
-                completion(error)
+                outcome = CrashlyticsError.from(error)
+            }
+            withExtendedLifetime(self) {
+                completion(outcome)
             }
         }
     }
@@ -187,14 +185,31 @@ extension Crashlytics {
         }
     }
 
+    /// Reads `FirebaseCrashlyticsCollectionEnabled` from `bundle`, matching upstream
+    /// `FIRCLSDataCollectionArbiter` (`Bool`, `NSNumber.boolValue`, `NSString.boolValue`),
+    /// and defaults to `true` when absent or of another type.
+    package static func defaultCollectionEnabled(in bundle: Bundle = .main) -> Bool {
+        let raw = bundle.object(forInfoDictionaryKey: collectionEnabledInfoPlistKey)
+        if let boolValue = raw as? Bool {
+            return boolValue
+        }
+        if let numberValue = raw as? NSNumber {
+            return numberValue.boolValue
+        }
+        if let stringValue = raw as? String {
+            return (stringValue as NSString).boolValue
+        }
+        if let nsStringValue = raw as? NSString {
+            return nsStringValue.boolValue
+        }
+        return true
+    }
+
     package func resolveCollectionEnabledLocked() -> Bool {
         if let explicit = _collectionOverride {
             return explicit
         }
-        if let plistFlag = Bundle.main.object(forInfoDictionaryKey: "FirebaseCrashlyticsCollectionEnabled") as? Bool {
-            return plistFlag
-        }
-        return true
+        return Self.defaultCollectionEnabled(in: infoBundle)
     }
 
     package func syncDidCrashFlag(_ remoteDidCrash: Bool, ifGeneration expectedGeneration: UInt64? = nil) {
@@ -217,11 +232,102 @@ extension Crashlytics {
         return params
     }
 
-    package func enqueueFireAndForgetOp(method: String, params: [String: AnySendable]) {
+    package func enqueueUnsentReportLog(
+        _ msg: String,
+        timestampMs: Int64,
+        reportID: String
+    ) -> Bool {
+        var params = baseParams()
+        params["message"] = .string(msg)
+        params["timestampMs"] = .int(timestampMs)
+        params["reportId"] = .string(reportID)
+        return enqueueFireAndForgetOp(method: "crashlytics.log", params: params)
+    }
+
+    package func enqueueUnsentReportCustomKeys(
+        _ keys: [String: AnySendable],
+        reportID: String
+    ) -> Bool {
+        var params = baseParams()
+        params["keys"] = .dictionary(keys)
+        params["reportId"] = .string(reportID)
+        return enqueueFireAndForgetOp(method: "crashlytics.setCustomKeys", params: params)
+    }
+
+    package func enqueueUnsentReportUserID(_ userID: String?, reportID: String) -> Bool {
+        var params = baseParams()
+        params["userId"] = .string(userID ?? "")
+        params["reportId"] = .string(reportID)
+        return enqueueFireAndForgetOp(method: "crashlytics.setUserId", params: params)
+    }
+
+    @discardableResult
+    package func enqueueFireAndForgetOp(method: String, params: [String: AnySendable]) -> Bool {
         serialQueue.enqueueFireAndForget { [weak self] in
             guard let self else { return }
             _ = try? await self.dispatchOp(method: method, params: params)
         }
+    }
+
+    private func enqueueCheckForUnsentReportsTask() throws -> Task<Bool, any Error> {
+        let params = baseParams()
+        return try serialQueue.enqueueTask { [weak self] in
+            guard let self else { return false }
+            let res = try await self.dispatchOp(method: "crashlytics.checkForUnsentReports", params: params)
+            return res.dictionaryValue?["hasUnsentReports"]?.boolValue ?? false
+        }
+    }
+
+    private func enqueueCheckAndUpdateUnsentReportsTask() throws -> Task<CrashlyticsReport?, any Error> {
+        let params = baseParams()
+        return try stateLock.withLock {
+            let expectedGeneration = _didCrashGeneration
+            return try serialQueue.enqueueTask { [weak self] in
+                guard let self else { return nil }
+                let checkRes = try await self.dispatchOp(method: "crashlytics.checkForUnsentReports", params: params)
+                guard checkRes.dictionaryValue?["hasUnsentReports"]?.boolValue == true else {
+                    return nil
+                }
+                let stateRaw = try await self.dispatchOp(method: "crashlytics.getState", params: params)
+                let snapshot = try CrashlyticsStateSnapshot.fromWire(stateRaw)
+                self.syncDidCrashFlag(
+                    snapshot.didCrashOnPreviousExecution,
+                    ifGeneration: expectedGeneration
+                )
+                guard let newest = Self.selectNewestUnsentReport(snapshot.unsentReports) else {
+                    return nil
+                }
+                let createdDate = Date(timeIntervalSince1970: Double(newest.timestampMs) / 1000.0)
+                return CrashlyticsReport(
+                    reportID: newest.reportID,
+                    dateCreated: createdDate,
+                    hasCrash: newest.fatal,
+                    owner: self
+                )
+            }
+        }
+    }
+
+    private func enqueueFlushTask() throws -> Task<Void, any Error> {
+        let params = baseParams()
+        return try serialQueue.enqueueTask { [weak self] in
+            guard let self else {
+                throw CrashlyticsError(code: .cancelled, message: "Crashlytics instance deallocated.")
+            }
+            _ = try await self.dispatchOp(method: "crashlytics.flush", params: params)
+        }
+    }
+
+    private static func selectNewestUnsentReport(
+        _ reports: [CrashlyticsRecordedReport]
+    ) -> CrashlyticsRecordedReport? {
+        guard var newest = reports.first else {
+            return nil
+        }
+        for candidate in reports.dropFirst() where candidate.timestampMs >= newest.timestampMs {
+            newest = candidate
+        }
+        return newest
     }
 
     package func dispatchOp(method: String, params: [String: AnySendable]) async throws -> AnySendable {

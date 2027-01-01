@@ -183,8 +183,10 @@ struct PyricCrashlyticsLiveHostTests {
             let afterSendState = try await crashlytics.getState()
             #expect(afterSendState.reports.count == 3)
             #expect(afterSendState.unsentReports.isEmpty)
-            #expect(afterSendState.customKeys["consentStatus"] == .string("consented"))
-            #expect(afterSendState.logs.last?.message == "user-approved-crash-upload")
+            #expect(afterSendState.reports[2].customKeys["consentStatus"] == .string("consented"))
+            #expect(afterSendState.reports[2].breadcrumbs.last?.message == "user-approved-crash-upload")
+            #expect(afterSendState.customKeys["consentStatus"] == nil)
+            #expect(afterSendState.logs.last?.message == "crumb-2: loaded 19 records")
 
             // Queue one more unsent report and delete it
             crashlytics.record(

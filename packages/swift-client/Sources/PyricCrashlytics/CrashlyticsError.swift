@@ -53,26 +53,52 @@ public struct CrashlyticsError: Error, LocalizedError, CustomNSError, Equatable,
             )
         }
         if let bridgeError = error as? PyricBridgeError {
-            let mappedCode: CrashlyticsErrorCode
-            let lower = bridgeError.code.rawValue.lowercased()
-            if lower.contains("invalid-argument") {
-                mappedCode = .invalidArgument
-            } else if lower.contains("cancelled") {
-                mappedCode = .cancelled
-            } else if lower.contains("unavailable") || lower.contains("deadline") {
-                mappedCode = .network
-            } else {
-                mappedCode = .unknown
-            }
+            let trimmedRaw = bridgeError.rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+            let wireCode = trimmedRaw.isEmpty ? bridgeError.code.rawValue : trimmedRaw
+            let mappedCode = mapWireCode(wireCode) ?? mapBridgeCode(bridgeError.code)
             return CrashlyticsError(
                 code: mappedCode,
                 message: bridgeError.message,
-                wireCode: bridgeError.code.rawValue
+                wireCode: wireCode
             )
         }
         return CrashlyticsError(
             code: .unknown,
             message: String(describing: error)
         )
+    }
+
+    private static func mapWireCode(_ rawCode: String) -> CrashlyticsErrorCode? {
+        let lower = rawCode.lowercased()
+        let unprefixed: String
+        if lower.hasPrefix("crashlytics/") {
+            unprefixed = String(lower.dropFirst("crashlytics/".count))
+        } else {
+            unprefixed = lower
+        }
+        let normalized = unprefixed.replacingOccurrences(of: "_", with: "-")
+        if normalized.contains("invalid-argument") {
+            return .invalidArgument
+        }
+        if normalized.contains("cancelled") || normalized.contains("canceled") {
+            return .cancelled
+        }
+        if normalized.contains("unavailable") || normalized.contains("deadline") {
+            return .network
+        }
+        return nil
+    }
+
+    private static func mapBridgeCode(_ code: FirestoreErrorCode) -> CrashlyticsErrorCode {
+        switch code {
+        case .invalidArgument:
+            return .invalidArgument
+        case .cancelled:
+            return .cancelled
+        case .unavailable, .deadlineExceeded:
+            return .network
+        default:
+            return .unknown
+        }
     }
 }

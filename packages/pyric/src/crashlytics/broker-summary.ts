@@ -82,6 +82,37 @@ export function sanitizePlainRecord(
   return out;
 }
 
+/** Applies custom-key updates and `null` deletions as own enumerable properties. */
+export function applyCrashlyticsCustomKeys(
+  target: Record<string, string | number | boolean>,
+  keys: Record<string, PlainCrashlyticsValue>,
+): void {
+  for (const [key, value] of Object.entries(keys)) {
+    if (value === null) {
+      delete target[key];
+      continue;
+    }
+    const isScalar =
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value));
+    if (isScalar) {
+      defineOwnCrashlyticsField(target, key, value);
+    }
+  }
+}
+
+/** Finds a pending unsent report by exact non-empty `reportId`. */
+export function findUnsentReport(
+  state: MutableAppCrashlyticsState | undefined,
+  reportId: string,
+): CrashlyticsReport | undefined {
+  if (state === undefined || reportId.length === 0) {
+    return undefined;
+  }
+  return state.unsentReports.find((report) => report.reportId === reportId);
+}
+
 export function cloneBreadcrumbs(
   items: readonly CrashlyticsBreadcrumb[],
 ): CrashlyticsBreadcrumb[] {

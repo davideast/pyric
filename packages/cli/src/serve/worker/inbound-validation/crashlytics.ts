@@ -23,6 +23,11 @@ function assertOptionalNullableString(value: unknown, field: string): void {
   requireShape(valid, field);
 }
 
+function assertOptionalNonEmptyString(value: unknown, field: string): void {
+  const valid = value === undefined || (typeof value === 'string' && value.length > 0);
+  requireShape(valid, field);
+}
+
 function assertOptionalPlainRecord(value: unknown, field: string): void {
   if (value === undefined) {
     return;
@@ -84,14 +89,17 @@ export function assertCrashlyticsArguments(
       requireString(message.message, 'message');
       assertOptionalPlainRecord(message.attributes, 'attributes');
       requireOptionalNumber(message.timestampMs, 'timestampMs');
+      assertOptionalNonEmptyString(message.reportId, 'reportId');
       return;
     case 'crashlytics.setUserId':
       requireString(message.userId, 'userId');
+      assertOptionalNonEmptyString(message.reportId, 'reportId');
       return;
     case 'crashlytics.setCustomKeys': {
       requireRecord(message.keys, 'keys');
       const validKeys = Object.values(message.keys).every(isPlainCrashlyticsScalar);
       requireShape(validKeys, 'keys');
+      assertOptionalNonEmptyString(message.reportId, 'reportId');
       return;
     }
     case 'crashlytics.setCollectionEnabled': {
