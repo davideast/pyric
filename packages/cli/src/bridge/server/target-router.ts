@@ -18,7 +18,6 @@ import { boundedRequest } from '../../bounded-request.js';
 import { discoverServe, healthyBase, canonicalServeUrl, type Discovered } from '../../serve/discovery.js';
 import {
   fetchLoopbackTarget,
-  inProcessSessionTokenForPort,
   probeHttpsHostUrl,
   resolveSessionTokenForTarget,
 } from '../../serve/local-session-token.js';
@@ -256,10 +255,16 @@ export class TargetRouter {
         return null;
       }
 
-      const token =
-        (typeof raw.token === 'string' && raw.token.length > 0 ? raw.token : undefined) ??
-        inProcessSessionTokenForPort(port) ??
-        resolveSessionTokenForTarget({ url: hit.base, port, cwd: canonicalProjectDir });
+      let explicitToken: string | undefined;
+      if (typeof raw.token === 'string' && raw.token.length > 0) {
+        explicitToken = raw.token;
+      }
+      const token = resolveSessionTokenForTarget({
+        explicitToken,
+        url: hit.base,
+        port,
+        cwd: canonicalProjectDir,
+      });
       this.cachedHostMode = await probeHostMode(hit.base, token, canonicalProjectDir);
       this.cachedHost = {
         pointerProjectDir: canonicalProjectDir,

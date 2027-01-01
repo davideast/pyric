@@ -28,7 +28,11 @@ import {
   type AnsweringHost,
 } from './discovery-health.js';
 import { probeHttpsHostUrlAnswer } from './https-tls-pointer.js';
-import { inProcessSessionTokenForPort, resolveSessionTokenForTarget } from './local-session-token.js';
+import {
+  inProcessSessionTokenForPort,
+  inProcessSessionTokenForUrl,
+  resolveSessionTokenForTarget,
+} from './local-session-token.js';
 import { candidatePointerFiles, TLS_POINTER_REL } from './workspace-boundary.js';
 
 export {
@@ -477,7 +481,7 @@ async function probePointer(pointerPath: string): Promise<PointerOutcome> {
   if (match === null) {
     return { kind: 'unanswered', port, expectedId, waits };
   }
-  const token = pointerToken(p) ?? inProcessSessionTokenForPort(port);
+  const token = pointerToken(p) ?? inProcessSessionTokenForUrl(match.base);
   const host: Discovered = {
     pointerProjectDir,
     mcpUrl: `${match.base}/__pyric/mcp`,
@@ -531,11 +535,11 @@ export async function discoverServe(
     const pinsInstance = expectedId !== null;
     if (pinsInstance) {
       log(
-        `pointer ${pointerPath} names a server (instanceId ${expectedId.slice(0, 8)}…) ` +
-          `that isn't answering on port ${outcome.port} — another sandbox may be squatting the ` +
+        `pointer ${pointerPath} names a server (instanceId ${expectedId.slice(0, 8)}...) ` +
+          `that isn't answering on port ${outcome.port} -- another sandbox may be squatting the ` +
           `port on the other loopback family, or the server stopped. Not falling back to ` +
           `a blind port scan (it could hit the wrong sandbox). Restart your dev server, ` +
-          `and open the exact URL it prints (http://localhost:<port> by default) — every ` +
+          `and open the exact URL it prints (http://localhost:<port> by default) -- every ` +
           `page must share that ONE origin, or the browser splits into separate sandboxes.`,
       );
       return null;
