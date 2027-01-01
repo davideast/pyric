@@ -1,0 +1,364 @@
+{
+  "name": "storage-getblob-roundtrip-and-cap",
+  "matrixRow": "",
+  "rowIds": [],
+  "description": "firebase/storage browser-bundle getBlob(ref, maxDownloadSize?) in headless Chromium: observes Blob return type, byte fidelity, and .type against stored metadata (image/png, text/plain, and omitted contentType), missing-path rejection (unbounded and capped), and maxDownloadSize (unbounded, 0, 6, 16, 32 on a 16-byte object) alongside getBytes.",
+  "observedAt": "2027-01-01T21:33:19.854Z",
+  "oracleTier": "live-firebase-backend",
+  "fbSdkVersion": "13.5.0",
+  "projectId": "digame-mas",
+  "behavior": {
+    "roundtrip": {
+      "typedImage": {
+        "uploadedLength": 8,
+        "storedContentType": "image/png",
+        "typeMatchesMetadata": true,
+        "blob": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isBlob": true,
+          "size": 8,
+          "type": "image/png",
+          "bytes": [
+            137,
+            80,
+            78,
+            71,
+            13,
+            10,
+            26,
+            10
+          ]
+        }
+      },
+      "typedText": {
+        "uploadedLength": 10,
+        "storedContentType": "text/plain",
+        "typeMatchesMetadata": true,
+        "blob": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isBlob": true,
+          "size": 10,
+          "type": "text/plain",
+          "bytes": [
+            104,
+            101,
+            108,
+            108,
+            111,
+            32,
+            98,
+            108,
+            111,
+            98
+          ]
+        }
+      },
+      "defaultContentType": {
+        "uploadedLength": 4,
+        "storedContentType": "application/octet-stream",
+        "typeMatchesMetadata": true,
+        "blob": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isBlob": true,
+          "size": 4,
+          "type": "application/octet-stream",
+          "bytes": [
+            10,
+            20,
+            30,
+            40
+          ]
+        }
+      }
+    },
+    "missing": {
+      "threw": true,
+      "threwSynchronously": false,
+      "code": "storage/object-not-found",
+      "errorName": "FirebaseError",
+      "isFirebaseError": true,
+      "message": "Firebase Storage: Object 'pyric_oracle/<runId>/getblob/nonexistent.bin' does not exist. (storage/object-not-found)",
+      "isBlob": false,
+      "size": null,
+      "type": null,
+      "bytes": null
+    },
+    "missingWithCap": {
+      "threw": true,
+      "threwSynchronously": false,
+      "code": "storage/object-not-found",
+      "errorName": "FirebaseError",
+      "isFirebaseError": true,
+      "message": "Firebase Storage: Object 'pyric_oracle/<runId>/getblob/nonexistent.bin' does not exist. (storage/object-not-found)",
+      "isBlob": false,
+      "size": null,
+      "type": null,
+      "bytes": null
+    },
+    "maxDownloadSize": {
+      "uploadedLength": 16,
+      "storedContentType": "application/octet-stream",
+      "unbounded": {
+        "blob": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isBlob": true,
+          "size": 16,
+          "type": "application/octet-stream",
+          "bytes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ]
+        },
+        "getBytes": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isArrayBuffer": true,
+          "byteLength": 16,
+          "bytes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ]
+        },
+        "bytesMatchGetBytes": true
+      },
+      "zeroMax0": {
+        "blob": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isBlob": true,
+          "size": 0,
+          "type": "",
+          "bytes": []
+        },
+        "getBytes": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isArrayBuffer": true,
+          "byteLength": 0,
+          "bytes": []
+        },
+        "bytesMatchGetBytes": true
+      },
+      "truncatedMax6": {
+        "blob": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isBlob": true,
+          "size": 6,
+          "type": "",
+          "bytes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        },
+        "getBytes": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isArrayBuffer": true,
+          "byteLength": 6,
+          "bytes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        },
+        "bytesMatchGetBytes": true
+      },
+      "exactMax16": {
+        "blob": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isBlob": true,
+          "size": 16,
+          "type": "",
+          "bytes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ]
+        },
+        "getBytes": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isArrayBuffer": true,
+          "byteLength": 16,
+          "bytes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ]
+        },
+        "bytesMatchGetBytes": true
+      },
+      "aboveMax32": {
+        "blob": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isBlob": true,
+          "size": 16,
+          "type": "",
+          "bytes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ]
+        },
+        "getBytes": {
+          "threw": false,
+          "threwSynchronously": false,
+          "code": null,
+          "errorName": null,
+          "isFirebaseError": false,
+          "message": null,
+          "isArrayBuffer": true,
+          "byteLength": 16,
+          "bytes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ]
+        },
+        "bytesMatchGetBytes": true
+      }
+    }
+  }
+}
