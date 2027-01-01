@@ -133,7 +133,7 @@ export interface PolicyFailureTrace {
   expressionLimit: number;
 }
 
-export type PolicyWarningCode = 'AMBIGUOUS_DIVISION';
+export type PolicyWarningCode = 'AMBIGUOUS_DIVISION' | 'BOUNDED_LIMIT_TOO_SMALL';
 
 export interface PolicyWarning {
   code: PolicyWarningCode;
@@ -170,6 +170,7 @@ export type PolicyDiagnosticCode =
   | 'EXPRESSION_LIMIT_ERROR'
   | 'STATIC_CHECK_ERROR'
   | 'AMBIGUOUS_DIVISION'
+  | 'BOUNDED_LIMIT_TOO_SMALL'
   | 'STANDALONE_EMIT_ERROR'
   | 'TARGET_LOWERING_ERROR'
   | 'TARGET_SKIPPED'

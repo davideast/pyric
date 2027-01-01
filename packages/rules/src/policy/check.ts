@@ -31,6 +31,7 @@ export const STANDALONE_HELPER_ARITIES: ReadonlyMap<string, number> = new Map(
     chain: 2,
     omit: 2,
     with: 2,
+    when: 2,
     fail: 1,
     abs: 1,
     sign: 1,
@@ -132,6 +133,7 @@ export const RULES_TYPE_NAMES: ReadonlySet<string> = new Set([
   'reference',
 ]);
 
+const SHADOWABLE_HELPERS = new Set(['when']);
 const RESERVED_EXPORTS = new Set(['default', 'await', 'yield', 'eval', 'arguments']);
 const KNOWN_EXTENSIONS = new Set(['bounded', 'derive', 'loops', 'methods']);
 
@@ -375,8 +377,8 @@ function checkExpr(expr: IRExpr, names: Set<string>, ctx: ExprCheckContext): voi
         return;
       }
       if (ctx.kind !== 'module') {
-        if (expr.name === 'with') {
-          throw new Error('with() is a standalone-only module helper and cannot be lowered to database rules');
+        if (expr.name === 'with' || expr.name === 'when') {
+          throw new Error(expr.name + '() is a standalone-only module helper and cannot be lowered to database rules');
         }
         break;
       }
@@ -397,6 +399,7 @@ function checkExpr(expr: IRExpr, names: Set<string>, ctx: ExprCheckContext): voi
         throw new Error(ctx.kind === 'module' ? 'Invalid traversal bound' : `Collection limit must be 1..${cap}`);
       }
       visit(expr.list);
+      if (expr.op === 'concat') return;
       if (expr.op === 'append') {
         visit(expr.suffix);
         return;
@@ -478,10 +481,10 @@ export function checkPolicyIR(program: IRProgram, options: CheckOptions = {}): C
   const fnDefs = new Map<string, IRFunction>();
   for (const fn of program.functions) {
     if (fnDefs.has(fn.name)) throw new Error('Duplicate function ' + fn.name);
-    if (
-      program.kind === 'module' &&
-      (STANDALONE_HELPER_ARITIES.has(fn.name) || RULES_CONVERSION_ARITIES.has(fn.name))
-    ) {
+    const isReservedBuiltin =
+      (STANDALONE_HELPER_ARITIES.has(fn.name) && !SHADOWABLE_HELPERS.has(fn.name)) ||
+      RULES_CONVERSION_ARITIES.has(fn.name);
+    if (program.kind === 'module' && isReservedBuiltin) {
       throw new Error('Duplicate function ' + fn.name);
     }
     if (program.kind === 'module' && RESERVED_EXPORTS.has(fn.name)) {

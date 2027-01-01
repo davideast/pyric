@@ -272,12 +272,17 @@ export function analyzeExpr(
       }
       if (e.name === 'omit') return { kind: 'string', mayFail: true };
       if (e.name === 'with') return { kind: 'map', mayFail: true };
+      if (e.name === 'when' && e.args.length === 2) {
+        const cond = analyzeExpr(e.args[0]!, env, fnSummaries);
+        const val = analyzeExpr(e.args[1]!, env, fnSummaries);
+        return { kind: 'list', mayFail: cond.mayFail || cond.kind !== 'bool' || val.mayFail };
+      }
       return UNKNOWN_FALLIBLE;
     }
     case 'boundedOp': {
       if (e.op === 'any' || e.op === 'all') return { kind: 'bool', mayFail: true };
       if (e.op === 'count') return { kind: 'int', mayFail: true };
-      if (e.op === 'map' || e.op === 'select' || e.op === 'flatMap' || e.op === 'append') {
+      if (e.op === 'map' || e.op === 'select' || e.op === 'flatMap' || e.op === 'append' || e.op === 'concat') {
         return { kind: 'list', mayFail: true };
       }
       return UNKNOWN_FALLIBLE;

@@ -100,6 +100,9 @@ function classifyWrap(
     case 'functionCall':
       if (!fnSummaries.has(e.name)) {
         if (e.name === 'kind') return 'none';
+        if (e.name === 'when' && e.args.length === 2) {
+          return analyzeExpr(e.args[0]!, types, fnSummaries).kind === 'bool' ? 'none' : 'val';
+        }
         if (VAL_ONLY_HELPERS.has(e.name)) {
           return analyzeExpr(e, types, fnSummaries).mayFail ? 'val' : 'none';
         }

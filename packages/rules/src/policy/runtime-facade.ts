@@ -40,6 +40,7 @@ function opSign(n){return cap1(signImpl,n);}
 function opFail(msg){if(msg instanceof RuleError)return msg;let m;try{m=text(msg);}${CATCH_RULE}throw new Error(m);}
 function opFold(s,x,i,f,b){try{return fold(s,x,i,f,b);}${CATCH_RULE}}
 function opAppend(s,x,y,b){try{return append(s,x,y,b);}${CATCH_RULE}}
+function opConcat(s,x,b){return capSt2(concat,s,x,b);}
 function opNsMath(fn,a0,a1){if(fn instanceof RuleError)return fn;const n=arguments.length-1;if(n>=1&&a0 instanceof RuleError)return a0;if(n>=2&&a1 instanceof RuleError)return a1;try{return nsMath(fn,a0,a1,n);}${CATCH_RULE}}
 function opNsTimestamp(fn,a0,a1,a2){if(fn instanceof RuleError)return fn;const n=arguments.length-1;if(n>=1&&a0 instanceof RuleError)return a0;if(n>=2&&a1 instanceof RuleError)return a1;if(n>=3&&a2 instanceof RuleError)return a2;try{return nsTimestamp(fn,a0,a1,a2);}${CATCH_RULE}}
 function opNsDuration(fn,a0,a1,a2,a3){if(fn instanceof RuleError)return fn;const n=arguments.length-1;if(n>=1&&a0 instanceof RuleError)return a0;if(n>=2&&a1 instanceof RuleError)return a1;if(n>=3&&a2 instanceof RuleError)return a2;if(n>=4&&a3 instanceof RuleError)return a3;try{return nsDuration(fn,a0,a1,a2,a3);}${CATCH_RULE}}
@@ -87,6 +88,7 @@ export const boundedRuntimeClass = `class Runtime{
   exportVal(v){return exportVal(this,v);}
   fold(x,i,f,b){return opFold(this,x,i,f,b);}
   append(x,y,b){return opAppend(this,x,y,b);}
+  concat(x,b){return opConcat(this,x,b);}
   logical(d,l,r){return opLogical(d,l,r);}
   binary(o,a,b){return opBinary(this,o,a,b);}
   neg(x){return opNeg(x);}
@@ -137,6 +139,7 @@ export const boundedRuntimeSelf = `class Runtime{
   exportVal(v){return exportVal(this,v);}
   fold(x,i,f,b){try{return fold(this,x,i,f,b);}${CATCH_RULE}}
   append(x,y,b){try{return append(this,x,y,b);}${CATCH_RULE}}
+  concat(x,b){return capSt2(concat,this,x,b);}
   logical(d,l,r){if(d instanceof RuleError)return d;try{return logicalImpl(d,l,r);}${CATCH_RULE}}
   binary(o,a,b){return capSt3(binary,this,o,a,b);}
   neg(x){return cap1(neg,x);}
@@ -242,6 +245,7 @@ export const SHARED_RUNTIME_EXPORT_ENTRIES: ReadonlyArray<readonly [local: strin
   ['opTraverse', 'traverse'],
   ['opFold', 'fold'],
   ['opAppend', 'append'],
+  ['opConcat', 'concat'],
   ['opLoopList', 'loopList'],
   ['opKind', 'kind'],
   ['opFail', 'fail'],

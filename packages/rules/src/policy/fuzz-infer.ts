@@ -378,6 +378,23 @@ export function inferPolicyFuzzHints(checked: CheckedPolicyIR): PolicyFuzzHints 
           analyzeExpr(expr.suffix, scope, inTx);
           return;
         }
+        if (expr.op === 'concat') {
+          if (listShape) {
+            const partShape = ensureItem(listShape, expr.limit);
+            ensureItem(partShape, expr.limit);
+          }
+          if (expr.list.type === 'listLiteral') {
+            let sharedItem: ReturnType<typeof ensureItem> | undefined;
+            for (const el of expr.list.elements) {
+              const partShape = resolveShape(el, scope);
+              if (!partShape) continue;
+              const elItem = ensureItem(partShape, expr.limit);
+              if (sharedItem) unionShapes(sharedItem, elItem);
+              else sharedItem = elItem;
+            }
+          }
+          return;
+        }
         const itemShape = listShape ? ensureItem(listShape, expr.limit) : undefined;
         const inner = new Map(scope);
         if (expr.op === 'fold') {
@@ -427,6 +444,14 @@ export function inferPolicyFuzzHints(checked: CheckedPolicyIR): PolicyFuzzHints 
             const argShape = resolveShape(expr.args[i]!, scope);
             if (argShape) mergeShapeInto(callee[i]!, argShape);
           }
+        } else if (
+          checked.program.kind === 'module' &&
+          expr.name === 'when' &&
+          expr.args.length === 2 &&
+          !checked.functions.has('when')
+        ) {
+          const condShape = resolveShape(expr.args[0]!, scope);
+          if (condShape) condShape.kinds.add('boolean');
         }
         break;
       }

@@ -358,8 +358,8 @@ export function lowerStorage(
         };
       }
       case 'functionCall':
-        if (node.name === 'with') {
-          problems.add('Unsupported Storage expression: standalone-only with() cannot be lowered to Storage rules');
+        if (node.name === 'with' || node.name === 'when') {
+          problems.add(`Unsupported Storage expression: standalone-only ${node.name}() cannot be lowered to Storage rules`);
           return node;
         }
         problems.add('Unsupported Storage expression ' + node.type);

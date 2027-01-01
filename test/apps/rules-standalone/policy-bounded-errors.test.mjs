@@ -63,11 +63,11 @@ describe('@pyric/rules/experimental/policy bounded diagnostics', () => {
   test('reports unknown and malformed non-arrow bounded calls with line and column', () => {
     assert.equal(
       captureError(() => compileBoundedModule('use extension bounded;\nexport function f(l) { return bounded.concat(l, [1], 8); }')),
-      'Line 2, col 39: Unknown bounded.concat operation; did you mean bounded.append?',
+      'Line 2, col 39: Invalid bounded.concat call or bound',
     );
     assert.equal(
       captureError(() => compileBoundedModule('use extension bounded;\nexport function f(l) { return bounded.sum(l, 8); }')),
-      'Line 2, col 39: Unknown bounded.sum operation. Supported: map, flatMap, select, any, all, count, fold, append.',
+      'Line 2, col 39: Unknown bounded.sum operation. Supported: map, flatMap, select, any, all, count, fold, append, concat.',
     );
     assert.equal(
       captureError(() => compileBoundedModule('use extension bounded;\nexport function f(l) { return bounded.append(l, [1]); }')),
@@ -87,7 +87,7 @@ describe('@pyric/rules/experimental/policy bounded diagnostics', () => {
     ].join('\n');
     assert.equal(
       captureError(() => compilePolicy(transitionSum)),
-      'valid at 3:3: Line 4, col 20: Unknown bounded.sum operation. Supported: map, flatMap, select, any, all, count, fold, append.',
+      'valid at 3:3: Line 4, col 20: Unknown bounded.sum operation. Supported: map, flatMap, select, any, all, count, fold, append, concat.',
     );
   });
 

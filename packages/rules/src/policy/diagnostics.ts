@@ -349,6 +349,8 @@ export function estimateIRExprUnits(expr: IRExpr, boundedOps?: BoundedOpCostDeta
       let worst: number;
       if (expr.op === 'append') {
         worst = listCost + estimateIRExprUnits(expr.suffix, boundedOps) + expr.limit;
+      } else if (expr.op === 'concat') {
+        worst = listCost + expr.limit;
       } else if (expr.op === 'fold') {
         const initCost = estimateIRExprUnits(expr.initial, boundedOps);
         const letCost = expr.lets.reduce((s, l) => s + 1 + estimateIRExprUnits(l.value, boundedOps), 0);

@@ -1,5 +1,5 @@
 // Unified in-process IR interpreter bridging Policy IR with @pyric/rules's Rules evaluator.
-// Executes bounded ops (map, flatMap, select, any, all, count, fold, append),
+// Executes bounded ops (map, flatMap, select, any, all, count, fold, append, concat),
 // acyclic helper functions, for...of loops, and hardened module boundaries.
 import type { Expression } from '../grammar/FirestoreAST.js';
 import { EvalError, ExpressionLimitError, ResourceLimitError } from '../simulator/eval-error.js';
@@ -29,6 +29,7 @@ import {
 } from './check.js';
 import { isForbiddenKey } from './emit-analyze.js';
 import { isPureRulesExpr, parsePolicyIR, type IRBoundedOp, type IRExpr, type IRLetBinding } from './ir.js';
+import { evalBoundedConcat, evalWhen } from './list-concat.js';
 import { applyRecordUpdate, evalIRMapLiteral } from './record-update.js';
 import { formatBoundedInputLimit, formatMissingOwnData } from './runtime-core.js';
 import { applyStandaloneMath, STANDALONE_MATH_METHODS } from './standalone-math.js';
@@ -199,6 +200,7 @@ function invokeNamespace(space: string, method: string, args: unknown[]): unknow
 }
 
 export function evalBoundedOp(op: IRBoundedOp, ctx: EvalIRContext, scope: Scope): unknown {
+  if (op.op === 'concat') return evalBoundedConcat(evalIRExpr(op.list, ctx, scope), op.limit, ctx.expressionBudget);
   if (op.op === 'append' || op.op === 'fold') {
     const items = evalBindingIR(op.list, ctx, scope);
     const second = evalBindingIR(op.op === 'append' ? op.suffix : op.initial, ctx, scope);
@@ -314,6 +316,9 @@ export function evalIRExpr(expr: IRExpr, ctx: EvalIRContext, scope: Scope): unkn
     if (callee) {
       const boundArgs = expr.args.map((arg) => evalBindingIR(arg, ctx, scope));
       return evalIRFunction(callee, boundArgs, ctx);
+    }
+    if (ctx.moduleMode && expr.name === 'when' && expr.args.length === 2) {
+      return evalWhen(expr.args[0]!, expr.args[1]!, (e) => evalIRExpr(e, ctx, scope), ctx.expressionBudget);
     }
     const vals = evalOperandsIR(expr.args, ctx, scope);
     if (RULES_CONVERSION_ARITIES.has(expr.name)) {

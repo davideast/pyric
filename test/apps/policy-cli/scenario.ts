@@ -253,4 +253,33 @@ export default scenario(async (app) => {
     assert.deepEqual(cleanReport.staticCheck.warnings, []);
     assert.deepEqual(cleanReport.diagnostics, []);
   });
+
+  await app.step('pyric policy check reports BOUNDED_LIMIT_TOO_SMALL with exit 0 and clears when raised', async () => {
+    app.writeFile(
+      'concat-tight.policy',
+      'use extension bounded;\nexport function join(a, b, flag) { return bounded.concat([bounded.map(a, x => x, 4), bounded.map(b, x => x, 4), when(flag, 1)], 8); }\n',
+    );
+    const warned = await app.pyric(['policy', 'check', 'concat-tight.policy', '--json']);
+    assert.equal(warned.code, 0, warned.output);
+    const report = JSON.parse(warned.output) as CheckReport;
+    assert.equal(report.ok, true);
+    assert.equal(report.exitCode, 0);
+    assert.deepEqual(report.staticCheck.warnings?.map((w) => [w.code, w.span?.location]), [
+      ['BOUNDED_LIMIT_TOO_SMALL', '2:43'],
+    ]);
+    assert.deepEqual(report.diagnostics?.map((d) => [d.severity, d.code]), [
+      ['warning', 'BOUNDED_LIMIT_TOO_SMALL'],
+    ]);
+
+    app.writeFile(
+      'concat-ok.policy',
+      'use extension bounded;\nexport function join(a, b, flag) { return bounded.concat([bounded.map(a, x => x, 4), bounded.map(b, x => x, 4), when(flag, 1)], 9); }\n',
+    );
+    const clean = await app.pyric(['policy', 'check', 'concat-ok.policy', '--json']);
+    assert.equal(clean.code, 0, clean.output);
+    const cleanReport = JSON.parse(clean.output) as CheckReport;
+    assert.equal(cleanReport.ok, true);
+    assert.deepEqual(cleanReport.staticCheck.warnings, []);
+    assert.deepEqual(cleanReport.diagnostics, []);
+  });
 });

@@ -9,7 +9,7 @@ import {
   type IRProgram,
 } from '../../src/policy/index.js';
 
-const SUPPORTED = 'Supported: map, flatMap, select, any, all, count, fold, append.';
+const SUPPORTED = 'Supported: map, flatMap, select, any, all, count, fold, append, concat.';
 const FIND_HINT = 'use bounded.select to filter matches (or bounded.any to test for one).';
 
 function captureError(fn: () => unknown): string {
@@ -73,12 +73,6 @@ const UNKNOWN_CASES: ReadonlyArray<{
     call: (l) => `bounded.find(${l}, x => x < 2, 8)`,
     suffix: `Unknown bounded.find operation; ${FIND_HINT}`,
     isParseError: true,
-  },
-  {
-    op: 'concat',
-    call: (l) => `bounded.concat(${l}, [1], 8)`,
-    suffix: 'Unknown bounded.concat operation; did you mean bounded.append?',
-    isParseError: false,
   },
   {
     op: 'sum',
@@ -194,10 +188,10 @@ describe('bounded.* operation diagnostics', () => {
       'Line 2, col 39: Unknown bounded.filter operation; did you mean bounded.select?',
     );
 
-    // Arrow-form call to concat also suggests bounded.append at its name.
-    const concatArrow = 'use extension bounded;\nexport function f(l) { return bounded.concat(l, x => x, 8); }';
-    expect(captureError(() => compileBoundedModule(concatArrow))).toBe(
-      'Line 2, col 39: Unknown bounded.concat operation; did you mean bounded.append?',
+    // Arrow-form call to a non-arrow typo still suggests bounded.append at its name.
+    const apendArrow = 'use extension bounded;\nexport function f(l) { return bounded.apend(l, x => x, 8); }';
+    expect(captureError(() => compileBoundedModule(apendArrow))).toBe(
+      'Line 2, col 39: Unknown bounded.apend operation; did you mean bounded.append?',
     );
 
     // Closing paren inside a comment or string inside the call does not end the call span.
@@ -224,6 +218,8 @@ describe('bounded.* operation diagnostics', () => {
       ['bounded.slect(l, x => x < 2, 8)', 'Unknown bounded.slect operation; did you mean bounded.select?'],
       ['bounded.flod(l, 0, (a, x) => a + x, 8)', 'Unknown bounded.flod operation; did you mean bounded.fold?'],
       ['bounded.apend(l, [1], 8)', 'Unknown bounded.apend operation; did you mean bounded.append?'],
+      ['bounded.conact([l], 8)', 'Unknown bounded.conact operation; did you mean bounded.concat?'],
+      ['bounded.Concat([l], 8)', 'Unknown bounded.Concat operation; did you mean bounded.concat?'],
       ['bounded.cuont(l, x => x < 2, 8)', 'Unknown bounded.cuont operation; did you mean bounded.count?'],
       ['bounded.flatmap(l, x => [x], 8)', 'Unknown bounded.flatmap operation; did you mean bounded.flatMap?'],
       ['bounded.flatMpa(l, x => [x], 8)', 'Unknown bounded.flatMpa operation; did you mean bounded.flatMap?'],
@@ -260,6 +256,11 @@ describe('bounded.* operation diagnostics', () => {
     const selectErr = captureError(() => compileBoundedModule(selectSrc));
     expect(selectErr).toMatch(new RegExp(`^Line ${selectLoc.line}, col ${selectLoc.col}:`));
     expect(selectErr).not.toContain('Unknown bounded.');
+
+    const concatArrowErr = captureError(() =>
+      compileBoundedModule('use extension bounded;\nexport function f(l) { return bounded.concat(l, x => x, 8); }'),
+    );
+    expect(concatArrowErr).not.toContain('Unknown bounded.');
 
     // Unknown op nested inside a known op reports the unknown op.
     const unknownInKnown =
@@ -345,17 +346,18 @@ describe('bounded.* operation diagnostics', () => {
 
   test('respects lexical shadowing of bounded across parameters, lets, loops, and arrows', () => {
     expect(() => compileBoundedModule('use extension bounded;\nexport function f(bounded) { return bounded.size(); }')).not.toThrow();
+    expect(() => compileBoundedModule('use extension bounded;\nexport function f(bounded) { return bounded.concat([1]); }')).not.toThrow();
     expect(captureError(() => compileBoundedModule('use extension bounded;\nexport function f(bounded) { return bounded.sum(8); }'))).toBe(
       'Unsupported method or invalid arity for .sum',
     );
 
     const shadowedParseErrors = [
-      'use extension bounded;\nexport function f(bounded) { return bounded.concat([1], ); }',
+      'use extension bounded;\nexport function f(bounded) { return bounded.removeAll([1], ); }',
       'use extension bounded;\nexport function f(a, bounded) { return bounded.filter(x => x < 2); }',
-      'use extension bounded;\nexport function f(x) { let bounded = x; return bounded.concat([1], ); }',
-      'use extension bounded;\nexport function f(xs) { return bounded.map(xs, bounded => [1, bounded.concat([2], )], 8); }',
-      'use extension bounded;\nexport function f(xs) { return bounded.fold(xs, 0, (acc, bounded) => { return bounded.concat([1], ); }, 8); }',
-      'use extension bounded;\nuse extension loops;\nexport function f(xs) { for (const bounded of bounded(xs, 4)) { if (bounded.concat([1], ) == []) return 1; } return 0; }',
+      'use extension bounded;\nexport function f(x) { let bounded = x; return bounded.removeAll([1], ); }',
+      'use extension bounded;\nexport function f(xs) { return bounded.map(xs, bounded => [1, bounded.removeAll([2], )], 8); }',
+      'use extension bounded;\nexport function f(xs) { return bounded.fold(xs, 0, (acc, bounded) => { return bounded.removeAll([1], ); }, 8); }',
+      'use extension bounded;\nuse extension loops;\nexport function f(xs) { for (const bounded of bounded(xs, 4)) { if (bounded.removeAll([1], ) == []) return 1; } return 0; }',
     ];
     for (const src of shadowedParseErrors) {
       expect(captureError(() => compileBoundedModule(src))).not.toContain('Unknown bounded.');
@@ -408,6 +410,15 @@ describe('bounded.* operation diagnostics', () => {
       captureError(() => compileBoundedModule('use extension bounded;\nexport function f(l, n) { return bounded.append(l, [1], n); }')),
     ).toBe('Line 2, col 42: Invalid bounded.append call or bound');
     expect(
+      captureError(() => compileBoundedModule('use extension bounded;\nexport function f(l) { return bounded.concat(l, [1], 8); }')),
+    ).toBe('Line 2, col 39: Invalid bounded.concat call or bound');
+    expect(
+      captureError(() => compileBoundedModule('use extension bounded;\nexport function f(l) { return bounded.concat([l]); }')),
+    ).toBe('Line 2, col 39: Invalid bounded.concat call or bound');
+    expect(
+      captureError(() => compileBoundedModule('use extension bounded;\nexport function f(l, n) { return bounded.concat([l], n); }')),
+    ).toBe('Line 2, col 42: Invalid bounded.concat call or bound');
+    expect(
       captureError(() => compileBoundedModule('use extension bounded;\nexport function f(l) { return bounded.map(l, 8); }')),
     ).toBe('Line 2, col 39: Invalid bounded.map call or bound');
     expect(
@@ -425,6 +436,9 @@ describe('bounded.* operation diagnostics', () => {
     );
     expect(captureError(() => compileFunction('function f(l) { return bounded.append(l, [1], 8); }'))).toBe(
       'bounded.append requires use extension bounded;',
+    );
+    expect(captureError(() => compileFunction('function f(l) { return bounded.concat([l, [1]], 8); }'))).toBe(
+      'bounded.concat requires use extension bounded;',
     );
     expect(captureError(() => compileFunction('function f(l) { return bounded.sum(l, 8); }'))).toBe(
       `Line 1, col 32: Unknown bounded.sum operation. ${SUPPORTED}`,

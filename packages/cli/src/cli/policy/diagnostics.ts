@@ -475,6 +475,8 @@ export function estimateGenericIrUnits(
       let worst: number;
       if (expr.op === 'append') {
         worst = listCost + estimateGenericIrUnits(expr.suffix, boundedOps) + limit;
+      } else if (expr.op === 'concat') {
+        worst = listCost + limit;
       } else if (expr.op === 'fold') {
         const initCost = estimateGenericIrUnits(expr.initial, boundedOps);
         const lets = Array.isArray(expr.lets) ? expr.lets : [];

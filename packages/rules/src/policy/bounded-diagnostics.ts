@@ -13,6 +13,7 @@ const KNOWN_BOUNDED_OP_FLAGS: Record<BoundedOpKind, true> = {
   count: true,
   fold: true,
   append: true,
+  concat: true,
 };
 
 const KNOWN_BOUNDED_OPS = Object.keys(KNOWN_BOUNDED_OP_FLAGS) as readonly BoundedOpKind[];
@@ -25,7 +26,6 @@ const ALIAS_HINTS: ReadonlyMap<string, string> = new Map([
   ['reduce', 'did you mean bounded.fold?'],
   ['some', 'did you mean bounded.any?'],
   ['every', 'did you mean bounded.all?'],
-  ['concat', 'did you mean bounded.append?'],
   ['find', 'use bounded.select to filter matches (or bounded.any to test for one).'],
 ]);
 

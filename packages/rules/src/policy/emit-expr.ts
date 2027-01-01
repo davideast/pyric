@@ -60,7 +60,7 @@ const SHARED_ALIASES: Readonly<Record<string, string>> = {
   listToSet: '_5', listMethod: '_6', collHas: '_7', setOp: '_8',
   fTk: '_9', fCb: '$a', fNg: '$b', fMod: '$c', fMnan: '$d',
   fMrnd: '$e', fMabs: '$f', fMpow: '$g', fMkSp: '$h', fRegSp: '$i',
-  fMsin: '$j', fMcos: '$k', fMlog1p: '$l', withRecord: '$m',
+  fMsin: '$j', fMcos: '$k', fMlog1p: '$l', withRecord: '$m', concat: '$n',
 };
 
 const STATEFUL_HELPERS = new Set(['replaceAt', 'range', 'locate', 'sorted', 'chain', 'omit', 'withRecord']);
@@ -498,6 +498,17 @@ function emitExprRaw(
         return sh ? `${useShared(sh, 'conv')}(${convName},${a0})` : `$.conv(${convName},${a0})`;
       }
       if (STANDALONE_HELPER_ARITIES.has(e.name)) {
+        if (e.name === 'when' && e.args.length === 2) {
+          const ci = analyzeExpr(e.args[0]!, types, state.fnSummaries);
+          const vi = analyzeExpr(e.args[1]!, types, state.fnSummaries);
+          const cond = child(e.args[0]!);
+          const val = child(e.args[1]!);
+          const cons = vi.mayFail ? `${f('fMl')}([${val}])` : `[${val}]`;
+          if (!ci.mayFail && ci.kind === 'bool') return `(${cond}?${cons}:[])`;
+          const t = allocTemp(state, tempDepth);
+          const errBranch = ci.kind === 'bool' ? t : `${f('fNb')}(${t})`;
+          return `((${t}=${cond})===true?${cons}:${t}===false?[]:${errBranch})`;
+        }
         if ((e.name === 'abs' || e.name === 'sign') && e.args.length === 1) {
           const a0Info = analyzeExpr(e.args[0]!, types, state.fnSummaries);
           const a0 = child(e.args[0]!);
@@ -521,6 +532,11 @@ function emitExprRaw(
         return sh
           ? `${useShared(sh, 'append')}($,${lx},${sy},${e.limit})`
           : `$.append(${lx},${sy},${e.limit})`;
+      }
+      if (e.op === 'concat') {
+        const lx = child(e.list);
+        if (sh) return `${useShared(sh, 'concat')}($,${lx},${e.limit})`;
+        return `$.concat(${lx},${e.limit})`;
       }
       if (e.op === 'fold') {
         const accVar = 'v' + state.nextId++;

@@ -451,4 +451,63 @@ describe('pyric policy check', () => {
       expect(cleanReport.diagnostics).toEqual([]);
     }
   });
+
+  it('surfaces BOUNDED_LIMIT_TOO_SMALL and bounded.concat cost, and clears when the limit fits', async () => {
+    const dir = makeTempDir();
+    const pol = join(dir, 'concat.policy');
+    writeFileSync(
+      pol,
+      [
+        'use extension bounded;',
+        'export function join(a, b, flag) {',
+        '  return bounded.concat([bounded.map(a, x => x, 4), bounded.map(b, x => x, 4), when(flag, 1)], 8);',
+        '}',
+        '',
+      ].join('\n'),
+    );
+
+    const jsonRes = await runCheck([pol, '--json']);
+    expect(jsonRes.code).toBe(POLICY_EXIT_OK);
+    expect(jsonRes.err).toBe('');
+    const report = JSON.parse(jsonRes.out) as PolicyCheckReport;
+    expect(report.ok).toBe(true);
+    expect(report.exitCode).toBe(0);
+    expect(report.staticCheck.warnings).toEqual([
+      {
+        code: 'BOUNDED_LIMIT_TOO_SMALL',
+        message: "bounded.concat limit 8 is smaller than the sum of its parts' known limits (9).",
+        span: { line: 3, col: 10, location: '3:10' },
+      },
+    ]);
+    expect(report.diagnostics.map((d) => [d.severity, d.code, d.stage])).toEqual([
+      ['warning', 'BOUNDED_LIMIT_TOO_SMALL', 'static-check'],
+    ]);
+    expect(report.cost.boundedOps.map((b) => [b.op, b.limit])).toEqual([
+      ['bounded.map', 4],
+      ['bounded.map', 4],
+      ['bounded.concat', 8],
+    ]);
+
+    const textRes = await runCheck([pol]);
+    expect(textRes.code).toBe(POLICY_EXIT_OK);
+    expect(textRes.out).toContain('[WARNING BOUNDED_LIMIT_TOO_SMALL] (3:10)');
+    expect(/^[\x00-\x7f]*$/.test(textRes.out)).toBe(true);
+
+    writeFileSync(
+      pol,
+      [
+        'use extension bounded;',
+        'export function join(a, b, flag) {',
+        '  return bounded.concat([bounded.map(a, x => x, 4), bounded.map(b, x => x, 4), when(flag, 1)], 9);',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const cleanRes = await runCheck([pol, '--json']);
+    expect(cleanRes.code).toBe(POLICY_EXIT_OK);
+    const cleanReport = JSON.parse(cleanRes.out) as PolicyCheckReport;
+    expect(cleanReport.ok).toBe(true);
+    expect(cleanReport.staticCheck.warnings).toEqual([]);
+    expect(cleanReport.diagnostics).toEqual([]);
+  });
 });

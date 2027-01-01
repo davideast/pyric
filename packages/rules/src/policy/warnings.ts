@@ -1,8 +1,10 @@
 // Non-breaking compile-time warnings for Policy IR.
 // Isomorphic TypeScript: pure ECMAScript, 100% JSON-serializable outputs.
+import type { SourceLoc } from '../grammar/FirestoreAST.js';
 import { makePolicySpan, type PolicySpan } from './diagnostics.js';
 import {
   irChildren,
+  type IRBoundedOp,
   type IRExpr,
   type IRFunction,
   type IRLetBinding,
@@ -10,7 +12,7 @@ import {
   type PolicyProgramKind,
 } from './ir.js';
 
-export type PolicyWarningCode = 'AMBIGUOUS_DIVISION';
+export type PolicyWarningCode = 'AMBIGUOUS_DIVISION' | 'BOUNDED_LIMIT_TOO_SMALL';
 
 export interface PolicyWarning {
   code: PolicyWarningCode;
@@ -28,10 +30,18 @@ const ARITH_OPS: ReadonlySet<string> = new Set(['+', '-', '*', '/', '%']);
 // each returns a float even when given an int argument (math.round returns int).
 const FLOAT_UNARY_MATH: ReadonlySet<string> = new Set(['ceil', 'floor', 'sqrt', 'sin', 'cos', 'log1p']);
 
+const MAX_LIST_LENGTH = 4096;
+const MAX_RANGE_LENGTH = 256;
+
+type PartLimits = readonly (number | undefined)[];
+
 interface WarningScope {
   bound: Set<string>;
   floats: Set<string>;
+  listLimits: Map<string, number>;
+  listParts: Map<string, PartLimits>;
   memo: Map<IRExpr, boolean>;
+  limitMemo: Map<IRExpr, number | undefined>;
 }
 
 interface WarningContext {
@@ -43,18 +53,45 @@ interface WarningContext {
 }
 
 function createScope(initial: Iterable<string>): WarningScope {
-  return { bound: new Set(initial), floats: new Set(), memo: new Map() };
+  return {
+    bound: new Set(initial),
+    floats: new Set(),
+    listLimits: new Map(),
+    listParts: new Map(),
+    memo: new Map(),
+    limitMemo: new Map(),
+  };
 }
 
 function cloneScope(scope: WarningScope): WarningScope {
-  return { bound: new Set(scope.bound), floats: new Set(scope.floats), memo: new Map() };
+  return {
+    bound: new Set(scope.bound),
+    floats: new Set(scope.floats),
+    listLimits: new Map(scope.listLimits),
+    listParts: new Map(scope.listParts),
+    memo: new Map(),
+    limitMemo: new Map(),
+  };
 }
 
-function bindName(scope: WarningScope, name: string, isFloat: boolean): void {
-  if (scope.bound.has(name)) scope.memo.clear();
+function bindName(
+  scope: WarningScope,
+  name: string,
+  isFloat: boolean,
+  listLimit?: number,
+  listParts?: PartLimits,
+): void {
+  if (scope.bound.has(name)) {
+    scope.memo.clear();
+    scope.limitMemo.clear();
+  }
   scope.bound.add(name);
   if (isFloat) scope.floats.add(name);
   else scope.floats.delete(name);
+  if (listLimit !== undefined) scope.listLimits.set(name, listLimit);
+  else scope.listLimits.delete(name);
+  if (listParts !== undefined) scope.listParts.set(name, listParts);
+  else scope.listParts.delete(name);
 }
 
 // Mirrors numericLiteralValue in simulator/rules-int.ts and FirestoreRules.ohm
@@ -132,11 +169,186 @@ function isExplicitDivisionOperand(expr: IRExpr, scope: WarningScope, ctx: Warni
   return isUnshadowedCall(expr, 'int', 1, scope, ctx) || isKnownFloat(expr, scope, ctx);
 }
 
+function isBuiltinModuleCall(
+  expr: Extract<IRExpr, { type: 'functionCall' }>,
+  name: string,
+  arity: number,
+  ctx: WarningContext,
+): boolean {
+  return (
+    ctx.kind === 'module' &&
+    expr.name === name &&
+    expr.args.length === arity &&
+    !ctx.userFunctions.has(name)
+  );
+}
+
+function parseNonNegativeIntLiteral(expr: IRExpr): number | undefined {
+  if (expr.type !== 'literal' || typeof expr.value !== 'number' || !/^\d+$/.test(expr.raw)) {
+    return undefined;
+  }
+  const value = Number(expr.raw);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+function sumPartLimits(parts: PartLimits): { knownSum: number; hasUnknown: boolean } {
+  let knownSum = 0;
+  let hasUnknown = false;
+  for (const part of parts) {
+    if (part === undefined) hasUnknown = true;
+    else knownSum += part;
+  }
+  return { knownSum, hasUnknown };
+}
+
+function resolveListParts(expr: IRExpr, scope: WarningScope, ctx: WarningContext): PartLimits | undefined {
+  if (expr.type === 'listLiteral') {
+    return expr.elements.map((el) => knownListLimit(el, scope, ctx));
+  }
+  if (expr.type === 'identifier') {
+    return scope.listParts.get(expr.name);
+  }
+  return undefined;
+}
+
+function computeBoundedOpLimit(expr: IRBoundedOp, scope: WarningScope, ctx: WarningContext): number | undefined {
+  if (expr.op === 'map' || expr.op === 'select') {
+    const inputLimit = knownListLimit(expr.list, scope, ctx);
+    if (inputLimit === undefined) return expr.limit;
+    return Math.min(expr.limit, inputLimit);
+  }
+  if (expr.op === 'append') {
+    const parts = [knownListLimit(expr.list, scope, ctx), knownListLimit(expr.suffix, scope, ctx)];
+    const { knownSum, hasUnknown } = sumPartLimits(parts);
+    return hasUnknown ? expr.limit : Math.min(expr.limit, knownSum);
+  }
+  if (expr.op === 'concat') {
+    const parts = resolveListParts(expr.list, scope, ctx);
+    if (!parts) return expr.limit;
+    const { knownSum, hasUnknown } = sumPartLimits(parts);
+    return hasUnknown ? expr.limit : Math.min(expr.limit, knownSum);
+  }
+  if (expr.op === 'flatMap') {
+    const inputLimit = knownListLimit(expr.list, scope, ctx);
+    const inLimit = inputLimit === undefined ? expr.limit : Math.min(expr.limit, inputLimit);
+    if (inLimit === 0) return 0;
+    const nested = cloneScope(scope);
+    bindName(nested, expr.item, false);
+    const bodyLimit = knownListLimit(expr.body, nested, ctx);
+    if (bodyLimit === undefined) return undefined;
+    return Math.min(MAX_LIST_LENGTH, inLimit * bodyLimit);
+  }
+  if (expr.op === 'fold') {
+    const initLimit = knownListLimit(expr.initial, scope, ctx);
+    if (initLimit === undefined) return undefined;
+    if (knownListLimit(expr.list, scope, ctx) === 0) return initLimit;
+    const nested = cloneScope(scope);
+    bindName(nested, expr.accumulator, false);
+    bindName(nested, expr.item, false);
+    for (const binding of expr.lets) {
+      const limit = knownListLimit(binding.value, nested, ctx);
+      const parts = resolveListParts(binding.value, nested, ctx);
+      bindName(nested, binding.name, false, limit, parts);
+    }
+    const bodyLimit = knownListLimit(expr.body, nested, ctx);
+    if (bodyLimit === undefined) return undefined;
+    return Math.max(initLimit, bodyLimit);
+  }
+  return undefined;
+}
+
+// Returns a sound statically known upper bound on a list expression's length,
+// or undefined when no upper bound can be proven from local bindings and limits.
+function computeKnownListLimit(expr: IRExpr, scope: WarningScope, ctx: WarningContext): number | undefined {
+  switch (expr.type) {
+    case 'listLiteral':
+      return expr.elements.length;
+    case 'identifier':
+      return scope.listLimits.get(expr.name);
+    case 'ternary': {
+      if (expr.condition.type === 'literal' && typeof expr.condition.value === 'boolean') {
+        const branch = expr.condition.value ? expr.consequent : expr.alternate;
+        return knownListLimit(branch, scope, ctx);
+      }
+      const cons = knownListLimit(expr.consequent, scope, ctx);
+      const alt = knownListLimit(expr.alternate, scope, ctx);
+      if (cons === undefined || alt === undefined) return undefined;
+      return Math.max(cons, alt);
+    }
+    case 'functionCall': {
+      if (isBuiltinModuleCall(expr, 'when', 2, ctx)) {
+        const test = expr.args[0]!;
+        if (test.type === 'literal' && test.value === false) return 0;
+        return 1;
+      }
+      if (isBuiltinModuleCall(expr, 'range', 1, ctx)) {
+        const count = parseNonNegativeIntLiteral(expr.args[0]!);
+        if (count !== undefined && count <= MAX_RANGE_LENGTH) return count;
+        return undefined;
+      }
+      if (isBuiltinModuleCall(expr, 'replaceAt', 3, ctx) || isBuiltinModuleCall(expr, 'sorted', 1, ctx)) {
+        return knownListLimit(expr.args[0]!, scope, ctx);
+      }
+      if (isBuiltinModuleCall(expr, 'chain', 2, ctx)) {
+        const left = knownListLimit(expr.args[0]!, scope, ctx);
+        const right = knownListLimit(expr.args[1]!, scope, ctx);
+        if (left === undefined || right === undefined) return undefined;
+        return Math.min(MAX_LIST_LENGTH, left + right);
+      }
+      return undefined;
+    }
+    case 'methodCall': {
+      if (expr.args.length === 1 && expr.method === 'concat') {
+        const left = knownListLimit(expr.object, scope, ctx);
+        const right = knownListLimit(expr.args[0]!, scope, ctx);
+        if (left === undefined || right === undefined) return undefined;
+        return Math.min(MAX_LIST_LENGTH, left + right);
+      }
+      if (expr.args.length === 1 && expr.method === 'removeAll') {
+        return knownListLimit(expr.object, scope, ctx);
+      }
+      return undefined;
+    }
+    case 'boundedOp':
+      return computeBoundedOpLimit(expr, scope, ctx);
+    default:
+      return undefined;
+  }
+}
+
+function knownListLimit(expr: IRExpr, scope: WarningScope, ctx: WarningContext): number | undefined {
+  if (scope.limitMemo.has(expr)) return scope.limitMemo.get(expr);
+  const result = computeKnownListLimit(expr, scope, ctx);
+  scope.limitMemo.set(expr, result);
+  return result;
+}
+
+function checkJoinLimit(
+  op: 'append' | 'concat',
+  limit: number,
+  parts: PartLimits | undefined,
+  loc: SourceLoc | undefined,
+  ctx: WarningContext,
+): void {
+  if (!parts) return;
+  const { knownSum, hasUnknown } = sumPartLimits(parts);
+  if (limit >= knownSum) return;
+  const sumLabel = hasUnknown ? `at least ${knownSum}` : String(knownSum);
+  const warning: PolicyWarning = {
+    code: 'BOUNDED_LIMIT_TOO_SMALL',
+    message: `bounded.${op} limit ${limit} is smaller than the sum of its parts' known limits (${sumLabel}).`,
+  };
+  if (loc) warning.span = makePolicySpan(loc);
+  ctx.warnings.push(warning);
+}
+
 function visitLets(lets: readonly IRLetBinding[], scope: WarningScope, ctx: WarningContext): void {
   for (const binding of lets) {
     visitExpr(binding.value, scope, ctx);
     const knownFloat = isKnownFloat(binding.value, scope, ctx);
-    bindName(scope, binding.name, knownFloat);
+    const listLimit = knownListLimit(binding.value, scope, ctx);
+    const listParts = resolveListParts(binding.value, scope, ctx);
+    bindName(scope, binding.name, knownFloat, listLimit, listParts);
   }
 }
 
@@ -162,11 +374,19 @@ function visitExpr(expr: IRExpr, scope: WarningScope, ctx: WarningContext): void
   }
 
   if (expr.type === 'boundedOp') {
-    visitExpr(expr.list, scope, ctx);
     if (expr.op === 'append') {
+      const parts = [knownListLimit(expr.list, scope, ctx), knownListLimit(expr.suffix, scope, ctx)];
+      checkJoinLimit('append', expr.limit, parts, expr.loc, ctx);
+      visitExpr(expr.list, scope, ctx);
       visitExpr(expr.suffix, scope, ctx);
       return;
     }
+    if (expr.op === 'concat') {
+      checkJoinLimit('concat', expr.limit, resolveListParts(expr.list, scope, ctx), expr.loc, ctx);
+      visitExpr(expr.list, scope, ctx);
+      return;
+    }
+    visitExpr(expr.list, scope, ctx);
     const nested = cloneScope(scope);
     if (expr.op === 'fold') {
       visitExpr(expr.initial, scope, ctx);
@@ -205,6 +425,14 @@ function visitFunction(fn: IRFunction, ctx: WarningContext): void {
         scope.memo.clear();
         loopScope.floats.delete(target);
         loopScope.memo.clear();
+      }
+      if (scope.listLimits.has(target) || scope.listParts.has(target)) {
+        scope.listLimits.delete(target);
+        scope.listParts.delete(target);
+        scope.limitMemo.clear();
+        loopScope.listLimits.delete(target);
+        loopScope.listParts.delete(target);
+        loopScope.limitMemo.clear();
       }
       visitExpr(value, loopScope, ctx);
     }
