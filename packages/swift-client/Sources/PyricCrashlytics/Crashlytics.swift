@@ -10,10 +10,13 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
     package static let maxBreadcrumbs = 256
     package static let collectionEnabledInfoPlistKey = "FirebaseCrashlyticsCollectionEnabled"
 
+    private struct InfoBundleOverride: @unchecked Sendable {
+        let bundle: Bundle
+    }
+
     private static let registryLock = NSLock()
     nonisolated(unsafe) private static var instances: [String: Crashlytics] = [:]
-    private static let infoBundleLock = NSLock()
-    nonisolated(unsafe) private static var infoBundleOverride: Bundle?
+    @TaskLocal private static var infoBundleOverride: InfoBundleOverride?
 
     public let app: FirebaseApp
     package let wireAppID: String?
@@ -158,24 +161,25 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Overrides the `Bundle` read for `FirebaseCrashlyticsCollectionEnabled` on newly created instances.
-    package static func setInfoBundleForTesting(_ bundle: Bundle?) {
-        infoBundleLock.withLock {
-            infoBundleOverride = bundle
-        }
+    /// Scopes the `Bundle` read for `FirebaseCrashlyticsCollectionEnabled` to instances created
+    /// within the current task (and its child tasks) during `operation`, without affecting
+    /// concurrent tasks.
+    package static func withInfoBundleForTesting<T>(
+        _ bundle: Bundle?,
+        operation: () async throws -> T
+    ) async rethrows -> T {
+        try await $infoBundleOverride.withValue(
+            bundle.map(InfoBundleOverride.init),
+            operation: { try await operation() }
+        )
     }
 
     package static func currentInfoBundle() -> Bundle {
-        infoBundleLock.withLock {
-            infoBundleOverride ?? .main
-        }
+        infoBundleOverride?.bundle ?? .main
     }
 
     /// Evicts all cached `Crashlytics` instances across apps.
     public class func reset() {
-        infoBundleLock.withLock {
-            infoBundleOverride = nil
-        }
         let removed: [Crashlytics] = registryLock.withLock {
             let all = Array(instances.values)
             instances.removeAll()

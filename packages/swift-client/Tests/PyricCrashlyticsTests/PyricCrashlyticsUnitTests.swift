@@ -113,11 +113,11 @@ struct PyricCrashlyticsUnitTests {
         #expect(state.customKeys["tier"] == .string("enterprise"))
         #expect(state.customKeys["obsolete"] == nil)
 
-        #expect(state.logs.count == 2)
+        try #require(state.logs.count == 2)
         #expect(state.logs[0].message == "step-1: open checkout")
         #expect(state.logs[1].message == "step-2: items=3 ratio=0.75")
 
-        #expect(state.reports.count == 2)
+        try #require(state.reports.count == 2)
         let firstReport = state.reports[0]
         #expect(firstReport.appID == app.name)
         #expect(firstReport.name == "com.example.checkout")
@@ -204,7 +204,7 @@ struct PyricCrashlyticsUnitTests {
 
         let promotedState = try await crashlytics.getState()
         #expect(promotedState.unsentReports.isEmpty)
-        #expect(promotedState.reports.count == 2)
+        try #require(promotedState.reports.count == 2)
         #expect(promotedState.reports.allSatisfy { $0.flushed })
         #expect(promotedState.userID == nil)
         #expect(promotedState.customKeys["recoveryState"] == nil)
@@ -248,40 +248,40 @@ struct PyricCrashlyticsUnitTests {
         let appA = Self.makeIsolatedApp(prefix: "unit-cache-a")
         let appB = Self.makeIsolatedApp(prefix: "unit-cache-b")
 
-        let cachedA1 = Crashlytics.crashlytics(app: appA)
-        let cachedA2 = Crashlytics.crashlytics(app: appA)
-        let cachedB = Crashlytics.crashlytics(app: appB)
-        #expect(cachedA1 === cachedA2)
-        #expect(cachedA1 !== cachedB)
-        #expect(cachedA1.wireAppID == appA.name)
-
-        cachedA1.useEmulator(withHost: "10.0.2.2", port: 9444)
-        let endpoint = cachedA1.bridgeClient.endpoint
-        #expect(endpoint.scheme == "ws")
-        #expect(endpoint.host == "127.0.0.1")
-        #expect(endpoint.port == 9444)
-        #expect(cachedA1.bridgeClient.headers["Host"] == "127.0.0.1:9444")
-
-        for wildcardHost in ["0.0.0.0", "0", "*", "::", "[::]", "::0", "0:0:0:0:0:0:0:0", "::ffff:0.0.0.0", "::ffff:0:0"] {
-            cachedA1.useEmulator(withHost: wildcardHost, port: 9445, sslEnabled: true)
-            let normalizedEndpoint = cachedA1.bridgeClient.endpoint
-            #expect(normalizedEndpoint.scheme == "wss")
-            #expect(normalizedEndpoint.host == "127.0.0.1")
-            #expect(normalizedEndpoint.port == 9445)
-            #expect(cachedA1.bridgeClient.headers["Host"] == "127.0.0.1:9445")
-        }
-
-        cachedA1.useEmulator(withHost: "localhost", port: 9446)
-        #expect(cachedA1.bridgeClient.endpoint.scheme == "ws")
-        #expect(cachedA1.bridgeClient.endpoint.host == "localhost")
-        #expect(cachedA1.bridgeClient.endpoint.port == 9446)
-        #expect(cachedA1.bridgeClient.headers["Host"] == "localhost:9446")
-
-        await Crashlytics.evictInstance(for: appA)
-        let cachedA3 = Crashlytics.crashlytics(app: appA)
-        #expect(cachedA3 !== cachedA1)
-
         await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            let cachedA1 = Crashlytics.crashlytics(app: appA)
+            let cachedA2 = Crashlytics.crashlytics(app: appA)
+            let cachedB = Crashlytics.crashlytics(app: appB)
+            #expect(cachedA1 === cachedA2)
+            #expect(cachedA1 !== cachedB)
+            #expect(cachedA1.wireAppID == appA.name)
+
+            cachedA1.useEmulator(withHost: "10.0.2.2", port: 9444)
+            let endpoint = cachedA1.bridgeClient.endpoint
+            #expect(endpoint.scheme == "ws")
+            #expect(endpoint.host == "127.0.0.1")
+            #expect(endpoint.port == 9444)
+            #expect(cachedA1.bridgeClient.headers["Host"] == "127.0.0.1:9444")
+
+            for wildcardHost in ["0.0.0.0", "0", "*", "::", "[::]", "::0", "0:0:0:0:0:0:0:0", "::ffff:0.0.0.0", "::ffff:0:0"] {
+                cachedA1.useEmulator(withHost: wildcardHost, port: 9445, sslEnabled: true)
+                let normalizedEndpoint = cachedA1.bridgeClient.endpoint
+                #expect(normalizedEndpoint.scheme == "wss")
+                #expect(normalizedEndpoint.host == "127.0.0.1")
+                #expect(normalizedEndpoint.port == 9445)
+                #expect(cachedA1.bridgeClient.headers["Host"] == "127.0.0.1:9445")
+            }
+
+            cachedA1.useEmulator(withHost: "localhost", port: 9446)
+            #expect(cachedA1.bridgeClient.endpoint.scheme == "ws")
+            #expect(cachedA1.bridgeClient.endpoint.host == "localhost")
+            #expect(cachedA1.bridgeClient.endpoint.port == 9446)
+            #expect(cachedA1.bridgeClient.headers["Host"] == "localhost:9446")
+
+            await Crashlytics.evictInstance(for: appA)
+            let cachedA3 = Crashlytics.crashlytics(app: appA)
+            #expect(cachedA3 !== cachedA1)
+
             Crashlytics.reset()
             let cachedAAfterReset = Crashlytics.crashlytics(app: appA)
             let cachedBAfterReset = Crashlytics.crashlytics(app: appB)
@@ -305,7 +305,7 @@ struct PyricCrashlyticsUnitTests {
         try await defaultCrashlytics.flush()
 
         let defaultOps = defaultChannel.snapshotOps()
-        #expect(defaultOps.count == 2)
+        try #require(defaultOps.count == 2)
         #expect(defaultOps[0].payload["appId"] == nil)
         await defaultCrashlytics.disconnect()
 
@@ -339,10 +339,10 @@ struct PyricCrashlyticsUnitTests {
         )
         try await configuredDefaultCrashlytics.flush()
         let configuredOps = configuredChannel.snapshotOps()
-        #expect(configuredOps.count == 3)
+        try #require(configuredOps.count == 3)
         #expect(configuredOps[0].payload["appId"] == .string("1:999999999999:ios:configureddefault"))
         let configuredState = try await configuredDefaultCrashlytics.getState()
-        #expect(configuredState.reports.count == 1)
+        try #require(configuredState.reports.count == 1)
         #expect(configuredState.reports[0].appID == "1:999999999999:ios:configureddefault")
         await configuredDefaultCrashlytics.disconnect()
 
