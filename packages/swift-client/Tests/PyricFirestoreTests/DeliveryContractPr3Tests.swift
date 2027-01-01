@@ -38,25 +38,29 @@ struct DeliveryContractPr3Tests {
 
     @Test("S6: Firestore settings update keeps Firestore, Auth, and Database on one shared client")
     func s6SharedBridgeAfterSettingsUpdate() async throws {
-        let app = FirebaseApp(name: "dc-s6-\(UUID().uuidString)")
-        let auth = Auth.auth(app: app)
-        let db = Database.database(app: app)
-        let fs = Firestore.firestore(app: app)
-        #expect(fs.bridgeClient === auth.bridgeClient)
-        #expect(fs.bridgeClient === db.bridgeClient)
+        // Auth.auth(app:) and Database.database(app:) register in process-wide maps;
+        // a concurrent Auth.reset() or Database.reset() detaches their bridge observers.
+        try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+            let app = FirebaseApp(name: "dc-s6-\(UUID().uuidString)")
+            let auth = Auth.auth(app: app)
+            let db = Database.database(app: app)
+            let fs = Firestore.firestore(app: app)
+            #expect(fs.bridgeClient === auth.bridgeClient)
+            #expect(fs.bridgeClient === db.bridgeClient)
 
-        // A local .info/connected read marks Database as used without opening a socket.
-        let initial = try await db.reference(withPath: ".info/connected").getData()
-        #expect(initial.value as? Bool == false)
+            // A local .info/connected read marks Database as used without opening a socket.
+            let initial = try await db.reference(withPath: ".info/connected").getData()
+            #expect(initial.value as? Bool == false)
 
-        let updated = fs.settings
-        updated.host = "127.0.0.1:9455"
-        updated.sslEnabled = false
-        fs.settings = updated
+            let updated = fs.settings
+            updated.host = "127.0.0.1:9455"
+            updated.sslEnabled = false
+            fs.settings = updated
 
-        #expect(fs.bridgeClient === auth.bridgeClient)
-        #expect(fs.bridgeClient === db.bridgeClient)
-        await app.delete()
+            #expect(fs.bridgeClient === auth.bridgeClient)
+            #expect(fs.bridgeClient === db.bridgeClient)
+            await app.delete()
+        }
     }
 
     @Test("S9: Restore replays 10+ subscriptions in creation order before a late interrupted subscription")
