@@ -66,6 +66,28 @@ struct CrossTargetSingletonIsolationTests {
                         Auth.reset()
                     }
                 }
+
+                group.addTask {
+                    try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+                        let app = FirebaseApp(name: "settings-race-\(iteration)-\(UUID().uuidString)")
+                        let auth = Auth.auth(app: app)
+                        let db = Database.database(app: app)
+                        let fs = Firestore.firestore(app: app)
+
+                        let initial = try await db.reference(withPath: ".info/connected").getData()
+                        #expect(initial.value as? Bool == false)
+
+                        let updated = fs.settings
+                        updated.host = "127.0.0.1:9455"
+                        updated.sslEnabled = false
+                        fs.settings = updated
+
+                        #expect(fs.bridgeClient.endpoint.port == 9455)
+                        #expect(fs.bridgeClient === auth.bridgeClient)
+                        #expect(fs.bridgeClient === db.bridgeClient)
+                        await app.delete()
+                    }
+                }
             }
 
             try await group.waitForAll()
