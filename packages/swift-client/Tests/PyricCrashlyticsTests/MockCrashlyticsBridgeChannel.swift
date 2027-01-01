@@ -28,12 +28,14 @@ package final class MockCrashlyticsBridgeChannel: WebSocketTransport, @unchecked
     private var apps: [String: AppBucket] = [:]
     private var recordedOps: [RecordedCrashlyticsOp] = []
     private var forcedFailureMethod: String?
+    private var forcedFailureCode: String = "unavailable"
 
     package init() {}
 
-    package func failNextOp(forMethod method: String?) {
+    package func failNextOp(forMethod method: String?, code: String = "unavailable") {
         lock.withLock {
             forcedFailureMethod = method
+            forcedFailureCode = code
         }
     }
 
@@ -72,13 +74,15 @@ package final class MockCrashlyticsBridgeChannel: WebSocketTransport, @unchecked
             let reply = lock.withLock { () -> [String: AnySendable] in
                 recordedOps.append(RecordedCrashlyticsOp(id: id, method: method, payload: op))
                 if forcedFailureMethod == method {
+                    let failureCode = forcedFailureCode
                     forcedFailureMethod = nil
+                    forcedFailureCode = "unavailable"
                     return [
                         "type": .string("worker-res"),
                         "id": .string(id),
                         "ok": .bool(false),
                         "error": .dictionary([
-                            "code": .string("unavailable"),
+                            "code": .string(failureCode),
                             "message": .string("Injected failure for \(method)"),
                         ]),
                     ]
@@ -155,26 +159,67 @@ package final class MockCrashlyticsBridgeChannel: WebSocketTransport, @unchecked
             if let attrs = op["attributes"] {
                 entry["attributes"] = attrs
             }
-            bucket.logs.append(.dictionary(entry))
-            if bucket.logs.count > 256 {
-                bucket.logs.removeFirst()
+            if let reportID = op["reportId"]?.stringValue {
+                if let idx = bucket.unsentReports.firstIndex(where: { $0["reportId"]?.stringValue == reportID }) {
+                    var crumbs = bucket.unsentReports[idx]["breadcrumbs"]?.arrayValue ?? []
+                    crumbs.append(.dictionary(entry))
+                    if crumbs.count > 256 {
+                        crumbs.removeFirst()
+                    }
+                    bucket.unsentReports[idx]["breadcrumbs"] = .array(crumbs)
+                    result = .dictionary([
+                        "logged": .bool(true),
+                        "logCount": .int(Int64(crumbs.count)),
+                    ])
+                } else {
+                    result = .dictionary([
+                        "logged": .bool(false),
+                        "logCount": .int(0),
+                    ])
+                }
+            } else {
+                bucket.logs.append(.dictionary(entry))
+                if bucket.logs.count > 256 {
+                    bucket.logs.removeFirst()
+                }
+                result = .dictionary([
+                    "logged": .bool(true),
+                    "logCount": .int(Int64(bucket.logs.count)),
+                ])
             }
-            result = .dictionary([
-                "logged": .bool(true),
-                "logCount": .int(Int64(bucket.logs.count)),
-            ])
 
         case "crashlytics.setUserId":
-            bucket.userId = op["userId"]?.stringValue ?? ""
+            let nextUserID = op["userId"]?.stringValue ?? ""
+            if let reportID = op["reportId"]?.stringValue {
+                if let idx = bucket.unsentReports.firstIndex(where: { $0["reportId"]?.stringValue == reportID }) {
+                    bucket.unsentReports[idx]["userId"] = .string(nextUserID)
+                }
+            } else {
+                bucket.userId = nextUserID
+            }
             result = .null
 
         case "crashlytics.setCustomKeys":
             if let keys = op["keys"]?.dictionaryValue {
-                for (k, v) in keys {
-                    if v.isNull {
-                        bucket.customKeys.removeValue(forKey: k)
-                    } else {
-                        bucket.customKeys[k] = v
+                if let reportID = op["reportId"]?.stringValue {
+                    if let idx = bucket.unsentReports.firstIndex(where: { $0["reportId"]?.stringValue == reportID }) {
+                        var existing = bucket.unsentReports[idx]["customKeys"]?.dictionaryValue ?? [:]
+                        for (k, v) in keys {
+                            if v.isNull {
+                                existing.removeValue(forKey: k)
+                            } else {
+                                existing[k] = v
+                            }
+                        }
+                        bucket.unsentReports[idx]["customKeys"] = .dictionary(existing)
+                    }
+                } else {
+                    for (k, v) in keys {
+                        if v.isNull {
+                            bucket.customKeys.removeValue(forKey: k)
+                        } else {
+                            bucket.customKeys[k] = v
+                        }
                     }
                 }
             }

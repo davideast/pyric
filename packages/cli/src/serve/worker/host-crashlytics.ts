@@ -134,6 +134,7 @@ export async function handleCrashlyticsOp(
           message: msg.message,
           attributes: msg.attributes,
           timestampMs: msg.timestampMs,
+          reportId: msg.reportId,
         });
         await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
@@ -156,7 +157,7 @@ export async function handleCrashlyticsOp(
 
     case 'crashlytics.setUserId': {
       try {
-        const result = broker(ctx).setUserId(msg.appId, msg.userId);
+        const result = broker(ctx).setUserId(msg.appId, msg.userId, msg.reportId);
         await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {
@@ -167,7 +168,7 @@ export async function handleCrashlyticsOp(
 
     case 'crashlytics.setCustomKeys': {
       try {
-        const result = broker(ctx).setCustomKeys(msg.appId, msg.keys);
+        const result = broker(ctx).setCustomKeys(msg.appId, msg.keys, msg.reportId);
         await flushCrashlyticsWrite(ctx, msg.method);
         ok(port, msg.id, result);
       } catch (error) {

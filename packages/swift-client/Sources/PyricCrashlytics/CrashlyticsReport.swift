@@ -1,4 +1,5 @@
 import Foundation
+import PyricFirestore
 
 /// Represents an unsent Crashlytics report yielded by `Crashlytics.checkAndUpdateUnsentReports()`,
 /// mirroring `FirebaseCrashlytics.CrashlyticsReport` (`FIRCrashlyticsReport` in `firebase-ios-sdk:13.2.0`).
@@ -31,12 +32,16 @@ public final class CrashlyticsReport: NSObject, @unchecked Sendable {
         super.init()
     }
 
-    /// Appends a log message to the report and underlying Crashlytics session.
+    /// Appends a log message to this pending unsent report before it is sent or deleted.
     public func log(_ msg: String) {
+        guard let owner else { return }
+        let ts = owner.clockMillis()
         stateLock.withLock {
+            guard owner.enqueueUnsentReportLog(msg, timestampMs: ts, reportID: reportID) else {
+                return
+            }
             _loggedMessages.append(msg)
         }
-        owner?.log(msg)
     }
 
     /// Appends a formatted log message using variadic `CVarArg` arguments.
@@ -53,25 +58,35 @@ public final class CrashlyticsReport: NSObject, @unchecked Sendable {
         log(formatted)
     }
 
-    /// Sets or removes (`nil`) a custom key-value annotation on the report and Crashlytics session.
+    /// Sets or removes (`nil`) a custom key-value annotation on this pending unsent report.
     public func setCustomValue(_ value: Any?, forKey key: String) {
+        guard let owner else { return }
         let wireScalar = CrashlyticsValueNormalizer.normalizeCustomValue(value)
         stateLock.withLock {
+            guard owner.enqueueUnsentReportCustomKeys([key: wireScalar], reportID: reportID) else {
+                return
+            }
             if let mapped = CrashlyticsCustomValue.fromWire(wireScalar) {
                 _customValues[key] = mapped
             } else {
                 _customValues.removeValue(forKey: key)
             }
         }
-        owner?.setCustomValue(value, forKey: key)
     }
 
-    /// Sets or removes multiple custom key-value annotations on the report and Crashlytics session.
+    /// Sets or removes multiple custom key-value annotations on this pending unsent report.
     public func setCustomKeysAndValues(_ keysAndValues: [AnyHashable: Any]) {
+        guard !keysAndValues.isEmpty, let owner else { return }
+        var converted: [String: AnySendable] = [:]
+        for (rawKey, rawValue) in keysAndValues {
+            let key = (rawKey as? String) ?? String(describing: rawKey)
+            converted[key] = CrashlyticsValueNormalizer.normalizeCustomValue(rawValue)
+        }
         stateLock.withLock {
-            for (rawKey, rawValue) in keysAndValues {
-                let key = (rawKey as? String) ?? String(describing: rawKey)
-                let wireScalar = CrashlyticsValueNormalizer.normalizeCustomValue(rawValue)
+            guard owner.enqueueUnsentReportCustomKeys(converted, reportID: reportID) else {
+                return
+            }
+            for (key, wireScalar) in converted {
                 if let mapped = CrashlyticsCustomValue.fromWire(wireScalar) {
                     _customValues[key] = mapped
                 } else {
@@ -79,15 +94,17 @@ public final class CrashlyticsReport: NSObject, @unchecked Sendable {
                 }
             }
         }
-        owner?.setCustomKeysAndValues(keysAndValues)
     }
 
-    /// Associates a user identifier with the report and Crashlytics session.
+    /// Associates a user identifier with this pending unsent report (passing `nil` clears it).
     public func setUserID(_ userID: String?) {
+        guard let owner else { return }
         stateLock.withLock {
+            guard owner.enqueueUnsentReportUserID(userID, reportID: reportID) else {
+                return
+            }
             _userID = userID
         }
-        owner?.setUserID(userID)
     }
 
     package var loggedMessagesSnapshot: [String] {

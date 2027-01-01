@@ -73,13 +73,34 @@ interface HeldWaiter {
   reject(error: Error): void;
 }
 
+interface CrashlyticsReplyRecord {
+  readonly method: string;
+  readonly ok: boolean;
+  readonly value?: unknown;
+  readonly error?: unknown;
+}
+
 interface ErrorRecordingTraffic {
   readonly methodsByAppId: Map<string, string[]>;
   readonly opsByAppId: Map<string, Array<Record<string, unknown>>>;
+  readonly repliesByAppId: Map<string, CrashlyticsReplyRecord[]>;
   readonly failedCrashlyticsOps: Array<{ method: string; appId: string; error: unknown }>;
   readonly protocolErrorCloses: number[];
   readonly observedHostHeaders: string[];
   heldGetStateCount: number;
+  heldOpCount: number;
+}
+
+const ALLOWED_CONTROL_METHODS = new Set<string>([
+  'crashlytics.clear',
+  'crashlytics.deleteUnsentReports',
+  'crashlytics.sendUnsentReports',
+  'crashlytics.setCollectionEnabled',
+  'crashlytics.inspect',
+]);
+
+function holdKey(appId: string, method: string): string {
+  return `${appId}\0${method}`;
 }
 
 function pendingKey(clientSessionId: unknown, id: string): string {
@@ -140,12 +161,19 @@ function sendJson(res: ServerResponse, status: number, body: Record<string, unkn
 }
 
 export async function startErrorRecordingLiveHost(
-  options: { readonly backend?: MemoryBackend } = {},
+  options: {
+    readonly backend?: MemoryBackend;
+    readonly projectId?: string;
+    readonly projectKey?: string;
+    readonly refuseOwnWrites?: boolean;
+  } = {},
 ) {
   const backend = options.backend ?? createMemoryBackend();
+  const projectId = options.projectId ?? PROJECT_ID;
+  const runtimeProjectKey = options.projectKey ?? 'swift-crashlytics-error-recording-host';
   const bridge = createBridge({
     mode: 'sandbox',
-    project: PROJECT_ID,
+    project: projectId,
     projectKey: REPO_ROOT,
     version: '0.0.0-test',
   });
@@ -159,10 +187,12 @@ export async function startErrorRecordingLiveHost(
   const traffic: ErrorRecordingTraffic = {
     methodsByAppId: new Map<string, string[]>(),
     opsByAppId: new Map<string, Array<Record<string, unknown>>>(),
+    repliesByAppId: new Map<string, CrashlyticsReplyRecord[]>(),
     failedCrashlyticsOps: [],
     protocolErrorCloses: [],
     observedHostHeaders: [],
     heldGetStateCount: 0,
+    heldOpCount: 0,
   };
   let baseOrigin = 'http://127.0.0.1:0';
   let closed = false;
@@ -182,6 +212,17 @@ export async function startErrorRecordingLiveHost(
     }
   };
 
+  const runtimeOptions: Parameters<typeof createHostedRuntime>[4] = {
+    persistence: makeInMemoryHostedPersistence(backend),
+    record: false,
+  };
+  if (options.refuseOwnWrites === true) {
+    runtimeOptions.ownWriteRefusal = (write) =>
+      Object.assign(new Error(`Refused live write: ${write.action}`), {
+        code: 'PYRIC_LIVE_REFUSED',
+      });
+  }
+
   const hostedRuntime = await createHostedRuntime(
     {
       rules: null,
@@ -189,8 +230,8 @@ export async function startErrorRecordingLiveHost(
       databaseRules: null,
       databaseRulesHash: null,
       databaseInstances: {
-        defaultInstance: `${PROJECT_ID}-default-rtdb`,
-        projectId: PROJECT_ID,
+        defaultInstance: `${projectId}-default-rtdb`,
+        projectId,
         rules: {},
       },
       storageRules: null,
@@ -199,7 +240,7 @@ export async function startErrorRecordingLiveHost(
       seed: null,
       capture: false,
       hosted: true,
-      projectKey: 'swift-crashlytics-error-recording-host',
+      projectKey: runtimeProjectKey,
       permissive: true,
     },
     () => baseOrigin,
@@ -209,6 +250,13 @@ export async function startErrorRecordingLiveHost(
         const pending = pendingOps.get(key);
         if (pending !== undefined) {
           pendingOps.delete(key);
+          let replyRecord: CrashlyticsReplyRecord;
+          if (message.ok) {
+            replyRecord = { method: pending.method, ok: true, value: message.value };
+          } else {
+            replyRecord = { method: pending.method, ok: false, error: message.error };
+          }
+          appendEntry(traffic.repliesByAppId, pending.appId, replyRecord);
           if (!message.ok) {
             traffic.failedCrashlyticsOps.push({
               method: pending.method,
@@ -217,7 +265,10 @@ export async function startErrorRecordingLiveHost(
             });
           }
           if (pending.holdReply && !closed) {
-            traffic.heldGetStateCount += 1;
+            traffic.heldOpCount += 1;
+            if (pending.method === 'crashlytics.getState') {
+              traffic.heldGetStateCount += 1;
+            }
             heldReplies.push({
               appId: pending.appId,
               deliver: () => bridge.handleSandboxMessage(message),
@@ -230,10 +281,7 @@ export async function startErrorRecordingLiveHost(
       bridge.handleSandboxMessage(message);
     },
     REPO_ROOT,
-    {
-      persistence: makeInMemoryHostedPersistence(backend),
-      record: false,
-    },
+    runtimeOptions,
   );
 
   const unregisterPeer = bridge.registerSandboxPeer(
@@ -244,12 +292,11 @@ export async function startErrorRecordingLiveHost(
         if (typeof method === 'string' && method.startsWith('crashlytics.')) {
           const appId = resolveAppId(opRecord.appId);
           let holdReply = false;
-          if (method === 'crashlytics.getState') {
-            const remaining = armedHolds.get(appId) ?? 0;
-            if (remaining > 0) {
-              armedHolds.set(appId, remaining - 1);
-              holdReply = true;
-            }
+          const key = holdKey(appId, method);
+          const remaining = armedHolds.get(key) ?? 0;
+          if (remaining > 0) {
+            armedHolds.set(key, remaining - 1);
+            holdReply = true;
           }
           pendingOps.set(pendingKey(inbound.clientSessionId, inbound.id), {
             method,
@@ -293,9 +340,14 @@ export async function startErrorRecordingLiveHost(
     const body = await readJsonBody(req);
     const appId = resolveAppId(body.appId);
 
-    if (pathname === '/__test/hold-get-state') {
-      const next = (armedHolds.get(appId) ?? 0) + 1;
-      armedHolds.set(appId, next);
+    if (pathname === '/__test/hold-get-state' || pathname === '/__test/hold-op') {
+      let targetMethod = 'crashlytics.getState';
+      if (pathname === '/__test/hold-op' && typeof body.method === 'string') {
+        targetMethod = body.method;
+      }
+      const key = holdKey(appId, targetMethod);
+      const next = (armedHolds.get(key) ?? 0) + 1;
+      armedHolds.set(key, next);
       sendJson(res, 200, { ok: true, armed: next });
       return;
     }
@@ -340,6 +392,22 @@ export async function startErrorRecordingLiveHost(
         args.scope = body.scope;
       }
       const outcome = await runMethod('crashlytics.clear', args);
+      const status = outcome.ok ? 200 : 400;
+      sendJson(res, status, { ok: outcome.ok, summary: outcome.summary, data: outcome.data });
+      return;
+    }
+    if (pathname === '/__test/method') {
+      const methodKey = typeof body.key === 'string' ? body.key : '';
+      if (!ALLOWED_CONTROL_METHODS.has(methodKey)) {
+        sendJson(res, 400, { ok: false, error: `disallowed method: ${methodKey}` });
+        return;
+      }
+      const rawArgs = body.args;
+      let args: Record<string, unknown> = {};
+      if (rawArgs !== null && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) {
+        args = rawArgs as Record<string, unknown>;
+      }
+      const outcome = await runMethod(methodKey, args);
       const status = outcome.ok ? 200 : 400;
       sendJson(res, status, { ok: outcome.ok, summary: outcome.summary, data: outcome.data });
       return;
@@ -394,6 +462,16 @@ export async function startErrorRecordingLiveHost(
     backend,
     traffic,
     runMethod,
+    resetTraffic(): void {
+      traffic.methodsByAppId.clear();
+      traffic.opsByAppId.clear();
+      traffic.repliesByAppId.clear();
+      traffic.failedCrashlyticsOps.length = 0;
+      traffic.protocolErrorCloses.length = 0;
+      traffic.observedHostHeaders.length = 0;
+      traffic.heldGetStateCount = 0;
+      traffic.heldOpCount = 0;
+    },
     async close(): Promise<void> {
       closed = true;
       for (const waiter of heldWaiters.splice(0)) {

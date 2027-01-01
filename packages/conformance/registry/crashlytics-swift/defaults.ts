@@ -11,6 +11,9 @@ export const LIVE_HOST_CONFORMANCE_TEST =
 export const LIVE_HOST_ERROR_RECORDING_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-swift-crashlytics-error-recording-conformance.test.ts';
 
+export const LIVE_HOST_UNSENT_QUEUE_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-swift-crashlytics-unsent-queue-conformance.test.ts';
+
 export interface SwiftCrashlyticsRowSeed {
   order?: number;
   api: string;

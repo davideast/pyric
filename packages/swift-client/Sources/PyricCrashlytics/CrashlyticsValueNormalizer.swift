@@ -10,14 +10,16 @@ package final class CrashlyticsSerialQueue: @unchecked Sendable {
 
     package init() {}
 
-    package func enqueueFireAndForget(_ work: @escaping @Sendable () async -> Void) {
+    @discardableResult
+    package func enqueueFireAndForget(_ work: @escaping @Sendable () async -> Void) -> Bool {
         lock.withLock {
-            guard !closed else { return }
+            guard !closed else { return false }
             let previous = tail
             tail = Task {
                 await previous?.value
                 await work()
             }
+            return true
         }
     }
 

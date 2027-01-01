@@ -8,9 +8,12 @@ import PyricFirestore
 public final class Crashlytics: NSObject, @unchecked Sendable {
     package static let sdkPlatformIOS = "ios"
     package static let maxBreadcrumbs = 256
+    package static let collectionEnabledInfoPlistKey = "FirebaseCrashlyticsCollectionEnabled"
 
     private static let registryLock = NSLock()
     nonisolated(unsafe) private static var instances: [String: Crashlytics] = [:]
+    private static let infoBundleLock = NSLock()
+    nonisolated(unsafe) private static var infoBundleOverride: Bundle?
 
     public let app: FirebaseApp
     package let wireAppID: String?
@@ -18,6 +21,7 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
     private let usesAppBridge: Bool
     private let ownsInitialBridgeClient: Bool
     package let clockMillis: @Sendable () -> Int64
+    package let infoBundle: Bundle
     package let serialQueue = CrashlyticsSerialQueue()
     package let stateLock = NSLock()
 
@@ -58,13 +62,15 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
         ownsInitialBridgeClient: Bool = false,
         clockMillis: @escaping @Sendable () -> Int64 = {
             Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
-        }
+        },
+        infoBundle: Bundle? = nil
     ) {
         self.app = app
         self.wireAppID = Self.resolveWireAppID(for: app)
         self.usesAppBridge = (explicitBridgeClient == nil)
         self.ownsInitialBridgeClient = ownsInitialBridgeClient
         self.clockMillis = clockMillis
+        self.infoBundle = infoBundle ?? Self.currentInfoBundle()
         self._bridgeClient = explicitBridgeClient ?? app.sharedBridgeClient()
         super.init()
 
@@ -152,8 +158,24 @@ public final class Crashlytics: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Overrides the `Bundle` read for `FirebaseCrashlyticsCollectionEnabled` on newly created instances.
+    package static func setInfoBundleForTesting(_ bundle: Bundle?) {
+        infoBundleLock.withLock {
+            infoBundleOverride = bundle
+        }
+    }
+
+    package static func currentInfoBundle() -> Bundle {
+        infoBundleLock.withLock {
+            infoBundleOverride ?? .main
+        }
+    }
+
     /// Evicts all cached `Crashlytics` instances across apps.
     public class func reset() {
+        infoBundleLock.withLock {
+            infoBundleOverride = nil
+        }
         let removed: [Crashlytics] = registryLock.withLock {
             let all = Array(instances.values)
             instances.removeAll()

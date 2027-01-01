@@ -393,4 +393,159 @@ describe('CrashlyticsBroker observability, events, and per-app clearing', () => 
       sandbox.dispose();
     }
   });
+
+  test('reportId-scoped log, setUserId, and setCustomKeys annotate only the matching pending unsent report', () => {
+    const sandbox = initializeSandbox();
+    try {
+      const broker = getCrashlyticsBroker(sandbox);
+      let notifications = 0;
+      broker.onChange(() => {
+        notifications += 1;
+      });
+
+      // Unknown app with reportId is a strict no-op and must not allocate an app bucket.
+      expect(broker.log({ appId: 'missing-app', message: 'noop', reportId: 'crash-99' })).toEqual({
+        logged: false,
+        logCount: 0,
+      });
+      expect(broker.setUserId('missing-app', 'user-x', 'crash-99')).toBeNull();
+      expect(broker.setCustomKeys('missing-app', { scope: 'items/x' }, 'crash-99')).toBeNull();
+      expect(broker.listApps()).toEqual([]);
+      expect(notifications).toBe(0);
+      expect(crashlyticsMutations(sandbox)).toEqual([]);
+
+      const appId = 'items-app';
+      broker.setUserId(appId, 'user-1');
+      broker.setCustomKeys(appId, { scope: 'items/item-1', dropMe: 'old' });
+      broker.log({ appId, message: 'session-log-1', timestampMs: 100 });
+      const sent = broker.recordError({ appId, message: 'already-sent', sdkPlatform: 'ios' });
+
+      broker.setCollectionEnabled(appId, false);
+      const older = broker.recordError({ appId, message: 'unsent-older', sdkPlatform: 'ios' });
+      const target = broker.recordError({
+        appId,
+        message: 'unsent-target',
+        fatal: true,
+        sdkPlatform: 'ios',
+      });
+
+      const notifyBefore = notifications;
+      const eventsBefore = crashlyticsMutations(sandbox).length;
+
+      expect(
+        broker.log({
+          appId,
+          message: 'post-crash-note',
+          attributes: { step: 2, ['__proto__']: 'attr-proto' },
+          timestampMs: 250,
+          reportId: target.reportId,
+        }),
+      ).toEqual({ logged: true, logCount: 2 });
+      expect(broker.setUserId(appId, 'user-2', target.reportId)).toBeNull();
+      expect(
+        broker.setCustomKeys(
+          appId,
+          {
+            dropMe: null,
+            note: 'approved',
+            ['__proto__']: 'proto-v',
+            constructor: 'ctor-v',
+            toString: 'str-v',
+          },
+          target.reportId,
+        ),
+      ).toBeNull();
+      expect(notifications).toBe(notifyBefore + 3);
+
+      const scopedEvents = crashlyticsMutations(sandbox).slice(eventsBefore);
+      expect(scopedEvents.map((e) => [e.op, e.detail?.reportId])).toEqual([
+        ['log_recorded', target.reportId],
+        ['user_id_set', target.reportId],
+        ['custom_keys_set', target.reportId],
+      ]);
+
+      // Session-level writes without reportId must still leave queued unsent reports untouched.
+      broker.setUserId(appId, 'user-session-next');
+      broker.setCustomKeys(appId, { scope: 'items/item-2' });
+
+      const pending = broker.getState(appId);
+      expect(pending.userId).toBe('user-session-next');
+      expect(pending.customKeys).toEqual({ scope: 'items/item-2', dropMe: 'old' });
+      expect(pending.logs.map((entry) => entry.message)).toEqual(['session-log-1']);
+      expect(pending.evictedLogs).toBeUndefined();
+
+      const olderReport = pending.unsentReports.find((r) => r.reportId === older.reportId)!;
+      expect(olderReport.userId).toBe('user-1');
+      expect(olderReport.customKeys).toEqual({ scope: 'items/item-1', dropMe: 'old' });
+      expect(olderReport.breadcrumbs.map((b) => b.message)).toEqual(['session-log-1']);
+
+      const targetReport = pending.unsentReports.find((r) => r.reportId === target.reportId)!;
+      expect(targetReport.userId).toBe('user-2');
+      expect(targetReport.breadcrumbs.map((b) => b.message)).toEqual([
+        'session-log-1',
+        'post-crash-note',
+      ]);
+      expect(Object.hasOwn(targetReport.breadcrumbs[1]?.attributes ?? {}, '__proto__')).toBe(true);
+      expect(Object.getPrototypeOf(targetReport.customKeys)).toBe(Object.prototype);
+      expect(Object.hasOwn(targetReport.customKeys, 'dropMe')).toBe(false);
+      expect(targetReport.customKeys.note).toBe('approved');
+      expect(targetReport.customKeys['__proto__']).toBe('proto-v');
+      expect(Object.getOwnPropertyDescriptor(targetReport.customKeys, 'constructor')?.value).toBe('ctor-v');
+      expect(Object.getOwnPropertyDescriptor(targetReport.customKeys, 'toString')?.value).toBe('str-v');
+
+      // Deleting own prototype-named key and bounding report breadcrumbs by logsCap.
+      broker.setCustomKeys(appId, { ['__proto__']: null }, target.reportId);
+      broker.setRetention({ logsCap: 2 });
+      expect(
+        broker.log({ appId, message: 'post-crash-2', timestampMs: 300, reportId: target.reportId }),
+      ).toEqual({ logged: true, logCount: 2 });
+      expect(broker.getState(appId).evictedLogs).toBeUndefined();
+
+      // Already-sent, empty, and unknown reportIds are no-ops.
+      const noopNotify = notifications;
+      const noopEvents = crashlyticsMutations(sandbox).length;
+      for (const staleId of [sent.reportId, '', 'crash-missing']) {
+        expect(broker.log({ appId, message: 'late', reportId: staleId })).toEqual({
+          logged: false,
+          logCount: 0,
+        });
+        broker.setUserId(appId, 'user-late', staleId);
+        broker.setCustomKeys(appId, { late: true }, staleId);
+      }
+      expect(notifications).toBe(noopNotify);
+      expect(crashlyticsMutations(sandbox).length).toBe(noopEvents);
+
+      // Promote and verify annotations survive while post-send and post-delete writes are ignored.
+      expect(broker.sendUnsentReports(appId)).toEqual({ sentCount: 2 });
+      const postSendNotify = notifications;
+      expect(broker.log({ appId, message: 'after-send', reportId: target.reportId })).toEqual({
+        logged: false,
+        logCount: 0,
+      });
+      broker.setUserId(appId, 'user-after-send', target.reportId);
+      broker.setCustomKeys(appId, { afterSend: true }, target.reportId);
+      expect(notifications).toBe(postSendNotify);
+
+      const promoted = broker.getState(appId).reports.find((r) => r.reportId === target.reportId)!;
+      expect(promoted.flushed).toBe(true);
+      expect(promoted.userId).toBe('user-2');
+      expect(Object.hasOwn(promoted.customKeys, '__proto__')).toBe(false);
+      expect(Object.hasOwn(promoted.customKeys, 'afterSend')).toBe(false);
+      expect(promoted.breadcrumbs.map((b) => b.message)).toEqual([
+        'post-crash-note',
+        'post-crash-2',
+      ]);
+
+      const discarded = broker.recordError({ appId, message: 'to-delete', sdkPlatform: 'ios' });
+      expect(broker.deleteUnsentReports(appId)).toEqual({ deletedCount: 1 });
+      const postDeleteNotify = notifications;
+      expect(broker.log({ appId, message: 'after-del', reportId: discarded.reportId })).toEqual({
+        logged: false,
+        logCount: 0,
+      });
+      expect(notifications).toBe(postDeleteNotify);
+    } finally {
+      sandbox.dispose();
+    }
+  });
 });
