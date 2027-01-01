@@ -87,6 +87,124 @@ Uri? resolveSerializationFunctionsGatewayUri() {
   return Uri.parse(raw.trim());
 }
 
+/// Minimal in-memory [FirebasePlatform] that throws `core/no-app` until an app
+/// is explicitly initialized, allowing pre-init and option-rotation tests.
+class StrictFunctionsFirebasePlatform extends FirebasePlatform {
+  final Map<String, FirebaseAppPlatform> _apps = <String, FirebaseAppPlatform>{};
+
+  @override
+  List<FirebaseAppPlatform> get apps => _apps.values.toList();
+
+  @override
+  Future<FirebaseAppPlatform> initializeApp({
+    String? name,
+    FirebaseOptions? options,
+  }) async {
+    final appName = name ?? defaultFirebaseAppName;
+    final app = FirebaseAppPlatform(
+      appName,
+      options ?? LiveFunctionsFirebasePlatform.defaultOptions,
+    );
+    _apps[appName] = app;
+    return app;
+  }
+
+  @override
+  FirebaseAppPlatform app([String name = defaultFirebaseAppName]) {
+    final existing = _apps[name];
+    if (existing != null) {
+      return existing;
+    }
+    throw FirebaseException(
+      plugin: 'core',
+      code: 'no-app',
+      message: 'No Firebase App $name has been created.',
+    );
+  }
+}
+
+/// Environment endpoints supplied by
+/// `native-flutter-functions-routing-conformance.test.ts`.
+class RoutingLiveHostConfig {
+  final Uri primaryUri;
+  final Uri primaryBridgeUri;
+  final Uri hostingUri;
+  final Uri? ipv6Uri;
+  final Uri? ipv6BridgeUri;
+  final Uri secondaryUri;
+  final Uri secondaryBridgeUri;
+  final String projectId;
+  final String secondaryProjectId;
+
+  const RoutingLiveHostConfig({
+    required this.primaryUri,
+    required this.primaryBridgeUri,
+    required this.hostingUri,
+    required this.ipv6Uri,
+    required this.ipv6BridgeUri,
+    required this.secondaryUri,
+    required this.secondaryBridgeUri,
+    required this.projectId,
+    required this.secondaryProjectId,
+  });
+}
+
+String _requireRoutingEnv(String key) {
+  final raw = Platform.environment[key]?.trim() ?? '';
+  if (raw.isEmpty) {
+    fail('Missing required routing live-host env var: $key');
+  }
+  return raw;
+}
+
+Uri? _optionalRoutingUri(String key) {
+  final raw = Platform.environment[key]?.trim() ?? '';
+  if (raw.isEmpty) {
+    return null;
+  }
+  return Uri.parse(raw);
+}
+
+/// Resolves the dedicated routing live-host config, failing loudly when
+/// `PYRIC_REQUIRE_FUNCTIONS_ROUTING_LIVE=1` is set without a URL and returning
+/// `null` during offline `flutter test` or generic bridge-only runs.
+RoutingLiveHostConfig? resolveRoutingLiveHostConfig() {
+  final rawPrimary =
+      Platform.environment['PYRIC_TEST_FUNCTIONS_ROUTING_URL']?.trim() ?? '';
+  if (rawPrimary.isEmpty) {
+    if (Platform.environment['PYRIC_REQUIRE_FUNCTIONS_ROUTING_LIVE'] == '1') {
+      fail(
+        'PYRIC_REQUIRE_FUNCTIONS_ROUTING_LIVE=1 is set, '
+        'but PYRIC_TEST_FUNCTIONS_ROUTING_URL is missing.',
+      );
+    }
+    return null;
+  }
+  return RoutingLiveHostConfig(
+    primaryUri: Uri.parse(rawPrimary),
+    primaryBridgeUri: Uri.parse(
+      _requireRoutingEnv('PYRIC_TEST_FUNCTIONS_ROUTING_BRIDGE_URL'),
+    ),
+    hostingUri: Uri.parse(
+      _requireRoutingEnv('PYRIC_TEST_FUNCTIONS_ROUTING_HOSTING_URL'),
+    ),
+    ipv6Uri: _optionalRoutingUri('PYRIC_TEST_FUNCTIONS_ROUTING_IPV6_URL'),
+    ipv6BridgeUri: _optionalRoutingUri(
+      'PYRIC_TEST_FUNCTIONS_ROUTING_IPV6_BRIDGE_URL',
+    ),
+    secondaryUri: Uri.parse(
+      _requireRoutingEnv('PYRIC_TEST_FUNCTIONS_ROUTING_SECONDARY_URL'),
+    ),
+    secondaryBridgeUri: Uri.parse(
+      _requireRoutingEnv('PYRIC_TEST_FUNCTIONS_ROUTING_SECONDARY_BRIDGE_URL'),
+    ),
+    projectId: _requireRoutingEnv('PYRIC_TEST_FUNCTIONS_ROUTING_PROJECT_ID'),
+    secondaryProjectId: _requireRoutingEnv(
+      'PYRIC_TEST_FUNCTIONS_ROUTING_SECONDARY_PROJECT_ID',
+    ),
+  );
+}
+
 /// Resolves the active Firebase project ID from environment or defaults.
 String resolveLiveFunctionsProjectId() {
   final raw = Platform.environment['PYRIC_LIVE_PROJECT_ID'];
