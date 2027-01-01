@@ -84,6 +84,18 @@ async function defaultMintCustomToken(
 }
 
 /**
+ * Mints a Firebase Auth custom token for a sanitized `pyric-`-prefixed oracle
+ * UID so a secondary client (such as a headless browser page) can sign in as
+ * the same run-scoped user without consuming `accounts:signUp` quota.
+ */
+export function mintOracleCustomToken(
+  serviceAccount: OracleServiceAccount,
+  uidHint: string,
+): Promise<string> {
+  return defaultMintCustomToken(serviceAccount, sanitizeOracleCustomUid(uidHint));
+}
+
+/**
  * Signs `auth` in via a service-account custom token when `serviceAccount` is
  * available (consuming zero `accounts:signUp` quota), falling back to
  * `signInAnonymously(auth)` in manual-config or unit-test runs.

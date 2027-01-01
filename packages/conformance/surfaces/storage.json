@@ -26,7 +26,8 @@
   "captureRigs": [
     "oracle-run",
     "client-storage",
-    "sdk-probes"
+    "sdk-probes",
+    "storage-browser"
   ],
   "registry": "storage",
   "dispositions": [

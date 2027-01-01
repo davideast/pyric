@@ -117,20 +117,29 @@ export interface StorageProbeContext {
   runId: string;
   basePath: string;
   storageBucket: string;
+  appOptions: FirebaseOptions;
   storage: FirebaseStorage;
   storageSdk: typeof import('firebase/storage');
   objectPath(subpath: string): string;
   objectRef(subpath: string): StorageReference;
   scrubRunPath(text: string): string;
+  getIdToken(): Promise<string>;
+  mintSessionCustomToken(): Promise<string>;
+}
+
+interface StorageProbeSessionOptions {
+  logLabel?: string;
 }
 
 export async function withStorageProbeSession(
   runProbe: (ctx: StorageProbeContext) => Promise<Record<string, unknown>>,
+  options: StorageProbeSessionOptions = {},
 ): Promise<Record<string, unknown>> {
+  const logLabel = options.logLabel ?? '[sdk-probes]';
   const [
     { deleteApp, initializeApp },
     { deleteUser, getAuth },
-    { signInOracleClientAuth },
+    { mintOracleCustomToken, signInOracleClientAuth },
     storageSdk,
   ] = await Promise.all([
     import('firebase/app'),
@@ -149,7 +158,7 @@ export async function withStorageProbeSession(
     projectId: sa.project_id,
     accessToken: () => oracleAccessToken(sa, FIREBASE_MANAGEMENT_SCOPE),
   });
-  const detachSignals = installOracleSignalRestoreGuard('[sdk-probes]', () =>
+  const detachSignals = installOracleSignalRestoreGuard(logLabel, () =>
     session.restoreAll(),
   );
 
@@ -179,17 +188,27 @@ export async function withStorageProbeSession(
       if (outcome !== 'already-configured') {
         await new Promise((resolve) => setTimeout(resolve, 10_000));
       }
-      await signInOracleClientAuth(clientAuth, sa, `sdk-st-${runId}`);
+      const uidHint = `sdk-st-${runId}`;
+      await signInOracleClientAuth(clientAuth, sa, uidHint);
       try {
         return await runProbe({
           runId,
           basePath,
           storageBucket,
+          appOptions: { ...appOptions },
           storage,
           storageSdk,
           objectPath,
           objectRef,
           scrubRunPath: (text: string) => scrubStorageOracleRunPath(text, runId),
+          async getIdToken(): Promise<string> {
+            const currentUser = clientAuth.currentUser;
+            if (!currentUser) {
+              throw new Error(`${logLabel} Storage probe session has no signed-in user for getIdToken()`);
+            }
+            return currentUser.getIdToken();
+          },
+          mintSessionCustomToken: () => mintOracleCustomToken(sa, uidHint),
         });
       } finally {
         for (const tracked of trackedRefs) {
@@ -204,7 +223,7 @@ export async function withStorageProbeSession(
     await deleteApp(clientApp).catch(() => undefined);
     detachSignals();
     if (session.restoredFirestoreOrStorage) {
-      console.log('[sdk-probes] Storage rules restored and verified');
+      console.log(`${logLabel} Storage rules restored and verified`);
     }
   }
 }
