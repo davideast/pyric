@@ -20,6 +20,7 @@
 import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { heapStats } from 'bun:jsc';
 import { describe, expect, test } from 'bun:test';
 import { firestoreRules } from '@pyric/rules';
 import { RulesCompileError } from '@pyric/rules';
@@ -51,13 +52,27 @@ function invalid(pattern: string): string {
 const TIME_BOUND_MS = 2000;
 const HEAP_BOUND_BYTES = 100 * 1024 * 1024;
 
-/** Run `work` and fail when it takes over two seconds or grows the heap past 100 MB. */
+/**
+ * Run `work` and fail when it takes over two seconds or grows the heap past 100 MB.
+ *
+ * Uses synchronous `Bun.gc(true)` plus `bun:jsc` `heapStats()` instead of
+ * `process.memoryUsage().heapUsed`, which Bun/JSC refreshes lazily and can
+ * attribute a prior test's allocation to a later call while missing new ones.
+ * Reading `heapCapacity` before the trailing GC catches transient JS heap
+ * spikes; reading `heapSize` after catches retained objects and external
+ * buffers (such as TypedArrays).
+ */
 function bounded<T>(work: () => T): T {
-  const heapBefore = process.memoryUsage().heapUsed;
+  Bun.gc(true);
+  const before = heapStats();
   const started = performance.now();
   const result = work();
-  expect(performance.now() - started).toBeLessThan(TIME_BOUND_MS);
-  expect(process.memoryUsage().heapUsed - heapBefore).toBeLessThan(HEAP_BOUND_BYTES);
+  const elapsed = performance.now() - started;
+  const capacityDelta = heapStats().heapCapacity - before.heapCapacity;
+  Bun.gc(true);
+  const retainedDelta = heapStats().heapSize - before.heapSize;
+  expect(elapsed).toBeLessThan(TIME_BOUND_MS);
+  expect(Math.max(capacityDelta, retainedDelta)).toBeLessThan(HEAP_BOUND_BYTES);
   return result;
 }
 

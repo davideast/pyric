@@ -1,5 +1,6 @@
 /**
- * Preloaded by bunfig.toml for every `bun test` run in packages/cli. Under Bun
+ * Preloaded by bunfig.toml for every `bun test` run in packages/cli and from
+ * the repository root (scripts/ tests). Under Bun
  * 1.3.11, closing an `fs.watch` watcher before Bun has finished opening the
  * entries of its directory leaves the bundler waiting forever: every later
  * `Bun.build` in that process hangs, and so can later module loading. A Vite

@@ -62,3 +62,18 @@ test('bun test preload intercepts close() across named, namespace, default, and 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('root bunfig.toml preloads keep-real-watchers-open for root bun test runs', () => {
+  const repoRoot = resolve(import.meta.dir, '../../..');
+  const child = spawnSync(
+    process.execPath,
+    ['test', 'packages/cli/test/keep-real-watchers-open.test.ts', '-t', 'intercepts close'],
+    {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: CHILD_TIMEOUT_MS,
+      env: process.env,
+    },
+  );
+  expect(child.status, `${child.stdout}\n${child.stderr}`).toBe(0);
+}, CHILD_TIMEOUT_MS + 1_000);
