@@ -19,7 +19,7 @@ import { validateEmailFormat } from '../sandbox-credential-validators.js';
 import type { StoredUser } from '../sandbox-backend-types.js';
 
 const MISSING_PASSWORD_MESSAGE = 'Error';
-const DISABLED_ACCOUNT_MESSAGE = 'The user account has been disabled by an administrator.';
+const DISABLED_ACCOUNT_MESSAGE = 'Error';
 const INVALID_CREDENTIAL_MESSAGE = 'Error';
 const USER_NOT_FOUND_MESSAGE = 'Error';
 const WRONG_PASSWORD_MESSAGE = 'Error';

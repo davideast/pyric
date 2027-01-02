@@ -37,7 +37,6 @@ import {
 } from '../../src/sdk-probes.ts';
 import { loadPendingRowLinkObservations } from '../../src/staged-captures.ts';
 import { validateCompatibilityRegistry } from '../../src/validate-registry.ts';
-import { expectStagedUntilCaptured } from './staged-capture-assertions.ts';
 
 const RIG_ID = 'auth-email-privacy';
 const PROBE_ID = 'auth-signin-email-enumeration-protection-off';
@@ -63,8 +62,8 @@ function buildSandboxContext(
   };
 }
 
-describe('auth-email-privacy rig and staged EEP-off sign-in probe', () => {
-  test('registers as a staged probe owned by auth-email-privacy and excluded from sdk-probes', async () => {
+describe('auth-email-privacy rig and linked EEP-off sign-in probe', () => {
+  test('registers as a linked probe for auth#14a and auth#15b owned by auth-email-privacy and excluded from sdk-probes', async () => {
     expect(authEmailPrivacyRig.automation).toBe('credentialed');
     expect(authEmailPrivacyRig.probeDeclaredOwnership).toBe(true);
     expect(authEmailPrivacyRig.safety.unattendedSafe).toBe(true);
@@ -74,9 +73,9 @@ describe('auth-email-privacy rig and staged EEP-off sign-in probe', () => {
     expect(eepOffSignInProbe.rig).toBe(RIG_ID);
     expect(eepOffSignInProbe.requires).toEqual(['web-config', 'admin-auth']);
     expect(eepOffSignInProbe.oracleTier).toBe('live-firebase-backend');
-    expect(eepOffSignInProbe.pendingRowLink).toBe(true);
-    expect(eepOffSignInProbe.matrixRow).toBe('');
-    expect(eepOffSignInProbe.rowIds).toEqual([]);
+    expect(eepOffSignInProbe.pendingRowLink).toBeUndefined();
+    expect(eepOffSignInProbe.matrixRow).toBe('auth#14a');
+    expect(eepOffSignInProbe.rowIds).toEqual(['auth#14a', 'auth#15b']);
 
     const loaded = await loadModularProbes(RIG_ID);
     expect(loaded.map((entry) => entry.id)).toContain(PROBE_ID);
@@ -89,17 +88,7 @@ describe('auth-email-privacy rig and staged EEP-off sign-in probe', () => {
         includeUncapturedStaged: false,
       }).map((entry) => entry.id),
     );
-    expectStagedUntilCaptured(PROBE_ID, {
-      rig: RIG_ID,
-      filterFlag: '--probe',
-      filterValueFor: (name) => name,
-      whenUncaptured(name) {
-        expect(unfilteredIds.has(name)).toBe(false);
-      },
-      whenCaptured(name) {
-        expect(unfilteredIds.has(name)).toBe(true);
-      },
-    });
+    expect(unfilteredIds.has(PROBE_ID)).toBe(true);
 
     const explicit = selectModularProbes(loaded, ['--probe', PROBE_ID], RIG_ID, {
       includeUncapturedStaged: false,
@@ -113,7 +102,7 @@ describe('auth-email-privacy rig and staged EEP-off sign-in probe', () => {
       probes: loaded,
       log: (line) => previewLines.push(line),
     });
-    expect(previewLines.some((line) => line.includes(PROBE_ID) && line.includes('[pendingRowLink]'))).toBe(true);
+    expect(previewLines.some((line) => line.includes(PROBE_ID) && !line.includes('[pendingRowLink]'))).toBe(true);
 
     const logSpy = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -149,6 +138,9 @@ describe('auth-email-privacy rig and staged EEP-off sign-in probe', () => {
     );
     expect(pushPlan.shouldRun).toBe(false);
     expect(pushPlan.invocations).toEqual([]);
+
+    const livePushPlan = await planCaptureRun({ ...captureEnv, GITHUB_EVENT_NAME: 'push' });
+    expect(livePushPlan.invocations.some((item) => item.rig === RIG_ID)).toBe(false);
 
     const dispatchPlan = await planCaptureRun({
       ...captureEnv,
@@ -201,11 +193,24 @@ describe('auth-email-privacy rig and staged EEP-off sign-in probe', () => {
     expect(diag).toContain('roles/firebaseauth.admin');
   });
 
-  test('validates cleanly for both staged uncaptured state and a simulated unlinked observation', async () => {
+  test('validates cleanly with the committed linked observation and rejects an unlinked copy', async () => {
     const rigManifests = await loadRigManifests();
     const probeFiles = listProbeFiles();
     const pendingRowLinkObservations = loadPendingRowLinkObservations();
     const currentObservations = loadObservations();
+
+    expect(pendingRowLinkObservations.has(PROBE_ID)).toBe(false);
+
+    const committed = currentObservations.find((obs) => obs.name === PROBE_ID);
+    expect(committed).toBeDefined();
+    expect(committed?.matrixRow).toBe('auth#14a');
+    expect(committed?.rowIds).toEqual(['auth#14a', 'auth#15b']);
+    expect(() =>
+      assertValidObservationEnvelope(
+        `packages/conformance/observations/auth/${PROBE_ID}.json`,
+        `${JSON.stringify(committed?.raw, null, 2)}\n`,
+      ),
+    ).not.toThrow();
 
     const currentProblems = validateCompatibilityRegistry({
       rows: allCompatibilityRows,
@@ -219,45 +224,21 @@ describe('auth-email-privacy rig and staged EEP-off sign-in probe', () => {
     expect(currentProblems).toEqual([]);
 
     const withoutExisting = currentObservations.filter((obs) => obs.name !== PROBE_ID);
-    const simulatedRaw = {
-      name: PROBE_ID,
+    const unlinkedRaw = {
+      ...committed!.raw,
       matrixRow: '',
       rowIds: [] as string[],
-      description: eepOffSignInProbe.description,
-      observedAt: '2026-12-31T00:00:00.000Z',
-      oracleTier: 'live-firebase-backend' as const,
-      fbSdkVersion: '13.5.0',
-      projectId: 'demo-oracle',
-      behavior: {
-        emailPrivacy: {
-          enabledDuringCapture: false,
-          readinessConfirmedViaSignInMethods: true,
-        },
-      },
     };
-    expect(() =>
-      assertValidObservationEnvelope(
-        `packages/conformance/observations/auth/${PROBE_ID}.json`,
-        `${JSON.stringify(simulatedRaw, null, 2)}\n`,
-      ),
-    ).not.toThrow();
-
-    const capturedProblems = validateCompatibilityRegistry({
+    const unlinkedProblems = validateCompatibilityRegistry({
       rows: allCompatibilityRows,
       descriptors: surfaceDescriptors,
       observations: [
         ...withoutExisting,
         {
-          file: `${PROBE_ID}.json`,
-          surfaceDir: 'auth',
-          name: PROBE_ID,
+          ...committed!,
           matrixRow: '',
           rowIds: [],
-          observedAt: simulatedRaw.observedAt,
-          oracleTier: simulatedRaw.oracleTier,
-          fbSdkVersion: simulatedRaw.fbSdkVersion,
-          behavior: simulatedRaw.behavior,
-          raw: simulatedRaw,
+          raw: unlinkedRaw,
         },
       ],
       observationExceptions,
@@ -265,7 +246,7 @@ describe('auth-email-privacy rig and staged EEP-off sign-in probe', () => {
       probeFiles,
       pendingRowLinkObservations,
     });
-    expect(capturedProblems).toEqual([]);
+    expect(unlinkedProblems.some((problem) => problem.includes(PROBE_ID))).toBe(true);
   }, 30_000);
 
   test('observes all auth#14a and auth#15b arms deterministically against pyric/auth with protection off', async () => {
@@ -314,18 +295,20 @@ describe('auth-email-privacy rig and staged EEP-off sign-in probe', () => {
         signInWithCredential: expectedWrongPassword,
       });
 
-      const disabled = first.disabledAccount as Record<string, Record<string, unknown>>;
-      for (const arm of [
-        'signInWithEmailAndPasswordRightPassword',
-        'signInWithEmailAndPasswordWrongPassword',
-        'signInWithCredentialRightPassword',
-        'signInWithCredentialWrongPassword',
-      ]) {
-        expect(disabled[arm]?.threw).toBe(true);
-        expect(disabled[arm]?.isFirebaseError).toBe(true);
-        expect(disabled[arm]?.code).toBe('auth/user-disabled');
-        expect(disabled[arm]?.currentUserRemainsNull).toBe(true);
-      }
+      const expectedDisabled = {
+        threw: true,
+        errorName: 'FirebaseError',
+        isFirebaseError: true,
+        code: 'auth/user-disabled',
+        message: 'Firebase: Error (auth/user-disabled).',
+        currentUserRemainsNull: true,
+      };
+      expect(first.disabledAccount).toEqual({
+        signInWithEmailAndPasswordRightPassword: expectedDisabled,
+        signInWithEmailAndPasswordWrongPassword: expectedDisabled,
+        signInWithCredentialRightPassword: expectedDisabled,
+        signInWithCredentialWrongPassword: expectedDisabled,
+      });
 
       const serialized = JSON.stringify(first);
       expect(serialized).not.toContain('@example.com');

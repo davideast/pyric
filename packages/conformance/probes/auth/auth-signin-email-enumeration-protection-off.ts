@@ -223,9 +223,8 @@ export const probe: Probe = {
   rig: 'auth-email-privacy',
   requires: ['web-config', 'admin-auth'],
   oracleTier: 'live-firebase-backend',
-  pendingRowLink: true,
-  matrixRow: '',
-  rowIds: [],
+  matrixRow: 'auth#14a',
+  rowIds: ['auth#14a', 'auth#15b'],
   description:
     'signInWithEmailAndPassword and signInWithCredential (EmailAuthProvider.credential) error codes, messages, and currentUser preservation with project-level Email Enumeration Protection disabled across unknown email, wrong password, passwordless account, and disabled account (right and wrong password).',
   async observe() {

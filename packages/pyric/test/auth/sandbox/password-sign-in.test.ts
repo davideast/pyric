@@ -80,6 +80,7 @@ describe('verifyPasswordSignIn', () => {
       verifyPasswordSignIn('owner@example.com', 'wrong-password', () => disabledRecord),
     );
     expect(err.code).toBe('auth/user-disabled');
+    expect(err.message).toBe('Firebase: Error (auth/user-disabled).');
   });
 
   it('rejects a wrong password with auth/invalid-credential without leaking wrong-password', () => {
@@ -132,5 +133,6 @@ describe('verifyPasswordSignIn', () => {
       verifyPasswordSignIn('owner@example.com', 'wrong-password', () => disabledRecord, false),
     );
     expect(err.code).toBe('auth/user-disabled');
+    expect(err.message).toBe('Firebase: Error (auth/user-disabled).');
   });
 });
