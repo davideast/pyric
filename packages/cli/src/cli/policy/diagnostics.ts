@@ -477,16 +477,15 @@ export function estimateGenericIrUnits(
         worst = listCost + estimateGenericIrUnits(expr.suffix, boundedOps) + limit;
       } else if (expr.op === 'concat') {
         worst = listCost + limit;
-      } else if (expr.op === 'fold') {
-        const initCost = estimateGenericIrUnits(expr.initial, boundedOps);
+      } else {
+        let initCost = 0;
+        if (expr.op === 'fold') initCost = estimateGenericIrUnits(expr.initial, boundedOps);
         const lets = Array.isArray(expr.lets) ? expr.lets : [];
         const letCost = lets.reduce(
           (s: number, l) => s + 1 + estimateGenericIrUnits((l as { value?: unknown }).value, boundedOps),
           0,
         );
         worst = listCost + initCost + limit * (1 + letCost + estimateGenericIrUnits(expr.body, boundedOps));
-      } else {
-        worst = listCost + limit * (1 + estimateGenericIrUnits(expr.body, boundedOps));
       }
       boundedOps.push({
         op: `bounded.${String(expr.op)}`,

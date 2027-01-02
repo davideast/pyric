@@ -408,15 +408,9 @@ function checkExpr(expr: IRExpr, names: Set<string>, ctx: ExprCheckContext): voi
       if (expr.op === 'fold') {
         visit(expr.initial);
         addBinding(nested, expr.accumulator);
-        addBinding(nested, expr.item);
-        for (const binding of expr.lets) {
-          visit(binding.value, nested);
-          addBinding(nested, binding.name);
-        }
-        visit(expr.body, nested);
-        return;
       }
       addBinding(nested, expr.item);
+      checkLetList(expr.lets, nested, ctx);
       visit(expr.body, nested);
       return;
     }

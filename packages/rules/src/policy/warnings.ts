@@ -211,6 +211,14 @@ function resolveListParts(expr: IRExpr, scope: WarningScope, ctx: WarningContext
   return undefined;
 }
 
+function bindLetLimits(lets: readonly IRLetBinding[], scope: WarningScope, ctx: WarningContext): void {
+  for (const binding of lets) {
+    const limit = knownListLimit(binding.value, scope, ctx);
+    const parts = resolveListParts(binding.value, scope, ctx);
+    bindName(scope, binding.name, false, limit, parts);
+  }
+}
+
 function computeBoundedOpLimit(expr: IRBoundedOp, scope: WarningScope, ctx: WarningContext): number | undefined {
   if (expr.op === 'map' || expr.op === 'select') {
     const inputLimit = knownListLimit(expr.list, scope, ctx);
@@ -234,6 +242,7 @@ function computeBoundedOpLimit(expr: IRBoundedOp, scope: WarningScope, ctx: Warn
     if (inLimit === 0) return 0;
     const nested = cloneScope(scope);
     bindName(nested, expr.item, false);
+    bindLetLimits(expr.lets, nested, ctx);
     const bodyLimit = knownListLimit(expr.body, nested, ctx);
     if (bodyLimit === undefined) return undefined;
     return Math.min(MAX_LIST_LENGTH, inLimit * bodyLimit);
@@ -245,11 +254,7 @@ function computeBoundedOpLimit(expr: IRBoundedOp, scope: WarningScope, ctx: Warn
     const nested = cloneScope(scope);
     bindName(nested, expr.accumulator, false);
     bindName(nested, expr.item, false);
-    for (const binding of expr.lets) {
-      const limit = knownListLimit(binding.value, nested, ctx);
-      const parts = resolveListParts(binding.value, nested, ctx);
-      bindName(nested, binding.name, false, limit, parts);
-    }
+    bindLetLimits(expr.lets, nested, ctx);
     const bodyLimit = knownListLimit(expr.body, nested, ctx);
     if (bodyLimit === undefined) return undefined;
     return Math.max(initLimit, bodyLimit);
@@ -391,12 +396,9 @@ function visitExpr(expr: IRExpr, scope: WarningScope, ctx: WarningContext): void
     if (expr.op === 'fold') {
       visitExpr(expr.initial, scope, ctx);
       bindName(nested, expr.accumulator, false);
-      bindName(nested, expr.item, false);
-      visitLets(expr.lets, nested, ctx);
-      visitExpr(expr.body, nested, ctx);
-      return;
     }
     bindName(nested, expr.item, false);
+    visitLets(expr.lets, nested, ctx);
     visitExpr(expr.body, nested, ctx);
     return;
   }

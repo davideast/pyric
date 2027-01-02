@@ -351,14 +351,12 @@ export function estimateIRExprUnits(expr: IRExpr, boundedOps?: BoundedOpCostDeta
         worst = listCost + estimateIRExprUnits(expr.suffix, boundedOps) + expr.limit;
       } else if (expr.op === 'concat') {
         worst = listCost + expr.limit;
-      } else if (expr.op === 'fold') {
-        const initCost = estimateIRExprUnits(expr.initial, boundedOps);
+      } else {
+        let initCost = 0;
+        if (expr.op === 'fold') initCost = estimateIRExprUnits(expr.initial, boundedOps);
         const letCost = expr.lets.reduce((s, l) => s + 1 + estimateIRExprUnits(l.value, boundedOps), 0);
         const bodyCost = estimateIRExprUnits(expr.body, boundedOps);
         worst = listCost + initCost + expr.limit * (1 + letCost + bodyCost);
-      } else {
-        const bodyCost = estimateIRExprUnits(expr.body, boundedOps);
-        worst = listCost + expr.limit * (1 + bodyCost);
       }
       boundedOps?.push({ op: 'bounded.' + expr.op, limit: expr.limit, estimatedWorstCaseUnits: worst });
       return worst;

@@ -16,6 +16,9 @@ interface CheckReport {
     warnings?: Array<{ code: string; span?: { location: string } }>;
   };
   diagnostics?: Array<{ severity: string; code: string }>;
+  cost?: {
+    boundedOps: Array<{ op: string; limit: number; estimatedWorstCaseUnits: number }>;
+  };
 }
 
 interface ProveReport {
@@ -281,5 +284,29 @@ export default scenario(async (app) => {
     assert.equal(cleanReport.ok, true);
     assert.deepEqual(cleanReport.staticCheck.warnings, []);
     assert.deepEqual(cleanReport.diagnostics, []);
+  });
+
+  await app.step('pyric policy check accepts unary arrow let blocks and counts nested let cost', async () => {
+    app.writeFile(
+      'unary-let.policy',
+      [
+        'use extension bounded;',
+        'export function nested(rows) {',
+        '  return bounded.map(rows, row => { let inner = bounded.map(row, y => y + 1, 4); return inner; }, 2);',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const res = await app.pyric(['policy', 'check', 'unary-let.policy', '--json']);
+    assert.equal(res.code, 0, res.output);
+    const report = JSON.parse(res.output) as CheckReport;
+    assert.equal(report.ok, true);
+    assert.deepEqual(
+      report.cost?.boundedOps.map((b) => [b.op, b.limit, b.estimatedWorstCaseUnits]),
+      [
+        ['bounded.map', 4, 17],
+        ['bounded.map', 2, 41],
+      ],
+    );
   });
 });
