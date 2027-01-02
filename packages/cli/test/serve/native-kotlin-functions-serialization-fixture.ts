@@ -8,6 +8,7 @@
  */
 import { expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
@@ -34,6 +35,8 @@ import {
   spawnFunctionsChild,
   type FunctionsChildHandle,
 } from '../../src/functions/spawn.js';
+import { BEACON_PATH, BEACON_TOKEN_HEADER } from '../../src/register/beacon.js';
+import { handleBeacon } from '../../src/serve/beacon-route.js';
 import type { HostedPersistence } from '../../src/serve/hosted/persistence.js';
 import { createHostedRuntime } from '../../src/serve/hosted/runtime.js';
 import { isAlive } from '../functions-http/children.js';
@@ -53,6 +56,7 @@ interface ObservedWireRequest {
   readonly contentType: string | null;
   readonly contentLength: string | null;
   readonly hasAppCheck: boolean;
+  readonly appCheckToken: string | null;
   readonly hasAuthorization: boolean;
   readonly acceptsEventStream: boolean;
   rawBody: string;
@@ -131,7 +135,7 @@ function makeInMemoryHostedPersistence(): HostedPersistence {
   } as unknown as HostedPersistence;
 }
 
-function stageSerializationCodebase(): { cwd: string; entry: string } {
+function stageSerializationCodebase(tmpPrefix: string): { cwd: string; entry: string } {
   const firebaseFunctionsDir = join(
     REPO_ROOT,
     'packages/conformance/node_modules/firebase-functions',
@@ -139,7 +143,7 @@ function stageSerializationCodebase(): { cwd: string; entry: string } {
   if (!existsSync(firebaseFunctionsDir)) {
     throw new Error(`Missing firebase-functions at ${firebaseFunctionsDir}`);
   }
-  const cwd = createPrivateJobTmpDir('kt-fn-ser');
+  const cwd = createPrivateJobTmpDir(tmpPrefix);
   try {
     mkdirSync(join(cwd, 'node_modules'), { recursive: true });
     symlinkSync(firebaseFunctionsDir, join(cwd, 'node_modules/firebase-functions'));
@@ -167,7 +171,22 @@ function readSingleHeader(value: string | string[] | undefined): string | null {
   return null;
 }
 
-export async function startKotlinSerializationFunctionsHost() {
+interface SerializationFunctionsHostOptions {
+  readonly projectId?: string;
+  readonly tmpPrefix?: string;
+}
+
+export async function startKotlinSerializationFunctionsHost(
+  options: SerializationFunctionsHostOptions = {},
+) {
+  let projectId = KOTLIN_SERIALIZATION_PROJECT_ID;
+  if (options.projectId !== undefined) {
+    projectId = options.projectId;
+  }
+  let tmpPrefix = 'kt-fn-ser';
+  if (options.tmpPrefix !== undefined) {
+    tmpPrefix = options.tmpPrefix;
+  }
   resolveNodeExecutable();
   const childModulePath = join(CLI_ROOT, 'dist/functions/child.js');
   const registerPath = join(CLI_ROOT, 'dist/register/index.js');
@@ -177,10 +196,10 @@ export async function startKotlinSerializationFunctionsHost() {
     );
   }
 
-  const staged = stageSerializationCodebase();
+  const staged = stageSerializationCodebase(tmpPrefix);
   const bridge = createBridge({
     mode: 'sandbox',
-    project: KOTLIN_SERIALIZATION_PROJECT_ID,
+    project: projectId,
     projectKey: REPO_ROOT,
     version: '0.0.0-test',
   });
@@ -201,8 +220,8 @@ export async function startKotlinSerializationFunctionsHost() {
         databaseRules: null,
         databaseRulesHash: null,
         databaseInstances: {
-          defaultInstance: `${KOTLIN_SERIALIZATION_PROJECT_ID}-default-rtdb`,
-          projectId: KOTLIN_SERIALIZATION_PROJECT_ID,
+          defaultInstance: `${projectId}-default-rtdb`,
+          projectId,
           rules: {},
         },
         storageRules: null,
@@ -245,7 +264,7 @@ export async function startKotlinSerializationFunctionsHost() {
   );
 
   const gateway = createFunctionsHttpGateway({
-    projectId: KOTLIN_SERIALIZATION_PROJECT_ID,
+    projectId,
     initial: { kind: 'starting' },
     plane: 'pyric-sandbox',
     onServed: (record) => {
@@ -253,6 +272,7 @@ export async function startKotlinSerializationFunctionsHost() {
     },
   });
 
+  const beaconToken = randomBytes(24).toString('base64url');
   const server = createServer((req, res) => {
     const reqUrl = new URL(req.url ?? '/', baseOrigin);
     if (reqUrl.pathname === '/__pyric/health') {
@@ -267,6 +287,17 @@ export async function startKotlinSerializationFunctionsHost() {
       res.end(body);
       return;
     }
+    if (
+      reqUrl.pathname === BEACON_PATH &&
+      req.method === 'POST' &&
+      readSingleHeader(req.headers[BEACON_TOKEN_HEADER]) === beaconToken
+    ) {
+      // @pyric/cli/register posts a fire-and-forget handshake beacon from the
+      // spawned functions child; handle authenticated beacons here instead of
+      // recording them as client callable traffic.
+      void handleBeacon({ token: beaconToken }, req, res);
+      return;
+    }
 
     const appCheckHeader = readSingleHeader(req.headers['x-firebase-appcheck']);
     const authHeader = readSingleHeader(req.headers.authorization);
@@ -278,6 +309,7 @@ export async function startKotlinSerializationFunctionsHost() {
       contentType: readSingleHeader(req.headers['content-type']),
       contentLength: readSingleHeader(req.headers['content-length']),
       hasAppCheck: appCheckHeader !== null && appCheckHeader.length > 0,
+      appCheckToken: appCheckHeader !== null && appCheckHeader.length > 0 ? appCheckHeader : null,
       hasAuthorization: authHeader !== null && authHeader.length > 0,
       acceptsEventStream:
         acceptHeader !== null && acceptHeader.includes('text/event-stream'),
@@ -341,15 +373,16 @@ export async function startKotlinSerializationFunctionsHost() {
     serveUrl: baseOrigin,
     registerUrl: pathToFileURL(registerPath).href,
     instanceId: hostedRuntime.instanceId,
+    beaconToken,
   });
 
   const functionsChild = spawnFunctionsChild({
     cwd: staged.cwd,
     entry: staged.entry,
     env: childEnv,
-    instance: KOTLIN_SERIALIZATION_PROJECT_ID,
+    instance: projectId,
     location: 'us-central1',
-    projectId: KOTLIN_SERIALIZATION_PROJECT_ID,
+    projectId,
     childModuleUrl: childModulePath,
   });
 
@@ -389,6 +422,7 @@ export async function startKotlinSerializationFunctionsHost() {
   return {
     baseOrigin,
     bridgeUrl,
+    beaconToken,
     observedRequests,
     observedBridgeOps,
     servedRecords,

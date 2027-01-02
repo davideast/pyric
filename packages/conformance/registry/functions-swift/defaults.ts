@@ -8,6 +8,9 @@ export const CONFORMANCE_SUITE =
 export const LIVE_HOST_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-swift-functions-conformance.test.ts';
 
+export const LIVE_HOST_SERIALIZATION_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-swift-functions-serialization-conformance.test.ts';
+
 export interface SwiftFunctionsRowSeed {
   order?: number;
   api: string;

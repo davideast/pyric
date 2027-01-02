@@ -12,6 +12,7 @@ final class UnaryRaceState: @unchecked Sendable {
     private var settled = false
     private var callerCancelled = false
     private var timedOut = false
+    private var timedOutURL: URL?
 
     var didTimeOut: Bool {
         lock.lock()
@@ -25,19 +26,27 @@ final class UnaryRaceState: @unchecked Sendable {
         session: URLSession,
         timerTask: Task<Void, Never>
     ) {
-        let shouldCancelImmediately: Bool = {
+        let immediateError: FunctionsError? = {
             lock.lock()
             defer { lock.unlock() }
+            if callerCancelled || settled {
+                settled = true
+                if timedOut {
+                    return FunctionsError(.deadlineExceeded, url: timedOutURL)
+                }
+                return FunctionsError(.cancelled)
+            }
             self.continuation = continuation
             self.task = task
             self.session = session
             self.timerTask = timerTask
-            return callerCancelled || settled
+            return nil
         }()
-        if shouldCancelImmediately {
+        if let immediateError {
             timerTask.cancel()
             task.cancel()
             session.invalidateAndCancel()
+            continuation.resume(throwing: immediateError)
         } else {
             task.resume()
         }
@@ -52,6 +61,7 @@ final class UnaryRaceState: @unchecked Sendable {
             }
             settled = true
             timedOut = true
+            timedOutURL = url
             let cont = continuation
             let currentTask = task
             let currentSession = session

@@ -16,6 +16,7 @@ package struct ResolvedCallableTarget: Sendable, Equatable {
 package enum FunctionsURLResolver {
     package static let defaultRegion = "us-central1"
     package static let runServiceQuery = "?__pyric_run_service=1"
+    private static let dotPathSegments: Set<String> = [".", "..", "%2e", "%2e.", ".%2e", "%2e%2e"]
 
     package static func parseRegionOrCustomDomain(_ raw: String?) -> ParsedRegionOrDomain {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -178,13 +179,7 @@ package enum FunctionsURLResolver {
         gatewayOrigin: String?
     ) throws -> ResolvedCallableTarget {
         let cleanName = stripLeadingSlashes(name.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard !cleanName.isEmpty else {
-            throw FunctionsError(
-                .invalidArgument,
-                message: "Callable function name must not be empty.",
-                region: region
-            )
-        }
+        try validateCallableName(cleanName, region: region)
 
         if let emulatorOrigin {
             let base = stripTrailingSlashes(rewriteLoopbackOriginString(emulatorOrigin))
@@ -216,9 +211,12 @@ package enum FunctionsURLResolver {
         }
         let base = stripTrailingSlashes(rewriteLoopbackOriginString(gatewayOrigin))
         guard let baseURL = URL(string: base),
-              isAllowedLocalURL(baseURL, gatewayOrigin: base),
-              let fetchURL = URL(string: "\(base)/\(projectID)/\(region)/\(cleanName)") else {
+              isAllowedLocalURL(baseURL, gatewayOrigin: base) else {
             throw offMachineError(urlString: reportedRaw, region: region, url: reportedURL)
+        }
+        let fetchRaw = "\(base)/\(projectID)/\(region)/\(cleanName)"
+        guard let fetchURL = URL(string: fetchRaw) else {
+            throw FunctionsError(.invalidArgument, message: "Invalid callable URL: \(fetchRaw)", region: region)
         }
         return ResolvedCallableTarget(
             fetchURL: fetchURL,
@@ -301,6 +299,39 @@ package enum FunctionsURLResolver {
     }
 
     // MARK: - Internal Helpers
+
+    private static func hasASCIIControlCharacter(_ value: String) -> Bool {
+        value.unicodeScalars.contains { $0.value <= 0x1F || $0.value == 0x7F }
+    }
+
+    private static func validateCallableName(_ cleanName: String, region: String) throws {
+        guard !cleanName.isEmpty else {
+            throw FunctionsError(
+                .invalidArgument,
+                message: "Callable function name must not be empty.",
+                region: region
+            )
+        }
+        if cleanName.contains("?")
+            || cleanName.contains("#")
+            || cleanName.contains("\\")
+            || hasASCIIControlCharacter(cleanName) {
+            throw FunctionsError(
+                .invalidArgument,
+                message: "Callable function name must not contain query, fragment, backslash, or control characters.",
+                region: region
+            )
+        }
+        for segment in cleanName.split(separator: "/", omittingEmptySubsequences: false) {
+            if dotPathSegments.contains(segment.lowercased()) {
+                throw FunctionsError(
+                    .invalidArgument,
+                    message: "Callable function name must not contain dot-segment path traversal.",
+                    region: region
+                )
+            }
+        }
+    }
 
     private static func isAllowedLocalURL(_ candidate: URL, gatewayOrigin: String?) -> Bool {
         guard let scheme = candidate.scheme?.lowercased(),

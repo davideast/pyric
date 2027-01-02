@@ -83,6 +83,7 @@ const WRAPPER_CASES = {
   'int64-plus': { '@type': LONG, value: '+42' },
   'uint64-plus': { '@type': ULONG, value: '+1' },
   'unknown-type': { '@type': 'type.googleapis.com/unknown.Item', value: '1' },
+  'unknown-type-no-value': { '@type': 'type.googleapis.com/unknown.Item' },
   'timestamp-type': { '@type': 'type.googleapis.com/google.protobuf.Timestamp', value: '2026-01-01T00:00:00Z' },
   'empty-type': { '@type': '', value: '1' },
   'int-type': { '@type': 123, value: '1' },
@@ -290,6 +291,10 @@ const RAW_JSON_CASES = {
   'plain-int-boundaries': [
     200,
     '{"result":{"intMax":2147483647,"intMin":-2147483648,"aboveIntMax":2147483648,"belowIntMin":-2147483649,"e20":100000000000000000000,"negE20":-100000000000000000000}}',
+  ],
+  'plain-uint64-boundaries': [
+    200,
+    '{"result":{"int64Min":-9223372036854775808,"int64Max":9223372036854775807,"uint64AboveSignedMax":9223372036854775808,"uint64Max":18446744073709551615}}',
   ],
   'missing-envelope': [200, '{}'],
   'other-key': [200, '{"payload":"nope"}'],
