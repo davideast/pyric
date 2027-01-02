@@ -6,6 +6,7 @@
 import { chmodSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildLeaderBrowserBundle } from './build-leader-browser-bundle.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = dirname(__dirname);
@@ -18,3 +19,5 @@ if (!existsSync(BIN)) {
 
 chmodSync(BIN, 0o755);
 console.log(`chmod +x dist/cli/index.js`);
+
+await buildLeaderBrowserBundle(PACKAGE_ROOT);

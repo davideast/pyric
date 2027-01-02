@@ -172,6 +172,8 @@
     "./next",
     "./bundler",
     "./serve/worker",
+    "./serve/worker/leader",
+    "./dist/browser/pyric-leader.iife.min.js",
     "./remote",
     "./register",
     "./register/app-bridge",

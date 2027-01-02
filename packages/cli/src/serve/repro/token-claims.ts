@@ -1,4 +1,4 @@
-import { cloneReproValue, defineOwnField } from './format.js';
+import { cloneReproValue, defineOwnField } from './value-clone.js';
 
 /**
  * Standard Firebase ID token claims stripped when recording sessions in a

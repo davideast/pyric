@@ -7,6 +7,7 @@
         "src/cli/index.ts!",
         "src/serve/entries/*.ts!",
         "src/serve/worker/entry.ts!",
+        "src/serve/worker/leader/browser-entry.ts!",
         "src/serve/vite-plugin.ts!"
       ]
     },

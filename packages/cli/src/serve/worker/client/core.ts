@@ -599,7 +599,7 @@ export function wirePort(port: ClientPort): void {
         pending.resolve(msg.value);
       } else {
         const err = reviveWireError(msg.error, { plainPermissionDenied: true });
-        relayDenial('read', err, pending.instance);
+        if (port.relayDenials !== false) relayDenial('read', err, pending.instance);
         pending.reject(err);
       }
     } else if (isSnapshot) {
@@ -627,7 +627,7 @@ export function wirePort(port: ClientPort): void {
         });
         const opened = sub.message;
         const owners = opened !== undefined && 'owners' in opened ? opened.owners : undefined;
-        relayDenial('listener', err, requestInstance(opened), owners);
+        if (port.relayDenials !== false) relayDenial('listener', err, requestInstance(opened), owners);
         // Surface an unobserved listener error instead of swallowing it — the
         // worker-path twin of the in-page default (a denied listener after a
         // rules change / sign-out must not fail silently on the page console).
@@ -690,8 +690,8 @@ function normalizePersistedAuthLens(value: unknown): PersistedAuthLens | undefin
 
 /** Read persisted auth lens from sessionStorage safely. */
 export function hydrateLensFromStorage(): AuthLens | undefined {
-  if (typeof sessionStorage === 'undefined') return undefined;
   try {
+    if (typeof sessionStorage === 'undefined') return undefined;
     const raw = sessionStorage.getItem(AUTH_LENS_STORAGE_KEY);
     if (!raw) return undefined;
     const parsed: unknown = JSON.parse(raw);
@@ -748,16 +748,16 @@ export function subscribeLens(listener: (lens: AuthLens | undefined) => void): (
 export function setLens(lens: AuthLens | undefined): void {
   _defaultLens = normalizePersistedAuthLens(lens);
 
-  if (typeof sessionStorage !== 'undefined') {
-    try {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
       if (_defaultLens) {
         sessionStorage.setItem(AUTH_LENS_STORAGE_KEY, JSON.stringify(_defaultLens));
       } else {
         sessionStorage.removeItem(AUTH_LENS_STORAGE_KEY);
       }
-    } catch {
-      // Ignore quota or disabled storage restrictions
     }
+  } catch {
+    // Ignore quota or disabled storage restrictions
   }
 
   for (const listener of [...lensListeners]) {
