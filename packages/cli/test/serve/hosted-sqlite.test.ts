@@ -124,6 +124,10 @@ test('the Node host replays the production getBytes and uploadString observation
   expect(await runNodeFixture('getbytes-uploadstring-oracle', 30_000)).toBe('GetBytes and uploadString oracle replay passed');
 }, 60_000);
 
+test('the Node host replays the production getBlob observation', async () => {
+  expect(await runNodeFixture('getblob-oracle', 30_000)).toBe('GetBlob oracle replay passed');
+}, 60_000);
+
 test('the Node host replays the production deleteObject, root listAll, and rules observations', async () => {
   expect(await runNodeFixture('delete-listall-rules-oracle', 30_000)).toBe('Delete, listAll root, and rules oracle replay passed');
 }, 60_000);

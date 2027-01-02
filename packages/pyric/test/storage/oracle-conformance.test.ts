@@ -40,6 +40,7 @@ import {
 } from '../../src/storage/index.js';
 import { nameStorageBucket } from '../../src/storage/internal.js';
 import { registerOracleDeleteListAllRulesSuite } from './oracle-delete-listall-rules-cases.js';
+import { registerOracleGetBlobSuite } from './oracle-getblob-cases.js';
 import { registerOracleGetBytesUploadStringSuite } from './oracle-getbytes-uploadstring-cases.js';
 import { registerOracleGetStorageBucketUrlSuite } from './oracle-getstorage-bucket-url-cases.js';
 import { registerOracleListAllSuite } from './oracle-listall-cases.js';
@@ -548,6 +549,7 @@ service firebase.storage {
   });
 
   registerOracleDeleteListAllRulesSuite({ load, freshStorage });
+  registerOracleGetBlobSuite({ load, freshStorage });
   registerOracleGetBytesUploadStringSuite({ load, freshStorage });
   registerOracleGetStorageBucketUrlSuite({ load });
   registerOracleListAllSuite({ load, freshStorage });

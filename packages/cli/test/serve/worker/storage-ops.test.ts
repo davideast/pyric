@@ -433,6 +433,7 @@ describe('storage worker ops: download tokens set by an upload', () => {
 
     const truncatedBlob = await workerGetBlob(payloadRef, 4);
     expect(truncatedBlob.size).toBe(4);
+    expect(truncatedBlob.type).toBe('');
     expect([...new Uint8Array(await truncatedBlob.arrayBuffer())]).toEqual([0, 1, 2, 3]);
 
     // ST-ENF-4c: ref() collapses repeated internal slashes
