@@ -11,6 +11,9 @@ export const LIVE_HOST_CONFORMANCE_TEST =
 export const LIVE_HOST_SERIALIZATION_CONFORMANCE_TEST =
   'packages/cli/test/serve/native-kotlin-functions-serialization-conformance.test.ts';
 
+export const LIVE_HOST_ROUTING_CONFORMANCE_TEST =
+  'packages/cli/test/serve/native-kotlin-functions-routing-conformance.test.ts';
+
 export interface KotlinFunctionsRowSeed {
   order?: number;
   api: string;
