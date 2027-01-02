@@ -15,6 +15,9 @@ import { z } from 'zod';
 import type { Checkpoint } from 'pyric/sandbox/checkpoints';
 import type { InboundMessage, OutboundMessage } from '../worker/protocol.js';
 import { formatWrongFileError, identifyPyricFile } from '../../verify/file-format.js';
+import { cloneReproValue, defineOwnField, isPlainObject } from './value-clone.js';
+
+export { cloneReproValue, defineOwnField, isPlainObject };
 
 export const REPRO_SCHEMA = 'pyric.repro.v1' as const;
 
@@ -173,10 +176,6 @@ function decodeBase64Url(segment: string): string {
   return new TextDecoder().decode(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)));
 }
 
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 /** The header and claims of a JSON Web Token, or null when the string is not one. */
 export function jwtParts(value: string): { header: Record<string, unknown>; claims: Record<string, unknown> } | null {
   const looksLikeJwt = JWT_PATTERN.test(value);
@@ -190,27 +189,4 @@ export function jwtParts(value: string): { header: Record<string, unknown>; clai
   } catch {
     return null;
   }
-}
-
-export function defineOwnField(target: Record<string, unknown>, key: string, value: unknown): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
-}
-
-/**
- * Copy a JSON value verbatim while defining every object key via
- * `Object.defineProperty` so `"__proto__"` stays an own data property.
- */
-export function cloneReproValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(cloneReproValue);
-  if (!isPlainObject(value)) return value;
-  const copy: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value)) {
-    defineOwnField(copy, key, cloneReproValue(child));
-  }
-  return copy;
 }

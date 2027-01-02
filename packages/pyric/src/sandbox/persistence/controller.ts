@@ -325,6 +325,7 @@ export async function attachPersistence(
     pendingFlush = setTimeout(() => {
       pendingFlush = null;
       void flushNow().catch((e) => {
+        if (disposed) return;
         const quotaExceeded = isQuotaExceeded(e);
         if (quotaExceeded) {
           // Storage is full: retrying will not help until space is freed, so
@@ -460,7 +461,10 @@ export async function attachPersistence(
     });
   };
 
-  const inBrowser = typeof window !== 'undefined';
+  const inBrowser =
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function' &&
+    typeof window.removeEventListener === 'function';
   if (inBrowser) {
     window.addEventListener('beforeunload', beforeUnload);
   }
@@ -531,7 +535,7 @@ export async function attachPersistence(
         sandbox.setServiceRegistrationHook(null);
         sandbox.setServiceUnregistrationHook(null);
       }
-      if (typeof window !== 'undefined') {
+      if (inBrowser && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('beforeunload', beforeUnload);
       }
     },

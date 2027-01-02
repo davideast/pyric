@@ -46,6 +46,8 @@ export interface ClientPort {
   byteRouteSettled?(): Promise<void> | undefined;
   /** Maximum encoded bridge frame size in bytes advertised by the connected host. */
   maxFrameBytes?: number;
+  /** Set to `false` on transports without a dev server to skip POSTing `/__pyric/denials`. */
+  relayDenials?: boolean;
 }
 
 /** How a client reaches the host's HTTP byte route. */

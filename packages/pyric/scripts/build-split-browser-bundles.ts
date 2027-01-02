@@ -15,6 +15,11 @@ import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { gzipSync } from 'node:zlib';
+import {
+  AUTH_RTDB_HOST_BRIDGE_SLOTS,
+  CORE_HOST_BRIDGE_SLOTS,
+  renderHostBridge,
+} from './split-bundle-host-bridge.js';
 
 const SPLIT_MAX_FILE_BYTES = 512 * 1024;
 const SPLIT_MAX_TOTAL_BYTES = Math.floor(1.2 * 1024 * 1024);
@@ -417,6 +422,7 @@ export async function buildSplitBrowserBundles(pkgRoot: string, scratchDir: stri
     `if (!globalThis.__pyricRulesRuntime) {\n  throw new Error('pyric-core.iife.min.js requires pyric-rules.iife.min.js to be loaded first.');\n}\n`,
     'utf8',
   );
+  const coreHostBridge = renderHostBridge(distDir, '_ch', CORE_HOST_BRIDGE_SLOTS);
   const coreEntry = join(scratchDir, 'pyric-core.iife.entry.js');
   writeFileSync(
     coreEntry,
@@ -429,11 +435,13 @@ export async function buildSplitBrowserBundles(pkgRoot: string, scratchDir: stri
       `import * as firestore from ${JSON.stringify(join(distDir, 'firestore/index.js'))};`,
       `import * as firestoreSandbox from ${JSON.stringify(join(distDir, 'firestore/sandbox-controls-runtime.js'))};`,
       ...CORE_SHARED_MODULES.map((m, i) => `import * as _c${i} from ${JSON.stringify(join(distDir, m))};`),
+      ...coreHostBridge.imports,
       'function initializeSandbox(_config = {}) {',
       '  return createSandboxRoot();',
       '}',
       'globalThis.__pyricCoreRuntime = Object.freeze({',
       ...CORE_SHARED_MODULES.map((m, i) => `  ${JSON.stringify(m)}: _c${i},`),
+      `  __host: ${coreHostBridge.expression},`,
       '});',
       'globalThis.Pyric = {',
       '  initializeSandbox,',
@@ -472,6 +480,7 @@ export async function buildSplitBrowserBundles(pkgRoot: string, scratchDir: stri
     ].join('\n'),
     'utf8',
   );
+  const authRtdbHostBridge = renderHostBridge(distDir, '_ah', AUTH_RTDB_HOST_BRIDGE_SLOTS);
   const authRtdbEntry = join(scratchDir, 'pyric-auth-rtdb.iife.entry.js');
   writeFileSync(
     authRtdbEntry,
@@ -480,6 +489,8 @@ export async function buildSplitBrowserBundles(pkgRoot: string, scratchDir: stri
       `import * as auth from ${JSON.stringify(join(distDir, 'auth/index.js'))};`,
       `import * as database from ${JSON.stringify(join(distDir, 'database/index.js'))};`,
       `import * as databaseSandbox from ${JSON.stringify(join(distDir, 'database/sandbox-controls.js'))};`,
+      ...authRtdbHostBridge.imports,
+      `globalThis.__pyricAuthRtdbRuntime = ${authRtdbHostBridge.expression};`,
       'Object.assign(globalThis.Pyric, { auth, database, databaseSandbox });',
     ].join('\n'),
     'utf8',

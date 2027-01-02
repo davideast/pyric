@@ -27,10 +27,10 @@ export interface MirrorablePersistenceBackend extends PersistenceBackend {
 }
 
 async function discoverIndexedDbNamedKeys(baseKey: string): Promise<string[]> {
-  if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') {
-    return [];
-  }
   try {
+    if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') {
+      return [];
+    }
     const prefix = firestoreRecordSpacePrefix(baseKey);
     const infos = await indexedDB.databases();
     const matched: string[] = [];
@@ -176,7 +176,9 @@ export function createWorkerFirestorePersistenceBinding(
   }
 
   const backend: PersistenceBackend = {
-    retryFailedFlush: underlying.retryFailedFlush,
+    get retryFailedFlush() {
+      return underlying.retryFailedFlush;
+    },
     getRecord(key, recordId) {
       return underlying.getRecord(key, recordId);
     },
@@ -214,12 +216,12 @@ export function createWorkerFirestorePersistenceBinding(
       }
       for (const namedKey of keysToClear) {
         await clearNoMirror(namedKey);
-        if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
-          try {
+        try {
+          if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
             indexedDB.deleteDatabase(namedKey);
-          } catch {
-            // Best-effort IDB database deletion after store clear.
           }
+        } catch {
+          // Best-effort IDB database deletion after store clear.
         }
       }
       knownNamedIds.clear();

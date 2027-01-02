@@ -54,6 +54,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { useTempDirs } from '../use-temp-dirs.js';
 
 const CLI_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PYRIC_ROOT = fileURLToPath(new URL('../../../pyric/', import.meta.url));
@@ -92,6 +93,8 @@ function bothLayouts(stems: readonly string[]): string[] {
  * `firestore`, `database` and `storage` each carry a bare `import './init.js'`
  * whose only purpose is the effect, and the CLI's own esbuild pass over that
  * directory would drop it under a tighter list.
+ * `serve/worker/leader/browser-entry` attaches `globalThis.Pyric.leader` at
+ * module scope.
  */
 const CLI_SIDE_EFFECT_STEMS = [
   'next/auth-entry',
@@ -99,6 +102,15 @@ const CLI_SIDE_EFFECT_STEMS = [
   'next/client-stop',
   'register/index',
   'serve/entries/*',
+  'serve/worker/leader/browser-entry',
+];
+
+/**
+ * Built-only `@pyric/cli` bundles that attach globals on load and have no
+ * `src/` twin (emitted by `scripts/postbuild.ts`).
+ */
+const CLI_DIST_ONLY_SIDE_EFFECTS = [
+  './dist/browser/pyric-leader.iife.min.js',
 ];
 
 /**
@@ -188,8 +200,11 @@ async function bundleSideEffectOnlyImport(options: {
 
 /** A scratch dir whose `node_modules` links the workspace package under test,
  *  so the bundle resolves through the real exports map and real manifest. */
-function scratchLinking(packageName: string, target: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'pyric-side-effects-'));
+function scratchLinking(
+  packageName: string,
+  target: string,
+  dir: string = mkdtempSync(join(tmpdir(), 'pyric-side-effects-')),
+): string {
   const linkPath = join(dir, 'node_modules', packageName);
   mkdirSync(join(linkPath, '..'), { recursive: true });
   symlinkSync(target.replace(/\/$/, ''), linkPath, 'dir');
@@ -197,8 +212,10 @@ function scratchLinking(packageName: string, target: string): string {
 }
 
 describe('sideEffects manifest contract', () => {
-  it('@pyric/cli declares exactly the register seam and the served swap entries', () => {
-    expect([...sideEffectsOf(CLI_ROOT)].sort()).toEqual(bothLayouts(CLI_SIDE_EFFECT_STEMS));
+  it('@pyric/cli declares exactly the register seam, served swap entries, and leader browser entry', () => {
+    expect([...sideEffectsOf(CLI_ROOT)].sort()).toEqual(
+      [...bothLayouts(CLI_SIDE_EFFECT_STEMS), ...CLI_DIST_ONLY_SIDE_EFFECTS].sort(),
+    );
   });
 
   it('pyric declares exactly the register entry and every import-time registration module', () => {
@@ -232,6 +249,8 @@ describe('sideEffects manifest contract', () => {
 });
 
 describe('sideEffects survives a real tree-shaking pass', () => {
+  const makeTempDir = useTempDirs('pyric-side-effects-');
+
   it("keeps @pyric/cli/register's hook installation and sandbox-factory global", async () => {
     const dir = scratchLinking('@pyric/cli', CLI_ROOT);
     const output = await bundleSideEffectOnlyImport({
@@ -271,6 +290,39 @@ describe('sideEffects survives a real tree-shaking pass', () => {
     });
     expect(output).toContain('PYRIC_REAL_SDK_STOPPED');
   }, 60_000);
+
+  it('keeps the @pyric/cli/dist/browser/pyric-leader.iife.min.js load-order guard and global attach', async () => {
+    const dir = scratchLinking('@pyric/cli', CLI_ROOT, makeTempDir('pyric-side-effects-leader-'));
+    const output = await bundleSideEffectOnlyImport({
+      dir,
+      specifier: '@pyric/cli/dist/browser/pyric-leader.iife.min.js',
+      keep: ['@pyric'],
+      platform: 'browser',
+    });
+    expect(output.length).toBeGreaterThan(1_000);
+    expect(output).toContain('pyric-leader.iife.min.js requires ');
+    expect(output).toContain('globalThis.Pyric');
+    expect(output).toMatch(/\.leader\s*=/);
+  }, 60_000);
+
+  for (const [layout, entry] of [
+    ['dist', 'dist/serve/worker/leader/browser-entry.js'],
+    ['src', 'src/serve/worker/leader/browser-entry.ts'],
+  ] as const) {
+    it(`keeps the ${layout} leader browser-entry global attach`, async () => {
+      const dir = makeTempDir('pyric-side-effects-leader-');
+      const output = await bundleSideEffectOnlyImport({
+        dir,
+        specifier: 'pyric-leader-entry',
+        keep: ['pyric-leader-entry'],
+        alias: { 'pyric-leader-entry': join(CLI_ROOT, entry) },
+        platform: 'browser',
+      });
+      expect(output.length).toBeGreaterThan(1_000);
+      expect(output).toContain('globalThis.Pyric');
+      expect(output).toMatch(/\.leader\s*=/);
+    }, 60_000);
+  }
 
   // The swap entries are aliased in as `firebase/*` (vite-module-swap and the
   // next client aliases), so app code reaches them through a bare

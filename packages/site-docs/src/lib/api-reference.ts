@@ -85,6 +85,10 @@ export const NON_USER_FACING_EXPORTS: ReadonlyMap<string, string> = new Map([
     'pyric:./dist/browser/pyric-auth-rtdb.iife.min.js',
     'Split classic-script IIFE runtime (part 3 of 3); API surface documented under pyric/browser.',
   ],
+  [
+    'cli:./dist/browser/pyric-leader.iife.min.js',
+    'Optional split classic-script IIFE bundle for the main-thread leader host; API surface documented under @pyric/cli/serve/worker/leader.',
+  ],
 ]);
 
 type ExportTarget = string | { [condition: string]: ExportTarget | undefined };

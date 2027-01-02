@@ -23,7 +23,10 @@
     "./dist/register/index.js",
     "./src/register/index.ts",
     "./dist/serve/entries/*.js",
-    "./src/serve/entries/*.ts"
+    "./src/serve/entries/*.ts",
+    "./dist/serve/worker/leader/browser-entry.js",
+    "./src/serve/worker/leader/browser-entry.ts",
+    "./dist/browser/pyric-leader.iife.min.js"
   ],
   "exports": {
     "./credentials/node": {
@@ -119,6 +122,14 @@
     "./serve/worker": {
       "types": "./dist/serve/worker/index.d.ts",
       "import": "./dist/serve/worker/index.js"
+    },
+    "./serve/worker/leader": {
+      "types": "./dist/serve/worker/leader/index.d.ts",
+      "import": "./dist/serve/worker/leader/index.js"
+    },
+    "./dist/browser/pyric-leader.iife.min.js": {
+      "types": "./dist/browser/pyric-leader-iife.d.ts",
+      "import": "./dist/browser/pyric-leader.iife.min.js"
     },
     "./remote": {
       "types": "./dist/remote/index.d.ts",
