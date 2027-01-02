@@ -1,7 +1,10 @@
 {
   "name": "auth-signin-email-enumeration-protection-off",
-  "matrixRow": "",
-  "rowIds": [],
+  "matrixRow": "auth#14a",
+  "rowIds": [
+    "auth#14a",
+    "auth#15b"
+  ],
   "description": "signInWithEmailAndPassword and signInWithCredential (EmailAuthProvider.credential) error codes, messages, and currentUser preservation with project-level Email Enumeration Protection disabled across unknown email, wrong password, passwordless account, and disabled account (right and wrong password).",
   "observedAt": "2027-01-01T00:14:21.151Z",
   "oracleTier": "live-firebase-backend",
