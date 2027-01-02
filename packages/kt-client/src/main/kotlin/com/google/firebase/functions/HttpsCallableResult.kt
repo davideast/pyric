@@ -1,8 +1,10 @@
 package com.google.firebase.functions
 
 class HttpsCallableResult(
-    val data: Any?
+    @JvmField val data: Any?
 ) {
+    fun getData(): Any? = data
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is HttpsCallableResult) return false

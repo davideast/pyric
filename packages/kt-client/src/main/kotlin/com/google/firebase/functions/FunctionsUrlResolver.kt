@@ -2,6 +2,7 @@ package com.google.firebase.functions
 
 import java.net.URI
 import java.net.URL
+import java.util.Locale
 
 internal data class ParsedRegionOrDomain(
     val region: String,
@@ -16,6 +17,7 @@ internal data class ResolvedCallableTarget(
 internal object FunctionsUrlResolver {
     const val DEFAULT_REGION: String = "us-central1"
     private const val RUN_SERVICE_QUERY: String = "?__pyric_run_service=1"
+    private val DOT_PATH_SEGMENTS = setOf(".", "..", "%2e", "%2e.", ".%2e", "%2e%2e")
 
     private val CLOUDFUNCTIONS_HOST =
         Regex("^([a-z]+-[a-z]+\\d+)-([a-z0-9-]+)\\.cloudfunctions\\.net$", RegexOption.IGNORE_CASE)
@@ -141,6 +143,26 @@ internal object FunctionsUrlResolver {
         )
     }
 
+    private fun hasAsciiControlChar(value: String): Boolean =
+        value.any { it.code <= 0x1F || it.code == 0x7F }
+
+    private fun validateCallableName(cleanName: String) {
+        require(cleanName.isNotEmpty()) { "Callable function name must not be empty." }
+        require(
+            !cleanName.contains('?') &&
+                !cleanName.contains('#') &&
+                !cleanName.contains('\\') &&
+                !hasAsciiControlChar(cleanName)
+        ) {
+            "Callable function name must not contain query, fragment, backslash, or control characters."
+        }
+        for (segment in cleanName.split('/')) {
+            require(segment.lowercase(Locale.ROOT) !in DOT_PATH_SEGMENTS) {
+                "Callable function name must not contain dot-segment path traversal."
+            }
+        }
+    }
+
     fun resolveNamedTarget(
         projectId: String,
         region: String,
@@ -149,7 +171,7 @@ internal object FunctionsUrlResolver {
         gatewayOrigin: String?
     ): ResolvedCallableTarget {
         val cleanName = name.trim().trimStart('/')
-        require(cleanName.isNotEmpty()) { "Callable function name must not be empty." }
+        validateCallableName(cleanName)
 
         if (customDomain != null) {
             val reportedUrl = "${customDomain.trimEnd('/')}/$cleanName"
@@ -164,9 +186,9 @@ internal object FunctionsUrlResolver {
         if (gatewayOrigin == null || projectId.isEmpty()) {
             throw offMachineException(reportedUrl)
         }
-        val base = gatewayOrigin.trimEnd('/')
+        val base = gatewayOrigin.trim().trimEnd('/')
         val baseUri = runCatching { URI(base) }.getOrNull() ?: throw offMachineException(reportedUrl)
-        if (!isAllowedLocalOrigin(baseUri, gatewayOrigin)) {
+        if (!isAllowedLocalOrigin(baseUri, base)) {
             throw offMachineException(reportedUrl)
         }
         return ResolvedCallableTarget(
