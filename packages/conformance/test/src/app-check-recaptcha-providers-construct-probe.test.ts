@@ -16,6 +16,7 @@ import {
 
 const PROBE_ID = 'app-check-recaptcha-providers-construct';
 const ROW_ID = 'app-check#recaptcha-providers-construct';
+const IS_SDK_DRIFT = process.env.PYRIC_SDK_DRIFT === '1';
 
 type DocumentGlobal = { document?: unknown };
 
@@ -67,7 +68,12 @@ describe('app-check#recaptcha-providers-construct linked sdk-probes capture', ()
         allowPendingRecapture: true,
       });
       expect(versionCheck.missing).toEqual([]);
-      expect(versionCheck.mismatched).toEqual([]);
+      // Under unlocked SDK drift, node_modules resolves a newer SDK than the
+      // committed observation baseline; compat:oracle-versions reports pending
+      // re-captures as a non-gating step.
+      if (!IS_SDK_DRIFT) {
+        expect(versionCheck.mismatched).toEqual([]);
+      }
     }
   });
 
