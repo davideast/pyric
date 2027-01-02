@@ -239,7 +239,7 @@ export async function seedStorageObject(
   }
   const target = targetOf(storage);
   const uploadedAt = getClock(target.sandbox).date();
-  const blob = new Blob([bytes as BlobPart], { type: settable?.contentType ?? '' });
+  const blob = new Blob([bytes as BlobPart], { type: settable?.contentType || 'application/octet-stream' });
   let customMetadata: Record<string, string> | undefined;
   if (settable?.customMetadata !== undefined) {
     customMetadata = cloneCustomMetadata(settable.customMetadata);

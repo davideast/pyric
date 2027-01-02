@@ -48,10 +48,11 @@ import {
 import { scrubStorageOracleRunPath } from '../../src/storage-probe-session.ts';
 import { validateCompatibilityRegistry } from '../../src/validate-registry.ts';
 import { surfaceDescriptors } from '../../surfaces/load.ts';
-import { expectStagedUntilCaptured } from './staged-capture-assertions.ts';
 
 const RIG_ID = 'storage-browser';
 const PROBE_ID = 'storage-getblob-roundtrip-and-cap';
+const LINKED_MATRIX_ROW = 'storage#58, #59, #60';
+const LINKED_ROW_IDS = ['storage#58', 'storage#59', 'storage#60'];
 
 const OPEN_RULES = `rules_version = '2';
 service firebase.storage {
@@ -106,8 +107,8 @@ function buildSandboxSubject(
   };
 }
 
-describe('storage-browser rig and staged getBlob probe', () => {
-  test('registers as a staged probe owned by storage-browser and excluded from sdk-probes', async () => {
+describe('storage-browser rig and linked getBlob probe', () => {
+  test('registers as a linked probe owned by storage-browser and excluded from sdk-probes', async () => {
     expect(storageBrowserRig.automation).toBe('credentialed');
     expect(storageBrowserRig.probeDeclaredOwnership).toBe(true);
     expect(storageBrowserRig.safety.unattendedSafe).toBe(true);
@@ -117,9 +118,9 @@ describe('storage-browser rig and staged getBlob probe', () => {
     expect(getBlobProbe.rig).toBe(RIG_ID);
     expect(getBlobProbe.requires).toEqual(['web-config']);
     expect(getBlobProbe.oracleTier).toBe('live-firebase-backend');
-    expect(getBlobProbe.pendingRowLink).toBe(true);
-    expect(getBlobProbe.matrixRow).toBe('');
-    expect(getBlobProbe.rowIds).toEqual([]);
+    expect(getBlobProbe.pendingRowLink).toBeUndefined();
+    expect(getBlobProbe.matrixRow).toBe(LINKED_MATRIX_ROW);
+    expect(getBlobProbe.rowIds).toEqual(LINKED_ROW_IDS);
     expect(auditProbeSessionAuthModes()).toEqual([]);
 
     const loaded = await loadModularProbes(RIG_ID);
@@ -133,17 +134,8 @@ describe('storage-browser rig and staged getBlob probe', () => {
         includeUncapturedStaged: false,
       }).map((entry) => entry.id),
     );
-    expectStagedUntilCaptured(PROBE_ID, {
-      rig: RIG_ID,
-      filterFlag: '--probe',
-      filterValueFor: (name) => name,
-      whenUncaptured(name) {
-        expect(unfilteredIds.has(name)).toBe(false);
-      },
-      whenCaptured(name) {
-        expect(unfilteredIds.has(name)).toBe(true);
-      },
-    });
+    expect(unfilteredIds.has(PROBE_ID)).toBe(true);
+    expect(loadPendingRowLinkObservations().has(PROBE_ID)).toBe(false);
 
     const explicit = selectModularProbes(loaded, ['--probe', PROBE_ID], RIG_ID, {
       includeUncapturedStaged: false,
@@ -157,9 +149,10 @@ describe('storage-browser rig and staged getBlob probe', () => {
       probes: loaded,
       log: (line) => previewLines.push(line),
     });
+    expect(previewLines.some((line) => line.includes(PROBE_ID))).toBe(true);
     expect(
       previewLines.some((line) => line.includes(PROBE_ID) && line.includes('[pendingRowLink]')),
-    ).toBe(true);
+    ).toBe(false);
 
     const logSpy = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -256,11 +249,16 @@ describe('storage-browser rig and staged getBlob probe', () => {
     expect(signBlobDiag).toContain('roles/iam.serviceAccountTokenCreator');
   });
 
-  test('validates cleanly for both staged uncaptured state and a simulated unlinked observation', async () => {
+  test('validates cleanly for the committed linked observation and a simulated linked recapture', async () => {
     const rigManifests = await loadRigManifests();
     const probeFiles = listProbeFiles();
     const pendingRowLinkObservations = loadPendingRowLinkObservations();
     const currentObservations = loadObservations();
+
+    expect(pendingRowLinkObservations.has(PROBE_ID)).toBe(false);
+    const committed = currentObservations.find((obs) => obs.name === PROBE_ID);
+    expect(committed?.matrixRow).toBe(LINKED_MATRIX_ROW);
+    expect(committed?.rowIds).toEqual(LINKED_ROW_IDS);
 
     const currentProblems = validateCompatibilityRegistry({
       rows: allCompatibilityRows,
@@ -276,8 +274,8 @@ describe('storage-browser rig and staged getBlob probe', () => {
     const withoutExisting = currentObservations.filter((obs) => obs.name !== PROBE_ID);
     const simulatedRaw = {
       name: PROBE_ID,
-      matrixRow: '',
-      rowIds: [] as string[],
+      matrixRow: LINKED_MATRIX_ROW,
+      rowIds: [...LINKED_ROW_IDS],
       description: getBlobProbe.description,
       observedAt: '2027-01-01T00:00:00.000Z',
       oracleTier: 'live-firebase-backend' as const,
@@ -306,8 +304,8 @@ describe('storage-browser rig and staged getBlob probe', () => {
           file: `${PROBE_ID}.json`,
           surfaceDir: 'storage',
           name: PROBE_ID,
-          matrixRow: '',
-          rowIds: [],
+          matrixRow: LINKED_MATRIX_ROW,
+          rowIds: [...LINKED_ROW_IDS],
           observedAt: simulatedRaw.observedAt,
           oracleTier: simulatedRaw.oracleTier,
           fbSdkVersion: simulatedRaw.fbSdkVersion,
@@ -373,10 +371,8 @@ describe('storage-browser rig and staged getBlob probe', () => {
         size: 4,
         bytes: [10, 20, 30, 40],
       });
-      expect(typeof roundtrip.defaultContentType?.blob.type).toBe('string');
-      expect(roundtrip.defaultContentType?.typeMatchesMetadata).toBe(
-        roundtrip.defaultContentType?.blob.type === roundtrip.defaultContentType?.storedContentType,
-      );
+      expect(roundtrip.defaultContentType?.blob.type).toBe('application/octet-stream');
+      expect(roundtrip.defaultContentType?.typeMatchesMetadata).toBe(true);
 
       const missing = first.missing as GetBlobCallOutcome;
       const missingWithCap = first.missingWithCap as GetBlobCallOutcome;
@@ -395,19 +391,19 @@ describe('storage-browser rig and staged getBlob probe', () => {
       const caps = first.maxDownloadSize as Record<string, unknown>;
       expect(caps.uploadedLength).toBe(16);
       expect(caps.storedContentType).toBe('application/octet-stream');
-      const expectedLengths: Array<[string, number]> = [
-        ['unbounded', 16],
-        ['zeroMax0', 0],
-        ['truncatedMax6', 6],
-        ['exactMax16', 16],
-        ['aboveMax32', 16],
+      const expectedArms: Array<[string, number, string]> = [
+        ['unbounded', 16, 'application/octet-stream'],
+        ['zeroMax0', 0, ''],
+        ['truncatedMax6', 6, ''],
+        ['exactMax16', 16, ''],
+        ['aboveMax32', 16, ''],
       ];
-      for (const [key, expectedLen] of expectedLengths) {
+      for (const [key, expectedLen, expectedType] of expectedArms) {
         const arm = caps[key] as { blob: GetBlobCallOutcome; bytesMatchGetBytes: boolean };
         expect(arm.blob.threw).toBe(false);
         expect(arm.blob.isBlob).toBe(true);
         expect(arm.blob.size).toBe(expectedLen);
-        expect(typeof arm.blob.type).toBe('string');
+        expect(arm.blob.type).toBe(expectedType);
         expect(arm.bytesMatchGetBytes).toBe(true);
       }
     } finally {

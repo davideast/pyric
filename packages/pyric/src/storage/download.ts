@@ -219,14 +219,24 @@ async function fetchBlob(
   if (!blob) {
     throw objectNotFound(ref.fullPath);
   }
-  // Upstream slices after download: GCS may not honor Range for small
-  // files (`packages/storage/src/reference.ts` getBytesInternal /
-  // getBlobInternal). Match that truncate-not-throw contract.
-  if (
-    typeof maxDownloadSizeBytes === 'number' &&
-    blob.size > maxDownloadSizeBytes
-  ) {
-    return blob.slice(0, maxDownloadSizeBytes);
+  // Upstream `getBlobInternal` / `getBytesInternal` calls
+  // `blob.slice(0, maxDownloadSizeBytes)` whenever `maxDownloadSizeBytes` is
+  // not `undefined` (even at 0, exact size, or above size), because GCS may
+  // not honor Range for small files. That clears `Blob.type` to '' in browsers
+  // and Node; Bun's `Blob.prototype.slice` retains the source `.type` (even
+  // with `slice(0, n, '')` or `new Blob([sliced])`), so rewrap with
+  // `{ type: '' }` when the runtime preserves it. Clamp caps above `blob.size`
+  // so `Infinity` does not collapse to 0 in Node.
+  if (maxDownloadSizeBytes !== undefined) {
+    const end = maxDownloadSizeBytes > blob.size ? blob.size : maxDownloadSizeBytes;
+    const sliced = blob.slice(0, end);
+    if (sliced.type !== '') {
+      return new Blob([sliced], { type: '' });
+    }
+    return sliced;
+  }
+  if (blob.type === '') {
+    return new Blob([blob], { type: existing?.contentType || 'application/octet-stream' });
   }
   return blob;
 }

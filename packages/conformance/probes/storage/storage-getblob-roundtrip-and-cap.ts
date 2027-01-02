@@ -235,9 +235,8 @@ export const probe: Probe = {
   rig: 'storage-browser',
   requires: ['web-config'],
   oracleTier: 'live-firebase-backend',
-  pendingRowLink: true,
-  matrixRow: '',
-  rowIds: [],
+  matrixRow: 'storage#58, #59, #60',
+  rowIds: ['storage#58', 'storage#59', 'storage#60'],
   description:
     'firebase/storage browser-bundle getBlob(ref, maxDownloadSize?) in headless Chromium: observes Blob return type, byte fidelity, and .type against stored metadata (image/png, text/plain, and omitted contentType), missing-path rejection (unbounded and capped), and maxDownloadSize (unbounded, 0, 6, 16, 32 on a 16-byte object) alongside getBytes.',
   async observe() {

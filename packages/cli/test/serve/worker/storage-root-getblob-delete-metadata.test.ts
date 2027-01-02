@@ -123,8 +123,10 @@ describe('served entry + SharedWorker parity (storage#61 and storage#67)', () =>
       await session.served.uploadBytes(itemRef, new Uint8Array([0x61, 0x62, 0x63]), {
         contentType: 'image/png',
       });
+      const fullBlob = await session.served.getBlob(itemRef);
+      expect(fullBlob.type).toBe('image/png');
       const readBlob = await session.served.getBlob(itemRef, 2);
-      expect(readBlob.type).toBe('image/png');
+      expect(readBlob.type).toBe('');
       expect(new Uint8Array(await readBlob.arrayBuffer())).toEqual(new Uint8Array([0x61, 0x62]));
     } finally {
       await session.cleanup();

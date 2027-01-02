@@ -49,6 +49,7 @@ describe('S1 maxDownloadSize truncates (upstream storage probes)', () => {
 
     const blob = await getBlob(r, 2);
     expect(blob.size).toBe(2);
+    expect(blob.type).toBe('');
     expect(Array.from(new Uint8Array(await blob.arrayBuffer()))).toEqual([1, 2]);
   });
 

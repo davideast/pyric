@@ -376,12 +376,17 @@ export function getMetadata(reference: ClientStorageReference): Promise<FullMeta
 export function getBlob(reference: ClientStorageReference, maxDownloadSizeBytes?: number): Promise<Blob> {
   guardClientNonRoot(reference, 'getBlob');
   return readStorageBytesInternal(reference).then((result) => {
+    const capped = maxDownloadSizeBytes !== undefined;
     let bytes = result.bytes;
-    if (typeof maxDownloadSizeBytes === 'number' && bytes.byteLength > maxDownloadSizeBytes) {
-      bytes = bytes.subarray(0, Math.max(0, maxDownloadSizeBytes));
+    if (capped) {
+      bytes = bytes.subarray(0, maxDownloadSizeBytes);
     }
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    return new Blob([buffer], { type: result.contentType ?? 'application/octet-stream' });
+    // Upstream `getBlobInternal` calls `blob.slice(0, maxDownloadSizeBytes)`
+    // whenever a cap is passed, clearing `Blob.type` to '' even when the cap
+    // is 0, equal to, or larger than the object size.
+    const type = capped ? '' : (result.contentType || 'application/octet-stream');
+    return new Blob([buffer], { type });
   });
 }
 

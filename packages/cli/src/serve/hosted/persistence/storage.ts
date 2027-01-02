@@ -359,7 +359,7 @@ export function createSqliteStorage(connection: SqlConnection, commit: Commit, o
         return enqueue(() => {
           const uploadId = randomUUID();
           const file = objects.stage(uploadId);
-          uploads.set(uploadId, { path, size, contentType: mime ?? 'application/octet-stream', file });
+          uploads.set(uploadId, { path, size, contentType: mime || 'application/octet-stream', file });
           return uploadId;
         });
       },

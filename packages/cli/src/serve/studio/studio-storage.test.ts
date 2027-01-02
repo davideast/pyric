@@ -401,7 +401,7 @@ describe('createStudioRoutes', () => {
         size: 4,
         contentType: 'application/octet-stream',
         customMetadata: {},
-        blobType: '',
+        blobType: 'application/octet-stream',
       },
       {
         path: 'videos/large.mp4',

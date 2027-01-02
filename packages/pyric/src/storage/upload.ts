@@ -296,9 +296,10 @@ function toBlob(
   contentTypeHint: string | undefined,
 ): Blob {
   if (data instanceof Blob) {
-    if (contentTypeHint && contentTypeHint !== data.type) {
-      // Force the caller's hint by rewrapping. Same bytes, new type.
-      const rewrapped = new Blob([data], { type: contentTypeHint });
+    const resolvedType = contentTypeHint || data.type || OCTET;
+    if (resolvedType !== data.type) {
+      // Force the resolved type by rewrapping. Same bytes, new type.
+      const rewrapped = new Blob([data], { type: resolvedType });
       const existingDigests = precomputedDigestsOf(data);
       if (existingDigests !== undefined) {
         attachPrecomputedDigests(rewrapped, existingDigests);
@@ -309,7 +310,7 @@ function toBlob(
   }
   // Uint8Array / ArrayBuffer -> Blob. ArrayBuffer-passing through
   // the Blob constructor's BlobPart accepts both shapes natively.
-  return new Blob([data as ArrayBuffer], { type: contentTypeHint ?? '' });
+  return new Blob([data as ArrayBuffer], { type: contentTypeHint || OCTET });
 }
 
 /**
