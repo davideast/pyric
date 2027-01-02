@@ -19,6 +19,7 @@ export interface IRBoundedUnaryOp {
   op: BoundedUnaryOpKind;
   list: IRExpr;
   item: string;
+  lets: IRLetBinding[];
   body: IRExpr;
   limit: number;
   loc?: SourceLoc;
@@ -173,7 +174,7 @@ export function irChildren(expr: IRExpr): IRExpr[] {
       if (expr.op === 'append') return [expr.list, expr.suffix];
       if (expr.op === 'concat') return [expr.list];
       if (expr.op === 'fold') return [expr.list, expr.initial, ...expr.lets.map((l) => l.value), expr.body];
-      return [expr.list, expr.body];
+      return [expr.list, ...expr.lets.map((l) => l.value), expr.body];
   }
 }
 
@@ -242,16 +243,16 @@ const policyGrammar = ohm.grammar(
 
   Primary += BoundedExpr
   BoundedExpr
-    = "bounded." boundedUnaryOp "(" Expr "," ident "=>" Expr "," digit+ ")" -- unary
-    | "bounded.fold" "(" Expr "," Expr "," "(" ident "," ident ")" "=>" FoldBody "," digit+ ")" -- fold
+    = "bounded." boundedUnaryOp "(" Expr "," ident "=>" ArrowBody "," digit+ ")" -- unary
+    | "bounded.fold" "(" Expr "," Expr "," "(" ident "," ident ")" "=>" ArrowBody "," digit+ ")" -- fold
   boundedUnaryOp = "flatMap" | "map" | "select" | "any" | "all" | "count"
-  FoldBody = "{" LetBinding* ReturnStatement "}" -- block
-           | Expr -- expression
+  ArrowBody = "{" LetBinding* ReturnStatement "}" -- block
+            | Expr -- expression
 }`,
   { FirestoreRules: firestoreGrammar },
 );
 
-interface FoldBodyAST {
+interface ArrowBodyAST {
   lets: IRLetBinding[];
   expr: IRExpr;
 }
@@ -387,18 +388,20 @@ policySemantics.extendOperation<unknown>('toAST', {
     };
   },
   BoundedExpr_unary(kw, op, _lp, list, _c1, item, _arrow, body, _c2, limit, _rp): IRBoundedUnaryOp {
+    const step = body.toAST() as ArrowBodyAST;
     return {
       type: 'boundedOp',
       op: op.sourceString as BoundedUnaryOpKind,
       list: list.toAST() as IRExpr,
       item: item.sourceString,
-      body: body.toAST() as IRExpr,
+      lets: step.lets,
+      body: step.expr,
       limit: Number(limit.sourceString),
       loc: locOf(kw),
     };
   },
   BoundedExpr_fold(kw, _lp, list, _c1, init, _c2, _al, acc, _c3, item, _ar, _arrow, body, _c4, limit, _rp): IRBoundedFoldOp {
-    const step = body.toAST() as FoldBodyAST;
+    const step = body.toAST() as ArrowBodyAST;
     return {
       type: 'boundedOp',
       op: 'fold',
@@ -412,10 +415,10 @@ policySemantics.extendOperation<unknown>('toAST', {
       loc: locOf(kw),
     };
   },
-  FoldBody_block(_lb, lets, ret, _rb): FoldBodyAST {
+  ArrowBody_block(_lb, lets, ret, _rb): ArrowBodyAST {
     return { lets: lets.children.map((n) => n.toAST() as IRLetBinding), expr: ret.toAST() as IRExpr };
   },
-  FoldBody_expression(expr): FoldBodyAST {
+  ArrowBody_expression(expr): ArrowBodyAST {
     return { lets: [], expr: expr.toAST() as IRExpr };
   },
   Multiplicative_div(left, op, right): IRExpr {

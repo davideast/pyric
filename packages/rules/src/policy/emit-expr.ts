@@ -20,7 +20,7 @@ import {
   UNKNOWN_FALLIBLE,
   type ExprInfo,
 } from './emit-analyze.js';
-import { isPureRulesExpr, type IRExpr } from './ir.js';
+import { isPureRulesExpr, type IRExpr, type IRLetBinding } from './ir.js';
 import { wrapExprLoc, type SourceLocState } from './emit-diagnostics.js';
 import type { ShapeRegistry } from './emit-shapes.js';
 
@@ -248,6 +248,30 @@ function emitDirectBinary(
     }
   }
   return undefined;
+}
+
+function emitArrowBody(
+  lets: readonly IRLetBinding[],
+  body: IRExpr,
+  local: Map<string, string>,
+  localTypes: Map<string, ExprInfo>,
+  state: EmitState,
+  tempDepth: number,
+): string {
+  const sh = state.shared;
+  const stmts: string[] = [];
+  for (const letBinding of lets) {
+    const info = analyzeExpr(letBinding.value, localTypes, state.fnSummaries);
+    const valCode = emitExpr(letBinding.value, local, localTypes, state, tempDepth);
+    const v = 'v' + state.nextId++;
+    local.set(letBinding.name, v);
+    localTypes.set(letBinding.name, info);
+    stmts.push(sh ? `const ${v}=${valCode};` : `const ${v} = ${valCode};`);
+  }
+  const retCode = emitExpr(body, local, localTypes, state, tempDepth);
+  if (stmts.length === 0) return retCode;
+  const sep = sh ? '' : ' ';
+  return `{${stmts.join('')}${sep}return ${retCode};}`;
 }
 
 export function emitExpr(
@@ -547,17 +571,7 @@ function emitExprRaw(
         local.set(e.item, itemVar);
         localTypes.set(e.accumulator, UNKNOWN_FALLIBLE);
         localTypes.set(e.item, UNKNOWN_FALLIBLE);
-        const stmts: string[] = [];
-        for (const letBinding of e.lets) {
-          const info = analyzeExpr(letBinding.value, localTypes, state.fnSummaries);
-          const valCode = emitExpr(letBinding.value, local, localTypes, state, tempDepth);
-          const v = 'v' + state.nextId++;
-          local.set(letBinding.name, v);
-          localTypes.set(letBinding.name, info);
-          stmts.push(sh ? `const ${v}=${valCode};` : `const ${v} = ${valCode};`);
-        }
-        const retCode = emitExpr(e.body, local, localTypes, state, tempDepth);
-        const bodyCode = stmts.length ? `{${stmts.join('')}${sh ? '' : ' '}return ${retCode};}` : retCode;
+        const bodyCode = emitArrowBody(e.lets, e.body, local, localTypes, state, tempDepth);
         const listCode = child(e.list);
         const initCode = child(e.initial);
         return sh
@@ -568,7 +582,7 @@ function emitExprRaw(
       const local = new Map(bindings).set(e.item, itemVar);
       const localTypes = new Map(types).set(e.item, UNKNOWN_FALLIBLE);
       const listCode = child(e.list);
-      const bodyCode = emitExpr(e.body, local, localTypes, state, tempDepth);
+      const bodyCode = emitArrowBody(e.lets, e.body, local, localTypes, state, tempDepth);
       return sh
         ? `${useShared(sh, 'traverse')}($,${JSON.stringify(e.op)},${listCode},${itemVar}=>${bodyCode},${e.limit})`
         : `$.traverse(${JSON.stringify(e.op)},${listCode},${itemVar} => ${bodyCode},${e.limit})`;

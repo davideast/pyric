@@ -403,7 +403,7 @@ export function inferPolicyFuzzHints(checked: CheckedPolicyIR): PolicyFuzzHints 
         }
         if (itemShape) inner.set(expr.item, itemShape);
         else inner.delete(expr.item);
-        const bodyScope = expr.op === 'fold' ? analyzeLets(expr.lets, inner, inTx) : inner;
+        const bodyScope = analyzeLets(expr.lets, inner, inTx);
         analyzeExpr(expr.body, bodyScope, inTx);
         return;
       }

@@ -50,7 +50,7 @@ Declare extensions at the top of the file (`use extension bounded;`, `use extens
 
 ### Syntax constraints that trip authors up
 
-- **Arrow syntax is asymmetric:** 1-arg ops (`bounded.map`, `bounded.flatMap`, `bounded.select`, `bounded.any`, `bounded.all`, `bounded.count`) require an **unparenthesized** identifier (`item => expr`, not `(item) => expr`). `bounded.fold` requires parenthesized `(acc, item) => expr` or a block `(acc, item) => { let x = ...; return expr; }`. `bounded.append(list, suffix, limit)` takes three arguments; `bounded.concat(lists, limit)` takes a list of lists and an output-length limit, joining them one level deep.
+- **Arrow syntax is asymmetric:** 1-arg ops (`bounded.map`, `bounded.flatMap`, `bounded.select`, `bounded.any`, `bounded.all`, `bounded.count`) require an **unparenthesized** identifier (`item => expr` or a block `item => { let x = ...; return expr; }`, not `(item) => expr`). `bounded.fold` requires parenthesized `(acc, item) => expr` or a block `(acc, item) => { let x = ...; return expr; }`. Map-literal bodies such as `item => {'a': item}` and `item => {}` stay maps. `bounded.append(list, suffix, limit)` takes three arguments; `bounded.concat(lists, limit)` takes a list of lists and an output-length limit, joining them one level deep.
 - **Literal bounds only:** the trailing `limit` on every `bounded.*` op and on `bounded(input, limit)` in `for...of` must be a decimal integer literal, never a function parameter or variable.
 - **Strict DAG call graph:** helper functions cannot recurse or call each other cyclically.
 - **`derive` block shape:** requires `use extension derive;`, may read only `before` and `input`, and must return a map literal (`{'key': expr}`).

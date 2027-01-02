@@ -510,4 +510,30 @@ describe('pyric policy check', () => {
     expect(cleanReport.staticCheck.warnings).toEqual([]);
     expect(cleanReport.diagnostics).toEqual([]);
   });
+
+  it('counts unary arrow let bindings and nested bounded ops in module cost', async () => {
+    const dir = makeTempDir();
+    const pol = join(dir, 'unary-let.policy');
+    writeFileSync(
+      pol,
+      [
+        'use extension bounded;',
+        'export function nested(rows) {',
+        '  return bounded.map(rows, row => { let inner = bounded.map(row, y => y + 1, 4); return inner; }, 2);',
+        '}',
+        '',
+      ].join('\n'),
+    );
+
+    const res = await runCheck([pol, '--json']);
+    expect(res.code).toBe(POLICY_EXIT_OK);
+    expect(res.err).toBe('');
+    const report = JSON.parse(res.out) as PolicyCheckReport;
+    expect(report.ok).toBe(true);
+    expect(report.staticCheck.warnings).toEqual([]);
+    expect(report.cost.boundedOps.map((b) => [b.op, b.limit, b.estimatedWorstCaseUnits])).toEqual([
+      ['bounded.map', 4, 17],
+      ['bounded.map', 2, 41],
+    ]);
+  });
 });

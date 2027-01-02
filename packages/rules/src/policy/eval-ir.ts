@@ -237,6 +237,7 @@ export function evalBoundedOp(op: IRBoundedOp, ctx: EvalIRContext, scope: Scope)
     const local: Scope = Object.assign(Object.create(null), scope, { [op.item]: item });
     let val: unknown;
     try {
+      for (const declaration of op.lets) evalIRLet(declaration, ctx, local);
       val = evalIRExpr(op.body, ctx, local);
       if (op.op === 'any' || op.op === 'all' || op.op === 'select' || op.op === 'count') {
         if (typeof val !== 'boolean') {
