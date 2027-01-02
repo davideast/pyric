@@ -1,5 +1,7 @@
 package dev.pyric.codecs
 
+import java.util.Locale
+
 /**
  * Lightweight, zero-dependency pure-Kotlin JSON serializer and parser.
  */
@@ -29,7 +31,7 @@ object JsonCodec {
                         '\t' -> sb.append("\\t")
                         else -> {
                             if (c.code < 0x20) {
-                                sb.append(String.format("\\u%04x", c.code))
+                                sb.append(String.format(Locale.ROOT, "\\u%04x", c.code))
                             } else {
                                 sb.append(c)
                             }
@@ -67,7 +69,9 @@ object JsonCodec {
 
     fun decode(json: String): Any? {
         val parser = Parser(json.trim())
-        return parser.parseValue()
+        val value = parser.parseValue()
+        parser.expectEnd()
+        return value
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -90,6 +94,13 @@ object JsonCodec {
                 'n' -> parseNull()
                 '-', in '0'..'9' -> parseNumber()
                 else -> throw IllegalArgumentException("Unexpected char '$ch' at index $pos in: $src")
+            }
+        }
+
+        fun expectEnd() {
+            skipWhitespace()
+            if (pos < len) {
+                throw IllegalArgumentException("Unexpected trailing char '${src[pos]}' at index $pos in: $src")
             }
         }
 

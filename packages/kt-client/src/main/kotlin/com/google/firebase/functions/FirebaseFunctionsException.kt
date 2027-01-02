@@ -118,7 +118,13 @@ class FirebaseFunctionsException : FirebaseException {
                     }
                     val detailsRaw = errorObj["details"]
                     if (detailsRaw != null) {
-                        decodedDetails = runCatching { serializer.decode(detailsRaw) }.getOrNull()
+                        try {
+                            decodedDetails = serializer.decode(detailsRaw)
+                        } catch (_: IllegalArgumentException) {
+                            resolvedCode = Code.INTERNAL
+                            description = Code.INTERNAL.name
+                            decodedDetails = null
+                        }
                     }
                 }
             }

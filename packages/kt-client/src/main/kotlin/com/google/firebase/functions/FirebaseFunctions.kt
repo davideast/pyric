@@ -245,17 +245,25 @@ class FirebaseFunctions internal constructor(
                     }
                     if (rawBody.isNullOrBlank()) {
                         throw FirebaseFunctionsException(
-                            "Response is missing data field.",
+                            "Response is not valid JSON object.",
                             FirebaseFunctionsException.Code.INTERNAL,
                             null
                         )
                     }
-                    val parsed = runCatching { JsonCodec.decode(rawBody) as? Map<*, *> }.getOrNull()
-                        ?: throw FirebaseFunctionsException(
-                            "Response is not valid JSON.",
+                    val parsed = try {
+                        JsonCodec.decode(rawBody) as? Map<*, *>
+                    } catch (e: IllegalArgumentException) {
+                        throw FirebaseFunctionsException(
+                            "Response is not valid JSON object.",
                             FirebaseFunctionsException.Code.INTERNAL,
-                            null
+                            null,
+                            e
                         )
+                    } ?: throw FirebaseFunctionsException(
+                        "Response is not valid JSON object.",
+                        FirebaseFunctionsException.Code.INTERNAL,
+                        null
+                    )
                     val hasData = parsed.containsKey("data")
                     val hasResult = parsed.containsKey("result")
                     if (!hasData && !hasResult) {
@@ -266,7 +274,7 @@ class FirebaseFunctions internal constructor(
                         )
                     }
                     val rawResult = if (hasData) parsed["data"] else parsed["result"]
-                    HttpsCallableResult(serializer.decode(rawResult))
+                    HttpsCallableResult(decodeResponseValue(rawResult))
                 }
                 tcs.setResult(result)
             } catch (e: FirebaseFunctionsException) {
@@ -294,6 +302,19 @@ class FirebaseFunctions internal constructor(
             }
         }
         return tcs.task
+    }
+
+    private fun decodeResponseValue(raw: Any?): Any? {
+        return try {
+            serializer.decode(raw)
+        } catch (iae: IllegalArgumentException) {
+            throw FirebaseFunctionsException(
+                "Response contains an invalid value.",
+                FirebaseFunctionsException.Code.INTERNAL,
+                null,
+                iae
+            )
+        }
     }
 
     internal fun stream(
@@ -393,11 +414,11 @@ class FirebaseFunctions internal constructor(
                                 return@use
                             }
                             if (parsed.containsKey("message")) {
-                                val decodedChunk = serializer.decode(parsed["message"])
+                                val decodedChunk = decodeResponseValue(parsed["message"])
                                 send(StreamResponse.Message(HttpsCallableResult(decodedChunk)))
                             }
                             if (parsed.containsKey("result")) {
-                                val decodedFinal = serializer.decode(parsed["result"])
+                                val decodedFinal = decodeResponseValue(parsed["result"])
                                 send(StreamResponse.Result(HttpsCallableResult(decodedFinal)))
                             }
                         }
