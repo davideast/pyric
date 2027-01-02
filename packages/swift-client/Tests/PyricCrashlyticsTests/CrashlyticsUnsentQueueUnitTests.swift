@@ -287,7 +287,7 @@ struct CrashlyticsUnsentQueueUnitTests {
                 attributes: ["step": .int(2)]
             ),
         ])
-        #expect(snap.reports.count == 1)
+        try #require(snap.reports.count == 1)
         #expect(snap.reports[0].reportID == "crash-1")
         #expect(snap.reports[0].appID == "default")
         #expect(snap.reports[0].name == "Error")
@@ -296,8 +296,8 @@ struct CrashlyticsUnsentQueueUnitTests {
         #expect(snap.unsentReports.isEmpty)
     }
 
-    @Test("Parses Info.plist FirebaseCrashlyticsCollectionEnabled as Bool, NSNumber, or NSString and clears hook on reset")
-    func parsesInfoPlistCollectionEnabledAndClearsOnReset() async throws {
+    @Test("Parses Info.plist FirebaseCrashlyticsCollectionEnabled as Bool, NSNumber, or NSString and scopes override to task")
+    func parsesInfoPlistCollectionEnabledAndScopesOverrideToTask() async throws {
         let key = "<key>FirebaseCrashlyticsCollectionEnabled</key>"
         let cases: [(String?, Bool)] = [
             (nil, true),
@@ -326,30 +326,116 @@ struct CrashlyticsUnsentQueueUnitTests {
             try await CrashlyticsInfoPlistBundleFixture.withBundle(
                 entryXml: "\(key)<string>NO</string>"
             ) { noBundle in
-                Crashlytics.setInfoBundleForTesting(noBundle)
-                defer { Crashlytics.setInfoBundleForTesting(nil) }
-
                 let app = Self.makeApp(prefix: "unit-plist")
-                let channel = MockCrashlyticsBridgeChannel()
-                let crash = Crashlytics.crashlytics(app: app, transport: channel)
-                #expect(crash.isCrashlyticsCollectionEnabled() == false)
-                crash.setCrashlyticsCollectionEnabled(true)
-                #expect(crash.isCrashlyticsCollectionEnabled() == true)
-                crash.setCrashlyticsCollectionEnabled(nil)
-                #expect(crash.isCrashlyticsCollectionEnabled() == false)
-                try await crash.flush()
-                await crash.disconnect()
+                let cached = try await Crashlytics.withInfoBundleForTesting(noBundle) {
+                    let channel = MockCrashlyticsBridgeChannel()
+                    let crash = Crashlytics.crashlytics(app: app, transport: channel)
+                    #expect(crash.isCrashlyticsCollectionEnabled() == false)
+                    crash.setCrashlyticsCollectionEnabled(true)
+                    #expect(crash.isCrashlyticsCollectionEnabled() == true)
+                    crash.setCrashlyticsCollectionEnabled(nil)
+                    #expect(crash.isCrashlyticsCollectionEnabled() == false)
+                    try await crash.flush()
+                    await crash.disconnect()
 
-                // Crashlytics.reset() clears the test bundle override back to Bundle.main.
+                    let registered = Crashlytics.crashlytics(app: app)
+                    #expect(registered.isCrashlyticsCollectionEnabled() == false)
+                    return registered
+                }
+
+                // Leaving the task-local scope restores Bundle.main for newly created instances.
+                let mainDefault = Crashlytics.defaultCollectionEnabled(in: .main)
+                let afterScope = Crashlytics.crashlytics(app: app, transport: MockCrashlyticsBridgeChannel())
+                #expect(afterScope.isCrashlyticsCollectionEnabled() == mainDefault)
+                await afterScope.disconnect()
+
+                // Crashlytics.reset() evicts cached instances created under the override.
                 Crashlytics.reset()
-                let afterReset = Crashlytics.crashlytics(app: app, transport: MockCrashlyticsBridgeChannel())
-                #expect(
-                    afterReset.isCrashlyticsCollectionEnabled()
-                        == Crashlytics.defaultCollectionEnabled(in: .main)
-                )
-                await afterReset.disconnect()
+                let afterReset = Crashlytics.crashlytics(app: app)
+                #expect(afterReset !== cached)
+                #expect(afterReset.isCrashlyticsCollectionEnabled() == mainDefault)
+                await Crashlytics.evictInstance(for: app)
                 await app.delete()
             }
+        }
+    }
+
+    @Test("Info.plist test bundle override does not leak into concurrent sibling tasks")
+    func infoBundleOverrideDoesNotLeakToConcurrentTasks() async throws {
+        let key = "<key>FirebaseCrashlyticsCollectionEnabled</key>"
+        try await CrashlyticsInfoPlistBundleFixture.withBundle(
+            entryXml: "\(key)<string>NO</string>"
+        ) { noBundle in
+            let overrideActive = AsyncCallbackBox<Void>()
+            let releaseOverride = AsyncCallbackBox<Void>()
+
+            let scopedTask = Task {
+                defer { overrideActive.record(()) }
+                try await FirebaseGlobalTestGate.shared.withExclusiveAccess {
+                    try await Crashlytics.withInfoBundleForTesting(noBundle) {
+                        let scopedApp = Self.makeApp(prefix: "unit-plist-scoped")
+                        let scopedChannel = MockCrashlyticsBridgeChannel()
+                        let scoped = Crashlytics.crashlytics(app: scopedApp, transport: scopedChannel)
+                        #expect(scoped.isCrashlyticsCollectionEnabled() == false)
+                        scoped.record(error: NSError(domain: "dev.pyric.items", code: 1, userInfo: nil))
+                        try await scoped.flush()
+                        let scopedState = try await scoped.getState()
+                        #expect(scopedState.reports.isEmpty)
+                        #expect(scopedState.unsentReports.count == 1)
+
+                        overrideActive.record(())
+                        await releaseOverride.wait()
+
+                        // Override remains active on the owning task after resuming across await.
+                        let stillScoped = Crashlytics.crashlytics(
+                            app: scopedApp,
+                            transport: MockCrashlyticsBridgeChannel()
+                        )
+                        #expect(stillScoped.isCrashlyticsCollectionEnabled() == false)
+                        await stillScoped.disconnect()
+                        await scoped.disconnect()
+                        await scopedApp.delete()
+                    }
+                }
+            }
+
+            let siblingTask = Task {
+                defer { releaseOverride.record(()) }
+                await overrideActive.wait()
+
+                let siblingApp = FirebaseApp(
+                    name: FirebaseApp.defaultAppName,
+                    options: FirebaseOptions(
+                        projectID: "demo-default-wire",
+                        googleAppID: "1:999999999999:ios:itemsdefault01"
+                    ),
+                    environment: [:]
+                )
+                let siblingChannel = MockCrashlyticsBridgeChannel()
+                let sibling = Crashlytics.crashlytics(app: siblingApp, transport: siblingChannel)
+                #expect(
+                    sibling.isCrashlyticsCollectionEnabled()
+                        == Crashlytics.defaultCollectionEnabled(in: .main)
+                )
+                sibling.setUserID("user-1")
+                sibling.record(error: NSError(domain: "dev.pyric.items", code: 10, userInfo: nil))
+                try await sibling.flush()
+
+                let ops = siblingChannel.snapshotOps()
+                try #require(ops.count == 3)
+                #expect(ops[1].payload["deferred"] == nil)
+
+                let state = try await sibling.getState()
+                try #require(state.reports.count == 1)
+                #expect(state.reports[0].appID == "1:999999999999:ios:itemsdefault01")
+                #expect(state.unsentReports.isEmpty)
+                await sibling.disconnect()
+            }
+
+            let siblingResult = await siblingTask.result
+            let scopedResult = await scopedTask.result
+            try siblingResult.get()
+            try scopedResult.get()
         }
     }
 }

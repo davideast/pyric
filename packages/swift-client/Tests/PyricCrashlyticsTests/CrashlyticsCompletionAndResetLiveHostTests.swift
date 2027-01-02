@@ -256,11 +256,10 @@ extension CrashlyticsUnsentQueueLiveHostTests {
             ]
             for (appName, xml) in disabledCases {
                 try await CrashlyticsInfoPlistBundleFixture.withBundle(entryXml: xml) { bundle in
-                    Crashlytics.setInfoBundleForTesting(bundle)
-                    defer { Crashlytics.setInfoBundleForTesting(nil) }
-
                     let app = try control.configureApp(name: appName)
-                    let crash = Crashlytics.crashlytics(app: app)
+                    let crash = await Crashlytics.withInfoBundleForTesting(bundle) {
+                        Crashlytics.crashlytics(app: app)
+                    }
                     #expect(crash.isCrashlyticsCollectionEnabled() == false)
                     crash.record(
                         error: NSError(
@@ -302,11 +301,10 @@ extension CrashlyticsUnsentQueueLiveHostTests {
             try await CrashlyticsInfoPlistBundleFixture.withBundle(
                 entryXml: "\(plistKey)<string>YES</string>"
             ) { yesBundle in
-                Crashlytics.setInfoBundleForTesting(yesBundle)
-                defer { Crashlytics.setInfoBundleForTesting(nil) }
-
                 let yesApp = try control.configureApp(name: "swift-unsent-plist-yes-str")
-                let yesCrash = Crashlytics.crashlytics(app: yesApp)
+                let yesCrash = await Crashlytics.withInfoBundleForTesting(yesBundle) {
+                    Crashlytics.crashlytics(app: yesApp)
+                }
                 #expect(yesCrash.isCrashlyticsCollectionEnabled() == true)
                 yesCrash.setCrashlyticsCollectionEnabled(false)
                 #expect(yesCrash.isCrashlyticsCollectionEnabled() == false)
