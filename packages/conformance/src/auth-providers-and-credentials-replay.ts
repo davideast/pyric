@@ -1,6 +1,7 @@
 import { deleteApp as deleteAdminApp, initializeApp as initializeAdminApp } from 'pyric-admin/app';
 import { getAuth as getAdminAuth } from 'pyric-admin/auth';
 import type { Sandbox } from 'pyric/sandbox';
+import { observeEmailCredentialSigninAndProviderData } from '../probes/auth/auth-email-credential-signin-and-providerdata.ts';
 import { observeSyncAuthAttempt } from './auth-user-probe-session.ts';
 import type { Behavior } from './capture/sdk-scenarios/replay-comparison.ts';
 
@@ -119,6 +120,7 @@ export interface ReplayProvidersAndCredentialsAuthSdk {
     };
     credentialFromError(error: unknown): ReplayAuthCredentialInstance | null;
   };
+  signInAnonymously(auth: unknown): Promise<ReplayUserCredential>;
   signInWithCustomToken(auth: unknown, customToken: string): Promise<ReplayUserCredential>;
   signInWithCredential(
     auth: unknown,
@@ -403,57 +405,24 @@ export async function replayAuthEmailCredentialSigninAndProviderdata(
   ctx: AuthProvidersAndCredentialsReplayContext,
 ): Promise<Behavior> {
   try {
-    const uid = ctx.nextUid('provdata');
-    const email = ctx.nextEmail('provdata');
-    const password = 'ProbePassword!123';
-    const customToken = await ctx.adminAuth.createCustomToken(uid);
-
-    const initialCred = await ctx.authSdk.signInWithCustomToken(ctx.auth, customToken);
-    const initialProviderIds = initialCred.user.providerData.map((item) => item.providerId);
-    const initialIsAnonymous = initialCred.user.isAnonymous;
-
-    const emailCred = ctx.authSdk.EmailAuthProvider.credential(email, password);
-    const linkedCred = await ctx.authSdk.linkWithCredential(initialCred.user, emailCred);
-    const afterLinkProviderIds = linkedCred.user.providerData.map((item) => item.providerId);
-    const linkedPasswordEntry = linkedCred.user.providerData.find(
-      (item) => item.providerId === 'password',
-    );
-    let linkedEmailMatches = false;
-    if (linkedPasswordEntry !== undefined) {
-      linkedEmailMatches = linkedPasswordEntry.email === email;
-    }
-    const uidPreservedOnLink = linkedCred.user.uid === uid;
-
-    await ctx.authSdk.signOut(ctx.auth);
-
-    const freshEmailCred = ctx.authSdk.EmailAuthProvider.credential(email, password);
-    const credSignIn = await ctx.authSdk.signInWithCredential(ctx.auth, freshEmailCred);
-    const signInWithEmailCredentialSucceeded = credSignIn.operationType === 'signIn';
-    const sameUidAfterCredentialSignIn = credSignIn.user.uid === uid;
-    const afterCredentialSignInProviderIds = credSignIn.user.providerData.map(
-      (item) => item.providerId,
-    );
-
-    const unlinkedUser = await ctx.authSdk.unlink(credSignIn.user, 'password');
-    const afterUnlinkProviderIds = unlinkedUser.providerData.map((item) => item.providerId);
-    const remainsNonAnonymousAfterUnlink = unlinkedUser.isAnonymous === false;
-
-    await ctx.authSdk.reload(unlinkedUser);
-    const afterReloadProviderIds = unlinkedUser.providerData.map((item) => item.providerId);
-
-    return {
-      initialProviderIds,
-      initialIsAnonymous,
-      afterLinkProviderIds,
-      linkedEmailMatches,
-      uidPreservedOnLink,
-      signInWithEmailCredentialSucceeded,
-      sameUidAfterCredentialSignIn,
-      afterCredentialSignInProviderIds,
-      afterUnlinkProviderIds,
-      remainsNonAnonymousAfterUnlink,
-      afterReloadProviderIds,
-    };
+    return await observeEmailCredentialSigninAndProviderData({
+      nextUid: (label) => ctx.nextUid(label),
+      nextEmail: (label) => ctx.nextEmail(label),
+      trackUid: (uid) => uid,
+      createCustomToken: (uid) => ctx.adminAuth.createCustomToken(uid),
+      signInWithCustomToken: (customToken) =>
+        ctx.authSdk.signInWithCustomToken(ctx.auth, customToken),
+      signInAnonymously: () => ctx.authSdk.signInAnonymously(ctx.auth),
+      createEmailCredential: (email, password) =>
+        ctx.authSdk.EmailAuthProvider.credential(email, password),
+      linkWithCredential: (user, credential) =>
+        ctx.authSdk.linkWithCredential(user, credential),
+      signInWithCredential: (credential) =>
+        ctx.authSdk.signInWithCredential(ctx.auth, credential),
+      signOut: () => ctx.authSdk.signOut(ctx.auth),
+      unlink: (user, providerId) => ctx.authSdk.unlink(user, providerId),
+      reload: (user) => ctx.authSdk.reload(user),
+    });
   } finally {
     await ctx.cleanup();
   }
