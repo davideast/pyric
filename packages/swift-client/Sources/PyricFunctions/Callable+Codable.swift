@@ -1,141 +1,5 @@
 import Foundation
 
-/// Encodes Swift `Encodable` values into Foundation JSON trees compatible with `FunctionsSerializer`,
-/// mirroring `FirebaseSharedSwift.FirebaseDataEncoder`.
-public final class FirebaseDataEncoder: @unchecked Sendable {
-    public var dateEncodingStrategy: JSONEncoder.DateEncodingStrategy
-    public var dataEncodingStrategy: JSONEncoder.DataEncodingStrategy
-    public var keyEncodingStrategy: JSONEncoder.KeyEncodingStrategy
-
-    public init(
-        dateEncodingStrategy: JSONEncoder.DateEncodingStrategy = .deferredToDate,
-        dataEncodingStrategy: JSONEncoder.DataEncodingStrategy = .base64,
-        keyEncodingStrategy: JSONEncoder.KeyEncodingStrategy = .useDefaultKeys
-    ) {
-        self.dateEncodingStrategy = dateEncodingStrategy
-        self.dataEncodingStrategy = dataEncodingStrategy
-        self.keyEncodingStrategy = keyEncodingStrategy
-    }
-
-    public func encode<T: Encodable>(_ value: T) throws -> Any {
-        if let boolVal = value as? Bool {
-            return boolVal
-        }
-        if let intVal = value as? Int {
-            return intVal
-        }
-        if let int64Val = value as? Int64 {
-            return int64Val
-        }
-        if let uintVal = value as? UInt {
-            return uintVal
-        }
-        if let uint64Val = value as? UInt64 {
-            return uint64Val
-        }
-        if let doubleVal = value as? Double {
-            guard doubleVal.isFinite else {
-                throw EncodingError.invalidValue(
-                    value,
-                    EncodingError.Context(codingPath: [], debugDescription: "Non-finite Double cannot be encoded.")
-                )
-            }
-            return doubleVal
-        }
-        if let floatVal = value as? Float {
-            guard floatVal.isFinite else {
-                throw EncodingError.invalidValue(
-                    value,
-                    EncodingError.Context(codingPath: [], debugDescription: "Non-finite Float cannot be encoded.")
-                )
-            }
-            return Double(floatVal)
-        }
-        if let strVal = value as? String {
-            return strVal
-        }
-
-        let jsonEncoder = JSONEncoder()
-        jsonEncoder.dateEncodingStrategy = dateEncodingStrategy
-        jsonEncoder.dataEncodingStrategy = dataEncodingStrategy
-        jsonEncoder.keyEncodingStrategy = keyEncodingStrategy
-        let jsonData = try jsonEncoder.encode(value)
-        return try JSONSerialization.jsonObject(with: jsonData, options: [.fragmentsAllowed])
-    }
-}
-
-/// Decodes Swift `Decodable` values from decoded callable response payloads,
-/// mirroring `FirebaseSharedSwift.FirebaseDataDecoder`.
-public final class FirebaseDataDecoder: @unchecked Sendable {
-    public var dateDecodingStrategy: JSONDecoder.DateDecodingStrategy
-    public var dataDecodingStrategy: JSONDecoder.DataDecodingStrategy
-    public var keyDecodingStrategy: JSONDecoder.KeyDecodingStrategy
-
-    public init(
-        dateDecodingStrategy: JSONDecoder.DateDecodingStrategy = .deferredToDate,
-        dataDecodingStrategy: JSONDecoder.DataDecodingStrategy = .base64,
-        keyDecodingStrategy: JSONDecoder.KeyDecodingStrategy = .useDefaultKeys
-    ) {
-        self.dateDecodingStrategy = dateDecodingStrategy
-        self.dataDecodingStrategy = dataDecodingStrategy
-        self.keyDecodingStrategy = keyDecodingStrategy
-    }
-
-    public func decode<T: Decodable>(_ type: T.Type, from value: Any) throws -> T {
-        let jsonData = try Self.serializeToJSONData(value)
-        let jsonDecoder = JSONDecoder()
-        jsonDecoder.dateDecodingStrategy = dateDecodingStrategy
-        jsonDecoder.dataDecodingStrategy = dataDecodingStrategy
-        jsonDecoder.keyDecodingStrategy = keyDecodingStrategy
-        return try jsonDecoder.decode(type, from: jsonData)
-    }
-
-    private static func serializeToJSONData(_ value: Any) throws -> Data {
-        if value is NSNull {
-            return Data("null".utf8)
-        }
-        if let number = value as? NSNumber {
-            let wrapped = try JSONSerialization.data(withJSONObject: [number], options: [])
-            return unwrapSingleElementArrayJSON(wrapped)
-        }
-        if let boolVal = value as? Bool {
-            return Data((boolVal ? "true" : "false").utf8)
-        }
-        if let intVal = value as? Int {
-            return Data("\(intVal)".utf8)
-        }
-        if let int64Val = value as? Int64 {
-            return Data("\(int64Val)".utf8)
-        }
-        if let uintVal = value as? UInt {
-            return Data("\(uintVal)".utf8)
-        }
-        if let uint64Val = value as? UInt64 {
-            return Data("\(uint64Val)".utf8)
-        }
-        if let doubleVal = value as? Double {
-            guard doubleVal.isFinite else {
-                throw DecodingError.dataCorrupted(
-                    DecodingError.Context(codingPath: [], debugDescription: "Non-finite Double in decoded callable value.")
-                )
-            }
-            return Data("\(doubleVal)".utf8)
-        }
-        if let strVal = value as? String {
-            let wrapped = try JSONSerialization.data(withJSONObject: [strVal], options: [])
-            return unwrapSingleElementArrayJSON(wrapped)
-        }
-        return try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])
-    }
-
-    private static func unwrapSingleElementArrayJSON(_ data: Data) -> Data {
-        guard data.count >= 2 else {
-            return data
-        }
-        return data.subdata(in: 1..<(data.count - 1))
-    }
-}
-
 private struct UncheckedCallableCallback: @unchecked Sendable {
     let invoke: (HTTPSCallableResult?, Error?) -> Void
 }
@@ -165,8 +29,9 @@ public struct Callable<Request: Encodable, Response: Decodable>: Sendable {
     /// Executes this typed Callable HTTPS trigger asynchronously.
     public func call(_ data: Request) async throws -> Response {
         let encoded = try encoder.encode(data)
+        let decoderRef = decoder.snapshot()
         let result = try await callable.call(encoded)
-        return try decoder.decode(Response.self, from: result.data)
+        return try decoderRef.decode(Response.self, from: result.data)
     }
 
     /// Directly invokes this `Callable` like a Swift function (`try await greeter(request)`).
@@ -175,18 +40,42 @@ public struct Callable<Request: Encodable, Response: Decodable>: Sendable {
     }
 
     /// Completion-handler overload executing this typed Callable HTTPS trigger.
+    /// Encodes and snapshots decoder options synchronously, and always invokes `completion`
+    /// asynchronously (including on encoding failure).
     public func call(
         _ data: Request,
         completion: @escaping @Sendable (Result<Response, Error>) -> Void
     ) {
-        let encodedBox: UncheckedSendableBox
+        let encoded: Any
         do {
-            encodedBox = UncheckedSendableBox(try encoder.encode(data))
+            encoded = try encoder.encode(data)
         } catch {
-            completion(.failure(error))
+            let failure = UncheckedCallableCallback { _, err in
+                if let err {
+                    completion(.failure(err))
+                }
+            }
+            Task {
+                failure.invoke(nil, error)
+            }
             return
         }
-        let decoderRef = decoder
+        invokeCompletion(with: encoded, decoder: decoder.snapshot(), completion: completion)
+    }
+
+    /// Completion-handler `callAsFunction` overload.
+    public func callAsFunction(
+        _ data: Request,
+        completion: @escaping @Sendable (Result<Response, Error>) -> Void
+    ) {
+        call(data, completion: completion)
+    }
+
+    private func invokeCompletion(
+        with encoded: Any?,
+        decoder decoderRef: FirebaseDataDecoder,
+        completion: @escaping @Sendable (Result<Response, Error>) -> Void
+    ) {
         let callback = UncheckedCallableCallback { result, error in
             if let error {
                 completion(.failure(error))
@@ -203,17 +92,9 @@ public struct Callable<Request: Encodable, Response: Decodable>: Sendable {
                 completion(.failure(error))
             }
         }
-        callable.call(encodedBox.value) { result, error in
+        callable.call(encoded) { result, error in
             callback.invoke(result, error)
         }
-    }
-
-    /// Completion-handler `callAsFunction` overload.
-    public func callAsFunction(
-        _ data: Request,
-        completion: @escaping @Sendable (Result<Response, Error>) -> Void
-    ) {
-        call(data, completion: completion)
     }
 }
 
@@ -221,13 +102,24 @@ public struct Callable<Request: Encodable, Response: Decodable>: Sendable {
 public extension Callable where Request == Never {
     /// Executes a parameterless Callable HTTPS trigger when `Request == Never`.
     func call() async throws -> Response {
+        let decoderRef = decoder.snapshot()
         let result = try await callable.call(nil)
-        return try decoder.decode(Response.self, from: result.data)
+        return try decoderRef.decode(Response.self, from: result.data)
     }
 
     /// Directly invokes a parameterless `Callable` when `Request == Never`.
     func callAsFunction() async throws -> Response {
         try await call()
+    }
+
+    /// Completion-handler overload executing a parameterless `Callable` when `Request == Never`.
+    func call(completion: @escaping @Sendable (Result<Response, Error>) -> Void) {
+        invokeCompletion(with: nil, decoder: decoder.snapshot(), completion: completion)
+    }
+
+    /// Completion-handler `callAsFunction` overload when `Request == Never`.
+    func callAsFunction(completion: @escaping @Sendable (Result<Response, Error>) -> Void) {
+        call(completion: completion)
     }
 }
 
@@ -238,12 +130,12 @@ public extension Callable where Request: Sendable, Response: Sendable {
     /// chunks and the terminal `.result(Result)`. Otherwise yields decoded `Response` chunks
     /// for each streamed message frame.
     func stream(_ data: Request? = nil) throws -> AsyncThrowingStream<Response, Error> {
-        let encodedBox: UncheckedSendableBox
+        let encoded: Any?
         do {
             if let data {
-                encodedBox = UncheckedSendableBox(try encoder.encode(data))
+                encoded = try encoder.encode(data)
             } else {
-                encodedBox = UncheckedSendableBox(nil)
+                encoded = nil
             }
         } catch {
             throw FunctionsError(
@@ -253,14 +145,13 @@ public extension Callable where Request: Sendable, Response: Sendable {
             )
         }
 
-        let underlyingCallable = callable
-        let decoderRef = decoder
+        let rawStream = callable.stream(encoded)
+        let decoderRef = decoder.snapshot()
         let expectsStreamResponseEnum = Response.self is any _FunctionsStreamResponseMarker.Type
 
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let rawStream = underlyingCallable.stream(encodedBox.value)
                     for try await event in rawStream {
                         if expectsStreamResponseEnum {
                             let envelope: [String: Any]

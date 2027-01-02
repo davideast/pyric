@@ -299,14 +299,26 @@ open class Functions: NSObject, @unchecked Sendable {
         }
     }
 
-    package func executeCall(
+    package struct PreparedCallableRequest: Sendable {
+        package let encodedPayload: Data
+        package let target: ResolvedCallableTarget
+    }
+
+    package func prepareCall(
         targetSpec: HTTPSCallable.TargetSpec,
-        data: UncheckedSendableBox,
+        data: Any?
+    ) throws -> PreparedCallableRequest {
+        let encodedPayload = try encodeRequestEnvelope(data: data, reportedURL: nil)
+        let target = try resolveTarget(for: targetSpec)
+        return PreparedCallableRequest(encodedPayload: encodedPayload, target: target)
+    }
+
+    package func executePreparedCall(
+        _ prepared: PreparedCallableRequest,
         options: HTTPSCallableOptions?,
         timeout: TimeInterval
     ) async throws -> HTTPSCallableResult {
-        let encodedPayload = try encodeRequestEnvelope(data: data.value, reportedURL: nil)
-        let target = try resolveTarget(for: targetSpec)
+        let target = prepared.target
         let headers = try await buildHeaders(
             for: target.fetchURL,
             reportedURL: target.reportedURL,
@@ -317,7 +329,7 @@ open class Functions: NSObject, @unchecked Sendable {
         let response = try await httpTransport.postJSON(
             url: target.fetchURL,
             headers: headers,
-            body: encodedPayload,
+            body: prepared.encodedPayload,
             timeout: timeout
         )
 
@@ -336,15 +348,22 @@ open class Functions: NSObject, @unchecked Sendable {
 
     package func executeStream(
         targetSpec: HTTPSCallable.TargetSpec,
-        data: UncheckedSendableBox,
+        data: Any?,
         options: HTTPSCallableOptions?,
         timeout: TimeInterval
     ) -> AsyncThrowingStream<StreamResponse<Any, HTTPSCallableResult>, Error> {
-        AsyncThrowingStream { continuation in
+        let prepared: PreparedCallableRequest
+        do {
+            prepared = try prepareCall(targetSpec: targetSpec, data: data)
+        } catch {
+            return AsyncThrowingStream { continuation in
+                continuation.finish(throwing: error)
+            }
+        }
+        return AsyncThrowingStream { continuation in
             let worker = Task {
                 do {
-                    let encodedPayload = try self.encodeRequestEnvelope(data: data.value, reportedURL: nil)
-                    let target = try self.resolveTarget(for: targetSpec)
+                    let target = prepared.target
                     let headers = try await self.buildHeaders(
                         for: target.fetchURL,
                         reportedURL: target.reportedURL,
@@ -355,7 +374,7 @@ open class Functions: NSObject, @unchecked Sendable {
                     let rawSSE = self.httpTransport.postSSE(
                         url: target.fetchURL,
                         headers: headers,
-                        body: encodedPayload,
+                        body: prepared.encodedPayload,
                         timeout: timeout,
                         region: self.region,
                         reportedURL: target.reportedURL,
@@ -392,6 +411,14 @@ open class Functions: NSObject, @unchecked Sendable {
         do {
             let encoded = try serializer.encode(data)
             let envelope: [String: Any] = ["data": encoded]
+            guard JSONSerialization.isValidJSONObject(envelope) else {
+                throw FunctionsError(
+                    .invalidArgument,
+                    message: "Callable payload is not a valid JSON object.",
+                    region: region,
+                    url: reportedURL
+                )
+            }
             return try JSONSerialization.data(withJSONObject: envelope, options: [])
         } catch let fnError as FunctionsError {
             throw fnError
@@ -480,9 +507,13 @@ open class Functions: NSObject, @unchecked Sendable {
                 url: reportedURL
             )
         }
+        let decoded = try decodeResponseValue(rawPayload, reportedURL: reportedURL)
+        return HTTPSCallableResult(data: decoded)
+    }
+
+    private func decodeResponseValue(_ rawValue: Any, reportedURL: URL) throws -> Any {
         do {
-            let decoded = try serializer.decode(rawPayload)
-            return HTTPSCallableResult(data: decoded)
+            return try serializer.decode(rawValue)
         } catch {
             throw FunctionsError(
                 .internal,
@@ -522,11 +553,11 @@ open class Functions: NSObject, @unchecked Sendable {
 
         var yielded: [StreamResponse<Any, HTTPSCallableResult>] = []
         if let rawMessage = dict["message"] {
-            let decodedChunk = try serializer.decode(rawMessage)
+            let decodedChunk = try decodeResponseValue(rawMessage, reportedURL: reportedURL)
             yielded.append(.message(decodedChunk))
         }
         if let rawResult = dict["result"] {
-            let decodedFinal = try serializer.decode(rawResult)
+            let decodedFinal = try decodeResponseValue(rawResult, reportedURL: reportedURL)
             yielded.append(.result(HTTPSCallableResult(data: decodedFinal)))
         }
         return yielded

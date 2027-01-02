@@ -63,14 +63,6 @@ extension StreamResponse: Decodable where Message: Decodable, Result: Decodable 
 /// Untyped streaming event alias yielded by `HTTPSCallable.stream(_:)`.
 public typealias HTTPSCallableStreamResponse = StreamResponse<Any, HTTPSCallableResult>
 
-package struct UncheckedSendableBox: @unchecked Sendable {
-    package let value: Any?
-
-    package init(_ value: Any?) {
-        self.value = value
-    }
-}
-
 /// Reference to a Callable HTTPS trigger in Cloud Functions,
 /// matching `FirebaseFunctions.HTTPSCallable` (`13.2.0`).
 public final class HTTPSCallable: NSObject, @unchecked Sendable {
@@ -115,28 +107,38 @@ public final class HTTPSCallable: NSObject, @unchecked Sendable {
 
     /// Executes this Callable HTTPS trigger asynchronously and returns the decoded `HTTPSCallableResult`.
     public func call(_ data: Any? = nil) async throws -> HTTPSCallableResult {
-        let boxed = UncheckedSendableBox(data)
-        return try await functions.executeCall(
-            targetSpec: targetSpec,
-            data: boxed,
+        let timeout = timeoutInterval
+        let prepared = try functions.prepareCall(targetSpec: targetSpec, data: data)
+        return try await functions.executePreparedCall(
+            prepared,
             options: options,
-            timeout: timeoutInterval
+            timeout: timeout
         )
     }
 
     /// Completion-handler overload executing this Callable HTTPS trigger with optional `data`.
+    /// Encodes `data`, resolves the target, and snapshots `timeoutInterval` synchronously at
+    /// call time, then always delivers `completion` asynchronously.
     public func call(
         _ data: Any?,
         completion: @escaping @Sendable (HTTPSCallableResult?, Error?) -> Void
     ) {
-        let boxed = UncheckedSendableBox(data)
+        let timeout = timeoutInterval
+        let prepared: Functions.PreparedCallableRequest
+        do {
+            prepared = try functions.prepareCall(targetSpec: targetSpec, data: data)
+        } catch {
+            Task {
+                completion(nil, error)
+            }
+            return
+        }
         Task {
             do {
-                let result = try await self.functions.executeCall(
-                    targetSpec: self.targetSpec,
-                    data: boxed,
+                let result = try await self.functions.executePreparedCall(
+                    prepared,
                     options: self.options,
-                    timeout: self.timeoutInterval
+                    timeout: timeout
                 )
                 completion(result, nil)
             } catch {
@@ -157,10 +159,9 @@ public final class HTTPSCallable: NSObject, @unchecked Sendable {
     public func stream(
         _ data: Any? = nil
     ) -> AsyncThrowingStream<StreamResponse<Any, HTTPSCallableResult>, Error> {
-        let boxed = UncheckedSendableBox(data)
-        return functions.executeStream(
+        functions.executeStream(
             targetSpec: targetSpec,
-            data: boxed,
+            data: data,
             options: options,
             timeout: timeoutInterval
         )

@@ -53,6 +53,7 @@ interface ObservedWireRequest {
   readonly contentType: string | null;
   readonly contentLength: string | null;
   readonly hasAppCheck: boolean;
+  readonly appCheckToken: string | null;
   readonly hasAuthorization: boolean;
   readonly acceptsEventStream: boolean;
   rawBody: string;
@@ -131,7 +132,7 @@ function makeInMemoryHostedPersistence(): HostedPersistence {
   } as unknown as HostedPersistence;
 }
 
-function stageSerializationCodebase(): { cwd: string; entry: string } {
+function stageSerializationCodebase(tmpPrefix: string): { cwd: string; entry: string } {
   const firebaseFunctionsDir = join(
     REPO_ROOT,
     'packages/conformance/node_modules/firebase-functions',
@@ -139,7 +140,7 @@ function stageSerializationCodebase(): { cwd: string; entry: string } {
   if (!existsSync(firebaseFunctionsDir)) {
     throw new Error(`Missing firebase-functions at ${firebaseFunctionsDir}`);
   }
-  const cwd = createPrivateJobTmpDir('kt-fn-ser');
+  const cwd = createPrivateJobTmpDir(tmpPrefix);
   try {
     mkdirSync(join(cwd, 'node_modules'), { recursive: true });
     symlinkSync(firebaseFunctionsDir, join(cwd, 'node_modules/firebase-functions'));
@@ -167,7 +168,22 @@ function readSingleHeader(value: string | string[] | undefined): string | null {
   return null;
 }
 
-export async function startKotlinSerializationFunctionsHost() {
+interface SerializationFunctionsHostOptions {
+  readonly projectId?: string;
+  readonly tmpPrefix?: string;
+}
+
+export async function startKotlinSerializationFunctionsHost(
+  options: SerializationFunctionsHostOptions = {},
+) {
+  let projectId = KOTLIN_SERIALIZATION_PROJECT_ID;
+  if (options.projectId !== undefined) {
+    projectId = options.projectId;
+  }
+  let tmpPrefix = 'kt-fn-ser';
+  if (options.tmpPrefix !== undefined) {
+    tmpPrefix = options.tmpPrefix;
+  }
   resolveNodeExecutable();
   const childModulePath = join(CLI_ROOT, 'dist/functions/child.js');
   const registerPath = join(CLI_ROOT, 'dist/register/index.js');
@@ -177,10 +193,10 @@ export async function startKotlinSerializationFunctionsHost() {
     );
   }
 
-  const staged = stageSerializationCodebase();
+  const staged = stageSerializationCodebase(tmpPrefix);
   const bridge = createBridge({
     mode: 'sandbox',
-    project: KOTLIN_SERIALIZATION_PROJECT_ID,
+    project: projectId,
     projectKey: REPO_ROOT,
     version: '0.0.0-test',
   });
@@ -201,8 +217,8 @@ export async function startKotlinSerializationFunctionsHost() {
         databaseRules: null,
         databaseRulesHash: null,
         databaseInstances: {
-          defaultInstance: `${KOTLIN_SERIALIZATION_PROJECT_ID}-default-rtdb`,
-          projectId: KOTLIN_SERIALIZATION_PROJECT_ID,
+          defaultInstance: `${projectId}-default-rtdb`,
+          projectId,
           rules: {},
         },
         storageRules: null,
@@ -245,7 +261,7 @@ export async function startKotlinSerializationFunctionsHost() {
   );
 
   const gateway = createFunctionsHttpGateway({
-    projectId: KOTLIN_SERIALIZATION_PROJECT_ID,
+    projectId,
     initial: { kind: 'starting' },
     plane: 'pyric-sandbox',
     onServed: (record) => {
@@ -278,6 +294,7 @@ export async function startKotlinSerializationFunctionsHost() {
       contentType: readSingleHeader(req.headers['content-type']),
       contentLength: readSingleHeader(req.headers['content-length']),
       hasAppCheck: appCheckHeader !== null && appCheckHeader.length > 0,
+      appCheckToken: appCheckHeader !== null && appCheckHeader.length > 0 ? appCheckHeader : null,
       hasAuthorization: authHeader !== null && authHeader.length > 0,
       acceptsEventStream:
         acceptHeader !== null && acceptHeader.includes('text/event-stream'),
@@ -347,9 +364,9 @@ export async function startKotlinSerializationFunctionsHost() {
     cwd: staged.cwd,
     entry: staged.entry,
     env: childEnv,
-    instance: KOTLIN_SERIALIZATION_PROJECT_ID,
+    instance: projectId,
     location: 'us-central1',
-    projectId: KOTLIN_SERIALIZATION_PROJECT_ID,
+    projectId,
     childModuleUrl: childModulePath,
   });
 
