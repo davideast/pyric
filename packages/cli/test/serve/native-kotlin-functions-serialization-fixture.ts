@@ -8,6 +8,7 @@
  */
 import { expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
@@ -34,6 +35,8 @@ import {
   spawnFunctionsChild,
   type FunctionsChildHandle,
 } from '../../src/functions/spawn.js';
+import { BEACON_PATH, BEACON_TOKEN_HEADER } from '../../src/register/beacon.js';
+import { handleBeacon } from '../../src/serve/beacon-route.js';
 import type { HostedPersistence } from '../../src/serve/hosted/persistence.js';
 import { createHostedRuntime } from '../../src/serve/hosted/runtime.js';
 import { isAlive } from '../functions-http/children.js';
@@ -269,6 +272,7 @@ export async function startKotlinSerializationFunctionsHost(
     },
   });
 
+  const beaconToken = randomBytes(24).toString('base64url');
   const server = createServer((req, res) => {
     const reqUrl = new URL(req.url ?? '/', baseOrigin);
     if (reqUrl.pathname === '/__pyric/health') {
@@ -281,6 +285,17 @@ export async function startKotlinSerializationFunctionsHost(
       });
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(body);
+      return;
+    }
+    if (
+      reqUrl.pathname === BEACON_PATH &&
+      req.method === 'POST' &&
+      readSingleHeader(req.headers[BEACON_TOKEN_HEADER]) === beaconToken
+    ) {
+      // @pyric/cli/register posts a fire-and-forget handshake beacon from the
+      // spawned functions child; handle authenticated beacons here instead of
+      // recording them as client callable traffic.
+      void handleBeacon({ token: beaconToken }, req, res);
       return;
     }
 
@@ -358,6 +373,7 @@ export async function startKotlinSerializationFunctionsHost(
     serveUrl: baseOrigin,
     registerUrl: pathToFileURL(registerPath).href,
     instanceId: hostedRuntime.instanceId,
+    beaconToken,
   });
 
   const functionsChild = spawnFunctionsChild({
@@ -406,6 +422,7 @@ export async function startKotlinSerializationFunctionsHost(
   return {
     baseOrigin,
     bridgeUrl,
+    beaconToken,
     observedRequests,
     observedBridgeOps,
     servedRecords,

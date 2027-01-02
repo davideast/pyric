@@ -16,6 +16,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { BEACON_PATH, BEACON_TOKEN_HEADER } from '../../src/register/beacon.js';
 import { functionsChildrenOf, killFunctionsChildren } from '../functions-http/children.js';
 import { startKotlinSerializationFunctionsHost } from './native-kotlin-functions-serialization-fixture.js';
 import {
@@ -294,6 +295,23 @@ describe('native Swift PyricFunctions callable invocation and serialization live
         expect((await postCallable(host.baseOrigin, 'itemsConsumeV2', null)).status).toBe(401);
         expect((await postCallable(host.baseOrigin, 'doesNotExist', null)).status).toBe(404);
 
+        const beaconBody = JSON.stringify({ pid: process.pid, hooks: true, sandbox: `remote:${host.baseOrigin}` });
+        const authedBeacon = await fetch(`${host.baseOrigin}${BEACON_PATH}`, {
+          method: 'POST',
+          headers: { 'content-type': JSON_CONTENT_TYPE, [BEACON_TOKEN_HEADER]: host.beaconToken },
+          body: beaconBody,
+        });
+        expect(authedBeacon.status).toBe(204);
+        expect(host.observedRequests.filter((r) => r.pathname === BEACON_PATH)).toHaveLength(0);
+
+        const unauthedBeacon = await fetch(`${host.baseOrigin}${BEACON_PATH}`, {
+          method: 'POST',
+          headers: { 'content-type': JSON_CONTENT_TYPE },
+          body: beaconBody,
+        });
+        expect(unauthedBeacon.status).toBe(404);
+        expect(host.observedRequests.filter((r) => r.pathname === BEACON_PATH)).toHaveLength(1);
+
         const rawRecords = host.servedRecords.filter((r) => r.exportName === 'itemsRawEnvelope');
         expect(rawRecords).toHaveLength(3);
         for (const record of rawRecords) {
@@ -379,6 +397,7 @@ describe('native Swift PyricFunctions callable invocation and serialization live
           host.observedRequests.filter((req) => req.pathname === pathname).length;
 
         expect(countPath(fnPath('neverCalledSentinel'))).toBe(0);
+        expect(countPath(BEACON_PATH)).toBe(0);
         expect(host.healthMethods.filter((method) => method === 'POST')).toEqual([]);
         expect(countPath(fnPath('items-echo'))).toBe(2);
         expect(countPath(fnPath('items_underscore_v2'))).toBe(1);
