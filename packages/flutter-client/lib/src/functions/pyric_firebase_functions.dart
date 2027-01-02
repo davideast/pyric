@@ -8,6 +8,7 @@ import '../app_check/pyric_firebase_app_check_platform.dart';
 import '../auth/pyric_auth_credentials_provider.dart';
 import '../platform/platform_env.dart';
 import '../transport/bridge_client.dart';
+import 'functions_cancellation.dart';
 import 'functions_exceptions.dart';
 import 'functions_http_transport.dart';
 import 'functions_url.dart';
@@ -66,7 +67,7 @@ class FirebaseFunctions {
   final String? _explicitGatewayOrigin;
   bool _isDisposed = false;
   Future<void>? _disposeFuture;
-  final Completer<void> _cancelCompleter = Completer<void>();
+  final CallableCancellation _cancellation = CallableCancellation();
 
   /// Creates a [FirebaseFunctions] client instance.
   FirebaseFunctions({
@@ -317,10 +318,7 @@ class FirebaseFunctions {
   /// Points this [FirebaseFunctions] instance at a local Functions emulator or Pyric gateway.
   void useFunctionsEmulator(String host, int port) {
     if (_isDisposed) {
-      throw FirebaseFunctionsException(
-        code: 'cancelled',
-        message: 'Firebase Functions instance was deleted.',
-      );
+      throw disposedFunctionsException();
     }
     _emulatorOrigin = normalizeEmulatorOrigin(host, port);
   }
@@ -382,9 +380,7 @@ class FirebaseFunctions {
       _instancesByKey.remove(key);
     }
     _cacheKey = null;
-    if (!_cancelCompleter.isCompleted) {
-      _cancelCompleter.complete();
-    }
+    _cancellation.cancel();
     final future = _closeOwnedTransport();
     _disposeFuture = future;
     _pendingDisposals.add(future);
@@ -446,14 +442,16 @@ class FirebaseFunctions {
       resolveTarget: resolveTarget,
       buildHeaders: _buildCallableHeaders,
       getTransport: () => _transport,
-      isDisposed: () => _isDisposed,
-      cancelSignal: () => _cancelCompleter.future,
+      cancellation: _cancellation,
     );
   }
 
   Future<Map<String, String>> _buildCallableHeaders({
     required bool limitedUse,
   }) async {
+    if (_isDisposed) {
+      throw disposedFunctionsException();
+    }
     final headers = <String, String>{};
 
     try {
@@ -464,6 +462,9 @@ class FirebaseFunctions {
     } catch (_) {
       // Matches Firebase Functions SDKs: leave Authorization off if Auth token lookup fails.
     }
+    if (_isDisposed) {
+      throw disposedFunctionsException();
+    }
 
     try {
       final appCheckToken = await _resolveAppCheckToken(limitedUse: limitedUse);
@@ -471,9 +472,15 @@ class FirebaseFunctions {
         headers['X-Firebase-AppCheck'] = appCheckToken;
       }
     } catch (_) {
+      if (_isDisposed) {
+        throw disposedFunctionsException();
+      }
       if (limitedUse) {
         rethrow;
       }
+    }
+    if (_isDisposed) {
+      throw disposedFunctionsException();
     }
 
     return headers;

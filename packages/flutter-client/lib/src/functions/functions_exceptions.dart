@@ -11,7 +11,7 @@ class FirebaseFunctionsException extends FirebaseException
   /// Creates a [FirebaseFunctionsException] with the given [code], [message], and optional [details].
   FirebaseFunctionsException({
     required String message,
-    required super.code,
+    required String super.code,
     super.stackTrace,
     this.details,
   }) : super(
@@ -21,8 +21,20 @@ class FirebaseFunctionsException extends FirebaseException
 
   @override
   String toString() {
-    return '[firebase_functions/$code] ${message ?? code}';
+    final base = '[firebase_functions/$code] ${message ?? code}';
+    if (stackTrace != null) {
+      return '$base\n\n$stackTrace';
+    }
+    return base;
   }
+}
+
+/// Builds the canonical `cancelled` exception for a disposed `FirebaseFunctions`.
+FirebaseFunctionsException disposedFunctionsException() {
+  return FirebaseFunctionsException(
+    code: 'cancelled',
+    message: 'Firebase Functions instance was deleted.',
+  );
 }
 
 /// Canonical mapping from wire gRPC/HTTP status names to Firebase Functions error codes.
@@ -91,6 +103,7 @@ FirebaseFunctionsException? errorForCallableResponse(
   final defaultCode = codeForHttpStatus(httpStatus);
   String code = defaultCode;
   String description = code;
+  var hasExplicitDescription = false;
   Object? details;
 
   if (bodyJson is Map) {
@@ -108,12 +121,14 @@ FirebaseFunctionsException? errorForCallableResponse(
         if (mapped != 'ok' || defaultCode == 'ok') {
           code = mapped;
           description = rawStatus;
+          hasExplicitDescription = true;
         }
       }
 
       final rawMessage = rawError['message'];
       if (rawMessage is String && rawMessage.isNotEmpty) {
         description = rawMessage;
+        hasExplicitDescription = true;
       }
 
       if (rawError.containsKey('details')) {
@@ -139,7 +154,12 @@ FirebaseFunctionsException? errorForCallableResponse(
     return null;
   }
 
-  if (httpStatus == 404 && description == 'not-found' && url != null) {
+  final shouldDescribeMissingTarget = httpStatus == 404 &&
+      code == 'not-found' &&
+      !hasExplicitDescription &&
+      url != null &&
+      url.isNotEmpty;
+  if (shouldDescribeMissingTarget) {
     description = 'Callable target not found at $url (HTTP 404)';
   }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'functions_cancellation.dart';
 import 'functions_exceptions.dart';
 import 'functions_http_transport.dart';
 import 'functions_serializer.dart';
@@ -12,6 +13,7 @@ const Duration defaultCallableTimeout = Duration(seconds: 70);
 /// Configuration options for an [HttpsCallable] reference.
 class HttpsCallableOptions {
   /// Maximum duration before a non-streaming `call()` rejects with `deadline-exceeded`.
+  /// Non-positive durations fall back to [defaultCallableTimeout].
   final Duration timeout;
 
   /// Whether to attach a single-use App Check token via `getLimitedUseToken()`.
@@ -72,16 +74,31 @@ class CallableExecutionContext {
   final Future<Map<String, String>> Function({required bool limitedUse})
       buildHeaders;
   final FunctionsHttpTransport Function() getTransport;
-  final bool Function() isDisposed;
-  final Future<void> Function() cancelSignal;
+  final CallableCancellation cancellation;
 
   const CallableExecutionContext({
     required this.resolveTarget,
     required this.buildHeaders,
     required this.getTransport,
-    required this.isDisposed,
-    required this.cancelSignal,
+    required this.cancellation,
   });
+
+  bool get isDisposed => cancellation.isCancelled;
+}
+
+Map<String, dynamic>? _decodeJsonObject(String text) {
+  if (text.isEmpty) {
+    return null;
+  }
+  try {
+    final decoded = jsonDecode(text);
+    if (decoded is Map) {
+      return Map<String, dynamic>.from(decoded);
+    }
+  } on FormatException {
+    return null;
+  }
+  return null;
 }
 
 /// Reference to an HTTP `onCall` Cloud Function supporting `call()` and `stream()`.
@@ -112,33 +129,68 @@ class HttpsCallable {
     );
   }
 
+  Future<FunctionsHttpResponse> _startPostJson({
+    required Uri uri,
+    required Map<String, String> headers,
+    required String body,
+    required Future<void> abortSignal,
+  }) {
+    final transport = _context.getTransport();
+    if (transport is DartIoFunctionsHttpTransport) {
+      return transport.postJson(
+        uri: uri,
+        headers: headers,
+        body: body,
+        abortSignal: abortSignal,
+      );
+    }
+    return transport.postJson(uri: uri, headers: headers, body: body);
+  }
+
+  Future<FunctionsSseStreamResponse> _startPostSse({
+    required Uri uri,
+    required Map<String, String> headers,
+    required String body,
+    required Future<void> abortSignal,
+  }) {
+    final transport = _context.getTransport();
+    if (transport is DartIoFunctionsHttpTransport) {
+      return transport.postSse(
+        uri: uri,
+        headers: headers,
+        body: body,
+        abortSignal: abortSignal,
+      );
+    }
+    return transport.postSse(uri: uri, headers: headers, body: body);
+  }
+
   /// Invokes the callable function with optional [parameters] and decodes the result.
   ///
   /// Because this method is named `call`, an [HttpsCallable] instance can also be
   /// invoked directly as a function (`await callable(params)`).
   Future<HttpsCallableResult<T>> call<T>([dynamic parameters]) async {
+    if (_context.isDisposed) {
+      throw disposedFunctionsException();
+    }
     final encodedData = encodeCallableData(parameters);
-    if (_context.isDisposed()) {
-      throw FirebaseFunctionsException(
-        code: 'cancelled',
-        message: 'Firebase Functions instance was deleted.',
-      );
+    final target = _context.resolveTarget();
+    if (_context.isDisposed) {
+      throw disposedFunctionsException();
     }
 
-    final target = _context.resolveTarget();
-    final authHeaders = await _context.buildHeaders(
-      limitedUse: options.limitedUseAppCheckToken,
+    final authHeaders = await _context.cancellation.race<Map<String, String>>(
+      () => _context.buildHeaders(limitedUse: options.limitedUseAppCheckToken),
     );
+    if (_context.isDisposed) {
+      throw disposedFunctionsException();
+    }
+
     final requestHeaders = <String, String>{
       ...authHeaders,
       'Content-Type': 'application/json',
     };
     final requestBody = jsonEncode(<String, Object?>{'data': encodedData});
-
-    final effectiveTimeout = options.timeout > Duration.zero
-        ? options.timeout
-        : defaultCallableTimeout;
-    final completer = Completer<FunctionsHttpResponse>();
     final abortCompleter = Completer<void>();
     void triggerAbort() {
       if (!abortCompleter.isCompleted) {
@@ -146,7 +198,56 @@ class HttpsCallable {
       }
     }
 
+    // Invoke postJson before attaching the timer or cancel listener so a
+    // synchronous UnsupportedError never leaves an unawaited completer behind.
+    Future<FunctionsHttpResponse> postFuture;
+    try {
+      postFuture = _startPostJson(
+        uri: target.uri,
+        headers: requestHeaders,
+        body: requestBody,
+        abortSignal: abortCompleter.future,
+      );
+    } on UnsupportedError catch (error) {
+      if (_context.isDisposed) {
+        throw disposedFunctionsException();
+      }
+      throw FirebaseFunctionsException(
+        code: 'unimplemented',
+        message: error.message ?? error.toString(),
+      );
+    } catch (_) {
+      if (_context.isDisposed) {
+        throw disposedFunctionsException();
+      }
+      postFuture = Future<FunctionsHttpResponse>.value(
+        const FunctionsHttpResponse(statusCode: 0, body: ''),
+      );
+    }
+
+    if (_context.isDisposed) {
+      triggerAbort();
+      postFuture.ignore();
+      throw disposedFunctionsException();
+    }
+
+    var effectiveTimeout = defaultCallableTimeout;
+    if (options.timeout > Duration.zero) {
+      effectiveTimeout = options.timeout;
+    }
+    final completer = Completer<FunctionsHttpResponse>();
+    void completeCancelled() {
+      triggerAbort();
+      if (!completer.isCompleted) {
+        completer.completeError(disposedFunctionsException());
+      }
+    }
+
     final timer = Timer(effectiveTimeout, () {
+      if (_context.isDisposed) {
+        completeCancelled();
+        return;
+      }
       triggerAbort();
       if (!completer.isCompleted) {
         completer.completeError(
@@ -157,93 +258,50 @@ class HttpsCallable {
         );
       }
     });
-
-    unawaited(
-      _context.cancelSignal().then((_) {
-        triggerAbort();
-        if (!completer.isCompleted) {
-          completer.completeError(
-            FirebaseFunctionsException(
-              code: 'cancelled',
-              message: 'Firebase Functions instance was deleted.',
-            ),
-          );
-        }
-      }),
-    );
-
-    final transport = _context.getTransport();
-    Future<FunctionsHttpResponse> postFuture;
-    try {
-      postFuture = transport is DartIoFunctionsHttpTransport
-          ? transport.postJson(
-              uri: target.uri,
-              headers: requestHeaders,
-              body: requestBody,
-              abortSignal: abortCompleter.future,
-            )
-          : transport.postJson(
-              uri: target.uri,
-              headers: requestHeaders,
-              body: requestBody,
-            );
-    } on UnsupportedError catch (error) {
-      timer.cancel();
-      throw FirebaseFunctionsException(
-        code: 'unimplemented',
-        message: error.message ?? error.toString(),
-      );
-    } catch (_) {
-      postFuture = Future<FunctionsHttpResponse>.value(
-        const FunctionsHttpResponse(statusCode: 0, body: ''),
-      );
-    }
+    final detachCancel = _context.cancellation.listen(completeCancelled);
 
     unawaited(
       postFuture.then(
         (res) {
-          if (!completer.isCompleted) {
-            completer.complete(res);
+          if (completer.isCompleted) return;
+          if (_context.isDisposed) {
+            completeCancelled();
+            return;
           }
+          completer.complete(res);
         },
         onError: (Object error, StackTrace stackTrace) {
-          if (!completer.isCompleted) {
-            if (error is UnsupportedError) {
-              completer.completeError(
-                FirebaseFunctionsException(
-                  code: 'unimplemented',
-                  message: error.message ?? error.toString(),
-                ),
-              );
-              return;
-            }
-            completer.complete(
-              const FunctionsHttpResponse(statusCode: 0, body: ''),
-            );
+          if (completer.isCompleted) return;
+          if (_context.isDisposed) {
+            completeCancelled();
+            return;
           }
+          if (error is UnsupportedError) {
+            completer.completeError(
+              FirebaseFunctionsException(
+                code: 'unimplemented',
+                message: error.message ?? error.toString(),
+              ),
+            );
+            return;
+          }
+          completer.complete(const FunctionsHttpResponse(statusCode: 0, body: ''));
         },
       ),
     );
 
-    FunctionsHttpResponse response;
+    final FunctionsHttpResponse response;
     try {
       response = await completer.future;
     } finally {
       timer.cancel();
+      detachCancel();
+    }
+    if (_context.isDisposed) {
+      throw disposedFunctionsException();
     }
 
-    Map<String, dynamic>? parsedObject;
-    if (response.body.isNotEmpty) {
-      try {
-        final decodedJson = jsonDecode(response.body);
-        if (decodedJson is Map) {
-          parsedObject = Map<String, dynamic>.from(decodedJson);
-        }
-      } on FormatException {
-        parsedObject = null;
-      }
-    }
-
+    final parsedObject = _decodeJsonObject(response.body);
     final responseError = errorForCallableResponse(
       response.statusCode,
       parsedObject,
@@ -252,7 +310,6 @@ class HttpsCallable {
     if (responseError != null) {
       throw responseError;
     }
-
     if (parsedObject == null) {
       throw FirebaseFunctionsException(
         code: 'internal',
@@ -260,8 +317,8 @@ class HttpsCallable {
       );
     }
 
-    final bool hasDataKey = parsedObject.containsKey('data');
-    final bool hasResultKey = parsedObject.containsKey('result');
+    final hasDataKey = parsedObject.containsKey('data');
+    final hasResultKey = parsedObject.containsKey('result');
     if (!hasDataKey && !hasResultKey) {
       throw FirebaseFunctionsException(
         code: 'internal',
@@ -282,8 +339,7 @@ class HttpsCallable {
     } on ArgumentError catch (error) {
       throw FirebaseFunctionsException(
         code: 'internal',
-        message:
-            'Response payload could not be decoded: ${error.message ?? error}',
+        message: 'Response payload could not be decoded: ${error.message ?? error}',
       );
     }
     return HttpsCallableResult<T>(decodedResult as T);
@@ -293,102 +349,93 @@ class HttpsCallable {
   /// yielding [Chunk] events for incremental messages and a terminal [Result] event.
   Stream<StreamResponse<T, R>> stream<T, R>([dynamic parameters]) {
     late final StreamController<StreamResponse<T, R>> controller;
+    final abortCompleter = Completer<void>();
     StreamSubscription<String>? sseSub;
+    void Function()? cancelErrorBody;
+    void Function()? detachCancel;
     var cancelled = false;
 
-    void emitErrorAndClose(FirebaseFunctionsException error) {
-      if (cancelled || controller.isClosed) {
-        return;
+    void stopActiveIo() {
+      if (!abortCompleter.isCompleted) {
+        abortCompleter.complete();
       }
-      controller.addError(error);
+      final cancelRead = cancelErrorBody;
+      cancelErrorBody = null;
+      cancelRead?.call();
+      final sub = sseSub;
+      sseSub = null;
+      if (sub != null) {
+        unawaited(sub.cancel().catchError((Object _) {}));
+      }
+      final detach = detachCancel;
+      detachCancel = null;
+      detach?.call();
+    }
+
+    void emitErrorAndClose(Object error, [StackTrace? stackTrace]) {
+      stopActiveIo();
+      if (cancelled || controller.isClosed) return;
+      controller.addError(error, stackTrace);
       unawaited(controller.close());
     }
 
-    void processSseLine(String rawLine, String url) {
-      if (cancelled || controller.isClosed) {
-        return;
+    bool abortIfDisposedOrStopped() {
+      if (cancelled || controller.isClosed) return true;
+      if (_context.isDisposed) {
+        emitErrorAndClose(disposedFunctionsException());
+        return true;
       }
-      final line = rawLine.trim();
-      if (!line.startsWith('data:')) {
-        return;
-      }
-      final payload = line.substring('data:'.length).trimLeft();
-      if (payload.isEmpty) {
-        return;
-      }
+      return false;
+    }
 
-      Object? parsed;
-      try {
-        parsed = jsonDecode(payload);
-      } on FormatException {
-        return;
-      }
-      if (parsed is! Map) {
-        return;
-      }
-      final jsonMap = Map<String, dynamic>.from(parsed);
+    void processSseLine(String rawLine, String url) {
+      if (abortIfDisposedOrStopped()) return;
+      final line = rawLine.trim();
+      if (!line.startsWith('data:')) return;
+      final payload = line.substring('data:'.length).trimLeft();
+      final jsonMap = _decodeJsonObject(payload);
+      if (jsonMap == null) return;
 
       if (jsonMap.containsKey('error')) {
         final mapped = errorForCallableResponse(0, jsonMap, url: url) ??
             FirebaseFunctionsException(code: 'internal', message: 'internal');
-        unawaited(sseSub?.cancel());
         emitErrorAndClose(mapped);
         return;
       }
-
       if (jsonMap.containsKey('message')) {
         try {
           final chunkVal = decodeCallableData(jsonMap['message']);
           controller.add(Chunk<T, R>(chunkVal as T));
         } catch (error) {
-          unawaited(sseSub?.cancel());
-          emitErrorAndClose(
-            FirebaseFunctionsException(
-              code: 'internal',
-              message: 'Failed to decode stream chunk: $error',
-            ),
-          );
+          emitErrorAndClose(FirebaseFunctionsException(
+            code: 'internal',
+            message: 'Failed to decode stream chunk: $error',
+          ));
         }
         return;
       }
-
       if (jsonMap.containsKey('result')) {
         try {
           final finalVal = decodeCallableData(jsonMap['result']);
           controller.add(Result<T, R>(HttpsCallableResult<R>(finalVal as R)));
-          unawaited(sseSub?.cancel());
+          stopActiveIo();
           unawaited(controller.close());
         } catch (error) {
-          unawaited(sseSub?.cancel());
-          emitErrorAndClose(
-            FirebaseFunctionsException(
-              code: 'internal',
-              message: 'Failed to decode stream result: $error',
-            ),
-          );
+          emitErrorAndClose(FirebaseFunctionsException(
+            code: 'internal',
+            message: 'Failed to decode stream result: $error',
+          ));
         }
       }
     }
 
     Future<void> start() async {
+      if (abortIfDisposedOrStopped()) return;
       final Object? encodedData;
       try {
         encodedData = encodeCallableData(parameters);
       } catch (error, stackTrace) {
-        if (!cancelled && !controller.isClosed) {
-          controller.addError(error, stackTrace);
-          await controller.close();
-        }
-        return;
-      }
-
-      if (_context.isDisposed()) {
-        emitErrorAndClose(
-          FirebaseFunctionsException(
-            code: 'cancelled',
-            message: 'Firebase Functions instance was deleted.',
-          ),
-        );
+        emitErrorAndClose(error, stackTrace);
         return;
       }
 
@@ -400,16 +447,11 @@ class HttpsCallable {
           limitedUse: options.limitedUseAppCheckToken,
         );
       } catch (error, stackTrace) {
-        if (!cancelled && !controller.isClosed) {
-          controller.addError(error, stackTrace);
-          await controller.close();
-        }
+        if (abortIfDisposedOrStopped()) return;
+        emitErrorAndClose(error, stackTrace);
         return;
       }
-
-      if (cancelled || controller.isClosed) {
-        return;
-      }
+      if (abortIfDisposedOrStopped()) return;
 
       final headers = <String, String>{
         ...authHeaders,
@@ -419,66 +461,48 @@ class HttpsCallable {
       final requestBody = jsonEncode(<String, Object?>{'data': encodedData});
       final FunctionsSseStreamResponse response;
       try {
-        response = await _context.getTransport().postSse(
-              uri: target.uri,
-              headers: headers,
-              body: requestBody,
-            );
-      } on UnsupportedError catch (error) {
-        emitErrorAndClose(
-          FirebaseFunctionsException(
-            code: 'unimplemented',
-            message: error.message ?? error.toString(),
-          ),
+        response = await _startPostSse(
+          uri: target.uri,
+          headers: headers,
+          body: requestBody,
+          abortSignal: abortCompleter.future,
         );
+      } on UnsupportedError catch (error) {
+        if (abortIfDisposedOrStopped()) return;
+        emitErrorAndClose(FirebaseFunctionsException(
+          code: 'unimplemented',
+          message: error.message ?? error.toString(),
+        ));
         return;
       } on FirebaseFunctionsException catch (error) {
+        if (abortIfDisposedOrStopped()) return;
         emitErrorAndClose(error);
         return;
       } catch (error) {
-        emitErrorAndClose(
-          FirebaseFunctionsException(
-            code: 'internal',
-            message: error.toString(),
-          ),
-        );
+        if (abortIfDisposedOrStopped()) return;
+        emitErrorAndClose(FirebaseFunctionsException(
+          code: 'internal',
+          message: error.toString(),
+        ));
         return;
       }
 
-      if (cancelled || controller.isClosed) {
-        unawaited(
-          response.byteStream
-              .listen((_) {}, onError: (Object _, StackTrace __) {})
-              .cancel(),
-        );
+      if (abortIfDisposedOrStopped()) {
+        cancelByteStream(response.byteStream);
         return;
       }
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        String errorText = '';
-        try {
-          final rawBytes = <int>[];
-          await for (final chunk in response.byteStream) {
-            rawBytes.addAll(chunk);
-          }
-          errorText = utf8.decode(rawBytes, allowMalformed: true);
-        } catch (_) {
-          errorText = '';
-        }
-        Map<String, dynamic>? errorJson;
-        if (errorText.isNotEmpty) {
-          try {
-            final decoded = jsonDecode(errorText);
-            if (decoded is Map) {
-              errorJson = Map<String, dynamic>.from(decoded);
-            }
-          } on FormatException {
-            errorJson = null;
-          }
-        }
+        final errorText = await readAbortableUtf8Body(
+          response.byteStream,
+          isAborted: () => cancelled || controller.isClosed || _context.isDisposed,
+          onRegisterCancel: (cancelRead) => cancelErrorBody = cancelRead,
+        );
+        cancelErrorBody = null;
+        if (abortIfDisposedOrStopped() || errorText == null) return;
         final mapped = errorForCallableResponse(
               response.statusCode,
-              errorJson,
+              _decodeJsonObject(errorText),
               url: target.uri.toString(),
             ) ??
             FirebaseFunctionsException(code: 'internal', message: 'internal');
@@ -490,20 +514,17 @@ class HttpsCallable {
       final urlString = target.uri.toString();
       sseSub = response.byteStream.transform(utf8.decoder).listen(
         (chunk) {
-          if (cancelled || controller.isClosed) {
-            return;
-          }
+          if (abortIfDisposedOrStopped()) return;
           lineBuffer += chunk;
           final parts = lineBuffer.split('\n');
           lineBuffer = parts.removeLast();
           for (final part in parts) {
             processSseLine(part, urlString);
-            if (cancelled || controller.isClosed) {
-              return;
-            }
+            if (cancelled || controller.isClosed) return;
           }
         },
         onError: (Object error) {
+          if (abortIfDisposedOrStopped()) return;
           if (error is FirebaseFunctionsException) {
             emitErrorAndClose(error);
           } else {
@@ -513,12 +534,11 @@ class HttpsCallable {
           }
         },
         onDone: () {
-          if (cancelled || controller.isClosed) {
-            return;
-          }
+          if (abortIfDisposedOrStopped()) return;
           if (lineBuffer.trim().isNotEmpty) {
             processSseLine(lineBuffer, urlString);
           }
+          stopActiveIo();
           if (!controller.isClosed) {
             unawaited(controller.close());
           }
@@ -530,23 +550,15 @@ class HttpsCallable {
     controller = StreamController<StreamResponse<T, R>>(
       sync: true,
       onListen: () {
-        unawaited(
-          _context.cancelSignal().then((_) {
-            if (cancelled || controller.isClosed) return;
-            unawaited(sseSub?.cancel());
-            emitErrorAndClose(
-              FirebaseFunctionsException(
-                code: 'cancelled',
-                message: 'Firebase Functions instance was deleted.',
-              ),
-            );
-          }),
-        );
+        detachCancel = _context.cancellation.listen(() {
+          if (cancelled || controller.isClosed) return;
+          emitErrorAndClose(disposedFunctionsException());
+        });
         unawaited(start());
       },
-      onCancel: () async {
+      onCancel: () {
         cancelled = true;
-        await sseSub?.cancel();
+        stopActiveIo();
       },
     );
 
